@@ -183,6 +183,89 @@ fn t378_une_caisse_lachee_se_pose_a_toute_densite_taille_et_pas() {
 }
 
 #[test]
+fn t378_une_plaque_legere_se_pose_quand_le_pas_ne_resout_pas_son_tirant() {
+    // Le domaine laissé ouvert par le balayage ci-dessus : une plaque dont la raideur de flottaison, `ρ·g·A`, est trop
+    // forte pour sa masse et le pas (`ω·dt > 1`, un tirant sous `g·dt²`). Elle sautait hors de l'eau d'un pas à l'autre
+    // (0,37 m/s entretenus, 3 × 0,1 × 3 m à 50 kg/m³ à 1/30 s) et divergeait plus léger : un tirant qu'aucun pas ne résout
+    // se pose, à un tirant que le pas résout — la surface est tenue à l'épaisseur que le pas peut voir, `g·dt²/κ`.
+    //
+    // Au repos : aucune vitesse au-dessus du seuil du sommeil sur les cinq dernières secondes, tirant moyen entre la
+    // densité relative (ce que le corps vaut) et cette épaisseur de plus, à ce que le sommeil fige près.
+    let tailles: [[f32; 3]; 3] = [[1.5, 0.05, 1.5], [0.25, 0.1, 0.25], [1.0, 0.02, 2.0]];
+    let mut echecs = Vec::new();
+    let mut cas = 0;
+    for demi in tailles {
+        for densite in [20.0f32, 50.0, 100.0, 200.0] {
+            for pas in [1.0f32 / 30.0, 1.0 / 60.0, 1.0 / 120.0] {
+                let attendu = 2.0 * demi[1] * densite / 1000.0;
+                let omega = (9.81 / attendu).sqrt();
+                if omega * pas <= 1.0 {
+                    continue;
+                }
+                for iterations in [1u32, 4, 16] {
+                    cas += 1;
+                    let (tirant, ecart, vitesse) = repos(demi, densite, pas, iterations, 40.0);
+                    let fige = 2.0 * 0.05 / omega + 0.001;
+                    let resolu = 9.81 * pas * pas;
+                    let ok = tirant.is_finite()
+                        && vitesse < 0.05
+                        && tirant > attendu - fige
+                        && tirant < attendu + resolu + fige;
+                    if !ok {
+                        echecs.push(format!(
+                            "demi {demi:?}, {densite} kg/m³, pas 1/{:.0}, {iterations} it. : tirant {tirant:.4} \
+                             ({attendu:.4} attendu, au plus {:.4}), écart {ecart:.4}, vitesse {vitesse:.3}",
+                            1.0 / pas,
+                            attendu + resolu
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(cas >= 30, "le balayage a perdu des cas : {cas}");
+    assert!(
+        echecs.is_empty(),
+        "{} cas sur {cas} sans repos :\n{}",
+        echecs.len(),
+        echecs.join("\n")
+    );
+}
+
+#[test]
+fn t385_une_plaque_legere_inclinee_se_redresse_a_1_30() {
+    // La même plaque, inclinée de 15° : son roulis, dont la raideur est celle de sa flottaison, ne s'entretient pas.
+    for densite in [50.0f32, 100.0] {
+        let mut config = PhysicsConfig::new(1.0 / 30.0, 4).expect("pas autorisé");
+        config.velocity_iterations = 4;
+        let mut world = PhysicsWorld::new(config);
+        world.set_fluid_volumes([0, 0, 0], bassin(1000.0));
+        let corps = boite(
+            &mut world,
+            Vec3::new(0.0, 0.0, 0.0),
+            Quat::from_rotation_x(15.0f32.to_radians()),
+            [1.5, 0.05, 1.5],
+            densite,
+        );
+        let mut inclinaison = 0.0f32;
+        let mut roulis = 0.0f32;
+        for tick in 0..1200 {
+            world.advance(1.0 / 30.0);
+            if tick >= 1200 - 150 {
+                let haut = world.pose(corps).unwrap().rotation * Vec3::Y;
+                inclinaison =
+                    inclinaison.max(haut.dot(Vec3::Y).clamp(-1.0, 1.0).acos().to_degrees());
+                roulis = roulis.max(world.angular_velocity(corps).unwrap().length());
+            }
+        }
+        assert!(
+            inclinaison < 2.0 && roulis < 0.2,
+            "{densite} kg/m³ : après 40 s, inclinaison {inclinaison}°, roulis {roulis} rad/s"
+        );
+    }
+}
+
+#[test]
 fn t379_chaque_fluide_porte_de_sa_densite() {
     // Dans une lave de 3 000 kg/m³, une boîte de 1 500 s'enfonce de moitié ; dans l'eau, elle coule.
     let tirant = tirant_d_eau(1500.0, 3000.0, true);

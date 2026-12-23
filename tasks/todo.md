@@ -4763,10 +4763,10 @@ les commits cités sont ceux de `master`.
   - [ ] 6. eau (CAP-18, CAP-62)
     · [ADR-213](../docs/decisions/ADR-213.md) accepté : tranches 1 (flottaison continue, densité par liquide) et 1 bis
       (caisse légère qui pilonnait) faites (`ba5af276`, `2d53a347`, film `a9eaeec2`, A124)
-    · [ ] reste : tranche 2 coque et `gravity_scale` ; tranche 3 hélice, safran, masque d'eau, canot (dont le moteur
-      électrique couplé aux propulseurs) ; tranche 4 ballasts et sous-marin (CAP-62) ; tranche 5 clôture
-    · [ ] défaut ouvert (tranche 1 bis) : à 1/30 s, une plaque mince et légère saute hors de l'eau (3 × 0,1 × 3 m,
-      50 kg/m³) et diverge à 20 kg/m³ ; poussée implicite proposée, à trancher
+    · tranches 2 à 5 faites le 2026-12-17 et 18 (`5f48976c`, `1d759b23`, `f8a79788`, A152 à A154) ; **tranche 6**
+      (2026-12-23, branche `eau`) : 6.1 la plaque légère à 1/30 s, défaut de la tranche 1 bis levé (A245) ; reste 6.2 le
+      safran et les barres de plongée dans l'eau (A246), 6.3 la poussée vectorielle d'un propulseur (A247, opcode
+      `SET_GIMBALS`), 6.4 les déclencheurs de contact coque-eau, 6.5 les films (moto à eau, radeau, canot, sous-marin)
   - [ ] 7. air (CAP-17, CAP-63, CAP-83 ; CAP-89 à CAP-93, amendement A93 ; CAP-95 et CAP-96, amendement A94) ; CAP-97 (avec le chargement de trajectoire) et CAP-98 (A95)
     - guide des véhicules volants, FR et EN (demande de Killian, 2026-12-13) : recommander une vitesse maximale dans trois cas, sans mod d'optimisation du monde, avec des mods d'optimisation nommés, avec le mod de génération de Killian quand il sortira ; chaque chiffre mesuré en volant en jeu, avec ses conditions (PC, distance d'affichage, terrain neuf ou déjà généré) ; un cas non mesuré est dit non mesuré. Repère de départ, calculé et non volé : 130 à 195 km/h en terrain neuf sans mod, distance 12
     · [ADR-214](../docs/decisions/ADR-214.md) accepté : tranche 1 environnement d'une dimension (`6f402e92`, A120), tranche

@@ -43,6 +43,11 @@ Definition of Done (PARTIE 37.3).
   poussait : ses pieds ne touchent le sol que par des rayons, que Rapier ne relie à rien. Plateforme avancée de 1,2 m,
   marcheur de 0,000 m avant, de 1,171 m après (T-1006).
 
+- Une plaque mince et légère ne saute plus hors de l'eau et ne diverge plus (ADR-213 tranche 6, amendement A245) : à 1/30 s,
+  une plaque de 3 × 0,1 × 3 m à 50 kg/m³ sautait de 0,37 m/s entretenus et à 20 kg/m³ divergeait, parce que la poussée de
+  sa flottaison, tenue pendant le pas, est trop raide pour lui (`ω·dt` de 1,5 à 2,3). La surface a désormais l'épaisseur
+  que le pas résout : la cellule porte sur une rampe plus longue, ancrée à son bas, et le corps se pose à un tirant qui
+  s'écarte du vrai de `g·dt²/2` au plus. Un corps dont le tirant est résolu garde ses bits.
 - Un item sur la bande renversée du convoyeur d'exemple ne s'arrête plus après un bloc (T-975, ADR-216 point ouvert 10,
   amendement A183) : le balayage de collision des entités rendait un contact à la fraction 0 pour une boîte qui longe une
   face à deux millionièmes de bloc au-dessus, et des normales penchées de quelques millièmes de radian à quelques degrés

@@ -26,6 +26,19 @@ pub(super) const OCTANTS: usize = 8;
 /// Demi-étendue verticale minimale d'une cellule, en blocs : un corps plat se juge sur ce segment autour de son centre.
 const MIN_HALF_HEIGHT: f32 = 1.0e-4;
 
+/// La raideur que le pas résout, `κ = ω_c²·dt²` d'une cellule (voir [`sample_immersion`]). À 2, un corps entier a
+/// `ω·dt ≤ 1` : la limite du domaine où le balayage de T-378 résolvait déjà le tirant, qui ne change donc pas. Essayé au
+/// natif le 2026-12-23 sur 120 cas (4 tailles, 5 densités, 2 pas, 1, 4 et 16 itérations) : repos à 2, 1,5, 1 et 0,7 ; à 3,
+/// un cas (une plaque de 0,5 × 0,2 × 0,5 m à 20 kg/m³, 1/30 s) saute encore à 0,34 m/s ; à 4 tous reposent. Le seuil
+/// n'est pas net : 2 garde une marge, et c'est le bord de l'ancien domaine. Un choix de modèle, non une mesure de coût.
+const SOFT_STIFFNESS: f32 = 2.0;
+
+/// La longueur que le pas résout : `g·dt²/κ`, en blocs. Un tirant plus court ne se tient pas à un pas ; la surface prend
+/// cette épaisseur (voir [`sample_immersion`]). 0 sans pesanteur.
+pub(super) fn soft_resolution(gravity: Vec3, dt: f32) -> f32 {
+    gravity.length() * dt * dt / SOFT_STIFFNESS
+}
+
 /// Une cellule d'un corps et ce que le fluide en couvre.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Cell {
@@ -90,6 +103,19 @@ struct Span {
 /// `pose` est la pose du corps où juger : la sienne pour ce qu'il est, celle où il sera pendant le pas pour la force
 /// qu'on y tiendra (`apply_aero_forces`). `in_solid` dit si un point du monde local est dans un solide fixe (les tuiles
 /// du monde). `floats` : les flotteurs du corps ; vides, ses huit octants.
+///
+/// **La surface a l'épaisseur que le pas résout** (`resolution`, [`soft_resolution`]). La raideur d'une cellule qui
+/// traverse la surface est `ρ·g·V/(2h)` : pour une plaque mince et légère (un tirant sous `g·dt²`), `ω·dt` passe 1,4, la
+/// poussée jugée au début du pas fait sauter la plaque d'un pas à l'autre, et plus loin que 2 elle diverge (leçon du
+/// 2026-12-23, ADR-213 tranche 6). Une cellule dont `ω_c²·dt² = g·dt²/(2h·ρ_rel)` dépasse [`SOFT_STIFFNESS`] — `ρ_rel` la
+/// masse du corps sur celle du fluide qu'il déplacerait — voit donc son segment **prolongé vers le haut** jusqu'à
+/// `resolution/ρ_rel` de long, depuis son bas : elle porte sur la même rampe, plus longue, et le corps se tient à un
+/// tirant que le pas résout (au plus `g·dt²/κ`) au lieu de sauter. Rien ne change pour une cellule dont la rampe est
+/// déjà assez longue : un corps dont le tirant est résolu garde ses bits. À la limite, quand la demi-hauteur d'une cellule
+/// vaut la moitié de la rampe, le segment prolongé est celui de la cellule : la poussée et le couple de forme (qui garde
+/// sa formule, avec la demi-hauteur du segment) sont continus d'un côté à l'autre. Un couple de forme propre aux cellules
+/// prolongées — la dérivée selon le bas, essayée — retourne une plaque de 3 × 0,1 × 3 m à 50 kg/m³ inclinée de 15° : il
+/// saute à la limite.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sample_immersion(
     body: &RigidBody,
@@ -99,6 +125,7 @@ pub(super) fn sample_immersion(
     sections: &BTreeMap<[i32; 3], FluidSection>,
     flat: &Option<FluidEnvironment>,
     origin_y: f64,
+    resolution: f32,
     in_solid: impl Fn(Vec3) -> bool,
 ) -> Option<Immersion> {
     // L'emprise locale : l'union des AABB des colliders dans le repère du corps.
@@ -207,6 +234,45 @@ pub(super) fn sample_immersion(
                 (weighted + span.density * extent, length + extent)
             });
     let mean_density = if length > 0.0 { weighted / length } else { 0.0 };
+    // Les cellules à surface tenue : celles dont la rampe, plus courte que `resolution/ρ_rel`, serait trop raide pour le
+    // pas. Leur segment se prolonge vers le haut, depuis le bas de la cellule.
+    let total_volume = if octants {
+        cell_volume * OCTANTS as f32
+    } else {
+        float_total
+    };
+    let ramp = if resolution > 0.0 && mean_density > 0.0 && total_volume > 0.0 {
+        let relative = body.mass() / (mean_density * total_volume);
+        if relative > 0.0 && relative.is_finite() {
+            resolution / relative
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+    let mut soft = vec![false; shapes.len()];
+    if ramp > 0.0 {
+        for (index, (_, half_height, _, _)) in shapes.iter().enumerate() {
+            if spans[index].is_empty() || 2.0 * half_height >= ramp {
+                continue;
+            }
+            soft[index] = true;
+            let bottom = centers[index].y - half_height;
+            let cell_spans = &mut spans[index];
+            fluid_spans(
+                sections,
+                surface,
+                centers[index],
+                bottom,
+                bottom + ramp,
+                cell_spans,
+            );
+            if let Some(top) = cell_spans.last().map(|span| span.high) {
+                waterline = waterline.max(top);
+            }
+        }
+    }
     let mut cells = Vec::with_capacity(shapes.len());
     let mut submerged = 0.0f32;
     for (index, (_, half_height, gradient, declared)) in shapes.iter().enumerate() {
@@ -216,7 +282,13 @@ pub(super) fn sample_immersion(
             None => (cell_volume, 1.0 / OCTANTS as f32),
         };
         let low = center.y - half_height;
-        let high = (center.y + half_height).min(waterline);
+        // Le segment d'une cellule à surface tenue : de son bas à `ramp` plus haut.
+        let (segment_half, segment_center) = if soft[index] {
+            (0.5 * ramp, Vec3::new(center.x, low + 0.5 * ramp, center.z))
+        } else {
+            (*half_height, center)
+        };
+        let high = (segment_center.y + segment_half).min(waterline);
         fill_solid_gaps(
             &mut spans[index],
             center,
@@ -230,12 +302,12 @@ pub(super) fn sample_immersion(
             volume,
             part: 0.0,
             density_part: 0.0,
-            buoyancy_point: center,
-            half_height: *half_height,
+            buoyancy_point: segment_center,
+            half_height: segment_half,
             half_height_gradient: *gradient,
             share,
         };
-        let extent = 2.0 * half_height;
+        let extent = 2.0 * segment_half;
         let mut covered = 0.0f32;
         let mut weighted = 0.0f32;
         let mut moment = 0.0f32;

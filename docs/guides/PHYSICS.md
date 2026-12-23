@@ -606,9 +606,13 @@ part immergée ; une caisse large et plate, inclinée, se redresse d'elle-même.
 sous un plafond se compte d'elle-même, et la part d'une cellule prise dans la roche du fond,
 sous l'eau, compte comme immergée : un corps posé sur un fond inégal ne se met pas à tourner.
 La poussée se juge à la pose où le corps se trouve pendant le pas, non à celle du début : une
-caisse qui flotte se pose, quelle que soit `physics.velocity_iterations`. Limite : un corps si
+caisse qui flotte se pose, quelle que soit `physics.velocity_iterations`. Un corps si
 léger et si mince que son tirant reste sous `g·dt²` (11 mm au pas de 1/30 s, 3 mm à 1/60 s, 0,7 mm
-à 1/120 s) n'est pas résolu par le pas et peut sauter à la surface ; épaississez-le ou alourdissez-le.
+à 1/120 s) ne peut pas se tenir à ce tirant : le pas est trop long pour la raideur de sa flottaison. Le
+moteur tient alors la surface à l'épaisseur que le pas résout : la cellule porte sur une rampe plus
+longue, ancrée à son bas, et le corps se pose à un tirant qui s'écarte du vrai de `g·dt²/2` au plus
+(5,5 mm à 1/30 s, 1,4 mm à 1/60 s). Une plaque de 3 × 0,1 × 3 m à 20 ou 50 kg/m³ se pose donc à
+1/30 s au lieu de sauter. Un corps dont le tirant est résolu ne change pas d'un bit.
 
 Dans le fluide, au point de chaque cellule et selon sa part immergée, la vitesse **relative à
 l'eau** freine le corps : une traînée quadratique sur ses trois axes, les faces de son emprise

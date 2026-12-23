@@ -597,9 +597,13 @@ crate that is tilted rights itself. An air pocket under a ceiling counts itself,
 cell caught in the rock of the bottom, under water, counts as submerged: a body resting on an
 uneven bottom does not start to spin.
 Buoyancy is judged at the pose the body occupies during the step, not at the start of it: a
-floating crate comes to rest whatever `physics.velocity_iterations` is. Limit: a body so light and
+floating crate comes to rest whatever `physics.velocity_iterations` is. A body so light and
 thin that its draft stays below `g·dt²` (11 mm at a 1/30 s step, 3 mm at 1/60 s, 0.7 mm at
-1/120 s) is not resolved by the step and may hop at the surface; make it thicker or heavier.
+1/120 s) cannot hold that draft: the step is too long for the stiffness of its buoyancy. The
+engine then holds the surface at the thickness the step resolves: the cell rides on a longer ramp,
+anchored at its bottom, and the body settles at a draft that differs from the true one by at most
+`g·dt²/2` (5.5 mm at 1/30 s, 1.4 mm at 1/60 s). A 3 × 0.1 × 3 m plate at 20 or 50 kg/m³ therefore
+settles at 1/30 s instead of hopping. A body whose draft is resolved does not change by a single bit.
 
 In the fluid, at each cell's point and according to its submerged share, the velocity **relative
 to the water** slows the body: quadratic drag along its three axes, the faces of its bounds with a

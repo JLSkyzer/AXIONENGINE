@@ -2676,6 +2676,8 @@ impl PhysicsWorld {
             .num_solver_iterations
             .max(1) as f32;
         let lead = dt * (substeps - 1.0) / (2.0 * substeps);
+        // ADR-213, tranche 6 : la surface a l'épaisseur que le pas résout (`immersion::sample_immersion`).
+        let soft = immersion::soft_resolution(gravity, dt);
         // Références partagées prises avant l'itération : `bodies.iter()` n'emprunte
         // alors que `inner.bodies`, laissant lire `colliders`, `aero`, les volumes.
         let colliders = &self.inner.colliders;
@@ -2721,6 +2723,7 @@ impl PhysicsWorld {
                         fluid_volumes,
                         &flat_fluid,
                         origin_y,
+                        soft,
                         |p| solids.intersect_point(p).next().is_some(),
                     )
                 } else {
@@ -4346,6 +4349,7 @@ impl PhysicsWorld {
             &self.fluid_volumes,
             &self.fluid,
             self.origin.origin().y,
+            immersion::soft_resolution(self.inner.gravity, self.config.fixed_dt()),
             |p| solids.intersect_point(p).next().is_some(),
         )
         .map_or(0.0, |immersion| immersion.fraction)
