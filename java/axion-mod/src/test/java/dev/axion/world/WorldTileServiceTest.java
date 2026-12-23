@@ -282,6 +282,60 @@ class WorldTileServiceTest {
         assertTrue(service.ready(corps), "la vraie tuile est là");
     }
 
+    /**
+     * T-1105 : le monde prédit d'un client ne naît pas dans une section pleine faute de chunk. Sous le véhicule comme
+     * juste à côté, une telle section retient la prédiction ; le chunk arrivé, ou la section vide sans lui, elle ne la
+     * retient plus.
+     */
+    @Test
+    void unCorpsQuiToucheUneSectionSansSonChunkEstAveugle() {
+        java.util.Set<Integer> sansChunk = new java.util.HashSet<>();
+        WorldCollisionSource source = new WorldCollisionSource() {
+            @Override
+            public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return sol(3);
+            }
+
+            @Override
+            public boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return sectionY == 0 && sansChunk.contains(sectionX);
+            }
+        };
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(3, 8), source);
+        // Un corps de quatre blocs, dans la section 0, à deux blocs de la section 1.
+        Footprint loin = new Footprint(new SectionKey(0L, 0, 0, 0), new double[] {4, 1, 4, 8, 3, 8}, 0.0);
+        Footprint auBord = new Footprint(new SectionKey(0L, 0, 0, 0), new double[] {11.5, 1, 4, 15.5, 3, 8}, 0.0);
+        Footprint auDessus = new Footprint(new SectionKey(0L, 0, 2, 0), new double[] {4, 40, 4, 8, 42, 8}, 0.0);
+        assertFalse(service.blind(loin), "tous les chunks sont là");
+
+        sansChunk.add(1);
+        assertFalse(service.blind(loin), "la section sans chunk est hors de portée");
+        assertTrue(service.blind(auBord), "à moins d'un bloc de la section sans chunk");
+
+        sansChunk.add(0);
+        assertTrue(service.blind(loin), "sa propre section n'a pas son chunk");
+        assertFalse(service.blind(auDessus), "au-dessus, la section est vide sans son chunk (R-647)");
+
+        sansChunk.clear();
+        assertFalse(service.blind(auBord), "les chunks sont arrivés");
+    }
+
+    /** T-1105 : le flux où un corps naît porte toutes les tuiles qu'il occupe, même au-delà du budget d'un tick. */
+    @Test
+    void leFluxDUneNaissancePorteToutLeSolDuCorps() {
+        Footprint long3 = new Footprint(new SectionKey(0L, 0, 0, 0), new double[] {-10, 4, 4, 26, 8, 8}, 0.0);
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(1, 1), constant(sol(3)));
+        SimCommandStream un = service.tick(List.of(long3));
+        assertEquals(2, un.count(), "un tick ordinaire : une tuile, sa collision et son fluide");
+        assertFalse(service.ready(long3), "deux sections sur trois sans sol");
+
+        service = new WorldTileService(new WorldTilePlanner(1, 1), constant(sol(3)));
+        SimCommandStream naissance = service.tickUntilReady(long3);
+        assertEquals(6, naissance.count(), "les trois sections que le corps occupe, dans le même flux");
+        assertTrue(service.ready(long3));
+        assertTrue(service.pendingCount() > 0, "le reste du voisinage garde le budget d'un tick");
+    }
+
     /** Une source dont le chunk manque puis arrive : pleine tant qu'il manque, une dalle ensuite. */
     private static final class SourceAChunks implements WorldCollisionSource {
         private boolean chargee;

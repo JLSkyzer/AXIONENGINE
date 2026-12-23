@@ -4844,10 +4844,11 @@ les commits cités sont ceux de `master`.
     · [x] tranche 5 (A202, T-1015 à T-1019) : `ground_contact: false` (mot de drapeaux du `DEFN`), bande qui porte, exemples
       `crawler_excavator` et `crawler_dumper` (R-1790 : 21), coût mesuré sur machine partagée (0,0086 à 0,0195 ms par
       engin et par pas), grille D7 dans ADR-217, guides FR et EN, film du char local
-    · [ ] ouverts après la tranche 6 : **bond du monde prédit au départ** (T-416 échoue à une passe sur six sur le
-      tombereau : le monde prédit bondit de 2 m avant le premier acquittement, premier contact à 582 kN par chenille au
-      lieu de 9 kN par échantillon ; 3 tentatives faites, voir ADR-217 tranche 6 ; 4e : tracer hauteur de l'engin et
-      arrivée du collider du sol à chaque pas du client), prédiction avec charge portée, palier du gouverneur,
+    · [x] bond du monde prédit au départ (A320, T-1104, T-1105) : le véhicule arrivait au client avant son chunk et naissait
+      dans la section pleine de R-640 ; la prédiction attend le chunk ; roues et hélicoptère étaient touchés aussi
+    · [ ] T-415 de `axion:example/helicopter` à deux processus échoue (avant comme après A320) : le rotor qui
+      monte en régime en est la cause probable, non vérifiée ; critère ou essai à trancher (ADR-168, précision du 2026-12-23)
+    · [ ] ouverts après la tranche 6 : prédiction avec charge portée, palier du gouverneur,
       touches par défaut des commandes 9 à 16 ; coût au calme mesuré (0,006 à 0,016 ms par engin et par pas selon
       les échantillons par intervalle) et mutations de `TrackLinks` et `TrackPath` jouées, rouges comme voulu
   - [ ] 11. rails (CAP-19)

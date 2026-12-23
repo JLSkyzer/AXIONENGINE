@@ -1624,6 +1624,10 @@ public final class EssaiPrediction {
                             : ReponsePredite.aRepondu(poseAppui, predite))) {
                 reponsePredite = tick - ATTENTE;
             }
+            if (tick < ATTENTE && ClientPrediction.predicting() && !Double.isNaN(predite[0])) {
+                ticksDepart++;
+                pireDepart = Math.max(pireDepart, Math.sqrt(assembly.distanceToSqr(predite[0], predite[1], predite[2])));
+            }
             trajectoire.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.1f;%d;%d;%d;%d;%.0f;%d;%d;%d",
                     tick, avant ? 1 : 0, gauche ? 1 : 0, ClientPrediction.predicting() ? 1 : 0, predite[0], predite[1],
                     predite[2], assembly.getX(),
@@ -1725,6 +1729,7 @@ public final class EssaiPrediction {
             rapport.add(tauxGlissant());
             rapport.add(t415(boucle));
             rapport.add(t416(boucle));
+            rapport.add(depart());
             if (couplagesDuBloc > 0) {
                 rapport.add(couplage(boucle));
             }
@@ -2278,6 +2283,23 @@ public final class EssaiPrediction {
             boolean reussi = ensemble[4] >= 1 && ensemble[1] > 0;
             return String.format(Locale.ROOT, "ENSEMBLE : %s — %d membre(s) prédit(s) au plus, %d correction(s) sur %d à"
                     + " plusieurs états", reussi ? "réussi" : "ÉCHOUÉ", ensemble[4], ensemble[1], ensemble[0]);
+        }
+
+        /** L'écart de position admis avant l'appui, en mètres : 1,2 mm relevé sans défaut, 0,31 m au moins avec. */
+        private static final double ECART_DEPART_M = 0.05;
+        private static int ticksDepart;
+        private static double pireDepart;
+
+        /**
+         * {@return le verdict DEPART (T-1104)} Tant que le conducteur n'a rien demandé, le véhicule du serveur est posé : le
+         * monde prédit, qui naît de son état, y reste avec lui. Un monde prédit né dans une section pleine posée faute d'un
+         * chunk (R-640) l'en expulsait : 0,7 m plus haut et 1,2 m plus loin avant l'arrivée du chunk.
+         */
+        private static String depart() {
+            boolean reussi = ticksDepart > 0 && pireDepart <= ECART_DEPART_M;
+            return String.format(Locale.ROOT, "DEPART : %s — %d tick(s) prédit(s) avant l'appui, pire écart de position au"
+                    + " serveur %.4f m (%.2f admis)", reussi ? "réussi" : "ÉCHOUÉ", ticksDepart, pireDepart,
+                    ECART_DEPART_M);
         }
 
         private static String t416(Prediction boucle) {

@@ -123,7 +123,9 @@ La prédiction ne tourne pas :
 - au-delà de `net.prediction_max_ping` (400 ms) de latence : elle revient sous 90 % de ce seuil
   (`net.prediction_reenable_ratio`), pour ne pas basculer d'un état à l'autre au seuil même ;
 - si plus de `net.prediction_max_corrections` des 100 dernières corrections l'ont démentie : elle se retente d'elle-même
-  100 corrections plus tard.
+  100 corrections plus tard ;
+- tant que le client n'a pas les chunks où se trouve le véhicule, à l'arrivée du joueur ou après une téléportation : le
+  véhicule arrive souvent avant son chunk. Elle s'ouvre au tick où le chunk est là.
 
 `/axion metrics export client` dit ce qu'elle coûte au fil principal du client : les pas neufs prédits et leur temps
 (`axion.prediction.steps`, `.step_ns`), les corrections traitées et leur temps, rejeu compris

@@ -53,7 +53,8 @@ import org.slf4j.Logger;
  *       ({@link Prediction#reconcile}).</li>
  *   <li>Il ne s'ouvre pas sur une connexion en mémoire (un contexte natif par processus, R-450 : le client y partage
  *       celui du serveur intégré), sans {@code net.prediction}, quand le serveur ne la permet pas, quand la simulation
- *       du client n'est pas celle que le serveur annonce, ou au-delà de {@code net.prediction_max_ping}.</li>
+ *       du client n'est pas celle que le serveur annonce, au-delà de {@code net.prediction_max_ping}, ou tant que le
+ *       client n'a pas les chunks où se trouve le véhicule.</li>
  * </ul>
  *
  * <p>Le journal dit chaque changement : monde ouvert, fermé, prédiction coupée et sa cause, rétablie.
@@ -213,6 +214,18 @@ public final class ClientPrediction {
     private static final long LATE_GAP_NANOS = 75_000_000L;
     /** Le début de la cause d'une coupure pour latence (D8) : son retour se juge sous une marge. */
     private static final String PING_REFUSAL = "latence de ";
+    /** La cause d'une coupure faute du terrain : le chunk arrive après le véhicule, ou n'est plus chez le client. */
+    private static final String BLIND_REFUSAL = "le client n'a pas encore le chunk où se trouve le véhicule";
+
+    /** Une correction reçue avant les chunks où se trouve le véhicule. */
+    private record Awaiting(Connection connection, CorrectionMessage correction) {}
+
+    /**
+     * La dernière correction que l'attente d'un chunk a retenue, reprise à chaque tick du client ; {@code null} sans. Un
+     * véhicule endormi n'en reçoit qu'une par seconde : sans elle, la prédiction s'ouvrirait jusqu'à une seconde après le
+     * chunk.
+     */
+    private static Awaiting awaitingGround;
     /** D8 : le taux de corrections qui démentent la prédiction, sur une fenêtre glissante ; un par connexion. */
     private static CorrectionRate correctionRate = new CorrectionRate();
     /** Une correction acceptée sans rejeu depuis le dernier pas : le pas suivant reprend la piste (R-1682, 6e). */
@@ -458,17 +471,20 @@ public final class ClientPrediction {
     private static void onCorrection(Connection connection, CorrectionMessage correction) {
         // Précision 6e : datée à sa réception, sur ce fil ; le thread du client peut être figé.
         long received = System.nanoTime();
-        Minecraft.getInstance().execute(() -> {
-            try {
-                correct(connection, correction, received);
-            } catch (RuntimeException | LinkageError failure) {
-                LOGGER.error("AXION : prédiction : correction non traitée — {}", failure.toString());
-                close();
-            }
-        });
+        Minecraft.getInstance().execute(() -> handle(connection, correction, received));
+    }
+
+    private static void handle(Connection connection, CorrectionMessage correction, long received) {
+        try {
+            correct(connection, correction, received);
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.error("AXION : prédiction : correction non traitée — {}", failure.toString());
+            close();
+        }
     }
 
     private static void correct(Connection connection, CorrectionMessage correction, long received) {
+        awaitingGround = null;
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         ClientLevel level = minecraft.level;
@@ -484,6 +500,10 @@ public final class ClientPrediction {
             return;
         }
         String why = refusal(connection, prediction);
+        if (why.isEmpty() && blind(correction, assembly, level, prediction)) {
+            why = BLIND_REFUSAL;
+            awaitingGround = new Awaiting(connection, correction);
+        }
         report(why);
         if (!why.isEmpty()) {
             correctionRate.whileCut();
@@ -761,12 +781,17 @@ public final class ClientPrediction {
         if (vehicle != null && (vehicle.isRemoved() || player.getVehicle() != vehicle || !vehicle.drivenBy(player))) {
             close();
         }
+        Awaiting held = awaitingGround;
+        if (held != null) {
+            handle(held.connection(), held.correction(), System.nanoTime());
+        }
     }
 
     /** La déconnexion : le monde prédit se ferme, la boucle de la connexion s'oublie. */
     static void reset() {
         close();
         loop = null;
+        awaitingGround = null;
         refusal = "";
         correctionRate = new CorrectionRate();
         lastSent = null;
@@ -930,6 +955,27 @@ public final class ClientPrediction {
                     CorrectionRate.WINDOW);
         }
         return "";
+    }
+
+    /**
+     * {@return vrai si le véhicule, ou un membre de son ensemble, touche à l'état du serveur une section dont le client n'a
+     * pas le chunk, ou en touchera une d'ici le présent du client} Elle serait pleine dans le monde prédit (R-640), et le
+     * véhicule en serait expulsé : à l'arrivée d'un joueur, et après une téléportation, le véhicule précède souvent son
+     * chunk (bond du 2026-12-23).
+     */
+    private static boolean blind(CorrectionMessage correction, AxionEntity assembly, ClientLevel level,
+            Prediction prediction) {
+        ClientTiles ground = vehicle == assembly ? tiles : new ClientTiles(level, RuntimeAccess.get());
+        double ahead = Math.max(0.0, prediction.latencyMillis()) / 1000.0;
+        for (CorrectionMessage.State state : correction.states()) {
+            double[] position = AssemblyStateView.position(state.bytes());
+            AssemblyStateView.Root root = AssemblyStateView.root(state.bytes());
+            if (position != null && root != null && level.getEntity(state.entity()) instanceof AxionEntity body
+                    && ground.blind(body, position, root.linear(), ahead)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Dit au journal un changement de cause, une fois par changement (D8). */

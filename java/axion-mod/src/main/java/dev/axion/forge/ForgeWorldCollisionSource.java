@@ -119,6 +119,17 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         return level != null && level.hasChunk(sectionX, sectionZ) && !available(level, sectionX, sectionZ);
     }
 
+    @Override
+    public boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+        return blind(levelById.apply(dimension), sectionX, sectionY, sectionZ);
+    }
+
+    private boolean blind(Level level, int sectionX, int sectionY, int sectionZ) {
+        return !available(level, sectionX, sectionZ) && (level == null
+                || unloaded.get().section(level, sectionX, sectionY, sectionZ)
+                        == dev.axion.world.UnloadedSections.Reason.SOLID);
+    }
+
     /**
      * ADR-218 D2 : les rails d'une section, lus par la forme que chaque bloc de rail déclare
      * ({@code IForgeBaseRailBlock.getRailDirection}, sans minecart, ce qui couvre les rails des mods sans les nommer), et
@@ -195,8 +206,7 @@ public final class ForgeWorldCollisionSource implements WorldCollisionSource {
         // R-640 : niveau inconnu ou chunk non chargé → plein et solide, sans charger le chunk ; vide dans les trois
         // cas d'ADR-212 D6 (R-647).
         if (!available(level, sectionX, sectionZ)) {
-            if (level != null && unloaded.get().section(level, sectionX, sectionY, sectionZ)
-                    != dev.axion.world.UnloadedSections.Reason.SOLID) {
+            if (!blind(level, sectionX, sectionY, sectionZ)) {
                 WorldTileMetrics.GLOBAL.unloadedVoidSection();
                 return new SectionTile(new CollisionShape.Boxes(new float[0][], SimCommandStream.NO_MATERIAL),
                         new float[0][]);

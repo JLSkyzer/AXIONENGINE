@@ -115,6 +115,19 @@ public final class AssemblyStateView {
     }
 
     /**
+     * {@return la position monde du corps racine d'un bloc, en blocs, {@code null} s'il est tronqué ou sans corps}
+     *
+     * @param state le bloc
+     */
+    public static double[] position(byte[] state) {
+        if (bodies(state) <= 0) {
+            return null;
+        }
+        ByteBuffer b = ByteBuffer.wrap(state).order(ByteOrder.LITTLE_ENDIAN);
+        return new double[] {b.getDouble(HEADER_BYTES), b.getDouble(HEADER_BYTES + 8), b.getDouble(HEADER_BYTES + 16)};
+    }
+
+    /**
      * {@return le véhicule d'un bloc, {@code null} si l'assembly n'en est pas un, ou si le bloc est tronqué}
      *
      * @param state le bloc

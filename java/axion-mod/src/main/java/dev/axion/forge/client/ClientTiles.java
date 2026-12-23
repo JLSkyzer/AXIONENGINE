@@ -23,6 +23,10 @@ import net.minecraft.world.phys.AABB;
  * intervalle régulier, et une section dont l'empreinte n'a pas changé ne repart pas au natif. Un bloc changé entre
  * deux recoupes rend la prédiction fausse un instant, ce que la correction suivante rattrape.
  *
+ * <p>Le pas où le véhicule naît porte toutes les tuiles qu'il occupe, au-delà de {@code world.tiles_per_tick} s'il le
+ * faut. Le monde prédit ne s'ouvre pas, et se ferme, quand le véhicule touche une section dont le client n'a pas le chunk
+ * ({@link #blind}) : elle serait pleine (R-640), et le véhicule en serait expulsé.
+ *
  * <p>Thread du client seul. Une instance par monde prédit : elle naît vide, comme lui.
  */
 final class ClientTiles {
@@ -43,6 +47,8 @@ final class ClientTiles {
     private final dev.axion.world.TerrainTable terrains;
     private long terrainVersion;
     private int ticks;
+    /** Vrai une fois les premières tuiles parties : celles du pas où le véhicule naît. */
+    private boolean born;
 
     ClientTiles(ClientLevel level, AxionRuntime runtime) {
         this.level = level;
@@ -82,7 +88,7 @@ final class ClientTiles {
      * @return les constructions et les retraits de tuiles
      */
     SimCommandStream tick(AxionEntity vehicle, double x, double y, double z, double speed) {
-        AABB here = vehicle.getBoundingBox().move(x - vehicle.getX(), y - vehicle.getY(), z - vehicle.getZ());
+        AABB here = boxAt(vehicle, x, y, z);
         // ADR-213 D3 : le serveur a annoncé d'autres densités ; les volumes tenus se relisent, comme au serveur.
         int densities = fluidDensities.version();
         if (densities != fluidDensityVersion) {
@@ -97,10 +103,37 @@ final class ClientTiles {
         if (++ticks % RECUT_TICKS == 0) {
             recut(here.inflate(RECUT_MARGIN));
         }
+        Footprint body = footprint(x, y, z, here, speed);
+        if (!born) {
+            born = true;
+            return service.tickUntilReady(body);
+        }
+        return service.tick(List.of(body));
+    }
+
+    /**
+     * {@return vrai si l'assembly, à l'état que le serveur lui donne, touche une section dont le client n'a pas le chunk,
+     * ou en touchera une d'ici {@code seconds}} C'est la course que le rejeu parcourt jusqu'au présent du client.
+     *
+     * @param assembly le véhicule, ou un membre de son ensemble
+     * @param position sa position au serveur
+     * @param velocity sa vitesse au serveur, en m/s
+     * @param seconds la course à couvrir
+     */
+    boolean blind(AxionEntity assembly, double[] position, float[] velocity, double seconds) {
+        AABB here = boxAt(assembly, position[0], position[1], position[2]);
+        AABB swept = here.expandTowards(velocity[0] * seconds, velocity[1] * seconds, velocity[2] * seconds);
+        return service.blind(footprint(position[0], position[1], position[2], swept, 0.0));
+    }
+
+    private static AABB boxAt(AxionEntity assembly, double x, double y, double z) {
+        return assembly.getBoundingBox().move(x - assembly.getX(), y - assembly.getY(), z - assembly.getZ());
+    }
+
+    private Footprint footprint(double x, double y, double z, AABB box, double speed) {
         SectionKey host = new SectionKey(dimension, WorldTileGeometry.sectionOfWorld(x),
                 WorldTileGeometry.sectionOfWorld(y), WorldTileGeometry.sectionOfWorld(z));
-        return service.tick(List.of(new Footprint(host,
-                new double[] {here.minX, here.minY, here.minZ, here.maxX, here.maxY, here.maxZ}, speed)));
+        return new Footprint(host, new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}, speed);
     }
 
     /**

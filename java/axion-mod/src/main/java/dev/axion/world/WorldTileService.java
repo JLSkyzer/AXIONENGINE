@@ -222,6 +222,37 @@ public final class WorldTileService {
         return planner.ready(body) && !expected(body.host()) && planner.occupiedBy(body).stream().noneMatch(this::expected);
     }
 
+    /**
+     * {@return vrai si le corps occupe, ou touchera d'ici deux ticks, une section que la source rend pleine faute de son
+     * chunk} Le monde prédit d'un client n'y naît pas et n'y reste pas (ADR-168, précision du 2026-12-23) : le serveur a
+     * ce chunk et n'y voit que du vide, et le corps posé dans la section pleine en serait expulsé.
+     *
+     * @param body le corps
+     */
+    public boolean blind(Footprint body) {
+        return blind(body.host()) || planner.occupiedBy(body).stream().anyMatch(this::blind);
+    }
+
+    private boolean blind(SectionKey key) {
+        return source.blind(key.dimension(), key.x(), key.y(), key.z());
+    }
+
+    /**
+     * Les commandes d'autant de ticks qu'il en faut pour que tout ce que le corps occupe ait sa tuile : un corps créé dans
+     * le même flux trouve tout son sol, même à cheval sur plus de sections qu'un tick n'en bâtit.
+     *
+     * @param body le corps qui naît
+     * @return le flux de commandes à soumettre avec sa création
+     */
+    public SimCommandStream tickUntilReady(Footprint body) {
+        List<Footprint> bodies = List.of(body);
+        SimCommandStream stream = tick(bodies);
+        while (!planner.ready(body)) {
+            stream.merge(tick(bodies));
+        }
+        return stream;
+    }
+
     private boolean expected(SectionKey key) {
         return waiting.containsKey(Column.of(key)) && source.arriving(key.dimension(), key.x(), key.z());
     }

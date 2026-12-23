@@ -1,5 +1,6 @@
 package dev.axion.physics;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -64,6 +65,17 @@ class AssemblyStateViewTest {
         byte[] oppose = bloc(new double[][] {{100, 64, -2000}, {101, 64, -2000}},
                 new float[][] {IDENTITE, {0f, 0f, 0f, -1f}}, new float[][] {{0, 0, -5}, {0, 0, -5}});
         assertEquals(0.0, AssemblyStateView.errors(a, oppose).rotation(), 1e-9);
+    }
+
+    @Test
+    @DisplayName("T-1105 : la position du corps racine se lit d'un bloc ; tronqué, absent ou sans corps, rien")
+    void positionDeLaRacine() {
+        byte[] deux = bloc(new double[][] {{4104.5, 201, -164.25}, {1, 0, 0}}, new float[][] {IDENTITE, IDENTITE},
+                new float[][] {{0, 0, 0}, {0, 0, 0}});
+        assertArrayEquals(new double[] {4104.5, 201, -164.25}, AssemblyStateView.position(deux));
+        assertNull(AssemblyStateView.position(Arrays.copyOf(deux, HEADER + 64)));
+        assertNull(AssemblyStateView.position(null));
+        assertNull(AssemblyStateView.position(bloc(new double[0][], new float[0][], new float[0][])));
     }
 
     @Test

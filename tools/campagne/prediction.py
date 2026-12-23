@@ -11,7 +11,10 @@ rapport porte les deux verdicts, que cette campagne relit :
   position horizontale s'écarte d'au moins 0,25 mm de celle de l'appui (A76, `ReponsePredite`) — le rebond vertical d'un
   véhicule qui se réveille ne compte pas ;
 - T-416, « réconciliation : correction douce » : des corrections sont rejouées, et aucune image ne dessine le
-  véhicule plus de 5 cm au-delà du trajet que sa vitesse explique.
+  véhicule plus de 5 cm au-delà du trajet que sa vitesse explique ;
+- DEPART (T-1104) : avant l'appui, le monde prédit reste à 5 cm au plus de l'état du serveur. Avec --loin, la piste est
+  hors des chunks du point d'apparition : le véhicule arrive chez le client avant son chunk, le cas qui faisait bondir le
+  monde prédit (sur la piste d'origine, selon la graine du monde : une passe sur deux ou trois).
 
 Un client simulé dans le serveur de GameTests ne peut pas avoir son monde prédit (un contexte natif par processus,
 R-450, précision 6c d'ADR-168) : d'où deux processus, et une campagne hors de la CI, qui ouvre une fenêtre de jeu.
@@ -131,7 +134,7 @@ def regler_serveur() -> None:
     PROPRIETES_SERVEUR.write_text("\n".join(lignes) + "\n", encoding="utf-8")
 CLIENT_MAX_S = 900
 SERVEUR_FIN_S = 60
-VERDICTS = ("T-415", "T-416")
+VERDICTS = ("T-415", "T-416", "DEPART")
 
 
 def arreter(processus: subprocess.Popen) -> None:
@@ -151,7 +154,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           couplage: bool = False, luge: bool = False, forces: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
           levier: bool = False, souris: bool = False, moto: bool = False, eau: str = "",
-          bras: bool = False) -> dict[str, str]:
+          bras: bool = False, siege: str = "") -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -198,6 +201,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         environnement["AXION_ESSAI_SOL_MIXTE"] = "1"
     for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION", "AXION_ESSAI_EAU"):
         environnement.pop(variable, None)
+    if siege:
+        environnement["AXION_ESSAI_SIEGE"] = siege
     if eau:
         environnement["AXION_ESSAI_SIEGE"] = "pilote"
         environnement["AXION_ESSAI_EAU"] = "1"
@@ -381,6 +386,8 @@ def main() -> int:
     parser.add_argument("--longue", type=int, default=0, metavar="BLOCS",
                         help="une piste droite d'au moins BLOCS blocs, conduite sans virage (ADR-207, tranche 5) : au-delà de "
                              "1 350 le serveur et le client rebasent en route ; T-415, T-416 et le verdict LONGUE")
+    parser.add_argument("--siege", default="", metavar="NOM",
+                        help="le siège du conducteur, quand la definition d'AXION_ESSAI_VEHICULE ne l'appelle pas « conducteur »")
     arguments = parser.parse_args()
     if arguments.longue and arguments.longue < 1350:
         parser.error("--longue : au moins 1 350 (1 100 blocs parcourus et 250 de freinage)")
@@ -397,7 +404,7 @@ def main() -> int:
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
-                             arguments.souris, arguments.moto, arguments.eau, arguments.bras)
+                             arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}")
             echecs += 1

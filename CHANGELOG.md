@@ -83,6 +83,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Prédiction : le véhicule conduit ne bondit plus au départ (ADR-168, amendement A320, T-1104, T-1105). Quand il arrivait
+  chez le client avant son chunk, le monde prédit le faisait naître dans une section pleine et l'en expulsait, jusqu'à 2,57 m
+  sur le tombereau chenillé, 0,48 m sur l'hélicoptère, 0,31 m sur un véhicule à roues. La prédiction attend maintenant le
+  chunk ; d'ici là, le véhicule s'affiche interpolé.
 - Banc de rendu, T-478 (ADR-154, amendement A294) : les deux images comparées sont celles de la même scène, copies
   endormies ; le tassement des copies, que la rotation du fil sur 48 bits laisse voir, faisait différer 7 pixels à la CI.
 - La température d'une montgolfière est sauvegardée : le natif la retenait, mais rien ne l'écrivait au NBT, et une

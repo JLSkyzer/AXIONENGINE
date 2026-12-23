@@ -79,6 +79,20 @@ public interface WorldCollisionSource {
     }
 
     /**
+     * {@return vrai si {@link #tileOf} rend la section pleine et solide faute de son chunk (R-640), et non parce que le
+     * monde l'y remplit} Une section vide sans son chunk (R-647) n'en est pas une. Une source qui lit toujours son monde
+     * n'a rien à redéfinir.
+     *
+     * @param dimension dimension visée
+     * @param sectionX index de section sur x
+     * @param sectionY index de section sur y
+     * @param sectionZ index de section sur z
+     */
+    default boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+        return false;
+    }
+
+    /**
      * Contenu d'une section : sa forme de collision et ses volumes de fluide, en repère
      * relatif à la section et quantifiés.
      *
