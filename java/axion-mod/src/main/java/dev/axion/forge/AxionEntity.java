@@ -4276,16 +4276,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * {@return les poses où ce joueur voit cette assembly quand il clique : celles d'il y a son retard (ADR-178 D4), ou
-     * {@code null} si elle ne les garde pas} Le regard d'un joueur se donne dans le monde qu'il voit : jugé sur la pose du
+     * De combien de ticks le retard estimé d'un passager peut se tromper. Relevé à deux processus, à 100 ms : 7 ticks
+     * estimés, 5 ou 6 au milieu de ceux qui atteignaient le bouton (A296).
+     */
+    private static final int SEEN_SPREAD = 2;
+
+    /**
+     * {@return de combien de ticks ce joueur voit cette assembly en retard quand il clique (ADR-178 D4), au plus ce qu'elle
+     * garde de ses poses ; {@code -1} si elle n'en garde aucune} Le regard d'un joueur se donne dans le monde qu'il voit : jugé sur la pose du
      * moment, un clic dans une voiture qui roule tombait à côté de son bouton. Le conducteur, lui, voit son véhicule à
      * l'heure du serveur.
      */
-    private double[] seenPoses(ServerPlayer player) {
+    private int seenLag(ServerPlayer player) {
         CarrySupports.Support support = player.getVehicle() == this ? null : CarrySupports.of(player);
         int lag = support != null && support.assembly() == this && support.lag() >= 0 ? support.lag()
                 : drivenBy(player) ? 0 : ServerCarry.lagOf(player);
-        return carryPoses(Math.min(lag, carryHistory.size() - 1));
+        return Math.min(lag, carryHistory.size() - 1);
     }
 
     /**
@@ -4323,6 +4329,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return new Vec3(world[0], world[1], world[2]);
     }
 
+    /** {@return ce que ce regard vise sur les poses d'il y a {@code lag} ticks, {@code null} sans rien ou sans ces poses} */
+    private Seating.Target aimAt(ServerPlayer player, Seating seating, DefinitionCompiler.Summary summary, Vec3 eye,
+            Vec3 look, int lag) {
+        double[] seen = carryPoses(lag);
+        AssemblyRays.Touch touch = seen == null ? null
+                : AssemblyRays.posed(this, seen, eyeAt(player, eye, seen), look.scale(player.getEntityReach()));
+        return touch == null ? null
+                : seating.target(summary.anatomy().carrier(touch.body(), touch.collider()), summary.anatomy());
+    }
+
     /** {@return ce que vise le joueur, d'après le rayon du serveur, ou {@code null}} */
     private Seating.Target aim(Player player, Seating seating) {
         DefinitionCompiler.Summary summary = summaryHeld();
@@ -4331,12 +4347,20 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         Vec3 eye = interactionEye(player);
         Vec3 look = player.getViewVector(1.0f);
-        double[] seen = player instanceof ServerPlayer remote ? seenPoses(remote) : null;
-        if (seen != null) {
-            AssemblyRays.Touch touch = AssemblyRays.posed(this, seen, eyeAt((ServerPlayer) player, eye, seen),
-                    look.scale(player.getEntityReach()));
-            return touch == null ? null
-                    : seating.target(summary.anatomy().carrier(touch.body(), touch.collider()), summary.anatomy());
+        int lag = player instanceof ServerPlayer remote ? seenLag(remote) : -1;
+        if (lag >= 0) {
+            // Un passager tourne avec le corps qui le tient : dans une courbe, un tick d'erreur sur son retard sort un petit
+            // bouton de son regard. Les poses voisines décident alors, la plus proche d'abord ; sans virage, elles disent
+            // toutes la même chose. Le retard d'un joueur porté est trouvé, pas estimé (ADR-178 D4), et le conducteur n'en a pas.
+            int spread = player.getVehicle() == this && !drivenBy(player) ? SEEN_SPREAD : 0;
+            Seating.Target target = aimAt((ServerPlayer) player, seating, summary, eye, look, lag);
+            for (int gap = 1; target == null && gap <= spread; gap++) {
+                target = aimAt((ServerPlayer) player, seating, summary, eye, look, lag - gap);
+                if (target == null) {
+                    target = aimAt((ServerPlayer) player, seating, summary, eye, look, lag + gap);
+                }
+            }
+            return target;
         }
         double[] ray = {eye.x, eye.y, eye.z, look.x, look.y, look.z, player.getEntityReach()};
         double[] hit = new double[dev.axion.bridge.NativeBridge.RAY_OUTPUT];

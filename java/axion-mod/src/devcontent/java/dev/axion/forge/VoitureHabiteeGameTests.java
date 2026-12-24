@@ -227,7 +227,9 @@ public final class VoitureHabiteeGameTests {
 
     /**
      * T-1047 : assis au banc d'une voiture lancée à 6 m/s, le même regard qu'à l'arrêt actionne le même bouton. Le clic se
-     * joue comme arrive un paquet, entre deux ticks : la voiture a fait son pas, son passager n'est pas encore reposé.
+     * joue comme arrive un paquet, entre deux ticks : la voiture a fait son pas, son passager n'est pas encore reposé. Dans la
+     * courbe, le regard d'un client dont le retard est estimé à deux ticks près, d'un côté comme de l'autre, atteint encore
+     * son bouton ; un regard plus loin que cela n'en atteint aucun.
      */
     @GameTest(template = "test/plancher_16", timeoutTicks = 900, batch = "voiture_habitee")
     public static void t1047UnClicAssisTombeSurSonBoutonQuandLaVoitureRoule(GameTestHelper helper) {
@@ -243,6 +245,7 @@ public final class VoitureHabiteeGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(surLaVoie(voiture), "la voiture n'est pas sur la voie"))
                 .thenIdle(20)
                 .thenExecute(() -> {
+                    ForgeAxionApi.view(voie).variables().set("aiguille", 1);
                     helper.assertTrue(voiture.reseat(joueur, "banc"), "assis au banc");
                     voiture.positionRider(joueur);
                     regarder(voiture, joueur, BOUTON_X, OUVRIR_Y, BOUTON_Z);
@@ -259,12 +262,49 @@ public final class VoitureHabiteeGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(rendu[0] != null, "le clic est joué"))
                 .thenExecute(() -> {
                     double porte = ForgeAxionApi.view(voiture).variables().get("porte");
-                    joueur.stopRiding();
-                    ExemplesRailsGameTests.lacher(helper, chunks);
                     helper.assertTrue(vitesse[0] > 5.5, "elle roulait au clic : " + vitesse[0]);
                     helper.assertTrue(rendu[0] == InteractionResult.CONSUME && porte == 1.0,
                             "le bouton vert commande l'ouverture : " + rendu[0] + ", porte " + porte);
                 })
+                .thenWaitUntil(() -> helper.assertTrue(voiture.carryPoses(7) != null
+                        && Math.abs(tourne(voiture, 4, 7)) > Math.toRadians(4.5), "la voiture est dans la courbe"))
+                .thenExecute(() -> {
+                    int retard = ServerCarry.lagOf(joueur);
+                    helper.assertTrue(retard == 2, "ce joueur d'essai a deux ticks de retard estimé : " + retard);
+                    InteractionResult loin = cliquerAuRetard(voiture, joueur, FERMER_Y, retard + 5);
+                    helper.assertTrue(loin != InteractionResult.CONSUME, "cinq ticks d'erreur ne visent rien : " + loin);
+                    InteractionResult ferme = cliquerAuRetard(voiture, joueur, FERMER_Y, retard + 2);
+                    double fermee = ForgeAxionApi.view(voiture).variables().get("porte");
+                    InteractionResult ouvre = cliquerAuRetard(voiture, joueur, OUVRIR_Y, retard - 2);
+                    double ouverte = ForgeAxionApi.view(voiture).variables().get("porte");
+                    joueur.stopRiding();
+                    ExemplesRailsGameTests.lacher(helper, chunks);
+                    helper.assertTrue(ferme == InteractionResult.CONSUME && fermee == 0.0,
+                            "dans la courbe, deux ticks plus tard, le bouton rouge ferme : " + ferme + ", porte " + fermee);
+                    helper.assertTrue(ouvre == InteractionResult.CONSUME && ouverte == 1.0,
+                            "dans la courbe, deux ticks plus tôt, le bouton vert ouvre : " + ouvre + ", porte " + ouverte);
+                })
                 .thenSucceed();
+    }
+
+    /** {@return de combien la caisse a tourné entre deux de ses poses gardées, en radians, dans le sens du lacet du joueur} */
+    private static double tourne(AxionEntity voiture, int de, int vers) {
+        double ecart = cap(voiture.carryPoses(vers)) - cap(voiture.carryPoses(de));
+        return Math.atan2(Math.sin(ecart), Math.cos(ecart));
+    }
+
+    private static double cap(double[] poses) {
+        double[] ici = dev.axion.entity.BodyFrame.toWorld(poses, 0, new double[] {0.0, 0.0, 0.0});
+        double[] devant = dev.axion.entity.BodyFrame.toWorld(poses, 0, new double[] {0.0, 0.0, 1.0});
+        return Math.atan2(-(devant[0] - ici[0]), devant[2] - ici[2]);
+    }
+
+    /** Clique un bouton avec le regard d'un client qui voit la voiture telle qu'elle était il y a ce nombre de ticks. */
+    private static InteractionResult cliquerAuRetard(AxionEntity voiture, ServerPlayer joueur, float y, int ticks) {
+        voiture.positionRider(joueur);
+        regarder(voiture, joueur, BOUTON_X, y, BOUTON_Z);
+        joueur.setYRot(joueur.getYRot() + (float) Math.toDegrees(tourne(voiture, 0, ticks)));
+        joueur.setYHeadRot(joueur.getYRot());
+        return voiture.interact(joueur, InteractionHand.MAIN_HAND);
     }
 }

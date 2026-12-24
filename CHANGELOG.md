@@ -109,7 +109,8 @@ Definition of Done (PARTIE 37.3).
 - Le guide disait que le monde sauvegardé garde les pattes d'un marcheur : il ne les garde pas, un marcheur relu repart au
   repos. Le guide, l'ADR-219 et le CDC le disent maintenant ; `rename.legs` et `rename.gaits` ne sont pas faits.
 - Un clic sur un bouton de véhicule tombe juste quand le véhicule roule (ADR-218, amendement A296, T-1047) : le serveur vise
-  dans le monde que le joueur voit, et l'œil d'un passager suit son siège. À 6 m/s, aucun clic n'aboutissait, assis ou debout.
+  dans le monde que le joueur voit, et l'œil d'un passager suit son siège. À 6 m/s, aucun clic n'aboutissait, assis ou debout ; dans une courbe, assis, 3 sur 10
+  manquaient encore : le retard estimé vaut maintenant à deux ticks près.
 - Un engin posé sur la voie d'une autre assembly ne saute plus quand un joueur y monte (ADR-218 D9, amendement A295) : les voies
   portées sont au monde prédit dès le premier tick. Mesuré avant : 1,85 bloc d'écart à la première correction.
 - Un engin pris sur la voie d'un module en rejoignant un serveur ne tombe plus à travers elle chez son conducteur (ADR-168 D8,
