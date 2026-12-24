@@ -16,7 +16,8 @@ recommended, **measured** and stated with its conditions. The detail of the rule
   board, Minecraft generates their view distance anyway, and AXION still requests the corridor so that it is ready.
 - **Faster than generation, it stops.** If the chunk ahead is not ready when it arrives, the vehicle stops just before
   it, with no impact and no damage, and its pilot reads "The terrain ahead is not loaded yet". It moves on as soon as
-  the chunk is there.
+  the chunk is there — provided its pilot keeps the pedal down: the stop sets its speed to zero and AXION does not
+  give it back; a craft launched in one go, with no driver accelerating, stays stopped.
 
 ## Setting up a server
 

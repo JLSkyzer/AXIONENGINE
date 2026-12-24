@@ -4979,13 +4979,14 @@ ses critères vérifiés **mécaniquement**.
 
 ## Dette et points ouverts
 
-- [ ] **T-465 rouge par moments à la CI GitHub** (`unVehiculePiloteChargeDevantLui`, C-38, R-640, R-648 ; état du
-      2026-12-23). La garde de R-648 arrête le véhicule devant (504, 500), pas encore là après quelque 40 ticks de vol à
-      50 ms ; chez nous il y est au 8e à 10e tick, même sur un processeur. Cause **non trouvée**, non reproduite ; pistes
-      écartées et mesures : ADR-212, « suite de la précision du 2026-12-18 ». **Reprise** : au prochain rouge, lire dans le
-      journal de `test-gametest` la ligne « T-465 : véhicule arrêté à x = » (tick de la demande, étape de chaque chunk,
-      file du pool, piles des fils) ; demandé tard = le planificateur, demandé tôt et bloqué à une étape = la génération.
-      L'artefact `gametests-trace` des passages rouges, non lu, date aussi l'arrivée des tuiles.
+- [x] **T-465 rouge par moments à la CI GitHub** (`unVehiculePiloteChargeDevantLui`, C-38, R-640, R-648 ; cause trouvée le
+      2026-12-24, amendement A350). La garde de R-648 arrêtait le véhicule voulu devant (504, 500) et l'essai, un coup de
+      marteau sans pédale, ne le relançait pas. Reproduit à la décimale sur le mini PC à deux processeurs partagés (4 rouges
+      sur 6), corrigé côté essai (conducteur d'essai), T-1106 juge l'arrêt puis la reprise sur un chunk qui tarde. Ouvert,
+      pas traité : (1) ce qui ralentit la génération sur le runner de la CI n'est pas établi (l'artefact rouge date d'avant
+      `ReleveDuVol`) ; (2) le planificateur compte une colonne déjà prête dans les `requests_per_tick`, ce qui retarde de ~4
+      ticks la première colonne neuve d'un véhicule rapide (mesuré, non corrigé : hors périmètre) ; (3) au premier rouge de T-465
+      ou de T-1106 à la CI, lire la ligne « T-465 : véhicule arrêté à x = » du journal de `test-gametest`.
 
 À traiter le moment venu, pas oubliés :
 

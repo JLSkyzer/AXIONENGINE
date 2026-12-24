@@ -46,8 +46,22 @@ public final class TrajectoireGameTests {
     private static final double VITESSE = 25.0;
     private static final double DISTANCE = 128.0;
 
+    /** La masse que les essais prêtent au véhicule d'essai, en kg : de quoi chiffrer une impulsion. */
+    private static final double MASSE = 388.0;
+
+    /** L'accélération de la pédale d'un conducteur, en m/s² : celle d'une voiture de sport, pas un coup de marteau. */
+    private static final double ACCELERATION = 25.0;
+
+    private static final double TICK_SECONDES = 0.05;
+
+    /** La distance, en blocs, à laquelle le conducteur lève le pied devant un chunk pas chargé : sous celle de la garde. */
+    private static final double MARGE_DE_PEDALE = 2.0;
+
     /** Le lot des vols qui coupent l'estimation du sol, rétablie à sa fin. */
     static final String SANS_SOL = "adr212_sans_sol";
+
+    /** Le lot de l'essai dont le chunk est retardé : il tient les fils du serveur, il joue donc seul. */
+    static final String CHUNK_EN_RETARD = "adr212_chunk_en_retard";
 
     private static boolean estimationAvant = true;
 
@@ -55,14 +69,33 @@ public final class TrajectoireGameTests {
 
     @net.minecraft.gametest.framework.BeforeBatch(batch = SANS_SOL)
     public static void avantSansSol(ServerLevel monde) {
+        preparerLeVol();
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = SANS_SOL)
+    public static void apresSansSol(ServerLevel monde) {
+        rendreLeServeur();
+    }
+
+    @net.minecraft.gametest.framework.BeforeBatch(batch = CHUNK_EN_RETARD)
+    public static void avantChunkEnRetard(ServerLevel monde) {
+        preparerLeVol();
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = CHUNK_EN_RETARD)
+    public static void apresChunkEnRetard(ServerLevel monde) {
+        rendreLeServeur();
+    }
+
+    private static void preparerLeVol() {
         estimationAvant = TrajectoryRuntime.current().unloaded().estimateGround(false);
         // Ces vols jugent une avance du chargement sur le temps réel : au rythme du serveur de GameTests, qui ne dort
         // pas entre deux ticks, le chunk n'a plus que 0,2 s pour être là (RythmeDeTest, lessons du 2026-12-18).
         RythmeDeTest.imposer();
     }
 
-    @net.minecraft.gametest.framework.AfterBatch(batch = SANS_SOL)
-    public static void apresSansSol(ServerLevel monde) {
+    private static void rendreLeServeur() {
+        FilsOccupes.rendre();
         RythmeDeTest.rendre();
         TrajectoryRuntime.current().unloaded().estimateGround(estimationAvant);
     }
@@ -93,8 +126,39 @@ public final class TrajectoireGameTests {
     }
 
     /**
-     * T-465 : un véhicule piloté lancé vers un terrain jamais généré y vole sans rencontrer de chunk absent ; le siège
-     * quitté, plus rien n'est tenu et les tickets expirent.
+     * Ce que fait un conducteur d'un engin volant, à chaque tick : il tient la consigne {@link #VITESSE} vers l'est d'une
+     * accélération réaliste, et il tient son altitude. Il lève le pied devant un terrain pas encore chargé, comme son
+     * pilote le fait en lisant « Le terrain devant n'est pas encore chargé » (R-648).
+     *
+     * <p>Un coup de marteau unique, lui, donnait la vitesse d'un coup et ne la rendait jamais : la garde de R-648 met à
+     * zéro la vitesse d'un véhicule qui atteindrait un chunk pas encore là, et il restait immobile, tombant, quand le
+     * chunk arrivait un tick après. Un conducteur garde le pied enfoncé : le véhicule repart dès que le terrain est là.
+     * Il lève le pied devant le chunk qui manque : un conducteur qui poussait encore s'enfonçait de {@code a·dt²} par tick
+     * dans la section pleine. T-465 juge ainsi que la trajectoire se charge et que le véhicule passe, pas qu'elle se
+     * charge avant la première seconde de vitesse.
+     */
+    private static void pedale(AxionEntity vehicule, ServerLevel monde) {
+        Vec3 vitesse = vehicule.currentVelocity(false);
+        double dvx = 0;
+        if (vitesse.x < VITESSE && libreDevant(vehicule, monde)) {
+            dvx = Math.min(VITESSE - vitesse.x, ACCELERATION * TICK_SECONDES);
+        }
+        double dvy = -0.5 * vitesse.y;
+        if (dvx != 0 || dvy != 0) {
+            ForgeAxionApi.view(vehicule).applyImpulse(new Vec3(MASSE * dvx, MASSE * dvy, 0), null);
+        }
+    }
+
+    /** {@return vrai si le chunk de {@link #MARGE_DE_PEDALE} blocs devant l'engin est chargé} */
+    private static boolean libreDevant(AxionEntity vehicule, ServerLevel monde) {
+        int devant = (int) Math.floor((vehicule.getBoundingBox().maxX + MARGE_DE_PEDALE) / 16.0);
+        return monde.getChunkSource().getChunkNow(devant, vehicule.chunkPosition().z) != null;
+    }
+
+    /**
+     * T-465 : un véhicule piloté, pédale enfoncée, vers un terrain jamais généré y vole sans rencontrer de chunk absent ;
+     * le siège quitté, plus rien n'est tenu et les tickets expirent. Si le chunk tarde, la garde de R-648 arrête le
+     * véhicule devant lui, et il repart quand le chunk est là : T-1106 le juge à part, chunk retardé exprès.
      */
     @GameTest(template = "test/plancher", batch = SANS_SOL, timeoutTicks = 600)
     public static void unVehiculePiloteChargeDevantLui(GameTestHelper helper) {
@@ -121,14 +185,14 @@ public final class TrajectoireGameTests {
                 .thenExecute(() -> vehicule[0] = AssembliesDeTest.poser(end, VEHICULE,
                         new Vec3(DEPART_X, HAUTEUR, DEPART_Z), new float[] {0f, 0f, 0f, 1f}))
                 .thenWaitUntil(() -> helper.assertTrue(vehicule[0].hasPhysicalBounds(), "le véhicule est simulé"))
-                .thenExecute(() -> {
-                    helper.assertTrue(vehicule[0].sit(pilote, 0), "assis au volant");
-                    double masse = 388.0;
-                    ForgeAxionApi.view(vehicule[0]).applyImpulse(new Vec3(masse * VITESSE, 0, 0), null);
-                })
-                .thenWaitUntil(() -> helper.assertTrue(vehicule[0].currentVelocity(false).x > 0.8 * VITESSE,
-                        "lancé : " + vehicule[0].currentVelocity(false)))
+                .thenExecute(() -> helper.assertTrue(vehicule[0].sit(pilote, 0), "assis au volant"))
                 .thenWaitUntil(() -> {
+                    pedale(vehicule[0], end);
+                    helper.assertTrue(vehicule[0].currentVelocity(false).x > 0.8 * VITESSE,
+                            "lancé : " + vehicule[0].currentVelocity(false));
+                })
+                .thenWaitUntil(() -> {
+                    pedale(vehicule[0], end);
                     ChunkPos sous = vehicule[0].chunkPosition();
                     absent[0] |= end.getChunkSource().getChunkNow(sous.x, sous.z) == null;
                     Vec3 vitesse = vehicule[0].currentVelocity(false);
@@ -141,8 +205,12 @@ public final class TrajectoireGameTests {
                                     + devant + " là : " + (end.getChunkSource().getChunkNow(devant.x, devant.z) != null)
                                     + ", entités chargées : " + end.areEntitiesLoaded(devant.toLong()) + releve.resume());
                 })
-                .thenExecute(() -> {
-                    helper.assertTrue(!absent[0], "un chunk absent sous le véhicule pendant le vol");
+                // Le vol continue, pédale tenue, jusqu'à ce que tout ce que l'essai juge tienne au même tick : le couloir
+                // qui s'allonge dépend du chargement, et un chargement lent ne doit pas faire d'un instant le verdict.
+                .thenWaitUntil(() -> {
+                    pedale(vehicule[0], end);
+                    ChunkPos sous = vehicule[0].chunkPosition();
+                    absent[0] |= end.getChunkSource().getChunkNow(sous.x, sous.z) == null;
                     helper.assertTrue(vehicule[0].currentVelocity(false).x > 0.8 * VITESSE,
                             "aucun mur n'a arrêté le vol : " + vehicule[0].currentVelocity(false));
                     // Les colonnes de cette dimension seules : un autre GameTest, en même temps, peut piloter un véhicule
@@ -156,6 +224,9 @@ public final class TrajectoireGameTests {
                             "le bout du couloir est devant : " + bout[0] + " pour " + vehicule[0].position());
                     helper.assertTrue(tenues.stream().noneMatch(c -> c.x() < vehicule[0].chunkPosition().x - 2),
                             "rien derrière : " + tenues);
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(!absent[0], "un chunk absent sous le véhicule pendant le vol");
                     pilote.stopRiding();
                 })
                 .thenWaitUntil(() -> helper.assertTrue(TrajectoryRuntime.current().held().stream()
@@ -172,6 +243,142 @@ public final class TrajectoireGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * T-1106 : le chunk que charge la trajectoire d'un véhicule piloté tarde plus que le véhicule n'en met à l'atteindre ;
+     * la garde de R-648 l'arrête devant lui, sans choc, et, pédale toujours enfoncée, il repart quand le chunk est là et
+     * finit son vol. Le retard est celui d'une machine lente (le runner de la CI GitHub, où T-465 a rougi par moments), mais
+     * fait à coup sûr : les fils de travail du serveur, qui génèrent les chunks, sont tenus jusqu'à l'arrêt du véhicule,
+     * puis rendus. Aucun délai : l'essai attend l'arrêt, puis l'arrivée du chunk.
+     */
+    @GameTest(template = "test/plancher", batch = CHUNK_EN_RETARD, timeoutTicks = 600)
+    public static void unChunkQuiTardeArreteLeVehiculePuisIlRepart(GameTestHelper helper) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        int departX = -8008;
+        int departZ = -8008;
+        ChunkPos base = new ChunkPos(departX >> 4, departZ >> 4);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                end.setChunkForced(base.x + dx, base.z + dz, true);
+            }
+        }
+        for (int pas = 0; pas <= 4; pas++) {
+            ObservateursDeTest.declarer(end, new Vec3(departX + 64 * pas, HAUTEUR - 60, departZ));
+        }
+        AxionEntity[] vehicule = new AxionEntity[1];
+        ServerPlayer pilote = FakePlayerFactory.get(end, new GameProfile(
+                UUID.nameUUIDFromBytes("axion-trajectoire-tardive".getBytes(StandardCharsets.UTF_8)), "trajectoire2"));
+        pilote.stopRiding();
+        boolean[] absent = new boolean[1];
+        long[] avant = new long[1];
+        double[] bord = new double[1];
+        // Le dernier chunk complet que les chunks forcés donnent : ce qu'il y a au-delà, la trajectoire le demande.
+        ChunkPos dernier = new ChunkPos(base.x + 3, base.z);
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    // Les fils tenus plus loin, rien ne se promeut plus : ni un chunk, ni le chargement des entités d'un
+                    // chunk. Le véhicule doit donc voler dans un terrain déjà entièrement prêt, entités comprises, jusqu'à
+                    // son bord (ADR-212, précision du 2026-12-18 : une entité dans un chunk sans ses entités n'est plus suivie).
+                    for (int x = base.x - 1; x <= dernier.x; x++) {
+                        helper.assertTrue(end.getChunkSource().getChunkNow(x, base.z) != null
+                                && end.areEntitiesLoaded(ChunkPos.asLong(x, base.z)), "prêt, entités comprises : " + x);
+                    }
+                    helper.assertTrue(end.isPositionEntityTicking(base.getWorldPosition()), "le départ tourne");
+                })
+                .thenExecute(() -> {
+                    int absentX = base.x + 1;
+                    while (absentX < base.x + 32 && end.getChunkSource().getChunkNow(absentX, base.z) != null) {
+                        absentX++;
+                    }
+                    bord[0] = absentX * 16.0;
+                    vehicule[0] = AssembliesDeTest.poser(end, VEHICULE, new Vec3(departX, HAUTEUR, departZ),
+                            new float[] {0f, 0f, 0f, 1f});
+                    FilsOccupes.prendre();
+                })
+                .thenWaitUntil(() -> helper.assertTrue(vehicule[0].hasPhysicalBounds() && FilsOccupes.tenus(),
+                        "le véhicule est simulé, les fils du serveur sont tenus"))
+                .thenExecute(() -> {
+                    avant[0] = arrets();
+                    helper.assertTrue(vehicule[0].sit(pilote, 0), "assis au volant");
+                })
+                .thenWaitUntil(() -> {
+                    pedale(vehicule[0], end);
+                    ChunkPos sous = vehicule[0].chunkPosition();
+                    absent[0] |= end.getChunkSource().getChunkNow(sous.x, sous.z) == null;
+                    helper.assertTrue(arrets() > avant[0], "arrêté devant le chunk qui tarde : "
+                            + vehicule[0].position() + ", " + vehicule[0].currentVelocity(false));
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(vehicule[0].getBoundingBox().maxX <= bord[0],
+                            "il n'est pas entré dans la section non prête : " + vehicule[0].getBoundingBox().maxX
+                                    + " pour " + bord[0]);
+                    helper.assertTrue(end.getChunkSource().getChunkNow((int) Math.floor(bord[0] / 16), base.z) == null,
+                            "le chunk tarde bien : les fils du serveur le retiennent");
+                    FilsOccupes.rendre();
+                })
+                .thenWaitUntil(() -> {
+                    pedale(vehicule[0], end);
+                    ChunkPos sous = vehicule[0].chunkPosition();
+                    absent[0] |= end.getChunkSource().getChunkNow(sous.x, sous.z) == null;
+                    helper.assertTrue(vehicule[0].getX() >= departX + DISTANCE
+                            && vehicule[0].currentVelocity(false).x > 0.8 * VITESSE, "repart quand le chunk est là : "
+                            + vehicule[0].position() + ", " + vehicule[0].currentVelocity(false));
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(!absent[0], "un chunk absent sous le véhicule pendant le vol");
+                    pilote.stopRiding();
+                    vehicule[0].discard();
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            end.setChunkForced(base.x + dx, base.z + dz, false);
+                        }
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Les fils de travail du serveur ({@code Util.backgroundExecutor()}), tous tenus par une tâche qui attend qu'on les
+     * rende : la génération des chunks et leur lumière n'avancent plus. Rien n'est attendu par le temps : la tâche
+     * attend un verrou, que l'essai ouvre quand sa condition est remplie (et que la fin du lot ouvre en dernier recours).
+     */
+    private static final class FilsOccupes {
+
+        private static java.util.concurrent.CountDownLatch rendre = new java.util.concurrent.CountDownLatch(0);
+        private static java.util.concurrent.CountDownLatch pris = new java.util.concurrent.CountDownLatch(0);
+
+        private FilsOccupes() {}
+
+        static synchronized void prendre() {
+            java.util.concurrent.Executor fils = net.minecraft.Util.backgroundExecutor();
+            int nombre = fils instanceof java.util.concurrent.ForkJoinPool pool ? pool.getParallelism()
+                    : Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+            java.util.concurrent.CountDownLatch libre = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.CountDownLatch occupes = new java.util.concurrent.CountDownLatch(nombre);
+            rendre = libre;
+            pris = occupes;
+            for (int i = 0; i < nombre; i++) {
+                fils.execute(() -> {
+                    occupes.countDown();
+                    try {
+                        // Une borne de sûreté seulement : l'essai rend les fils bien avant.
+                        libre.await(120, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException interrompu) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+        }
+
+        /** {@return vrai quand chaque fil du serveur a pris sa tâche} */
+        static synchronized boolean tenus() {
+            return pris.getCount() == 0;
+        }
+
+        static synchronized void rendre() {
+            rendre.countDown();
+        }
     }
 
     /**

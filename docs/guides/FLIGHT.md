@@ -17,7 +17,8 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
   et AXION demande quand même le couloir pour qu'il soit prêt.
 - **Plus vite que la génération, il s'arrête.** Si le chunk devant lui n'est pas prêt à son arrivée, le véhicule
   s'arrête juste avant, sans choc ni dégât, et son pilote lit « Le terrain devant n'est pas encore chargé ». Il repart
-  dès que le chunk est là.
+  dès que le chunk est là — à condition que son pilote garde la pédale : l'arrêt met sa vitesse à zéro et AXION ne la
+  lui rend pas ; un engin lancé d'un seul coup, sans conducteur qui accélère, reste à l'arrêt.
 
 ## Régler un serveur
 
