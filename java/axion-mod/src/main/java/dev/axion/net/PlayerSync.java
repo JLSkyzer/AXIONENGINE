@@ -22,7 +22,8 @@ import java.util.Set;
  * Les messages se comptent par genre, chacun sous le même plafond (ADR-186) : les entrées d'un conducteur, les places
  * qu'un joueur porté envoie à chaque tick (ADR-185), et le reste, les acquittements. Réunis, ils mèneraient un client
  * honnête au plafond, et une gigue l'y ferait passer ; un client ne peut ainsi en envoyer que trois fois le plafond, et
- * l'abus se juge toujours sur cinq secondes de suite.
+ * l'abus se juge toujours sur cinq secondes de suite. L'azimut d'un occupant debout (ADR-209, tranche 7) se compte avec
+ * les places portées : un joueur est porté ou passager, jamais les deux.
  */
 public final class PlayerSync {
 
@@ -51,6 +52,8 @@ public final class PlayerSync {
     private int inputsThisSecond;
     /** La dernière place portée reçue (ADR-185 D2), et son âge en ticks. */
     private AssemblyState.CarriedEntity carried;
+    /** Le dernier azimut reçu d'un joueur debout sur son siège, à appliquer ; {@code null} sans. */
+    private AzimuthMessage azimuth;
     private int carriedAge;
     private int limitedThisSecond;
     private int ticksThisSecond;
@@ -587,7 +590,8 @@ public final class PlayerSync {
     }
 
     /**
-     * Lit une trame du client : un acquittement, des entrées, ou la place d'un joueur porté. Ne lève jamais (R-1650) : une
+     * Lit une trame du client : un acquittement, des entrées, la place d'un joueur porté, ou l'azimut d'un
+     * occupant debout. Ne lève jamais (R-1650) : une
      * trame fautive est ignorée et journalisée.
      *
      * @param frame trame reçue, ou {@code null} si le canal l'a écartée pour sa taille
@@ -596,7 +600,7 @@ public final class PlayerSync {
         // Le genre se lit sur une trame entière : drapeaux à zéro, puis le genre. Un fragment n'en dit rien, et se compte
         // avec les acquittements.
         int kind = frame != null && frame.length > 1 && frame[0] == 0 ? frame[1] & 0xFF : -1;
-        int counted = kind == MessageKinds.CARRIED ? ++carriedThisSecond
+        int counted = kind == MessageKinds.CARRIED || kind == MessageKinds.AZIMUTH ? ++carriedThisSecond
                 : kind == MessageKinds.INPUT ? ++inputsThisSecond : ++packetsThisSecond;
         if (counted > maxPacketsPerSecond) {
             limitedThisSecond++;
@@ -616,6 +620,8 @@ public final class PlayerSync {
             } else if (message.length > 0 && (message[0] & 0xFF) == MessageKinds.CARRIED) {
                 carried = CarriedMessage.decode(message).place();
                 carriedAge = 0;
+            } else if (message.length > 0 && (message[0] & 0xFF) == MessageKinds.AZIMUTH) {
+                azimuth = AzimuthMessage.decode(message);
             } else {
                 sender.onAck(AckMessage.decode(message));
             }
@@ -650,6 +656,13 @@ public final class PlayerSync {
      */
     public AssemblyState.CarriedEntity carried(int ticks) {
         return carried != null && carriedAge < ticks ? carried : null;
+    }
+
+    /** {@return le dernier azimut reçu depuis l'appel précédent, {@code null} sans, puis l'oublie (ADR-209, tranche 7)} */
+    public AzimuthMessage drainAzimuth() {
+        AzimuthMessage drained = azimuth;
+        azimuth = null;
+        return drained;
     }
 
     /** {@return les entrées reçues depuis l'appel précédent, à appliquer dans cet ordre, puis les oublie} */

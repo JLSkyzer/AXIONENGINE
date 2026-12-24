@@ -38,6 +38,20 @@ public final class OccupantTilt {
         return SeatPlacement.multiply(seat, new float[] {0f, (float) Math.sin(half), 0f, (float) Math.cos(half)});
     }
 
+    /**
+     * {@return la rotation {@code [x, y, z, w]} qui tient debout le dessin d'un occupant, le corps à cet azimut dans son
+     * siège (ADR-209, tranche 7)} Avec le {@code Ry(180° − corps)} de Minecraft, le dessin entier prend l'orientation
+     * {@code R · Ry(−azimut)}, quel que soit le lacet que Minecraft donne au corps. L'identité sur un siège droit, le corps à
+     * cet écart du siège.
+     *
+     * @param seat rotation monde du siège, quaternion unitaire {@code [x, y, z, w]}, avant {@code -Z} et haut {@code +Y}
+     * @param bodyYaw le lacet du corps que Minecraft dessine, en degrés
+     * @param azimuth l'azimut du corps dans le siège, en degrés, positif à droite
+     */
+    public static float[] standing(float[] seat, float bodyYaw, float azimuth) {
+        return seated(seat, bodyYaw - azimuth);
+    }
+
     /** {@return vrai si cette rotation est l'identité, au millionième près : le siège est droit} */
     public static boolean level(float[] tilt) {
         return Math.abs(tilt[3]) > 1 - 1e-6;

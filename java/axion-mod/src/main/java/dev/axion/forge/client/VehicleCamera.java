@@ -104,6 +104,11 @@ public final class VehicleCamera {
         return active != null && active.attitude() == VehicleViews.Attitude.ATTACHED && !levelHorizon && !overridden;
     }
 
+    /** {@return le lacet du regard de la vue solidaire dans le siège, en degrés, positif à droite ; {@code NaN} hors d'elle} */
+    static float lookAzimuth() {
+        return attached() && look.engaged() ? (float) look.localYaw() : Float.NaN;
+    }
+
     /**
      * Début d'image, avant que la souris ne soit reprise ou les passagers posés : la vue solidaire retrouve le tangage
      * que Minecraft a écrêté.

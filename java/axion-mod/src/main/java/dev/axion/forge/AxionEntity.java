@@ -705,6 +705,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private AssemblyState netState;
     /** Qui l'assembly porte, tel que les snapshots reçus le disent (client, ADR-184 D2). */
     private final dev.axion.net.CarriedTrack carriedTrack = new dev.axion.net.CarriedTrack();
+    /** Les azimuts reçus de ses occupants debout (client, ADR-209, tranche 7). */
+    private final dev.axion.net.AzimuthTrack azimuthTrack = new dev.axion.net.AzimuthTrack();
     /** Qui l'assembly porte, tel que les snapshots le disent (serveur, ADR-184 D1). */
     private AssemblyState.Carried netCarried = AssemblyState.Carried.NONE;
 
@@ -1717,6 +1719,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Où était le siège de chaque passager quand Minecraft l'y a posé pour la dernière fois (A296). */
     private final Map<Integer, Vec3> riderSeat = new HashMap<>();
+
+    /** Au serveur, l'azimut que chaque joueur debout a envoyé de son siège, par identifiant réseau (ADR-209, tranche 7). */
+    private final Map<Integer, AssemblyState.SeatAzimuth> riderAzimuth = new HashMap<>();
 
     private final List<LostNode> lostNodes = new ArrayList<>();
 
@@ -4947,6 +4952,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         exitRefusedUntil.remove(passenger.getId());
         riderYaw.remove(passenger.getId());
+        riderAzimuth.remove(passenger.getId());
         forgetSeat(passenger);
         if (departure == null || departure.passenger() != passenger.getId()) {
             departure = new Departure(passenger.getId(), seat, null);
@@ -4996,6 +5002,64 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             living.setYBodyRot(living.yBodyRot + delta);
             living.setYHeadRot(living.getYHeadRot() + delta);
         }
+    }
+
+    /**
+     * Reçoit l'azimut d'un joueur debout, dans le repère de son siège (serveur, ADR-209, tranche 7).
+     *
+     * @param player le joueur
+     * @param azimuth le siège qu'il dit occuper, et son azimut
+     * @return faux s'il n'occupe pas ce siège : rien n'est gardé
+     */
+    public boolean receiveAzimuth(Entity player, AssemblyState.SeatAzimuth azimuth) {
+        if (player.getVehicle() != this || seatOf(player) != azimuth.seat()) {
+            return false;
+        }
+        riderAzimuth.put(player.getId(), azimuth);
+        return true;
+    }
+
+    /**
+     * {@return l'azimut de chaque occupant debout dans le repère de son siège (serveur, ADR-209, tranche 7)} Celui d'un joueur
+     * est celui que son client a envoyé de ce siège, inconnu d'ici là ; celui d'un autre être est l'écart de son corps au
+     * lacet du siège, que {@link #turnRider} tient.
+     */
+    private AssemblyState.Azimuths standingAzimuths() {
+        if (getPassengers().isEmpty()) {
+            return AssemblyState.Azimuths.NONE;
+        }
+        List<AssemblyState.SeatAzimuth> standing = new ArrayList<>();
+        for (Entity passenger : getPassengers()) {
+            int seat = seatOf(passenger);
+            if (seat < 0 || !(passenger instanceof LivingEntity living)
+                    || occupantOf(passenger).pose() != Seating.Pose.STAND) {
+                continue;
+            }
+            if (passenger instanceof Player) {
+                AssemblyState.SeatAzimuth said = riderAzimuth.get(passenger.getId());
+                if (said != null && said.seat() == seat) {
+                    standing.add(said);
+                }
+                continue;
+            }
+            Float yaw = riderYaw.get(passenger.getId());
+            if (yaw != null) {
+                standing.add(new AssemblyState.SeatAzimuth(seat,
+                        dev.axion.seat.StandingAzimuth.steps(living.yBodyRot - yaw)));
+            }
+        }
+        standing.sort(java.util.Comparator.comparingInt(AssemblyState.SeatAzimuth::seat));
+        return standing.isEmpty() ? AssemblyState.Azimuths.NONE : new AssemblyState.Azimuths(standing);
+    }
+
+    /**
+     * {@return l'azimut reçu de l'occupant debout d'un siège, au temps de rendu de l'image en cours (client, ADR-209,
+     * tranche 7), en degrés ; {@code NaN} inconnu}
+     *
+     * @param seat rang du siège
+     */
+    public float standingAzimuth(int seat) {
+        return clock == null ? Float.NaN : azimuthTrack.at(seat, clock.renderMillis(clock.frameNanos()));
     }
 
     /**
@@ -7501,6 +7565,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (netState != null && !level().isClientSide() && !netState.carried().equals(netCarried)) {
             netState = netState.withCarried(netCarried);
         }
+        // ADR-209, tranche 7 : l'azimut de ses occupants debout, dans le repère de leur siège.
+        if (netState != null && !level().isClientSide()) {
+            AssemblyState.Azimuths azimuths = standingAzimuths();
+            if (!azimuths.equals(netState.azimuths())) {
+                netState = netState.withAzimuths(azimuths);
+            }
+        }
         // ADR-171 D7 : les attaches qu'elle a posées, vivantes, avec leur longueur, leur écart et leur tension.
         if (netState != null && !level().isClientSide()) {
             AttachmentRuntime attachments = AttachmentRuntime.current();
@@ -7654,6 +7725,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         // ADR-184 D2 : les entités portées, datées de leur tick ; leur place s'interpole au temps de rendu.
         carriedTrack.push(serverTick, state.carried());
+        azimuthTrack.push(serverTick, state.azimuths());
     }
 
     /**

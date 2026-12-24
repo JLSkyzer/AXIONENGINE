@@ -142,6 +142,52 @@ public final class SiegesGameTests {
     }
 
     /**
+     * T-1155 (ADR-209, tranche 7) : l'azimut d'un joueur debout, reçu de son client, part dans l'état répliqué du siège qu'il
+     * occupe et de lui seul ; un passager assis n'en a pas ; celui d'un mob debout est l'écart de son corps au siège.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void adr209_LAzimutDUnOccupantDeboutSeReplique(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, "axion:test/vehicule_passager_debout",
+                new Vec3(4.5, DESSUS_DALLE + 1.0, 4.5), QUART);
+        ServerPlayer joueur = joueur(helper, "debout");
+        boolean[] fait = {false};
+        helper.succeedWhen(() -> {
+            helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée");
+            if (fait[0]) {
+                return;
+            }
+            fait[0] = true;
+            helper.assertTrue(assembly.reseat(joueur, "passager"), "debout à la place du passager");
+            int debout = assembly.seatOf(joueur);
+            var azimut = new dev.axion.net.AssemblyState.SeatAzimuth(debout, 37);
+            helper.assertTrue(assembly.netState().azimuths().seats().isEmpty(), "rien avant que son client ne le dise");
+            helper.assertTrue(!assembly.receiveAzimuth(joueur, new dev.axion.net.AssemblyState.SeatAzimuth(debout + 1, 37)),
+                    "un siège qu'il n'occupe pas est refusé");
+            helper.assertTrue(assembly.receiveAzimuth(joueur, azimut), "le sien est reçu");
+            helper.assertTrue(java.util.List.of(azimut).equals(assembly.netState().azimuths().seats()),
+                    "l'état le porte : " + assembly.netState().azimuths());
+            joueur.stopRiding();
+            helper.assertTrue(assembly.reseat(joueur, "conducteur"), "assis au volant");
+            helper.assertTrue(assembly.netState().azimuths().seats().isEmpty(), "assis, plus d'azimut");
+            joueur.stopRiding();
+            helper.assertTrue(!assembly.receiveAzimuth(joueur, azimut), "descendu, il n'est plus reçu");
+
+            var zombie = net.minecraft.world.entity.EntityType.ZOMBIE.create(helper.getLevel());
+            zombie.setNoAi(true);
+            zombie.moveTo(assembly.position());
+            helper.getLevel().addFreshEntity(zombie);
+            helper.assertTrue(assembly.reseat(zombie, "passager"), "le mob est debout à cette place");
+            assembly.positionRider(zombie);
+            zombie.yBodyRot = dev.axion.seat.SeatPlacement.yaw(assembly.seatPose(debout).rotation()) + 45f;
+            var vus = assembly.netState().azimuths().seats();
+            zombie.discard();
+            helper.assertTrue(vus.size() == 1 && Math.abs(vus.get(0).steps() - 32) <= 1,
+                    "45° à droite de l'avant du siège, 32 pas : " + vus);
+        });
+    }
+
+    /**
      * ADR-199 : un mod assoit, lit et éjecte par le nom du siège. Un siège pris, un nom inconnu, un écouteur qui refuse et
      * une entité qui ne peut pas monter ont chacun leur issue ; l'éjection ne se refuse pas et se dit {@code ejected}.
      * Tout se joue dans un seul tick : l'écouteur d'essai n'est publié que le temps de ce tick.

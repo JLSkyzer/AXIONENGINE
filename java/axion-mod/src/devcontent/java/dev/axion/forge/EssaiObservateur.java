@@ -54,7 +54,7 @@ public final class EssaiObservateur {
     /** CAP-14 : sous {@code -Daxion.essai.mob}, l'observateur juge aussi le cochon porté ({@link SuiviDuCochon}). */
     private static final boolean MOB = Boolean.getBoolean("axion.essai.mob");
     /** Les ticks relevés dès que le véhicule porte le joueur et roule. */
-    private static final int MESURE = 200;
+    private static final int MESURE = JugeDeLaBoucle.ACTIF ? 360 : 200;
     /** Ticks en jeu laissés pour que le joueur porté et le véhicule roulant paraissent ; au-delà, l'essai échoue. */
     private static final int ATTENTE_MAX = 1200;
     /** Un joueur porté immobile : ses jambes au plus à cette vitesse d'animation, sur 1. */
@@ -251,9 +251,10 @@ public final class EssaiObservateur {
                 }
             }
             if (tournage != null && porte != null && tournage.imageAttendue()) {
-                tournage.capturer(minecraft.getMainRenderTarget(),
-                        "Un joueur debout sur un véhicule, vu par un autre joueur (serveur dédié, 100 ms de latence par sens)",
-                        String.format(Locale.ROOT, "jambes %.2f   dérive dessinée sur le véhicule %.3f bloc au plus",
+                tournage.capturer(minecraft.getMainRenderTarget(), JugeDeLaBoucle.ACTIF
+                        ? "Un joueur debout dans un véhicule qui boucle, vu par un autre joueur (serveur dédié, 100 ms par sens)"
+                        : "Un joueur debout sur un véhicule, vu par un autre joueur (serveur dédié, 100 ms de latence par sens)",
+                        JugeDeLaBoucle.ACTIF ? JugeDeLaBoucle.legende() : String.format(Locale.ROOT, "jambes %.2f   dérive dessinée sur le véhicule %.3f bloc au plus",
                                 porte.walkAnimation.speed(), deriveDessinee),
                         String.format(Locale.ROOT, "%.1f s", (System.nanoTime() - tournage.debut()) / 1e9));
             }
@@ -292,6 +293,11 @@ public final class EssaiObservateur {
                             + " %.2f), listé %d ticks, assis dans le véhicule %d ticks",
                     juste ? "VERT" : "ROUGE", mesures, moyenne, MARCHE_MAX, marcheMax, ecartMax, deriveDessinee, images,
                     ECART_MAX, listes, assis) + echelle;
+            if (JugeDeLaBoucle.ACTIF && faute == null) {
+                // Un véhicule qui boucle emmène le siège autour de lui : sa place par rapport à lui ne se juge pas ici.
+                ligne = String.format(Locale.ROOT, "boucle : vu sur %d ticks, assis dans le véhicule %d ticks ; le verdict est"
+                        + " dans rapport-boucle.txt", mesures, assis);
+            }
             if (MOB && faute == null) {
                 lignes.add(cochonVu.verdict());
             }

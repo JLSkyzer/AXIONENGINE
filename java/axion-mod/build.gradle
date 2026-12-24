@@ -191,6 +191,9 @@ minecraft {
             property 'axion.essai.film', project.hasProperty('essaiFilm').toString()
             // -PessaiMob (portage.py --mob) : il juge aussi le cochon porté (CAP-14).
             property 'axion.essai.mob', project.hasProperty('essaiMob').toString()
+            // -PessaiBoucle=horizon|solidaire (portage.py --boucle) : il juge le corps du porté, debout dans un véhicule qui
+            // boucle (ADR-209, tranche 7).
+            property 'axion.essai.boucle', (project.findProperty('essaiBoucle') ?: '').toString()
             property 'axion.souris.libre', 'true'
             args '--username', 'Observateur'
         }
@@ -211,6 +214,9 @@ minecraft {
             // rame, rame-assis, rame-vigie (portage.py --rame, --rame-assis, --rame-vigie) : une voiture sur rails, sa porte
             // au clic (ADR-218).
             property 'axion.essai.poste', (project.findProperty('essaiPoste') ?: '').toString()
+            // -PessaiBoucle=horizon|solidaire (portage.py --boucle) : debout dans un véhicule qui boucle, sa vue, et ce qu'il
+            // voit de lui-même (ADR-209, tranche 7).
+            property 'axion.essai.boucle', (project.findProperty('essaiBoucle') ?: '').toString()
             property 'axion.content.examples', 'true'
             // -PessaiMob (portage.py --mob) : le porté juge aussi le cochon porté avec lui (CAP-14).
             property 'axion.essai.mob', project.hasProperty('essaiMob').toString()

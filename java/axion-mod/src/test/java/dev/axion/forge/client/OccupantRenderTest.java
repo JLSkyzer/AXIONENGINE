@@ -165,7 +165,7 @@ class OccupantRenderTest {
     /** La pile du dessin, jusqu'au modèle : ce que {@code Pre} pose, puis le rendu de Minecraft pour un joueur. */
     private static PoseStack pile(float[] siege, float buste, float corps) {
         PoseStack stack = new PoseStack();
-        Quaternionf pose = OccupantRender.drawing(siege, buste, corps, true);
+        Quaternionf pose = OccupantRender.drawing(siege, buste, corps, true, Float.NaN);
         if (pose != null) {
             OccupantRender.turn(stack, ANCRE, pose);
         }
@@ -178,7 +178,7 @@ class OccupantRenderTest {
 
     /** {@return l'orientation du corps que {@code Pre} et Minecraft dessinent : ce que {@code Occupant} reçoit de la tête} */
     private static Quaternionf repere(float[] siege, float buste, float corps) {
-        return OccupantRender.bodyFrame(OccupantRender.drawing(siege, buste, corps, true), corps);
+        return OccupantRender.bodyFrame(OccupantRender.drawing(siege, buste, corps, true, Float.NaN), corps);
     }
 
     /** {@return où le point {@code (x, y, z)} d'une partie, en pixels du modèle, se dessine} */
@@ -252,9 +252,9 @@ class OccupantRenderTest {
     void deboutLeCorpsGardeSonEcart() {
         float[] siege = siege(20f);
         for (float corps : new float[] {20f, 110f, -150f}) {
-            Quaternionf debout = OccupantRender.drawing(siege, 0f, corps, false);
+            Quaternionf debout = OccupantRender.drawing(siege, 0f, corps, false, Float.NaN);
             assertEquals(null, debout, "debout sur un siège droit, rien n'est posé : corps à " + corps);
-            Quaternionf assis = OccupantRender.drawing(siege, 0f, corps, true);
+            Quaternionf assis = OccupantRender.drawing(siege, 0f, corps, true, Float.NaN);
             Quaternionf dessin = (assis == null ? new Quaternionf() : new Quaternionf(assis))
                     .rotateY((float) Math.toRadians(180 - corps));
             Vector3f avant = dessin.transform(new Vector3f(0f, 0f, -1f));
@@ -384,7 +384,7 @@ class OccupantRenderTest {
                 corps = recu(corps, lacetSiege);
                 tete = recu(tete, regard.yaw());
                 pitchTete = recu(pitchTete, regard.pitch());
-                Quaternionf pose = OccupantRender.drawing(siege, 0f, corps, true);
+                Quaternionf pose = OccupantRender.drawing(siege, 0f, corps, true, Float.NaN);
                 Quaternionf dessin = OccupantRender.bodyFrame(pose, corps);
                 Quaternionf siegeQ = new Quaternionf(siege[0], siege[1], siege[2], siege[3]);
                 if (dessinAvant != null) {
@@ -408,6 +408,89 @@ class OccupantRenderTest {
             assertTrue(pire < 0.01, "roulis " + roulis + " : le dessin tourne d'un écart de " + pire + "° de plus que le siège");
             assertTrue(pireTete < 12.0, "roulis " + roulis + " : la tête saute de " + pireTete + "° en une image");
         }
+    }
+
+    /** Le pire écart, d'une image à l'autre, entre ce que tourne le dessin d'un occupant debout et ce que tourne son siège. */
+    private static double pireSautDebout(float roulis, float ecart, boolean azimutReplique) {
+        float corps = Float.NaN;
+        Quaternionf dessinAvant = null;
+        Quaternionf siegeAvant = null;
+        double pire = 0;
+        for (int image = 0; image <= 180; image++) {
+            // La boucle de T-1101 : 360° en 3 s, à 60 images par seconde, cap 40°.
+            float[] siege = siegePenche(40f, 2f * image, roulis);
+            float lacet = dev.axion.seat.SeatPlacement.yaw(siege) + ecart;
+            corps = recu(Float.isNaN(corps) ? lacet : corps, lacet);
+            float azimut = azimutReplique
+                    ? dev.axion.seat.StandingAzimuth.degrees(dev.axion.seat.StandingAzimuth.steps(ecart)) : Float.NaN;
+            Quaternionf dessin = OccupantRender.bodyFrame(OccupantRender.drawing(siege, 0f, corps, false, azimut), corps);
+            Quaternionf siegeQ = new Quaternionf(siege[0], siege[1], siege[2], siege[3]);
+            if (dessinAvant != null) {
+                pire = Math.max(pire, Math.abs(ecartDe(dessinAvant, dessin) - ecartDe(siegeAvant, siegeQ)));
+            }
+            dessinAvant = dessin;
+            siegeAvant = siegeQ;
+        }
+        return pire;
+    }
+
+    @Test
+    @DisplayName("ADR-209 tranche 7, T-1150 : un autre client voit l'occupant debout passer les pôles d'une boucle sans qu'il"
+            + " tourne sur lui-même, par son azimut répliqué ; sans lui, le lacet du monde le retourne")
+    void unAutreClientVoitLOccupantDeboutPasserLesPoles() {
+        for (float roulis : new float[] {0f, 20f}) {
+            for (float ecart : new float[] {0f, 35f, -120f}) {
+                String cas = "roulis " + roulis + ", corps à " + ecart + "° du siège";
+                double sans = pireSautDebout(roulis, ecart, false);
+                assertTrue(sans > 100, cas + " : la boucle passe bien par un pôle, le témoin saute de " + sans + "°");
+                double avec = pireSautDebout(roulis, ecart, true);
+                assertTrue(avec < 0.01, cas + " : le dessin tourne de " + avec + "° de plus que le siège en une image");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ADR-209 tranche 7, T-1150 : l'azimut répliqué dessine sur un siège droit ce que Minecraft dessine chez"
+            + " l'occupant lui-même, le corps à son écart du siège")
+    void lAzimutRepliqueDessineLeCorpsASaPlace() {
+        for (float lacet : new float[] {0f, 100f, -160f}) {
+            for (float azimut : new float[] {0f, 45f, -90f, 170f}) {
+                // Le lacet du corps chez l'observateur, encore en retard de 70°.
+                float enRetard = lacet + azimut - 70f;
+                Vector3f avant = OccupantRender.bodyFrame(
+                        OccupantRender.drawing(siege(lacet), 0f, enRetard, false, azimut), enRetard)
+                        .transform(new Vector3f(0f, 0f, -1f));
+                assertEquals(-Math.sin(Math.toRadians(lacet + azimut)), avant.x, 1e-5, lacet + " et " + azimut);
+                assertEquals(Math.cos(Math.toRadians(lacet + azimut)), avant.z, 1e-5, lacet + " et " + azimut);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ADR-209 tranche 7, T-1151 : en vue solidaire, l'azimut du corps suit le regard dans le siège, et passe les"
+            + " pôles sans bouger ; l'écart des lacets du monde, lui, y tourne")
+    void enVueSolidaireLAzimutSuitLeRegardDansLeSiege() {
+        float regard = 30f;
+        float azimut = 0f;
+        float corpsMonde = Float.NaN;
+        float regardAvant = 0f;
+        float pireAzimut = 0f;
+        float pireMonde = 0f;
+        for (int tick = 0; tick <= 60; tick++) {
+            float[] siege = siegePenche(40f, 6f * tick, 10f);
+            var vu = dev.axion.camera.AttachedLook.compose(siege, regard, 5f);
+            // Ce que VehicleCamera et Minecraft font du corps dans le monde : tourné du lacet du regard, à 50° de lui au plus.
+            corpsMonde = Float.isNaN(corpsMonde) ? dev.axion.seat.SeatPlacement.yaw(siege)
+                    : dev.axion.seat.StandingAzimuth.follow(corpsMonde + Mth.wrapDegrees(vu.yaw() - regardAvant), vu.yaw(),
+                            false);
+            regardAvant = vu.yaw();
+            pireMonde = Math.max(pireMonde,
+                    Math.abs(Mth.wrapDegrees(corpsMonde - dev.axion.seat.SeatPlacement.yaw(siege))));
+            azimut = dev.axion.seat.StandingAzimuth.follow(azimut, regard, false);
+            pireAzimut = Math.max(pireAzimut, Math.abs(azimut));
+        }
+        assertEquals(0f, pireAzimut, 0f, "à 30° de regard, le corps ne bouge pas dans le siège");
+        assertTrue(pireMonde > 90f, "l'écart des lacets du monde tourne de " + pireMonde + "° : il ne peut pas se répliquer");
     }
 
     @Test

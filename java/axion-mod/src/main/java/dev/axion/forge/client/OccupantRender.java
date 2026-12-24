@@ -7,6 +7,7 @@ import dev.axion.forge.AxionEntity;
 import dev.axion.forge.OccupantStance;
 import dev.axion.seat.OccupantTilt;
 import dev.axion.seat.SeatPlacement;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -49,8 +50,8 @@ import org.joml.Vector3f;
  * dans l'orientation que {@code Pre} a posée, puis le {@code Ry(180° − corps)} de Minecraft ({@link #headAngles}) ; sur
  * un siège droit, ce sont l'écart du regard au corps et le tangage de Minecraft. Assis, le dessin vaut l'orientation du
  * siège quel que soit le lacet du corps : un autre client, dont ce lacet n'arrive que par le réseau, en retard, voit
- * l'occupant passer les pôles d'une boucle sans qu'il tourne sur lui-même. Debout, le corps garde son écart au siège, et
- * l'écart arrive avec ce retard : c'est la limite que consigne ADR-209, tranche 6.
+ * l'occupant passer les pôles d'une boucle sans qu'il tourne sur lui-même. Debout, le corps garde son écart au siège, que
+ * les snapshots portent tel quel (ADR-209, tranche 7) : lui non plus ne dépend pas du lacet du monde.
  *
  * <p>Tous les clients lisent la même definition et la même pose dessinée : un autre joueur voit l'occupant à la même
  * échelle, penché de même.
@@ -133,7 +134,8 @@ public final class OccupantRender {
         float[] seat = screen ? null : seatRotation(entity, event.getPartialTick());
         // Assis, le corps regarde l'avant du siège ; debout, il se tourne où il veut, comme à pied.
         boolean seated = occupant.pose() != Seating.Pose.STAND;
-        Quaternionf tilt = drawing(seat, occupant.lean(), bodyYaw, seated);
+        float azimuth = seated || seat == null ? Float.NaN : azimuth(entity, event.getPartialTick());
+        Quaternionf tilt = drawing(seat, occupant.lean(), bodyYaw, seated, azimuth);
         if (tilt != null) {
             turn(stack, anchor, tilt);
         }
@@ -144,17 +146,20 @@ public final class OccupantRender {
     /**
      * {@return ce que {@code Pre} pose sur le dessin d'un occupant, autour du point de son siège, {@code null} rien} Le
      * siège, puis le buste. Assis, lacet du siège compris : le corps regarde l'avant du siège quel que soit le lacet que
-     * Minecraft lui donne (ADR-209, tranche 5) ; debout, le corps garde son écart au siège (D3).
+     * Minecraft lui donne (ADR-209, tranche 5) ; debout, le corps prend l'azimut de l'occupant dans son
+     * siège (tranche 7), ou, inconnu, garde l'écart de son lacet à celui du siège (D3).
      *
      * @param seat la rotation monde du siège à cette image, {@code [x, y, z, w]}, {@code null} inconnue ou dans un écran
      * @param lean l'inclinaison du buste vers l'avant, en degrés
      * @param bodyYaw le lacet du corps que Minecraft dessine, en degrés
      * @param seated vrai si l'occupant est assis ({@code sit}, {@code ride})
+     * @param azimuth debout, l'azimut de son corps dans le siège, en degrés, {@code NaN} inconnu
      */
-    static Quaternionf drawing(float[] seat, float lean, float bodyYaw, boolean seated) {
+    static Quaternionf drawing(float[] seat, float lean, float bodyYaw, boolean seated, float azimuth) {
         Quaternionf tilt = null;
         if (seat != null) {
-            float[] q = seated ? OccupantTilt.seated(seat, bodyYaw) : OccupantTilt.of(seat);
+            float[] q = seated ? OccupantTilt.seated(seat, bodyYaw)
+                    : Float.isNaN(azimuth) ? OccupantTilt.of(seat) : OccupantTilt.standing(seat, bodyYaw, azimuth);
             tilt = OccupantTilt.level(q) ? null : new Quaternionf(q[0], q[1], q[2], q[3]);
         }
         return turned(tilt, lean, bodyYaw);
@@ -303,6 +308,19 @@ public final class OccupantRender {
     /** {@return ce que son siège règle de cet être, {@code null} s'il n'est pas passager d'une assembly} */
     private static Seating.Occupant occupantOf(LivingEntity entity) {
         return entity.getVehicle() instanceof AxionEntity assembly ? assembly.occupantOf(entity) : null;
+    }
+
+    /**
+     * {@return l'azimut d'un occupant debout dans son siège à cette image, en degrés, {@code NaN} inconnu : ce que ce client
+     * tient de lui-même, ce que les snapshots disent d'un autre (ADR-209, tranche 7)}
+     */
+    private static float azimuth(LivingEntity entity, float partialTick) {
+        if (!(entity.getVehicle() instanceof AxionEntity assembly)) {
+            return Float.NaN;
+        }
+        int seat = assembly.seatOf(entity);
+        return entity == Minecraft.getInstance().player ? StandingBody.drawn(assembly, seat, partialTick)
+                : assembly.standingAzimuth(seat);
     }
 
     /**

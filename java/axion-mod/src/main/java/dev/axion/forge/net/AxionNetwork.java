@@ -265,6 +265,7 @@ public final class AxionNetwork {
                 for (InputMessage input : sync.drainInputs()) {
                     applyInput(player, sync, input);
                 }
+                applyAzimuth(player, sync, sync.drainAzimuth());
             }
         });
     }
@@ -280,6 +281,17 @@ public final class AxionNetwork {
                 : "entrées pour une entité qui n'est pas une assembly";
         if (fault != null) {
             sync.reportInput(fault);
+        }
+    }
+
+    /**
+     * ADR-209, tranche 7 : l'azimut d'un joueur debout sur son siège. D'un siège qu'il n'occupe pas — il vient d'en changer ou
+     * d'en descendre —, il s'ignore et se journalise une fois.
+     */
+    private static void applyAzimuth(ServerPlayer player, PlayerSync sync, dev.axion.net.AzimuthMessage message) {
+        if (message != null && !(player.getVehicle() instanceof AxionEntity assembly
+                && assembly.getId() == message.entity() && assembly.receiveAzimuth(player, message.azimuth()))) {
+            sync.reportInput("azimut pour un siège que le joueur n'occupe pas");
         }
     }
 
@@ -389,6 +401,20 @@ public final class AxionNetwork {
         ClientSession session = connection.channel().attr(CLIENT_SESSION).get();
         if (session != null) {
             AxionChannel.CHANNEL.sendTo(new ChannelFrames.PlayToServer(session.carriedFrame(message)), connection,
+                    NetworkDirection.PLAY_TO_SERVER);
+        }
+    }
+
+    /**
+     * Chez le client : envoie l'azimut du joueur debout sur son siège (ADR-209, tranche 7) ; rien sans session AXION.
+     *
+     * @param connection connexion du client
+     * @param message son azimut
+     */
+    public static void sendAzimuth(Connection connection, dev.axion.net.AzimuthMessage message) {
+        ClientSession session = connection.channel().attr(CLIENT_SESSION).get();
+        if (session != null) {
+            AxionChannel.CHANNEL.sendTo(new ChannelFrames.PlayToServer(session.azimuthFrame(message)), connection,
                     NetworkDirection.PLAY_TO_SERVER);
         }
     }

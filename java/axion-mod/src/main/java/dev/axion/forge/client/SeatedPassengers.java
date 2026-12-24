@@ -104,6 +104,18 @@ final class SeatedPassengers {
         }
     }
 
+    /**
+     * {@return l'écart du corps du joueur local au lacet dont son siège l'a tourné à la dernière image, en degrés, positif à
+     * droite ; {@code NaN} si ce n'est pas ce siège}
+     *
+     * @param player le joueur local
+     * @param id identifiant réseau de l'assembly
+     * @param rank rang du siège
+     */
+    static float bodyAzimuth(LocalPlayer player, int id, int rank) {
+        return vehicle == id && seatRank == rank ? Mth.wrapDegrees(player.yBodyRot - lastYaw) : Float.NaN;
+    }
+
     /** Tourne le joueur, sa tête et son corps, de {@code delta} degrés, comme le fait la souris. */
     static void turn(LocalPlayer player, float delta) {
         if (delta == 0f) {

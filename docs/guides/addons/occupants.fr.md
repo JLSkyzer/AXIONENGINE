@@ -96,9 +96,8 @@ les attend, et sa tête regarde où il regarde, jusqu'à 85° de chaque côté.
 - Sa tête regarde **où le joueur regarde, dans le repère du siège** (amendement A275) : cabré, penché ou sur le dos, le nez de la
   tête suit la direction du regard, et non un tangage du monde posé sur un corps incliné. Sur un siège droit, rien ne change.
 - Assis ou en `ride`, le dessin d'un occupant que voit un autre client **tourne exactement comme le siège**, pôles de la boucle
-  compris. Debout, le corps porte un écart de lacet au siège que le réseau livre avec un léger retard : au passage d'un pôle
-  (nez à la verticale), un occupant `stand` vu d'un autre client peut tourner un instant sur lui-même — une limite connue,
-  consignée dans [ADR-209](../../decisions/ADR-209.md), « Clôture ».
+  compris. Debout aussi : le corps se tourne sur le siège, et AXION envoie aux autres clients de combien, **dans le repère du
+  siège** (protocole 38, [ADR-209](../../decisions/ADR-209.md), tranche 7). Rien à déclarer ; un mob debout de même.
 
 ## Le mannequin du joueur
 

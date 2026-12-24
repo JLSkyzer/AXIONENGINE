@@ -4755,11 +4755,10 @@ les commits cités sont ceux de `master`.
       trouvés à la lecture, chacun avec son essai, rouge sur l'ancien comportement (mutations de la clôture) : la tête d'un occupant dans un siège penché
       (T-1100), l'orientation de `Camera` que lisent les noms, les particules et l'écoute, qui n'était ni celle des vues de véhicule ni roulée (T-1102), le lacet d'un
       véhicule à la verticale (T-1103) ; dix mutations rouges ; film `runFilmBoucle`
-    · [ ] **proposé à Killian** : l'occupant **debout** (`stand`) vu d'un autre client tourne sur lui-même au passage d'un
-      pôle de boucle (143° en une image au pire, sur un modèle de retard posé à la main, T-1101 ne le juge que pour
-      l'assis) ; le remède est de répliquer l'azimut de l'occupant relatif à son siège, donc un champ de protocole de plus.
-      Non fait : aucune capacité de l'ANNEXE A.7 ne le nomme
-    · [ ] reste non essayé : deux clients humains (serveur dédié) ; le coût de la tête et de la caméra tournée n'est pas
+    · [x] tranche 7, acceptée par Killian (A351, `AXION-38`, descripteur 24, T-1150 à T-1155) : l'occupant **debout**
+      (`stand`) vu d'un autre client ne tourne plus sur lui-même au passage d'un pôle de boucle (143° en une image avant) ;
+      son azimut se réplique dans le repère du siège ; essai à deux processus `portage.py --boucle horizon|solidaire`
+    · [ ] reste non essayé : le coût de la tête et de la caméra tournée n'est pas
       mesuré ; un occupant incliné sur une plateforme de marcheur ou un engin remorqué
   - [x] 5. chargement de la trajectoire (CAP-35) ; vol sans terrain (CAP-112, A101) ; CAP-97 — tranches 2 à 4 d'ADR-212
     faites le 2026-12-17 (A172 à A174, R-647, R-648, protocole 34, guide FLIGHT avec la vitesse mesurée : 80 m/s

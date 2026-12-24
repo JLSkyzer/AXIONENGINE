@@ -300,6 +300,8 @@ class SnapshotCodecTest {
                 "autre descripteur");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(22).varUInt(0).toByteArray(),
                 "descripteur 22, antérieur à la rotation sur 48 bits (ADR-150 D6)");
+        assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(23).varUInt(0).toByteArray(),
+                "descripteur 23, antérieur à l'azimut des occupants debout (ADR-209, tranche 7)");
         assertRefuse(new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(1).varULong(1).u8(v)
                 .varUInt(SnapshotMessage.MAX_ENTRIES + 1).toByteArray(), "trop d'entrées");
         // Sur une entrée complète, que rien d'autre ne fasse refuser.
@@ -308,7 +310,7 @@ class SnapshotCodecTest {
         assertRefuse(entree(9, 0, 0), "base nulle d'un delta");
         WireWriter enDouble = new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(9).varULong(1).u8(v).varUInt(2);
         for (int index = 0; index < 2; index++) {
-            enDouble.varUInt(4).u16(SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).u48(0);
+            enDouble.varUInt(4).varUInt(SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).u48(0);
         }
         assertRefuse(enDouble.toByteArray(), "entité en double");
         assertRefuse(Arrays.copyOf(bon, bon.length - 1), "tronqué");
@@ -340,13 +342,13 @@ class SnapshotCodecTest {
     /** Le début d'un snapshot à une entrée complète, aux drapeaux donnés, jusqu'à sa rotation. */
     private static WireWriter complete(int flags) {
         return new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(9).varULong(1).u8(SnapshotMessage.DESCRIPTOR_VERSION)
-                .varUInt(1).varUInt(4).u16(flags | SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).u48(0);
+                .varUInt(1).varUInt(4).varUInt(flags | SnapshotMessage.FLAG_FULL).i64(0).i64(0).i64(0).u48(0);
     }
 
     private static byte[] entree(int sequence, int flags, int base) {
         return new WireWriter().u8(MessageKinds.SNAPSHOT).varUInt(sequence).varULong(1)
                 .u8(SnapshotMessage.DESCRIPTOR_VERSION).varUInt(1)
-                .varUInt(4).u16(flags).varUInt(base).i32(0).i32(0).i32(0).u48(0).toByteArray();
+                .varUInt(4).varUInt(flags).varUInt(base).i32(0).i32(0).i32(0).u48(0).toByteArray();
     }
 
     @Test
@@ -557,9 +559,9 @@ class SnapshotCodecTest {
                 List.of(SnapshotMessage.Entry.full(7, base.withAnimation(AnimationLayers.NONE.with(1, EN_COURS)))))
                 .encode();
         lu(bon);
-        // Le masque suit l'entrée complète : en-tête, handle, drapeaux (u16, ADR-163 D1), position, rotation,
+        // Le masque suit l'entrée complète : en-tête, handle, drapeaux (un octet au-dessous de 128, descripteur 24), position, rotation,
         // vitesses, emprise.
-        int masque = SnapshotMessage.headerSize(1, 1, 1) - SnapshotMessage.FOOTER_BYTES + 1 + Short.BYTES + 3 * Long.BYTES + SmallestThree.BYTES
+        int masque = SnapshotMessage.headerSize(1, 1, 1) - SnapshotMessage.FOOTER_BYTES + 1 + 1 + 3 * Long.BYTES + SmallestThree.BYTES
                 + 2 * 6 * Short.BYTES;
         assertEquals(1 << 1, bon[masque], "masque de la couche 1");
 
@@ -718,10 +720,11 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
     void adr211VitessesLarges() throws MalformedPacketException {
-        assertEquals(37, NetProtocol.PROTOCOL_VERSION,
+        assertEquals(38, NetProtocol.PROTOCOL_VERSION,
                 "ADR-219 D5 : la pose des pattes, ADR-212 D7 le terrain, A181 l'échelle propre, la phase et l'allure"
-                        + " des pattes (ADR-219 tranche 6), puis la rotation sur 48 bits (ADR-150 D6), montent le protocole");
-        assertEquals(23, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+                        + " des pattes (ADR-219 tranche 6), la rotation sur 48 bits (ADR-150 D6), puis l'azimut des occupants"
+                        + " debout (ADR-209, tranche 7), montent le protocole");
+        assertEquals(24, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         double[] lieu = {10.0, 64.0, -3.0};
         float[] repos = {0f, 0f, 0f, 1f};
         float[] mach10 = {3400.25f, -12.5f, 0.125f};
@@ -798,9 +801,9 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(37, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
-                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes ; ADR-150 D6 : 37, la rotation sur 48 bits");
-        assertEquals(23, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(38, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
+                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes ; ADR-150 D6 : 37, la rotation sur 48 bits ; ADR-209 tranche 7 : 38, l'azimut des occupants debout");
+        assertEquals(24, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);
         assertEquals(-1f, pilote.pitch(), 0f);

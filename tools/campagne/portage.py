@@ -32,6 +32,10 @@ sur le corps change, et le client juge son trajet sans retour en arrière.
 Avec --siege VEHICULE --echelle FACTEUR, le serveur change l'échelle du véhicule occupé en cours de mesure (ADR-189) : un
 second client juge que le véhicule vu a pris la taille, que le porté est resté assis, et que sa place dans le véhicule a suivi.
 
+Avec --boucle horizon ou --boucle solidaire (ADR-209, tranche 7), le porté est debout dans un véhicule figé que le serveur
+fait boucler sur place, à l'horizon tenu ou en vue solidaire : un second client juge, à chaque image, que son corps ne tourne
+pas dans son siège au passage des pôles ; en vue solidaire, le porté se juge aussi lui-même (`JugeDeLaBoucle`).
+
 Usage : python tools/campagne/portage.py [--latence MS] [--film] [--observateur | --ascenseur | --poussee]   (JAVA_HOME : un JDK 17)
 Défaut : 100 ms par sens.
 """
@@ -144,15 +148,28 @@ def rame_jugee(journal: list[str]) -> bool:
     return juste
 
 
+def boucle_jugee(rapports: list, suffixe: str) -> bool:
+    """Chaque client qui voit le corps du porté l'a vu passer les pôles sans tourner dans son siège (ADR-209)."""
+    juste = True
+    for rapport in rapports:
+        qui = "observateur" if rapport.parent == OBSERVATEUR else "porté, qui se voit lui-même"
+        ligne = rapport.read_text("utf-8").strip() if rapport.exists() else "ÉCHEC : aucune image de boucle"
+        (SORTIES / f"boucle-{rapport.parent.name}{suffixe}.txt").write_text(ligne + "\n", encoding="utf-8")
+        print(f"boucle, {qui} : {ligne}")
+        juste = ligne.startswith("VERT") and juste
+    return juste
+
+
 def essai(latence: int, film: bool, observateur: bool = False, assis: bool = False, gigue: int = 0,
           ascenseur: bool = False, poussee: bool = False, profil: bool = False, attelage: bool = False,
-          mob: bool = False, cout: bool = False, poste: str = "") -> bool:
+          mob: bool = False, cout: bool = False, poste: str = "", boucle: str = "") -> bool:
     """Joue l'essai ; rend vrai si le client est vert et le serveur sans correction ni expulsion."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     # Les variantes de CAP-14 gardent chacune leurs relevés ; les essais d'avant gardent leurs noms (retard.py les lit).
     suffixe = ("-attelage" if attelage else "") + ("-mob" if mob else "") + ("-cout" if cout else "") + (
-        f"-{poste}" if poste else "")
-    for fichier in (JOURNAL_SERVEUR, RAPPORT, RAPPORT_OBSERVATEUR):
+        f"-{poste}" if poste else "") + (f"-boucle-{boucle}" if boucle else "")
+    boucles = [dossier / "rapport-boucle.txt" for dossier in (OBSERVATEUR, ESSAI)]
+    for fichier in (JOURNAL_SERVEUR, RAPPORT, RAPPORT_OBSERVATEUR, *boucles):
         fichier.unlink(missing_ok=True)
     # Les défauts du dépôt, pas une configuration restée d'un lancement d'avant.
     for dossier in (RACINE / ".runs/server/config", ESSAI / "config", OBSERVATEUR / "config"):
@@ -169,6 +186,9 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
     environnement.pop("AXION_ESSAI_PORTEUR_ATTELAGE", None)
     environnement.pop("AXION_ESSAI_PORTEUR_MOB", None)
     environnement.pop("AXION_ESSAI_PORTEUR_POSTE", None)
+    environnement.pop("AXION_ESSAI_PORTEUR_BOUCLE", None)
+    if boucle:
+        environnement["AXION_ESSAI_PORTEUR_BOUCLE"] = "1"
     if poste:
         environnement["AXION_ESSAI_PORTEUR_POSTE"] = poste
     if attelage:
@@ -184,7 +204,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
         environnement["AXION_ESSAI_PORTEUR_DEUX"] = "1"
     regard = None
     sortie_regard = None
-    journal_serveur = SORTIES / f"serveur-{latence}.log"
+    journal_serveur = SORTIES / f"serveur-{latence}{suffixe}.log"
     with open(journal_serveur, "w", encoding="utf-8") as sortie:
         # Une entrée propre à chaque lancement : héritant du même tube, le client attendait que le serveur, qui
         # lit le sien, s'arrête (2026-12-05).
@@ -197,12 +217,12 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
                 raise RuntimeError(f"serveur pas prêt (voir {journal_serveur})")
             time.sleep(1)
         if observateur:
-            sortie_regard = open(SORTIES / f"observateur-{latence}.log", "w", encoding="utf-8")
+            sortie_regard = open(SORTIES / f"observateur-{latence}{suffixe}.log", "w", encoding="utf-8")
             commande = [str(GRADLE), ":axion-mod:runEssaiClientObservateur"] + (["-PessaiFilm"] if film else []) + (
-                ["-PessaiMob"] if mob else [])
+                ["-PessaiMob"] if mob else []) + ([f"-PessaiBoucle={boucle}"] if boucle else [])
             regard = subprocess.Popen(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie_regard,
                                       stderr=subprocess.STDOUT)
-        journal_client = SORTIES / f"client-{latence}.log"
+        journal_client = SORTIES / f"client-{latence}{suffixe}.log"
         with open(journal_client, "w", encoding="utf-8") as sortie:
             commande = [str(GRADLE), ":axion-mod:runEssaiClientPorteur", f"-PessaiLatence={latence}",
                         f"-PessaiGigue={gigue}"]
@@ -212,6 +232,7 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             commande += [f"-PessaiPoste={poste}"] if poste else []
             commande += ["-PessaiMob"] if mob else []
             commande += ["-PessaiCout"] if cout else []
+            commande += [f"-PessaiBoucle={boucle}"] if boucle else []
             commande += ["-PessaiProfil"] if profil else []
             client = subprocess.run(commande, cwd=RACINE, stdin=subprocess.DEVNULL, stdout=sortie,
                                     stderr=subprocess.STDOUT, timeout=CLIENT_MAX_S)
@@ -264,6 +285,8 @@ def essai(latence: int, film: bool, observateur: bool = False, assis: bool = Fal
             vu = any(ligne.startswith("MOB : VERT") for ligne in releve) and vu
         if os.environ.get("AXION_ESSAI_VALEURS") == "1":
             vu = valeurs_lues(releve, journal) and vu
+    if boucle:
+        return boucle_jugee(boucles if boucle == "solidaire" else boucles[:1], suffixe)
     if assis:
         # Assis, le porté n'est pas porté : son rapport ne vaut pas, seul ce que l'autre voit compte.
         return vu
@@ -317,9 +340,14 @@ def main() -> int:
     parser.add_argument("--echelle", type=float, metavar="FACTEUR",
                         help="avec --siege : le serveur change l'échelle du véhicule occupé en cours de mesure (ADR-189) ;"
                              " l'observateur juge sa taille vue, que le porté reste assis, et sa place suivie")
+    parser.add_argument("--boucle", choices=("horizon", "solidaire"), default="",
+                        help="le porté debout dans un véhicule qui boucle, à l'horizon tenu ou en vue solidaire : son corps ne"
+                             " tourne pas dans son siège aux pôles (ADR-209, tranche 7)")
     parser.add_argument("--place", default="conducteur",
                         help="avec --siege : la place (conducteur : la voiture reste ; une autre : le serveur la conduit)")
     arguments = parser.parse_args()
+    if arguments.boucle and not arguments.siege:
+        arguments.siege = "axion:test/vehicule_assiette"
     try:
         if arguments.siege:
             os.environ["AXION_ESSAI_SIEGE"] = arguments.siege
@@ -336,7 +364,7 @@ def main() -> int:
             os.environ["AXION_ESSAI_RETARD"] = "1"
         vert = essai(arguments.latence, arguments.film, arguments.observateur or bool(arguments.siege),
                      bool(arguments.siege), arguments.gigue, arguments.ascenseur, arguments.poussee, arguments.profil,
-                     arguments.attelage, arguments.mob, arguments.cout, arguments.poste)
+                     arguments.attelage, arguments.mob, arguments.cout, arguments.poste, arguments.boucle)
     except (RuntimeError, subprocess.TimeoutExpired) as faute:
         print(f"ÉCHEC : {faute}")
         vert = False

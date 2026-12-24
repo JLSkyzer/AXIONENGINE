@@ -119,6 +119,17 @@ public final class EssaiPorteur {
     private static final int POUSSE = 120;
     private static final double DEVANT = 4.0;
 
+    /**
+     * ADR-209, tranche 7 : avec un siège, le serveur fige le véhicule, le lève, et lui fait faire {@value #TOURS} boucles sur
+     * place, le porté debout dedans ({@link JugeDeLaBoucle}). Au serveur sous {@code AXION_ESSAI_PORTEUR_BOUCLE=1}.
+     */
+    private static final boolean BOUCLE = "1".equals(System.getenv("AXION_ESSAI_PORTEUR_BOUCLE"));
+    private static final int TOURS = 4;
+    /** Les ticks de la levée, puis de chaque tour : 6° par tick ; et le roulis, qui écarte la boucle du pôle exact. */
+    private static final int LEVEE = 40;
+    private static final int TOUR = 60;
+    private static final float ROULIS = 10f;
+
     private static final int DUREE_SERVEUR_S = 300;
     private static final String HOTE = "127.0.0.1";
     private static final int PORT = 25599;
@@ -257,6 +268,26 @@ public final class EssaiPorteur {
                         + " poussé de %.2f bloc, %.2f au-dessus du véhicule, enfoncé de %.2f bloc", conduite,
                         vehicule.getX(), joueur.getX(), joueur.getX() - joueurAuDepart, joueur.getY() - vehicule.getY(),
                         enfonce));
+            }
+        }
+
+        /** Lève le véhicule figé, puis le fait boucler sur place. */
+        private static void boucler(int conduite) {
+            var assembly = ForgeAxionApi.view(vehicule);
+            if (base == null) {
+                assembly.setFrozen(true);
+                base = vehicule.position();
+            }
+            float cabre = 360f * Math.max(0, Math.min(conduite - LEVEE, TOURS * TOUR)) / TOUR;
+            boolean tourne = conduite > LEVEE && conduite < LEVEE + TOURS * TOUR;
+            assembly.setKinematicTransform(new dev.axion.api.assembly.Transform(
+                    base.add(0.0, 0.1 * Math.min(conduite, LEVEE), 0.0),
+                    new org.joml.Quaternionf().rotationY((float) Math.toRadians(-40f))
+                            .rotateX((float) Math.toRadians(cabre))
+                            .rotateZ((float) Math.toRadians(tourne ? ROULIS : 0f)), new Vec3(1, 1, 1)));
+            if (conduite % 60 == 0) {
+                LOGGER.info("[porteur] boucle : tick {}, cabré {}, le porté est assis : {}, en pose {}", conduite, cabre,
+                        joueur.getVehicle() == vehicule, vehicule.occupantOf(joueur).pose());
             }
         }
 
@@ -508,6 +539,11 @@ public final class EssaiPorteur {
             if (tick == CHARGEMENT && SIEGE != null) {
                 boolean assis = vehicule.reseat(joueur, PLACE);
                 LOGGER.info("[porteur] joueur lâché au-dessus du véhicule : assis à la place {} {}", PLACE, assis);
+                int posture = BOUCLE ? vehicule.variables().declared().indexOf("posture") : -1;
+                if (posture >= 0) {
+                    // Le dernier rang de vehicule_assiette : debout.
+                    vehicule.variables().set(posture, vehicule.seatOf(joueur), 3, "essai");
+                }
                 if (VALEURS) {
                     var assembly = ForgeAxionApi.view(vehicule);
                     var reservoir = assembly.energy().stores().get(0);
@@ -566,6 +602,12 @@ public final class EssaiPorteur {
                         reservoir.ratio(), ForgeAxionApi.view(vehicule).source("vehicle.wet"), vehicule.wheelWear(0))
                         + moteur(ForgeAxionApi.view(vehicule)));
             }
+            if (BOUCLE) {
+                if (conduite <= LEVEE + TOURS * TOUR + 20) {
+                    boucler(conduite);
+                }
+                return;
+            }
             // Assis au volant, le porté tient la voiture : un mod ne la conduit pas (ADR-167 D9), elle reste là.
             if (SIEGE != null && "conducteur".equals(PLACE)) {
                 return;
@@ -617,7 +659,9 @@ public final class EssaiPorteur {
 
         private static final int TENTATIVES_MAX = 3;
         /** Ticks en jeu laissés pour que le véhicule porte le joueur et parte ; au-delà, l'essai échoue. */
-        private static final int ATTENTE_MAX = 900;
+        private static final int ATTENTE_MAX = JugeDeLaBoucle.ACTIF ? 2400 : 900;
+        /** Sous la boucle, les ticks où il reste dans le véhicule : l'attente, la levée, les tours, et de quoi juger la fin. */
+        private static final int ASSIS_BOUCLE = Serveur.POSE + LEVEE + TOURS * TOUR + 100;
 
         private static RelaisLatence relais;
         private static Tournage tournage;
@@ -625,6 +669,8 @@ public final class EssaiPorteur {
         private static boolean connecte;
         private static boolean fini;
         private static int enJeu;
+        /** Sous la boucle, les ticks depuis qu'il est dans le véhicule. */
+        private static int assisDepuis;
         private static int mesures;
         private static int portes;
         private static double derive;
@@ -727,6 +773,25 @@ public final class EssaiPorteur {
             }
             if (minecraft.player == null || minecraft.level == null) {
                 return;
+            }
+            if (JugeDeLaBoucle.ACTIF && minecraft.player.getVehicle() instanceof AxionEntity) {
+                assisDepuis++;
+                if (assisDepuis == 5 && "solidaire".equals(JugeDeLaBoucle.VUE)) {
+                    // De l'horizon tenu (0) à la poursuite solidaire (2), d'où il se voit lui-même : deux fois F5.
+                    net.minecraft.client.KeyMapping.click(minecraft.options.keyTogglePerspective.getKey());
+                    net.minecraft.client.KeyMapping.click(minecraft.options.keyTogglePerspective.getKey());
+                }
+                if (assisDepuis == 25) {
+                    // La souris : 0,15° par pas.
+                    minecraft.player.turn(JugeDeLaBoucle.REGARD / 0.15, 0.0);
+                }
+                if (assisDepuis == ASSIS_BOUCLE) {
+                    fini = true;
+                    lignes.add("boucles finies : le verdict est dans rapport-boucle.txt");
+                    ecrire(minecraft);
+                    arreter(minecraft);
+                    return;
+                }
             }
             CarrySupports.Support support = CarrySupports.of(minecraft.player);
             if (ASSIS_CLIENT && porteur == null) {

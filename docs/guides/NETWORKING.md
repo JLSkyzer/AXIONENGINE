@@ -79,6 +79,14 @@ du quaternion est omise, les trois autres ont 15 bits, avec un zéro exact (prot
 sous 0,009°, soit moins d'un centimètre à 40 blocs de l'origine : le plancher d'une longue rame est chez le client là où
 il est au serveur.
 
+L'**azimut d'un occupant debout** (pose `stand`) voyage dans le repère de son siège ([ADR-209](../decisions/ADR-209.md),
+tranche 7, protocole 38, descripteur 24), sur un octet au 360/256 de degré : son client l'envoie par `C2S_Azimuth` quand il
+change d'un pas, et une fois par seconde sinon ; le serveur vérifie qu'il occupe ce siège et le répète dans les snapshots,
+deux octets par occupant debout plus un pour leur nombre, seulement quand la liste a changé. Un autre client ne peut pas le
+déduire du lacet monde du joueur : au passage de la verticale, celui du siège fait un demi-tour d'une image à l'autre, et
+celui du joueur arrive plus tard. Les drapeaux d'une entrée tiennent depuis sur un entier variable : un ou deux octets pour
+tout ce qui change souvent, trois pour une entrée qui porte des modificateurs de paramètres, des lectures ou des azimuts.
+
 La **vitesse linéaire** d'une entrée voyage sur trois `i16` au pas de 300/32 767 m/s (9,2 mm/s), tant qu'aucune
 composante ne sort de ±300 m/s. Au-delà — un avion, un missile, un engin spatial (CAP-107,
 [ADR-211](../decisions/ADR-211.md) D7, protocole 32, descripteur 22) —, son pas x porte la marque −32 768 (que le bornage

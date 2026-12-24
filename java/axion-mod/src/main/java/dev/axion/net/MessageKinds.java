@@ -74,6 +74,12 @@ public final class MessageKinds {
      */
     public static final int LEGS = 17;
 
+    /**
+     * {@code C2S_Azimuth} (ADR-209, tranche 7) : l'azimut du corps d'un occupant debout dans le repère de son siège.
+     * Ajouté par le protocole 38.
+     */
+    public static final int AZIMUTH = 18;
+
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");
     }

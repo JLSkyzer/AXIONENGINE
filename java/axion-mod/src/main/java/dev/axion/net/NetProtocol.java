@@ -48,12 +48,13 @@ public final class NetProtocol {
      * sans terrain, ADR-212 D7), 35 avec l'échelle des distances propre d'une assembly dans ses données d'entité
      * (A181, CAP-117), 36 avec le bloc d'état 13 (la commande des pattes et les pas imposés, ADR-219 D9) et la phase et
      * l'allure de chaque patte dans {@code S2C_Legs}, 37 avec les rotations des snapshots sur 48 bits, où l'identité est exacte,
-     * descripteur d'états 23 (ADR-150 D6, précision du 2026-12-23).
+     * descripteur d'états 23 (ADR-150 D6, précision du 2026-12-23), 38 avec {@code C2S_Azimuth} et l'azimut des occupants
+     * debout dans le repère de leur siège, descripteur d'états 24 (ADR-209, tranche 7).
      */
-    public static final String VERSION = "AXION-37";
+    public static final String VERSION = "AXION-38";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 37;
+    public static final int PROTOCOL_VERSION = 38;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

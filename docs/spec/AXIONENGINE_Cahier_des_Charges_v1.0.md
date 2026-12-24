@@ -3901,7 +3901,8 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
   vue de son joueur. Avant que Minecraft n'y pose le lacet du corps, `RenderLivingEvent.Pre` (`LOWEST`, sans les dessins
   annulés) pose autour du point du siège `R · Ry(lacet du corps − 180°)` : le corps assis se tient dans le repère du
   siège, son lacet compris, quel que soit celui que Minecraft lui donne (amendement A149 ; debout, `R · Ry(lacet du
-  siège − 180°)`, le corps garde son écart au siège), roulis et tangage compris, au-delà
+  corps − azimut − 180°)`, le corps se tient à l'azimut répliqué de l'occupant dans son siège, R-1668 ; azimut inconnu, `R ·
+  Ry(lacet du siège − 180°)`), roulis et tangage compris, au-delà
   de la verticale ; l'identité sur un siège droit, le corps à son lacet. Le lacet d'un siège se lit sur son
   haut quand son avant est vertical, et le joueur local tourne avec lui. Le nom affiché reste droit au-dessus de la tête
   penchée (`RenderNameTagEvent`) ; `Post` rend la matrice ; un écran (l'inventaire) ne penche rien. La boîte de
@@ -3910,11 +3911,11 @@ Tout se passe chez le client : rien ne se réplique ni ne se sauvegarde, le serv
   penché ou sur le dos, le nez de la tête suit la direction du regard, et sur un siège droit ce sont l'écart du regard au
   corps et le tangage de Minecraft. **Vu d'un autre client**, un occupant assis (`sit`, `ride`) tourne exactement comme son
   siège au passage d'un pôle de boucle, quel que soit le retard et la quantification du lacet de son corps que le réseau
-  livre ; un occupant debout (`stand`) garde un écart de lacet au siège que le réseau livre en retard : limite connue,
-  mesurée (ADR-209, tranche 6). Sans Mixin, au client seul. Tests : T-458 (`OccupantTiltTest`, `SeatPlacementTest`,
+  livre ; un occupant debout (`stand`) de même, son azimut dans le siège étant répliqué (R-1668, amendement A351). Sans Mixin, au client seul. Tests : T-458 (`OccupantTiltTest`, `SeatPlacementTest`,
   `OccupantRenderTest`), T-1100 (`OccupantRenderTest` : la tête le long du regard dans neuf sièges penchés, la tête
   d'un siège droit celle de Minecraft), T-1101 (`OccupantRenderTest` : l'occupant assis passe les pôles d'une boucle de 360°
-  à 2° par image, vu avec un lacet reçu en retard et à 1,4° près).
+  à 2° par image, vu avec un lacet reçu en retard et à 1,4° près), T-1150 (`OccupantRenderTest` : l'occupant debout, de
+  même, par son azimut ; le lacet du monde seul le tourne de plus de 100° en une image).
 - R-1122 : **les poses d'un occupant** (ADR-209 D4, amendement A134, CAP-101, schéma 16). `seats[].occupant.poses`
   déclare d'une à huit poses (`pose`, et `lean`, l'inclinaison du buste vers l'avant de −60° à 60°), et
   `pose_variable`, une variable entière par siège que tous reçoivent (`type: int`, `scope: seat`, `replicate: all`),
@@ -5638,6 +5639,7 @@ C2S_Handshake (ADR-150 D4) :
 | `S2C_CustomData` | S→C | quand un joueur commence à suivre une assembly, puis après le snapshot d'un tick qui a changé des données envoyées (protocole 22, R-1667, ADR-190 D3, amendement A42) | par entrée : entité, espace de noms, présence, octets ; au plus 256 entrées et environ 32 Kio par tick et par joueur, dans son débit, sans perte |
 | `C2S_Input` | C→S | une par tick, deux après une file trouvée vide, aucune pour en retenir une (ADR-168 D3) | entrées + numéro de séquence + octet de cadence |
 | `C2S_Carried` | C→S | à chaque tick où le joueur est porté (protocole 21, ADR-185, amendement A36) | sa place sur l'assembly : identifiant réseau varint, corps u8, place dans le repère du corps 3 x varint zigzag au 1/256 de bloc |
+| `C2S_Azimuth` | C→S | quand il change d'un pas, à la fin d'un tick, et une fois par seconde sinon, tant que le joueur est debout sur un siège (protocole 38, ADR-209, amendement A351) | l'azimut de son corps dans le repère du siège : identifiant réseau varint, siège u8, azimut u8 au 360/256 de degré |
 | `C2S_Interact` | C→S | action | montée, descente, interaction, réparation demandée |
 | `C2S_Ack` | C→S | par snapshot | dernier snapshot reçu, **empreintes de champ des assemblies proches** |
 
@@ -5649,7 +5651,7 @@ C2S_Handshake (ADR-150 D4) :
 ```text
 Entrée d'assembly dans un snapshot :
   handle          varint
-  flags           u8   (champs présents)
+  flags           varint (champs présents ; 17 depuis le descripteur 24, u16 avant)
   position        3 x i32 quantifié 1/1024 bloc, en delta sur le dernier ack
   rotation        u48  quaternion "smallest three" (2 bits + 3 x 15 bits ; descripteur 23, protocole 37,
                   amendement A291) : pas symétriques autour de zéro, une composante nulle se rend exactement nulle
@@ -5696,16 +5698,20 @@ Entrée d'assembly dans un snapshot :
                   porte −32 768 dans son pas x, que le bornage ne produit jamais, et ses trois
                   composantes en f32 après ses six pas ; l'i16 reste au pas de 300/32 767 m/s
                   pour toutes les autres
+  azimuts (descripteur 24, protocole 38, amendement A351) : le nombre d'occupants debout dont
+                  l'azimut est connu, puis pour chacun son siège u8 et l'azimut de son corps dans le
+                  repère de ce siège, u8 au 360/256 de degré ; sièges croissants
 ```
 
 - R-1660 : la quantification est **déclarée par champ**, jamais implicite.
 - R-1661 : delta par rapport au dernier snapshot **acquitté** (fenêtre de 32) ; sinon snapshot complet.
-- R-1662 : fréquence adaptative par assembly : `HIGH` 20 Hz (pilotée par un joueur proche), `NORMAL` 10 Hz, `LOW` 2 Hz (endormie ou lointaine, débris), `NONE` hors `net.sync_radius` (96 blocs). Une assembly endormie qui porte des entités part à `NORMAL` (R-1665).
+- R-1662 : fréquence adaptative par assembly : `HIGH` 20 Hz (pilotée par un joueur proche), `NORMAL` 10 Hz, `LOW` 2 Hz (endormie ou lointaine, débris), `NONE` hors `net.sync_radius` (96 blocs). Une assembly endormie qui porte des entités (R-1665) ou un occupant debout (R-1668) part à `NORMAL`.
 - R-1663 : une assembly endormie et inchangée n'envoie **rien**.
 - R-1664 : débit plafonné par joueur (`net.max_bytes_per_second_per_player`, défaut 32 KiB/s) ; au-delà, dégradation par priorité, jamais omission silencieuse.
 - R-1665 : **ce que les autres voient d'une entité portée** (ADR-184, amendement A35, CAP-14). Le serveur dit dans les snapshots d'une assembly ce qu'elle a porté au tick — les joueurs d'abord, les autres entités dans la limite de `physics.carry_max_entities` — et leur place sur le corps ; une entrée ne le porte que changé depuis sa base. Un client autre que le porté dessine chacune à chaque image à cette place sur le corps qu'il dessine, interpolée au temps de rendu entre les deux descripteurs qui l'encadrent ; l'animation et l'orientation du corps d'un être vivant ne lisent que son mouvement sur lui ; plus listée, il revient à la position de Minecraft en 200 ms. La place d'un joueur est celle qu'il envoie (R-1666), quand elle sert.
 - R-1666 : **la place qu'un joueur porté envoie** (ADR-185, amendement A36, CAP-14). Le client porté envoie à la fin de chaque tick sa place sur le corps qui le porte (`C2S_Carried`). Le serveur la diffuse au lieu de la sienne seulement s'il reconnaît lui-même le joueur porté par cette assembly et ce corps, si elle a été reçue il y a moins de cinq ticks, et si elle concorde avec la position qu'il a jugée, à `net.carry_tolerance` près, pour l'un des retards des poses gardées (segments entre retards voisins compris) ; sinon il garde la sienne, et compte la place non confirmée. Elle ne sert qu'au dessin chez les autres : jugement et portage restent ceux de R-716.
 - R-1667 : **les données qu'un mod fait envoyer** (ADR-190 D3, amendement A42, CAP-11). `ContentRegistrar.registerSyncedData` fait envoyer aux clients ce que le mod écrit sous son modId dans les `CustomData` d'une assembly : à un joueur quand il commence à la suivre, puis après le snapshot du tick qui change ces octets, une fois par tick au plus ; la valeur la plus fraîche remplace celle qui attendait, et le débit du joueur (21.10) la retient sans la perdre. Seul le serveur écrit ; une écriture de plus de `net.max_synced_custom_bytes` octets est refusée sans rien changer, et une valeur plus grosse relue d'une sauvegarde reste gardée sans partir, journalisée. Chez le client, `Assembly.customData()` les lit en lecture seule et le `SyncedDataListener` du mod est prévenu de chaque changement, sur son thread principal, isolé comme un écouteur (`E-1012`). Le mod n'est pas exigé au handshake par ces données.
+- R-1668 : **l'azimut d'un occupant debout** (ADR-209 tranche 7, amendement A351, CAP-80). Un occupant en pose `stand` tourne sur son siège, et l'azimut de son corps se réplique **dans le repère du siège**, jamais déduit de deux lacets du monde : celui du siège fait un demi-tour d'une image à l'autre quand son avant passe par la verticale, et celui du corps n'arrive que par le réseau, plus tard. Le client du joueur le tient — à l'horizon tenu, l'écart de son corps au lacet dont son siège l'a tourné ; en vue solidaire, le corps suit le regard dans le siège par la règle de Minecraft, à 50° au plus — et l'envoie (`C2S_Azimuth`). Le serveur le garde s'il vient de l'occupant du siège nommé, l'ignore et le journalise une fois sinon, l'oublie à la descente ; il tient lui-même celui d'un occupant qui n'est pas un joueur. L'entrée de snapshot porte la liste entière quand elle a changé depuis sa base. L'observateur l'interpole au temps de rendu, par le plus court chemin, et dessine le corps à `R · Ry(−azimut)` ; inconnu, le dessin d'avant. Il ne sert qu'au dessin : ni la visée, ni la collision, ni un canal de contenu ne le lisent. Tests : T-1150 à T-1155.
 
 ## 21.6 Réplication de la déformation (mécanisme central)
 
@@ -5768,7 +5774,7 @@ seq          varint
 
 ## 21.9 Sécurité réseau
 
-- R-1690 : limitation de débit C→S (`net.max_packets_per_second`, défaut 40) ; abus soutenu → déconnexion. Les `C2S_Input`, les `C2S_Carried` et le reste (acquittements) se comptent chacun à part, sous le même plafond ; un fragment se compte avec le reste (ADR-185 et ADR-186, amendements A36 et A37).
+- R-1690 : limitation de débit C→S (`net.max_packets_per_second`, défaut 40) ; abus soutenu → déconnexion. Les `C2S_Input`, les `C2S_Carried` et le reste (acquittements) se comptent chacun à part, sous le même plafond ; les `C2S_Azimuth` avec les `C2S_Carried`, un joueur étant porté ou passager, jamais les deux (amendement A351) ; un fragment se compte avec le reste (ADR-185 et ADR-186, amendements A36 et A37).
 - R-1691 : toute donnée décompressée est bornée ; un `S2C_Registry` ou un `S2C_DeformSnapshot` malformé ne peut pas provoquer d'allocation non bornée.
 - R-1692 : aucun paquet ne transporte de chemin de fichier, de nom de classe ou de donnée sérialisée Java.
 - R-1693 : les `ImpactDesc` reçus par le client sont **validés et bornés** avant rejeu (énergie, aire, indices) ; un impact invalide est ignoré et déclenche une demande d'instantané.
@@ -5810,6 +5816,20 @@ T-1104 départ du monde prédit (A320) : avant toute commande, le véhicule pré
        chunk arrivant après lui ; `tools/campagne/prediction.py --loin 4096`, verdict DEPART
 T-1105 sol du monde prédit (A320) : une section pleine faute de chunk, sous le véhicule ou à un bloc de lui, retient la
        prédiction, une section vide ou chargée non ; le pas de la naissance porte toutes les tuiles occupées
+T-1150 occupant debout au passage d'un pôle (A351) : boucle de 360° à 2° par image, à roulis 0° et 20°, le lacet du corps reçu
+       en retard ; par l'azimut répliqué, le dessin tourne comme son siège à 0,01° près ; du lacet monde seul, il tourne de
+       plus de 100° en une image (`OccupantRenderTest`)
+T-1151 azimut à la source (A351) : en vue solidaire, il suit le regard dans le siège et ne bouge pas aux pôles ; la règle des
+       50° de Minecraft, l'octet et le plus court chemin (`StandingAzimuthTest`, `OccupantRenderTest`)
+T-1152 `C2S_Azimuth` (A351) : aller-retour, refus d'un message mal formé, plafond commun avec les places portées
+       (`AzimuthNetTest`)
+T-1153 azimut dans un snapshot (A351) : entier, en delta, retiré à la descente ; assembly endormie à `NORMAL` ; interpolation
+       au temps de rendu (`AzimuthNetTest`)
+T-1154 occupant debout vu d'un second client (A351), à deux processus de jeu : un véhicule boucle quatre fois, le joueur debout
+       dedans derrière 100 ms de latence, à l'horizon tenu puis en vue solidaire ; son corps tourne de 3° au plus dans son
+       siège en une image, à 3° au plus de son azimut ; `tools/campagne/portage.py --boucle horizon|solidaire`
+T-1155 azimut au serveur (A351), en jeu : reçu du seul occupant du siège, publié debout, tu assis et descendu ; celui d'un mob
+       est l'écart de son corps au siège (`SiegesGameTests`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -8846,6 +8866,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A306 | 2026-12-23 | ADR-217, tranche 6 : diagnostics, remorquage, ballasts | 12.3 : R-1103 précisée (`/axion tracks`, overlay `wheels` étendu aux chenilles) ; 12.9 : T-1061, T-1065, T-1066 ; `rename.tracks` sans objet (aucune clé NBT indexée par un nom de chenille) | aucun `DEFN`, ABI, bloc d'état ni protocole changé ; le tombereau d'exemple gagne un socket `attelage` ; aucun nouvel overlay |
 | A307 | 2026-12-23 | ADR-217, tranche 6 : le repos du tombereau chenillé (T-415) | 12.3 : R-1103 précisée (`TRACK_ROLLING_FRICTION`, 0,03) ; 12.9 : T-1060, T-1067, T-1068 | aucun `DEFN`, ABI, bloc d'état ni protocole changé ; `EssaiPrediction` juge un engin à chenilles comme un engin à roues ; le plancher de roulement tient une pente de 1,7° et reste une valeur d'ingénierie non mesurée ; T-415 réussit aux six passes sur le tombereau, T-416 à cinq sur six (bond du monde prédit au départ, non résolu) |
 | A320 | 2026-12-23 | ADR-168, précision : le monde prédit attend le terrain du client (défaut ouvert d'ADR-217, tranche 6) | 21.8 : R-1683 précisée (coupée faute de chunk au client, première volée de tuiles complète) ; 21.11 : T-1104, T-1105 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (A.3 inchangée) ; tout véhicule était touché : écart au départ de 2,57 m (tombereau chenillé), 0,48 m (hélicoptère), 0,31 m (roues) quand le chunk arrive après le véhicule |
+| A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
 | A350 | 2026-12-24 | ADR-212, précision : T-465 rouge par moments à la CI, cause trouvée (un coup de marteau que la garde de R-648 arrête ne repart pas) | 5.30 : R-646 (T-465 pédale tenue, T-1106), R-648 précisée (la vitesse perdue n'est pas rendue) | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; le moteur ne change pas : le rouge est reproduit à la décimale de la CI (JVM à 2 processeurs partagés, un fil de génération), l'arrêt de la garde est voulu, l'essai donnait la vitesse d'un coup et ne la rendait jamais |
 | A245 | 2026-12-23 | ADR-213, tranche 6 (chantier 6 repris, défaut ouvert de la tranche 1 bis) | 5.30 : R-642 précisée — surface tenue à l'épaisseur que le pas résout ; T-378 et T-385 balaient des plaques légères à 1/30 s | ni format, ni ABI, ni protocole, ni schéma ; défaut mesuré : 0,365 m/s entretenus à 50 kg/m³ et divergence à 20 kg/m³ (3 × 0,1 × 3 m, 1/30 s), levé sans poussée implicite ; `κ` = 2, choisi par balayage natif de 120 cas |
 | A246 | 2026-12-23 | ADR-213, tranche 6.2 : le safran et les barres de plongée dans l'eau (D5) | 5.30 : R-1004 précisée — la loi à incidence porte dans le fluide où elle est, à sa densité ; le sous-marin d'exemple a deux barres de plongée et un gouvernail | ni format, ni ABI, ni protocole, ni schéma ; le moteur ne change pas (la loi lisait déjà le milieu) : quatre essais natifs le jugent (portance à 5 % de la formule, rapport des densités à 10 %, décrochage) |
@@ -9473,7 +9494,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-77 | Joints commandés : la cible, la vitesse et la force maximale du moteur d'un joint se posent à chaud par une variable ou une entrée (CAP-60), une source, un contrôleur Java ou l'API (`Assembly.joints()`), par instance, bornées, sauvegardées et prédites — bras et godet de pelleteuse, flèche de grue, benne, grande roue qu'on démarre et arrête ; CAP-64 et CAP-17 s'en servent, R-932 peut s'y appuyer (audit 7, ADR-160 D8, amendement A52) ; **tenue sauf** (ADR-216, A166, A169, A260) : le moteur se commande par variable, source, contrôleur et API, borné, sauvegardé par nom, prédit chez le conducteur d'un véhicule, exemples `excavator`, `ferris_wheel` et `loading_dock` ; prédiction jouée à deux processus (`prediction.py --bras`, A261) ; ouverts : `drives_joint` (R-932) non exécuté, véhicule prédit à racine fixe impossible | M5b |
 | CAP-78 | Surface mobile : un collider déclare une vitesse tangentielle, pilotable par une variable, qui entraîne joueurs, entités, items et assemblies sans que le corps bouge — tapis roulant, escalator, convoyeur, contact au sol d'une chenille (CAP-61) (audit 7, ADR-160 D8, amendement A52) ; **tenue** (ADR-216, A167, A168, A169, A260, A261) : `moving_surfaces` (schéma 18) entraîne caisses, véhicules à roues, mobs et items, commandée par une variable, exemple `conveyor` ; une plateforme, une porte et une rampe commandées portent joueur, mob et caisse (`loading_dock`, T-1034, film) ; portage joué à deux processus (`portage.py --quai`, `--bande`) | M5b ; la bande d'une chenille est une surface mobile (ADR-217 D5, A202) : `ground_contact: false` retire au natif les contacts du dessous, le sol restant tenu par les galets (T-1015, T-1016) |
 | CAP-79 | Sources d'état lisibles : les familles `body.*` (vitesses, tangage, roulis, lacet, au sol, dans un fluide) et `joint.*` de l'annexe A.4 produites, pour les pistes, `Assembly.source` et `VehicleView.source`, au serveur comme au client qui prédit ; un contrôleur lit aussi le vecteur vitesse, l'altitude et la part immergée (audit 8, ADR-160 D8, amendement A87) | M5b |
-| CAP-80 | Assiette vue : les vues du véhicule et le modèle des occupants suivent le roulis et le tangage de l'assembly, au choix déclaré par siège et par vue (horizon tenu ou solidaire) ; posture de pilote déclarable (deux-roues), en plus d'assis et debout (CAP-13) (audit 8, amendement A87) — vues tenues (R-1118, amendement A118) ; modèle des occupants tenu (R-1119, amendement A133) ; posture de pilote tenue (R-1123, amendement A135) | M5b |
+| CAP-80 | Assiette vue : les vues du véhicule et le modèle des occupants suivent le roulis et le tangage de l'assembly, au choix déclaré par siège et par vue (horizon tenu ou solidaire) ; posture de pilote déclarable (deux-roues), en plus d'assis et debout (CAP-13) (audit 8, amendement A87) — vues tenues (R-1118, amendement A118) ; modèle des occupants tenu (R-1119, amendement A133) ; posture de pilote tenue (R-1123, amendement A135) ; occupant debout vu d'un autre client, aux pôles d'une boucle, tenu (R-1668, amendement A351) | M5b |
 | CAP-81 | Le regard et la souris comme entrées : lacet et tangage du regard d'un occupant dans le repère de son siège, lisibles comme source et par l'API, prédits ; un axe analogique menable à la souris, regard libre à la demande — tourelle, projecteur, bras de grue, manche ; complète CAP-17, CAP-60 et CAP-77 (audit 8, amendement A87) | M5b |
 | CAP-82 | Origine flottante appliquée : R-462 tenu dans la simulation — l'origine se rebase au-delà de 1 024 blocs, tuiles du monde, attaches, prédiction et réseau compris ; CAP-71 l'éprouve ensuite aux échelles spatiales (audit 8, amendement A87) | M5b |
 | CAP-83 | Environnement d'une dimension : le vent de 10.6 (`physics.wind`) et la gravité par dimension, réglables, envoyés au natif, répliqués et prédits, le vent lisible comme source — voile, avion, ballon ; la densité de l'air selon l'altitude reste à CAP-63 et CAP-70, les champs de gravité à CAP-66 (audit 8, amendement A87) | M5b |

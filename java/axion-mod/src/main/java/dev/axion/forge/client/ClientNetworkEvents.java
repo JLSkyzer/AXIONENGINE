@@ -73,6 +73,9 @@ public final class ClientNetworkEvents {
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         drive(event);
         if (event.phase == TickEvent.Phase.END) {
+            if (!Minecraft.getInstance().isPaused()) {
+                StandingBody.tick(Minecraft.getInstance());
+            }
             // ADR-208 D4 : la vue que la souris tournera avant la prochaine image.
             SeatAim.keep(Minecraft.getInstance());
             VehicleCamera.afterFrame(Minecraft.getInstance());

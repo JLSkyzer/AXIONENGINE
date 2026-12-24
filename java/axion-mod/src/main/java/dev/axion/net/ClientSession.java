@@ -332,6 +332,15 @@ public final class ClientSession {
         return reply(message.encode());
     }
 
+    /**
+     * {@return la trame de l'azimut du joueur debout sur son siège (ADR-209, tranche 7)}
+     *
+     * @param message son azimut
+     */
+    public synchronized byte[] azimuthFrame(AzimuthMessage message) {
+        return reply(message.encode());
+    }
+
     /** {@return la séquence des dernières entrées envoyées, non signée ; -1 avant les premières} */
     public synchronized long lastInputSequence() {
         return nextInputSequence == 0 ? -1 : Integer.toUnsignedLong(nextInputSequence - 1);

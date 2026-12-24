@@ -78,6 +78,14 @@ An entry's **rotation**, and that of each of its bodies, takes six bytes: the la
 left out, the other three get 15 bits each, with an exact zero (protocol 37, descriptor 23). The error stays under 0.009°,
 less than a centimetre 40 blocks from the origin: the floor of a long train is on the client where it is on the server.
 
+The **azimuth of a standing occupant** (`stand` pose) travels in the seat frame ([ADR-209](../decisions/ADR-209.md), slice 7,
+protocol 38, descriptor 24), on one byte in steps of 360/256 of a degree: their client sends it with `C2S_Azimuth` when it
+changes by a step, and once a second otherwise; the server checks that they occupy that seat and repeats it in the snapshots,
+two bytes per standing occupant plus one for their count, only when the list has changed. Another client cannot derive it from
+the player's world yaw: through the vertical, the seat's yaw makes a half turn from one frame to the next, and the player's
+arrives later. The flags of an entry have since been a variable-length integer: one or two bytes for everything that changes
+often, three for an entry that carries parameter modifiers, readings or azimuths.
+
 An entry's **linear velocity** travels as three `i16` at a step of 300/32,767 m/s (9.2 mm/s), as long as no component
 leaves ±300 m/s. Beyond — a plane, a missile, a spacecraft (CAP-107, [ADR-211](../decisions/ADR-211.md) D7, protocol 32,
 descriptor 22) —, its x step carries the mark −32,768 (which clamping never produces) and its

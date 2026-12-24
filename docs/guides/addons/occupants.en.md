@@ -95,9 +95,8 @@ where the seat expects them, and the head looks where the player looks, up to 85
 - Their head looks **where the player looks, in the seat frame** (amendment A275): nose-up, banked or on their back, the
   head's nose follows the direction of the gaze, not a world pitch laid on a tilted body. On a level seat nothing changes.
 - Seated or in `ride`, an occupant's drawing, seen by another client, **turns exactly as the seat does**, poles of the loop
-  included. Standing, the body carries a yaw offset from the seat that the network delivers slightly late: past a pole (nose
-  vertical), a `stand` occupant seen by another client can spin on themselves for a moment — a known limit, recorded in
-  [ADR-209](../../decisions/ADR-209.md), "Closure".
+  included. So does a standing one: the body turns on its seat, and AXION tells the other clients by how much, **in the seat
+  frame** (protocol 38, [ADR-209](../../decisions/ADR-209.md), slice 7). Nothing to declare; a standing mob works the same.
 
 ## The player mannequin
 

@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Un joueur debout dans un véhicule qui boucle ne tourne plus sur lui-même vu d'un autre joueur (ADR-209, tranche 7,
+  amendement A351, R-1668, protocole `AXION-38`) : l'azimut de son corps se réplique dans le repère de son siège
+  (`C2S_Azimuth`, puis les snapshots) au lieu de se déduire de deux lacets du monde, dont l'un fait un demi-tour d'une image à
+  l'autre quand le véhicule passe à la verticale. En vue solidaire, il ne tourne plus non plus à ses propres yeux. Essai à deux
+  processus `portage.py --boucle horizon` et `--boucle solidaire`.
 - Les corps commandés qui portent (ADR-216, précision du 2026-12-23, amendement A260, T-1034) : l'exemple
   `axion:example/loading_dock`, un quai fixe dont la plateforme monte, le portillon tourne et la rampe s'incline avec le
   joueur, le mob ou la caisse qui se tient dessus ; vingt-sept exemples embarqués (R-1790). Corrigés : une assembly
@@ -34,8 +39,7 @@ Definition of Done (PARTIE 37.3).
   film) ; le lacet d'un véhicule que lit la caméra à l'horizon tenu ne tourne plus au hasard à la verticale.
   `axion:example/plane` et `axion:example/helicopter` déclarent une vue solidaire de cockpit et de poursuite (touche
   `F5`). Guides « occupants » et « caméras » (FR et EN). Film `runFilmBoucle` : un avion fait une boucle complète, le
-  joueur à bord, jugé à chaque image. Limite connue : un occupant debout, vu d'un autre client, tourne sur lui-même au
-  passage d'un pôle de boucle (ADR-209 « Clôture »).
+  joueur à bord, jugé à chaque image.
 - Les chenilles se voient, se mesurent et tiennent au repos (ADR-217 tranche 6, amendements A305 à A307, R-1103) : les
   maillons (`band.link`, `band.pitch`) sont dessinés en instances le long du tracé de la bande, les galets le déforment
   par leur compression et le tendeur recule dans sa course (`idler.travel`) pour garder la longueur ; deux distances
