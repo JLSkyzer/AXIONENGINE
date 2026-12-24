@@ -3027,6 +3027,17 @@ impl SimDriver {
         })
     }
 
+    /// Applique `RESUME_LEGS` (ADR-219 D8) : rend à un marcheur tout juste né la marche que sa sauvegarde gardait. Faux, sans
+    /// rien changer, pour des octets illisibles, une assembly sans marcheur, un autre nombre de pattes, ou une allure
+    /// qu'il n'a pas : il part alors du repos.
+    pub fn apply_resume_legs(&mut self, handle: Handle, bytes: &[u8]) -> bool {
+        let Ok((saved, feet)) = crate::world::state::decode_walker(bytes) else {
+            return false;
+        };
+        self.assembly_world(handle)
+            .is_some_and(|world| world.resume_legs(handle, &saved, &feet))
+    }
+
     /// Applique `SET_MOVING_SURFACES` (ADR-216 D6) : la commande de chaque surface mobile d'une assembly. Faux pour une assembly
     /// inconnue, sans surface, ou dont le nombre de surfaces diffère.
     pub fn apply_set_moving_surfaces(&mut self, handle: Handle, commands: &[f32]) -> bool {

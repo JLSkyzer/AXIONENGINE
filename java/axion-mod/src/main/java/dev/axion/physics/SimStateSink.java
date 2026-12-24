@@ -117,4 +117,13 @@ public interface SimStateSink {
      * @param wakes les rapports, dans l'ordre du natif
      */
     default void applyWakes(long tick, List<WakeReport> wakes) {}
+
+    /**
+     * Reçoit l'état de marche des marcheurs éveillés (ADR-219 D8), ce que leur sauvegarde garde, avant les états ; appelée
+     * seulement s'il y en a.
+     *
+     * @param tick le tick
+     * @param walkers un bloc par marcheur, dans l'ordre du natif
+     */
+    default void applyWalkers(long tick, List<AssemblyStateReport> walkers) {}
 }

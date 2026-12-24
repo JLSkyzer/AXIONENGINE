@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 74 depuis le largage et le lancer (ADR-214 D10, CAP-98) : l'opcode {@code SET_PAIR_EXCLUSION} (75) et, au
+     * {@code E-1002}. 75 depuis la reprise d'un marcheur sauvegardé (ADR-219 D8, CAP-64) : l'opcode {@code RESUME_LEGS} (133),
+     * la section de l'état des marcheurs de {@code SIM_OUT} (schéma 23) et le matériau du sol de chaque patte ; 74 depuis le largage et le lancer (ADR-214 D10, CAP-98) : l'opcode {@code SET_PAIR_EXCLUSION} (75) et, au
      * bloc d'état 15, les paires dont la collision est écartée ; 73 depuis le sillage des corps qui traînent (ADR-214 D8, CAP-90) : la section du sillage du {@code DEFN} 14,
      * la section des sillages de {@code SIM_OUT} (schéma 22) et {@code physics.wake_max_per_body} ; 72 depuis la température du moteur et des propulseurs (ADR-214 D6, CAP-93) : {@code SET_TEMPERATURES} (74),
      * la section des températures du {@code DEFN} 13, leur compte au bloc d'état 14 et la section des températures de
@@ -102,7 +103,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 74;
+    public static final int EXPECTED_ABI_VERSION = 75;
 
     /** Succès. */
     public static final int OK = 0;

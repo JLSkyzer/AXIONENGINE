@@ -51,11 +51,20 @@ public final class MarcheursGameTests {
         private final int[] levers;
 
         private Marcheur(GameTestHelper helper, String definition, int pattes, Vec3 depart) {
+            this(helper, poser(helper, definition, depart), pattes);
+        }
+
+        private static AxionEntity poser(GameTestHelper helper, String definition, Vec3 depart) {
+            ObservateursDeTest.declarer(helper, depart);
+            return AssembliesDeTest.poser(helper, definition, depart, IDENTITE);
+        }
+
+        /** Suit une assembly déjà au monde. */
+        private Marcheur(GameTestHelper helper, AxionEntity entite, int pattes) {
             this.helper = helper;
             this.pattes = pattes;
             this.levers = new int[pattes];
-            ObservateursDeTest.declarer(helper, depart);
-            entite = AssembliesDeTest.poser(helper, definition, depart, IDENTITE);
+            this.entite = entite;
             api = AxionApi.get().assemblies().byEntity(entite).orElseThrow();
             helper.onEachTick(this::relever);
         }
@@ -65,7 +74,7 @@ public final class MarcheursGameTests {
         }
 
         private void relever() {
-            if (!simule()) {
+            if (!simule() || entite.isRemoved()) {
                 return;
             }
             double h = hauteur();
@@ -105,6 +114,15 @@ public final class MarcheursGameTests {
             Vector3f pied = new Vector3f(points[dernier], points[dernier + 1], points[dernier + 2])
                     .rotate(entite.orientation());
             return hauteur() + pied.y;
+        }
+
+        /** {@return le point d'un pied dans le monde : le dernier de sa chaîne, au repère du tronc} */
+        private Vec3 piedAuMonde(LegsMessage.Leg patte) {
+            float[] points = patte.points();
+            int dernier = points.length - 3;
+            Vector3f pied = new Vector3f(points[dernier], points[dernier + 1], points[dernier + 2])
+                    .rotate(entite.orientation());
+            return entite.position().add(pied.x, pied.y, pied.z);
         }
 
         /**
@@ -286,6 +304,16 @@ public final class MarcheursGameTests {
                             .legs().orElseThrow();
                     helper.assertTrue(arret.legs().stream().allMatch(dev.axion.api.vehicle.LegsView.LegView::onGround),
                             "arrêté, tous les pieds portent");
+                    // La cible d'un pied posé est ce pied, sur la dalle ; le sol a le matériau de son bloc.
+                    for (LegsMessage.Leg patte : marcheur.entite.legStates()) {
+                        dev.axion.api.vehicle.LegsView.LegView vueDePatte = arret.legs().get(patte.index());
+                        Vec3 cible = vueDePatte.target().orElseThrow();
+                        LOGGER.info("AXION essai marcheurs : patte {} : cible {}, sol {}", vueDePatte.name(),
+                                helper.relativeVec(cible), vueDePatte.surface());
+                        helper.assertTrue(cible.distanceTo(marcheur.piedAuMonde(patte)) < 0.05,
+                                "la cible d'un pied posé est ce pied : " + cible + ", " + marcheur.piedAuMonde(patte));
+                        helper.assertTrue(vueDePatte.surface().isPresent(), "le sol a un matériau");
+                    }
                 })
                 .thenSucceed();
     }
@@ -369,6 +397,163 @@ public final class MarcheursGameTests {
                     helper.assertTrue(porte, "le joueur est toujours porté");
                     helper.assertTrue(suivi > 0.8 * marche, "le joueur le suit : " + suivi + " pour " + marche);
                     helper.assertTrue(marcheur.inclinaisonMax < 0.5, "le marcheur ne bascule pas : " + marcheur.inclinaisonMax);
+                })
+                .thenSucceed();
+    }
+
+    /** Ce qu'un marcheur montrait au tick de sa sauvegarde : ses pieds dans le monde, leur appui, l'allure, la phase. */
+    private record Photo(Vec3[] pieds, boolean[] poses, int allure, float phase) {
+        private static Photo de(Marcheur marcheur) {
+            Vec3[] pieds = new Vec3[marcheur.pattes];
+            boolean[] poses = new boolean[marcheur.pattes];
+            LegsMessage.Leg premiere = marcheur.entite.legStates().get(0);
+            for (LegsMessage.Leg patte : marcheur.entite.legStates()) {
+                pieds[patte.index()] = marcheur.piedAuMonde(patte);
+                poses[patte.index()] = (patte.flags() & LegReport.STANCE) != 0
+                        && (patte.flags() & LegReport.ON_GROUND) != 0;
+            }
+            return new Photo(pieds, poses, premiere.gait(), premiere.phase());
+        }
+
+        /** {@return le plus grand écart, en mètres, des pieds posés sur les deux photos ; -1 si aucun ne l'est} */
+        private double ecart(Photo autre) {
+            double pire = -1;
+            for (int patte = 0; patte < pieds.length; patte++) {
+                if (poses[patte] && autre.poses[patte]) {
+                    pire = Math.max(pire, pieds[patte].distanceTo(autre.pieds[patte]));
+                }
+            }
+            return pire;
+        }
+    }
+
+    /** {@return un marcheur qui suit l'entité relue d'une sauvegarde, ajoutée au monde} */
+    private static Marcheur relire(GameTestHelper helper, net.minecraft.nbt.CompoundTag sauvegarde, int pattes) {
+        net.minecraft.world.entity.Entity relue = net.minecraft.world.entity.EntityType.loadEntityRecursive(
+                sauvegarde.copy(), helper.getLevel(), entite -> entite);
+        helper.assertTrue(relue instanceof AxionEntity && helper.getLevel().addFreshEntity(relue),
+                "la sauvegarde rend une assembly : " + relue);
+        return new Marcheur(helper, (AxionEntity) relue, pattes);
+    }
+
+    /**
+     * Un marcheur au trot, sauvegardé en plein pas puis relu : dès le premier tick que son nouveau corps rapporte, ses pieds
+     * posés sont où ils étaient, à l'allure et à la phase d'alors ; conduit de nouveau, il repart sans tomber. Le témoin,
+     * la même sauvegarde sans ses clés de marche, celle d'avant le schéma 9, repart de son repos.
+     *
+     * @param avant modifie la sauvegarde avant qu'elle ne soit relue
+     * @param allure le nom de l'allure attendue après la relecture
+     */
+    private static void sauverEtRelire(GameTestHelper helper, String definition,
+            java.util.function.Consumer<net.minecraft.nbt.CompoundTag> avant, String allure) {
+        Marcheur marcheur = new Marcheur(helper, definition, 4, DEPART);
+        Photo[] photo = new Photo[1];
+        Marcheur[] relu = new Marcheur[1];
+        net.minecraft.nbt.CompoundTag sauvegarde = new net.minecraft.nbt.CompoundTag();
+        Vec3[] repere = new Vec3[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
+                .thenIdle(40)
+                .thenExecute(() -> marcheur.entite.drive(new DriverInput(1.0, 0, 0, 0, 0, 0)))
+                .thenIdle(33)
+                .thenExecute(() -> {
+                    photo[0] = Photo.de(marcheur);
+                    helper.assertTrue(marcheur.entite.save(sauvegarde), "sauvegarde refusée");
+                    marcheur.entite.discard();
+                    helper.assertTrue(sauvegarde.contains(PersistedState.LEGS), "la marche est au NBT");
+                    avant.accept(sauvegarde);
+                    net.minecraft.nbt.CompoundTag ancienne = sauvegarde.copy();
+                    for (String cle : new String[] {PersistedState.LEGS, PersistedState.LEG_NAMES, PersistedState.LEG_GAIT}) {
+                        ancienne.remove(cle);
+                    }
+                    ancienne.putInt(AssemblyTags.VERSION, 8);
+                    relu[0] = relire(helper, ancienne, 4);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(relu[0].simule(), "le témoin est simulé"))
+                .thenExecute(() -> {
+                    double ecart = photo[0].ecart(Photo.de(relu[0]));
+                    LOGGER.info("AXION essai marcheurs : relu sans sa marche, un pied posé s'écarte de {} m", ecart);
+                    helper.assertTrue(ecart > 0.1, "le témoin repart de son repos : " + ecart);
+                    relu[0].entite.discard();
+                })
+                .thenIdle(5)
+                .thenExecute(() -> relu[0] = relire(helper, sauvegarde, 4))
+                .thenWaitUntil(() -> helper.assertTrue(relu[0].simule(), "le marcheur relu est simulé"))
+                .thenExecute(() -> {
+                    Photo apres = Photo.de(relu[0]);
+                    double ecart = photo[0].ecart(apres);
+                    String tenue = apres.allure() == LegReport.NO_GAIT ? "aucune"
+                            : relu[0].entite.legSpec().gaits().get(apres.allure());
+                    LOGGER.info("AXION essai marcheurs : {} relu : un pied posé s'écarte de {} m, allure {}, phase {} puis {}",
+                            definition, ecart, tenue, photo[0].phase(), apres.phase());
+                    helper.assertTrue(ecart >= 0 && ecart < 0.02, "les pieds posés restent où ils étaient : " + ecart);
+                    helper.assertTrue(tenue.equals(allure), "l'allure tenue : " + tenue);
+                    double avance = apres.phase() - photo[0].phase();
+                    avance -= Math.floor(avance);
+                    helper.assertTrue(avance < 0.25, "la phase reprend où elle était, à deux ticks près : " + avance);
+                    repere[0] = relu[0].entite.position();
+                    relu[0].remettre();
+                    relu[0].entite.drive(new DriverInput(1.0, 0, 0, 0, 0, 0));
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    double parcouru = repere[0].z - relu[0].entite.position().z;
+                    LOGGER.info("AXION essai marcheurs : {} relu, reparti : {} m, {}", definition, parcouru,
+                            relu[0].mesures());
+                    helper.assertTrue(parcouru > 2.0, "il repart : " + parcouru);
+                    helper.assertTrue(relu[0].inclinaisonMax < 0.5, "sans tomber : " + relu[0].inclinaisonMax);
+                })
+                .thenSucceed();
+    }
+
+    /** ADR-219 D8, CAP-64 : un marcheur relu en plein trot reprend ses pieds posés, son allure et sa phase. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600)
+    public static void adr219_unMarcheurReluReprendSaMarche(GameTestHelper helper) {
+        sauverEtRelire(helper, "axion:example/quadruped", sauvegarde -> {}, "trot");
+    }
+
+    /**
+     * ADR-219 D8, CAP-38 : la même sauvegarde, relue par la révision 2 de sa definition, {@code axion:test/marcheur_renomme},
+     * dont {@code rename.legs} et {@code rename.gaits} renomment chaque patte et le trot : rien n'est perdu.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600)
+    public static void adr219_uneMarcheRenommeeSeReprend(GameTestHelper helper) {
+        sauverEtRelire(helper, "axion:test/marcheur_commande", sauvegarde -> {
+            sauvegarde.putLong(AssemblyTags.DEFINITION, AxionEntities.definitions().get("axion:test/marcheur_renomme")
+                    .orElseThrow().hash());
+            sauvegarde.putInt(AssemblyTags.REVISION, 1);
+        }, "course");
+    }
+
+    /**
+     * ADR-219, précision de la tranche 8 : du repos au pas, droit puis en virage, aucun pied posé ne change de place d'un
+     * tick au suivant. Il sautait de 0,6 m sous la hanche quand l'inclinaison du départ l'éloignait d'un rien de sa portée.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 500)
+    public static void adr219_auDepartAucunPiedPoseNeSaute(GameTestHelper helper) {
+        Marcheur marcheur = new Marcheur(helper, "axion:example/quadruped", 4, DEPART);
+        Photo[] derniere = new Photo[1];
+        double[] pire = {0};
+        helper.onEachTick(() -> {
+            if (!marcheur.simule()) {
+                return;
+            }
+            Photo photo = Photo.de(marcheur);
+            if (derniere[0] != null) {
+                pire[0] = Math.max(pire[0], derniere[0].ecart(photo));
+            }
+            derniere[0] = photo;
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
+                .thenIdle(40)
+                .thenExecute(() -> marcheur.entite.drive(new DriverInput(0.38, 0, 0, 0, 0, 0)))
+                .thenIdle(80)
+                .thenExecute(() -> marcheur.entite.drive(new DriverInput(0.38, 0, 1.0, 0, 0, 0)))
+                .thenIdle(80)
+                .thenExecute(() -> {
+                    LOGGER.info("AXION essai marcheurs : au départ, pire déplacement d'un pied posé en un tick : {} m", pire[0]);
+                    helper.assertTrue(pire[0] < 0.05, "un pied posé a sauté de " + pire[0] + " m");
                 })
                 .thenSucceed();
     }

@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * {@code S2C_Legs} (ADR-219 D5, D8, protocole 33 ; 36 avec la phase et l'allure) : la pose des pattes des marcheurs qu'un snapshot porte, telle que le
+ * {@code S2C_Legs} (ADR-219 D5, D8, protocole 33 ; 36 avec la phase et l'allure, 39 avec la cible et le matériau) : la pose des pattes des marcheurs qu'un snapshot porte, telle que le
  * natif du serveur l'a calculée au dernier tick où le marcheur était éveillé. Il part après le snapshot du même tick, à la
  * cadence de l'état du véhicule.
  *
@@ -15,7 +15,8 @@ import java.util.List;
  * sa phase ({@code u8}, au 1/{@value #PHASE_STEPS} de cycle), le rang de l'allure ({@code u8}, 255 aucune), le nombre
  * de points de sa chaîne ({@code u8}), puis {@code x, y, z} de chaque
  * point en varint zigzag, au 1/{@value #UNITS_PER_BLOCK} de bloc : l'écart d'arrondi est d'au plus 1 mm par axe, et une
- * coordonnée à moins de 16 blocs de l'origine du corps tient sur 2 octets.
+ * coordonnée à moins de 16 blocs de l'origine du corps tient sur 2 octets ; puis la cible du pied, de même, et le rang de
+ * son matériau (varint, 0 aucun).
  *
  * @param serverTick le tick du serveur du snapshot que ces poses accompagnent
  * @param walkers les marcheurs ; copie
@@ -53,14 +54,24 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
      * @param gait le rang de l'allure en cours, ou {@link #NO_GAIT}
      * @param points les points posés de sa chaîne, {@code x, y, z} à la suite, de la hanche au pied, au repère du corps
      *     qui la porte, en blocs ; copie
+     * @param target le point où le pied se pose, ou s'est posé, {@code x, y, z}, au même repère ; copie
+     * @param material le rang, à partir de 1, du matériau sous le pied parmi ceux du registre ; 0 en l'air ou sans matériau
      */
-    public record Leg(int index, int flags, float phase, int gait, float[] points) {
+    public record Leg(int index, int flags, float phase, int gait, float[] points, float[] target, int material) {
+
+        /** Une patte dont la cible est le pied lui-même, sur un sol sans matériau. */
+        public Leg(int index, int flags, float phase, int gait, float[] points) {
+            this(index, flags, phase, gait, points,
+                    Arrays.copyOfRange(points, Math.max(0, points.length - 3), Math.max(3, points.length)), 0);
+        }
 
         /** Refuse un rang, des drapeaux ou un nombre de points hors bornes, un point non fini ; copie. */
         public Leg {
             int count = points.length / 3;
             if (index < 0 || index >= MAX_LEGS || flags < 0 || flags > 0xFF || gait < 0 || gait > 0xFF
-                    || !Float.isFinite(phase) || points.length % 3 != 0 || count < MIN_POINTS || count > MAX_POINTS) {
+                    || !Float.isFinite(phase) || material < 0 || material > 0xFFFF || target.length != 3
+                    || !Float.isFinite(target[0]) || !Float.isFinite(target[1]) || !Float.isFinite(target[2])
+                    || points.length % 3 != 0 || count < MIN_POINTS || count > MAX_POINTS) {
                 throw new IllegalArgumentException("patte " + index + " de " + points.length + " valeurs");
             }
             for (float value : points) {
@@ -69,6 +80,7 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
                 }
             }
             points = points.clone();
+            target = target.clone();
         }
 
         /** {@return une copie des points} */
@@ -77,15 +89,23 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
             return points.clone();
         }
 
+        /** {@return une copie de la cible} */
+        @Override
+        public float[] target() {
+            return target.clone();
+        }
+
         @Override
         public boolean equals(Object other) {
             return other instanceof Leg leg && index == leg.index && flags == leg.flags && gait == leg.gait
-                    && Float.compare(phase, leg.phase) == 0 && Arrays.equals(points, leg.points);
+                    && Float.compare(phase, leg.phase) == 0 && Arrays.equals(points, leg.points)
+                    && Arrays.equals(target, leg.target) && material == leg.material;
         }
 
         @Override
         public int hashCode() {
-            return 31 * (31 * (31 * (31 * index + flags) + gait) + Float.hashCode(phase)) + Arrays.hashCode(points);
+            return 31 * (31 * (31 * (31 * (31 * (31 * index + flags) + gait) + Float.hashCode(phase))
+                    + Arrays.hashCode(points)) + Arrays.hashCode(target)) + material;
         }
     }
 
@@ -126,6 +146,10 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
                 for (float value : leg.points) {
                     writer.varInt(Math.round(value * UNITS_PER_BLOCK));
                 }
+                for (float value : leg.target) {
+                    writer.varInt(Math.round(value * UNITS_PER_BLOCK));
+                }
+                writer.varUInt(leg.material());
             }
         }
         return writer.toByteArray();
@@ -169,7 +193,12 @@ public record LegsMessage(long serverTick, List<Walker> walkers) {
                     for (int value = 0; value < values.length; value++) {
                         values[value] = (float) reader.varInt() / UNITS_PER_BLOCK;
                     }
-                    legs.add(new Leg(index, flags, (float) phase / PHASE_STEPS, gait, values));
+                    float[] target = new float[3];
+                    for (int axis = 0; axis < 3; axis++) {
+                        target[axis] = (float) reader.varInt() / UNITS_PER_BLOCK;
+                    }
+                    legs.add(new Leg(index, flags, (float) phase / PHASE_STEPS, gait, values, target,
+                            reader.varUInt()));
                 }
                 walkers.add(new Walker(entity, legs));
             }

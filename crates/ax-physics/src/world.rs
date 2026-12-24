@@ -915,6 +915,8 @@ pub struct BodyReports {
     /// La réduction de traînée que chaque véhicule éveillé a subie dans des sillages, après les températures dans `SIM_OUT`
     /// (ADR-214 D8, schéma 22).
     pub wakes: Vec<ax_model::dm::vehicle::WakeReport>,
+    /// L'état de chaque marcheur éveillé, que Java sauvegarde, après les sillages dans `SIM_OUT` (ADR-219 D8, schéma 23).
+    pub walkers: Vec<ax_model::dm::state::AssemblyStateReport>,
 }
 
 impl BodyReports {
@@ -937,6 +939,7 @@ impl BodyReports {
         self.tracks.append(&mut other.tracks);
         self.thermals.append(&mut other.thermals);
         self.wakes.append(&mut other.wakes);
+        self.walkers.append(&mut other.walkers);
     }
 }
 
@@ -4173,6 +4176,7 @@ impl PhysicsWorld {
         reports.tracks = self.track_reports();
         reports.thermals = self.thermal_reports();
         reports.wakes = self.wake_reports();
+        reports.walkers = self.walker_states();
         reports
     }
 

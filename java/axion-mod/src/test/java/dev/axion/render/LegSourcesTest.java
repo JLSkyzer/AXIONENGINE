@@ -99,13 +99,17 @@ class LegSourcesTest {
                 List.of(Parameters.ENGINE_TORQUE), new double[] {0});
         assertTrue(base.legs().isEmpty());
         VehicleSnapshot vue = base.withSources(new SourceReader(MARCHEUR).at(() -> trame))
-                .withLegs(List.of("av_g", "av_d"), List.of("marche", "trot"));
+                .withLegs(List.of("av_g", "av_d"), List.of("marche", "trot"), () -> List.of(
+                        new VehicleSnapshot.LegContact(0, new net.minecraft.world.phys.Vec3(1, 2, 3), "demo:boue")));
         LegsView pattes = vue.legs().orElseThrow();
         assertEquals("trot", pattes.gait().orElseThrow());
         assertEquals(5.0, pattes.speed(), 1e-6);
         assertTrue(pattes.leg("av_g").onGround());
         assertFalse(pattes.leg("av_d").onGround());
         assertEquals(0.75, pattes.leg("av_d").phase(), 1e-7);
+        assertEquals(new net.minecraft.world.phys.Vec3(1, 2, 3), pattes.leg("av_g").target().orElseThrow());
+        assertEquals("demo:boue", pattes.leg("av_g").surface().orElseThrow().toString());
+        assertTrue(pattes.leg("av_d").target().isEmpty() && pattes.leg("av_d").surface().isEmpty());
         assertThrows(IllegalArgumentException.class, () -> pattes.leg("fantome"));
         assertTrue(base.withSources(new SourceReader(MARCHEUR).at(() -> trame)).legs().isEmpty(), "sans noms");
         // Un marcheur que ce côté ne connaît pas encore.
@@ -113,7 +117,7 @@ class LegSourcesTest {
                 Interpolation.VehiclePose.NONE, AssemblyState.VariableValues.NONE, new boolean[0], 0.0, 0f, 15f, 0f)
                 .withMotion(() -> new Motion(List.of(), List.of(), 0f, 0f), Map.of());
         assertTrue(base.withSources(new SourceReader(MARCHEUR).at(() -> inconnue))
-                .withLegs(List.of("av_g", "av_d"), List.of("marche", "trot")).legs().isEmpty());
+                .withLegs(List.of("av_g", "av_d"), List.of("marche", "trot"), List::of).legs().isEmpty());
     }
 
     /** Un lanceur neuf : une faute se dit à débit limité, et trois de suite désactivent le contrôleur. */

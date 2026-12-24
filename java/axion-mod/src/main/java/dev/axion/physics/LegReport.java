@@ -10,7 +10,8 @@ import java.util.List;
  * ({@code u32} index, {@code u32} génération), le rang de la patte dans {@code legs.list} ({@code u16}), les drapeaux
  * ({@code u8} : bit 0 en appui, bit 1 au sol, bit 2 le marcheur est tombé, bit 3 il se tient au repos, bit 4 un pas
  * imposé mène le pied), le nombre de points de la chaîne ({@code u8}, 2 à 9), la phase de la patte ({@code f32}), neuf
- * points {@code f32×3} (les absents à zéro), le rang de l'allure ({@code u8}, 255 aucune) et 3 octets à zéro, la cible
+ * points {@code f32×3} (les absents à zéro), le rang de l'allure ({@code u8}, 255 aucune), un octet à zéro, l'index du
+ * matériau du sol sous le pied ({@code u16}, 65535 aucun, {@code SIM_OUT} 23), la cible
  * du pied ({@code f32×3}), la force de soutien du pied en newtons ({@code f32}) ; 128 octets avant la tranche 6
  * d'ADR-219 ({@code SIM_OUT} 19).
  *
@@ -25,11 +26,12 @@ import java.util.List;
  * @param gait le rang de l'allure en cours dans {@code legs.gaits}, ou {@link #NO_GAIT}
  * @param target le point où le pied se pose ou s'est posé, au repère du corps porteur, en blocs
  * @param load la force de soutien du pied, en newtons
+ * @param material l'index, dans la table des matériaux de la session, du sol que touche le pied, ou {@link #NO_MATERIAL}
  * @param points les points posés de la chaîne, {@code x, y, z} à la suite, de la hanche au pied, au repère du corps qui
  *     porte la patte, en blocs ; le tableau n'est pas copié
  */
 public record LegReport(int handleIndex, int handleGeneration, int index, int flags, float phase, int gait,
-        float[] points, float[] target, float load) {
+        float[] points, float[] target, float load, int material) {
 
     /** Taille de la structure sur la frontière, en octets. */
     public static final int BYTES = 144;
@@ -55,6 +57,9 @@ public record LegReport(int handleIndex, int handleGeneration, int index, int fl
     /** Le rang d'allure d'un marcheur sans allure déclarée. */
     public static final int NO_GAIT = 255;
 
+    /** Aucun matériau : en l'air, ou sur un sol qui n'en déclare pas. */
+    public static final int NO_MATERIAL = 0xFFFF;
+
     /** Points d'une chaîne, au moins. */
     public static final int MIN_POINTS = 2;
 
@@ -64,6 +69,7 @@ public record LegReport(int handleIndex, int handleGeneration, int index, int fl
     private static final int PHASE_AT = 12;
     private static final int POINTS_AT = 16;
     private static final int GAIT_AT = 124;
+    private static final int MATERIAL_AT = 126;
     private static final int TARGET_AT = 128;
     private static final int LOAD_AT = 140;
 
@@ -122,6 +128,6 @@ public record LegReport(int handleIndex, int handleGeneration, int index, int fl
         }
         return new LegReport(buffer.getInt(at), buffer.getInt(at + 4), Short.toUnsignedInt(buffer.getShort(at + 8)),
                 Byte.toUnsignedInt(buffer.get(at + 10)), phase, Byte.toUnsignedInt(buffer.get(at + GAIT_AT)), points,
-                target, load);
+                target, load, Short.toUnsignedInt(buffer.getShort(at + MATERIAL_AT)));
     }
 }

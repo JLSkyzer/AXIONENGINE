@@ -813,9 +813,9 @@ trot, it trots until it is slow enough to walk.
 foot does not jump to under the hip all at once (it used to jump by the height of the step, 0.28 m measured on the example
 quadruped): it lifts and steps to the higher ground, placed like a step of the gait, in `0.4 s`, the time of a commanded
 step. It only does so if three other feet carry (all the others, if there are fewer than four); meanwhile it stays where
-it is, the leg stretched, up to 1.25 times its reach. On the flat or going down, a foot out of reach — a trot without
-balance, the first step of a quadruped with no `balance` — falls back on the old recourse, under the hip: give it a
-`balance` (T-1130).
+it is, the leg stretched, up to 1.25 times its reach. On the flat too, a foot that the tilt of a start or a turn takes a
+little too far waits for its lift that way, without moving (T-1130, T-1170). Beyond that the body is really leaving (it
+tumbles, it is carried away): the foot is taken back under the hip.
 
 **Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
 chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the
@@ -879,22 +879,32 @@ and it responds within the tick.
 cycle), `legs.gait` (the rank of the held gait, −1 without) and `legs.speed` (the ground speed, in m/s) feed a procedural
 track, a sound, a HUD or a command. A passenger gets them from the server; the client that predicts the walker reads them
 from its predicted world. In code, `VehicleView.legs()` returns a `LegsView` (the gait by name, the speed, and for each
-leg its contact and phase).
+leg its contact, its phase, the **target** of its step in the world — where a foot in the air is about to land, the foot
+itself when it is down — and the **material of the ground** under it, `surface`, empty in the air or on a ground without a
+material).
 
 **Leading them from code.** A `VehicleController` can, for one tick, **set a foot** —
 `ControllerOutput.foot("av_g", point)`, in world coordinates: the walker puts that foot there instead of placing it by its
 gait, to climb a ladder or dance — and **set a gait** — `ControllerOutput.gait("trot")`. Both last one tick; the
 controller sets them again as long as it wants them. A leg or gait name the vehicle does not have throws an
 `IllegalArgumentException` that lists what it has. A mod registers a `LegListener` with
-`ContentRegistrar.registerLegListener`: `footDown(assembly, leg, point, block)` and `footUp(assembly, leg, point)`, on the
+`ContentRegistrar.registerLegListener`: `footDown(assembly, leg, point, block, surface)` and `footUp(assembly, leg, point)`, on the
 server, at every contact change — the sound of a step, dust, a track.
 
-**Saving.** The saved world keeps the walker's body (position, orientation, velocities), not its legs' state: read back,
-the walker restarts **at rest**, where it was, its feet placed under its hips on whatever ground they find, its gait cycle at
-zero and its gait that of a start. Nothing jumps, but a step in progress is lost, which is why there is no `rename.legs`
-or `rename.gaits`: no leg or gait name is saved, so a rename would have nothing to carry over. (The native state block does
-carry the legs, and the predicted world reads them back — that is what makes prediction exact — but the saved world does
-not keep it.) Saving the legs by name needs a native message that takes them back, hence the ABI: ADR-219, slice 9.
+**Saving.** The world keeps the walk along with the body ([ADR-219](../../decisions/ADR-219.md) D8): read back in the
+middle of a trot, the walker takes up its planted feet, its step in progress, its gait and its phase. Each foot looks for its
+ground at the same place; if the block is gone, it lands elsewhere. A walker read back gets no command until its driver, a
+source or a controller gives it again. A save from before schema 9 starts at rest, as it used to.
+
+Legs and gaits are kept **by name**: reorder them freely. To rename one, raise the `revision` and declare a migration,
+otherwise the leg starts from its rest and the log says so (`E-7012`):
+
+```json
+"revision": 2,
+"migrations": [
+  { "from": 1, "rename": { "legs": { "av_g": "front_left" }, "gaits": { "trot": "run" } } }
+]
+```
 
 **Seeing them.** `/axion debug legs on` (developer mode) draws each leg's foot as a cross — green when it carries,
 orange in the air — and the support polygon of the feet that carry, in cyan: it is what the centre of mass must stay over.

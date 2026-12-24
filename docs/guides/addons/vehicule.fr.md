@@ -822,8 +822,8 @@ plus atteindre, ce pied ne se reporte pas d'un coup sous la hanche (il sautait a
 mesurés sur le quadrupède d'exemple) : il lève et fait un pas vers le sol plus haut, placé comme un pas de l'allure, en
 0,4 s, le temps d'un pas imposé. Il ne le fait que si trois autres pieds portent
 (tous les autres, s'il y en a moins de quatre) ; en attendant, il reste où il est, la patte tendue, jusqu'à 1,25 fois sa
-portée. Au plat ou en descente, un pied hors de portée — un trot sans équilibre, le premier pas d'un quadrupède sans
-`balance` — reprend l'ancien recours, sous la hanche : donnez-lui une `balance` (T-1130).
+portée. Au plat aussi, un pied que l'inclinaison du départ ou un virage éloigne un peu trop attend sa levée ainsi, sans
+bouger (T-1130, T-1170). Au-delà, le corps s'en va vraiment (il culbute, il est emporté) : le pied se reprend sous la hanche.
 
 **Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
 chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par
@@ -887,23 +887,31 @@ marcheur, qui répond dans le tick.
 le cycle), `legs.gait` (le rang de l'allure tenue, −1 sans) et `legs.speed` (la vitesse au sol, en m/s) alimentent une
 piste procédurale, un son, un HUD ou une commande. Un passager les reçoit du serveur ; le client qui prédit le marcheur
 les lit de son monde prédit. Côté code, `VehicleView.legs()` rend `LegsView` (allure par son nom, vitesse, et pour chaque
-patte son appui et sa phase).
+patte son appui, sa phase, la **cible** de son pas dans le monde — là où un pied en l'air va se poser, le pied lui-même s'il
+est posé — et le **matériau du sol** sous elle, `surface`, vide en l'air ou sur un sol sans matériau).
 
 **Les mener depuis le code.** Un `VehicleController` peut, pour un tick, **imposer un pied** —
 `ControllerOutput.foot("av_g", point)`, en coordonnées du monde : le marcheur y pose ce pied-là, au lieu de le placer par
 son allure, pour gravir une échelle ou danser — et **imposer une allure** — `ControllerOutput.gait("trot")`. Les deux
 valent un tick ; le contrôleur les repose tant qu'il les veut. Un nom de patte ou d'allure que le véhicule n'a pas lève une
 `IllegalArgumentException` qui cite ce qu'il a. Un mod enregistre un `LegListener` par
-`ContentRegistrar.registerLegListener` : `footDown(assembly, patte, point, bloc)` et `footUp(assembly, patte, point)`,
+`ContentRegistrar.registerLegListener` : `footDown(assembly, patte, point, bloc, surface)` et `footUp(assembly, patte, point)`,
 au serveur, à chaque changement d'appui — le pas d'un bruit, d'une poussière, d'une trace.
 
-**La sauvegarde.** Le monde sauvegardé garde le corps du marcheur (position, orientation, vitesses), pas l'état de ses
-pattes : relu, le marcheur repart **au repos**, au point où il était, ses pieds posés sous ses hanches par le sol qu'ils
-trouvent, son cycle de marche à zéro et son allure celle d'un départ. Rien ne saute, mais un pas en cours est perdu, et il
-n'y a donc pas de `rename.legs` ni de `rename.gaits` : aucun nom de patte ni d'allure n'est sauvegardé, un renommage n'aurait
-rien à reporter. (Le bloc d'état du natif porte bien les pattes, et le monde prédit les relit — c'est ce qui rend la
-prédiction exacte — mais le monde sauvegardé ne le garde pas.) Sauvegarder les pattes par nom demande un message natif qui
-les reprend, donc l'ABI : ADR-219, tranche 9.
+**La sauvegarde.** Le monde garde la marche avec le corps ([ADR-219](../../decisions/ADR-219.md) D8) : relu en plein trot,
+le marcheur reprend ses pieds posés, son pas en cours, son allure et sa phase. Chaque pied cherche son sol au même endroit ;
+si le bloc a disparu, il se repose ailleurs. Un marcheur relu ne reçoit aucune commande avant que son conducteur, une source ou
+un contrôleur ne la redonne. Une sauvegarde d'avant le schéma 9 repart au repos, comme avant.
+
+Les pattes et les allures se gardent **par leur nom** : réordonne-les librement. Pour en renommer une, monte la `revision` et
+déclare une migration, sinon la patte repart de son repos et le journal le dit (`E-7012`) :
+
+```json
+"revision": 2,
+"migrations": [
+  { "from": 1, "rename": { "legs": { "av_g": "avant_gauche" }, "gaits": { "trot": "course" } } }
+]
+```
 
 **Les voir.** `/axion debug legs on` (mode développeur) trace le pied de chaque patte en croix — vert s'il porte, orange
 en l'air — et le polygone d'appui des pieds qui portent, cyan : c'est lui que le centre de masse doit garder au-dessus de

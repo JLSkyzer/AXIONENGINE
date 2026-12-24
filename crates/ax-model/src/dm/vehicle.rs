@@ -327,7 +327,8 @@ impl VehicleReport {
 /// **Disposition figée** : 144 octets, alignement 4 (128 avant la tranche 6) : le handle, le rang, les drapeaux (bit 0 en
 /// appui, bit 1 au sol, bit 2 le marcheur est tombé, bit 3 il se tient au repos, bit 4 un pas imposé mène le pied), le
 /// nombre de points (2 à 9), la phase de la patte (`f32`), 9 points `f32×3` (les absents à zéro), le rang de l'allure
-/// (`u8`, 255 aucune) et 3 octets à zéro, la cible du pied (`f32×3`, au repère du corps porteur), la force de soutien du
+/// (`u8`, 255 aucune), 1 octet à zéro, l'index du matériau sous le pied (`u16`, zéro avant la sauvegarde des pattes), la
+/// cible du pied (`f32×3`, au repère du corps porteur), la force de soutien du
 /// pied en newtons (`f32`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LegReport {
@@ -344,6 +345,9 @@ pub struct LegReport {
     pub phase: f32,
     /// L'allure en cours, à son rang dans la definition ; 255 : aucune.
     pub gait: u8,
+    /// Index, dans la table de la session (ADR-149), du matériau sous le pied au sol ;
+    /// [`NO_MATERIAL`](super::physics::NO_MATERIAL) en l'air ou sur un collider sans matériau.
+    pub material: u16,
     /// Les points posés, au repère du corps porteur.
     pub joints: [[f32; 3]; MAX_LEG_SEGMENTS + 1],
     /// Le point où le pied se pose (en vol) ou s'est posé (en appui), au repère du corps porteur.
@@ -372,7 +376,8 @@ impl LegReport {
             }
         }
         out.push(self.gait);
-        out.extend_from_slice(&[0u8; 3]);
+        out.push(0);
+        out.extend_from_slice(&self.material.to_le_bytes());
         for value in self.target {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -397,6 +402,7 @@ impl LegReport {
             count: bytes[11],
             phase: f32::from_bits(u32_at(12)),
             gait: bytes[124],
+            material: u16::from_le_bytes([bytes[126], bytes[127]]),
             joints,
             target: std::array::from_fn(|axis| f32::from_bits(u32_at(128 + axis * 4))),
             load: f32::from_bits(u32_at(140)),

@@ -25,8 +25,8 @@ use ax_model::dm::commands::{
     ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
     EntityProxyDesc, EnvZoneDesc, FloatEntry, GimbalEntry, JamJoint, JointMotorOrder, LegFootOrder,
     LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc, RailTrackControls,
-    RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, RotorEntry,
-    SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
+    RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, ResumeLegs,
+    RotorEntry, SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
     SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
     SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals, SetJointMotors, SetKinematic, SetLegCommand,
     SetLoads, SetMovingSurfaces, SetObservers, SetPairExclusion, SetParameters,
@@ -963,6 +963,19 @@ fn apply_one(
                 usize::try_from(gait).ok(),
                 &orders,
             );
+            outcome.applied += 1;
+        }
+        // ADR-219 D8 : la marche qu'une sauvegarde gardait, rendue à un marcheur tout juste né.
+        opcode::RESUME_LEGS => {
+            if payload.len() < ResumeLegs::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let length = read_u32(payload, 8) as usize;
+            if length > crate::world::state::MAX_STATE_BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(payload, ResumeLegs::BYTES + length)?;
+            driver.apply_resume_legs(read_handle(payload, 0), &payload[ResumeLegs::BYTES..]);
             outcome.applied += 1;
         }
         // ADR-204 D3, D8 : la commande de chaque propulseur, et son niveau à la restauration.
@@ -3424,6 +3437,32 @@ mod tests {
         assert_eq!(
             appliquer(&mut driver, opcode::SET_PARAMETERS, &payload[..40]),
             Err(CommandError::BadPayloadLength)
+        );
+    }
+
+    #[test]
+    fn adr219_resume_legs_se_lit_et_refuse_un_flux_tronque_ou_trop_long() {
+        // ADR-219 D8 : 12 octets, puis `length` octets ; l'assembly inconnue ne change rien.
+        let mut driver = SimDriver::new();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&7u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&56u32.to_le_bytes());
+        payload.resize(ResumeLegs::BYTES + 56, 0);
+        let outcome = appliquer(&mut driver, opcode::RESUME_LEGS, &payload).unwrap();
+        assert_eq!(outcome.applied, 1);
+        for coupe in [4, ResumeLegs::BYTES, payload.len() - 8] {
+            assert_eq!(
+                appliquer(&mut driver, opcode::RESUME_LEGS, &payload[..coupe]),
+                Err(CommandError::BadPayloadLength),
+                "{coupe} octets"
+            );
+        }
+        payload[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            appliquer(&mut driver, opcode::RESUME_LEGS, &payload),
+            Err(CommandError::BadPayloadLength),
+            "une longueur démesurée"
         );
     }
 

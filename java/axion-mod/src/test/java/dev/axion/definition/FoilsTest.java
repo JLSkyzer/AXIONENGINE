@@ -172,6 +172,12 @@ class FoilsTest {
                 revisions.migrations().get(0).of("parameters").get("surface.aile.lift"), "le réglage suit la surface");
         assertTrue(Revisions.kinds(18).contains("surfaces"));
         assertTrue(!Revisions.kinds(17).contains("surfaces"));
+        // ADR-219 D8 : les pattes et les allures, au même schéma ; les catégories des schémas d'avant ne bougent pas.
+        assertTrue(Revisions.kinds(18).containsAll(java.util.List.of("legs", "gaits")));
+        assertEquals("loads", Revisions.kinds(17).get(Revisions.kinds(17).size() - 1));
+        assertEquals("thrusters", Revisions.kinds(12).get(Revisions.kinds(12).size() - 1));
+        assertEquals("stores", Revisions.kinds(8).get(Revisions.kinds(8).size() - 1));
+        assertEquals("parameters", Revisions.kinds(7).get(Revisions.kinds(7).size() - 1));
     }
 
     @Test

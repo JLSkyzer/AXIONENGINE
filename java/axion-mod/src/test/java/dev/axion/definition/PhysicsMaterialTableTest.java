@@ -55,6 +55,19 @@ class PhysicsMaterialTableTest {
         assertNull(inverse.idAt(3), "hors table");
         assertNull(inverse.idAt(PhysicsMaterialTable.NO_MATERIAL));
         assertNull(inverse.idAt(-1));
+        // ADR-219 D9 : le rang vient du registre, non de l'ordre des rencontres : deux sessions s'accordent.
+        PhysicsMaterialTable autre = new PhysicsMaterialTable();
+        autre.update(registry(Map.of("mymod:wood", "{}")));
+        autre.update(registry(Map.of("mymod:wood", "{}", "mymod:ice", "{}")));
+        assertEquals("mymod:ice", autre.idAt(2), "un autre index");
+        assertEquals(inverse.rankOf(1), autre.rankOf(2), "le même rang");
+        assertEquals("mymod:ice", autre.idOfRank(inverse.rankOf(1)));
+        assertEquals(0, autre.rankOf(0));
+        assertEquals(0, autre.rankOf(PhysicsMaterialTable.NO_MATERIAL));
+        assertNull(autre.idOfRank(0));
+        assertNull(autre.idOfRank(3));
+        autre.update(registry(Map.of("mymod:wood", "{}")));
+        assertEquals(0, autre.rankOf(2), "retiré du registre");
         PhysicsMaterialTable table = new PhysicsMaterialTable();
         assertEquals(1, table.size(), "l'acier générique, seul");
         table.update(registry(Map.of("mymod:wood", "{}", "mymod:ice", "{}")));

@@ -181,6 +181,28 @@ pub mod opcode {
     /// La commande d'un marcheur : avance et virage, pas de côté, hauteur du corps, allure imposée et pied imposé de chaque patte
     /// ([`super::SetLegCommand`], puis `count` [`super::LegFootOrder`]). ADR-219 D3, D9, CAP-64.
     pub const SET_LEG_COMMAND: u32 = 91;
+    /// La marche qu'une sauvegarde gardait, rendue à un marcheur tout juste né ([`super::ResumeLegs`], puis `length`
+    /// octets). ADR-219 D8, CAP-64.
+    pub const RESUME_LEGS: u32 = 133;
+}
+
+/// En-tête de `RESUME_LEGS` (ADR-219 D8) : 12 octets, puis `length` octets, l'état d'un marcheur que `SIM_OUT` a rendu
+/// (56 octets, puis 88 par patte, la disposition du bloc d'état natif). Le bit 7 de l'octet d'étape d'une patte la dit
+/// nouvelle : la definition l'a, la sauvegarde ne l'avait pas, elle garde son repos. La commande que l'état porte (avance,
+/// virage, pas de côté, hauteur, allure et pieds imposés) n'est pas reprise : Java renvoie la sienne. Un état illisible, ou
+/// qui ne convient pas à l'assembly, ne change rien : le marcheur part du repos.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResumeLegs {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Octets de l'état qui suit.
+    pub length: u32,
+}
+
+impl ResumeLegs {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
 }
 
 /// En-tête de `SET_LEG_COMMAND` (ADR-219 D3, D9) : 32 octets, puis `count` [`LegFootOrder`].
@@ -2938,6 +2960,13 @@ mod tests {
         assert_eq!(align_of::<LegFootOrder>(), 8);
         assert_eq!(leg_foot_flags::ALL, 1);
         assert_eq!(MAX_LEG_FOOT_ORDERS, 32);
+    }
+
+    #[test]
+    fn adr219_resume_legs_disposition_figee() {
+        assert_eq!(opcode::RESUME_LEGS, 133);
+        assert_eq!(size_of::<ResumeLegs>(), ResumeLegs::BYTES);
+        assert_eq!(offset_of!(ResumeLegs, length), 8);
     }
 
     #[test]

@@ -20,7 +20,8 @@ class LegsMessageTest {
     void allerRetourAuPasDeQuantification() throws MalformedPacketException {
         float[] points = {0.1234f, -1.9999f, 40.5f, -300.001f, 0f, 2.5f, 1f, 1f, 1f};
         LegsMessage envoye = new LegsMessage(123456789L, List.of(
-                new LegsMessage.Walker(42, List.of(new LegsMessage.Leg(31, 2, 0.75f, 255, points), patte(0, 0.5f)))));
+                new LegsMessage.Walker(42, List.of(new LegsMessage.Leg(31, 2, 0.75f, 255, points,
+                        new float[] {1.5f, -0.75f, 2.0f}, 300), patte(0, 0.5f)))));
 
         LegsMessage recu = LegsMessage.decode(envoye.encode());
 
@@ -32,6 +33,8 @@ class LegsMessageTest {
         assertEquals(0.75f, marcheur.legs().get(0).phase(), 0f, "la phase au 1/256 de cycle");
         assertEquals(255, marcheur.legs().get(0).gait());
         assertArrayEquals(points, marcheur.legs().get(0).points(), 1f / LegsMessage.UNITS_PER_BLOCK);
+        assertArrayEquals(new float[] {1.5f, -0.75f, 2.0f}, marcheur.legs().get(0).target(), "la cible du pas");
+        assertEquals(300, marcheur.legs().get(0).material(), "le rang du matériau");
         assertEquals(patte(0, 0.5f), marcheur.legs().get(1));
     }
 

@@ -118,13 +118,16 @@ public final class PredictedStates {
      * @param result la collecte du pas
      * @param handle le rang du handle de l'assembly
      * @param generation sa génération
+     * @param material le rang du matériau d'un index que le natif rapporte ({@code AxionRuntime.physicsMaterialRank})
      */
-    public static List<LegsMessage.Leg> legs(CollectResult result, int handle, int generation) {
+    public static List<LegsMessage.Leg> legs(CollectResult result, int handle, int generation,
+            java.util.function.IntUnaryOperator material) {
         List<LegsMessage.Leg> legs = new ArrayList<>();
         for (dev.axion.physics.LegReport leg : result.legs()) {
             if (leg.handleIndex() == handle && leg.handleGeneration() == generation
                     && leg.index() < LegsMessage.MAX_LEGS) {
-                legs.add(new LegsMessage.Leg(leg.index(), leg.flags(), leg.phase(), leg.gait(), leg.points()));
+                legs.add(new LegsMessage.Leg(leg.index(), leg.flags(), leg.phase(), leg.gait(), leg.points(),
+                        leg.target(), material.applyAsInt(leg.material())));
             }
         }
         return legs;

@@ -52,6 +52,8 @@ import java.util.List;
  *     liste vide si le {@code SIM_OUT} du natif précède le schéma 21
  * @param wakes réduction de traînée des véhicules éveillés qui laissent un sillage (ADR-214 D8), dans l'ordre du natif ;
  *     liste vide si le {@code SIM_OUT} du natif précède le schéma 22
+ * @param walkers état de marche de chaque marcheur éveillé (ADR-219 D8), ce que sa sauvegarde garde, dans l'ordre du
+ *     natif ; liste vide si le {@code SIM_OUT} du natif précède le schéma 23
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -79,6 +81,7 @@ public record CollectResult(
         List<TrackReport> tracks,
         List<ThermalReport> thermals,
         List<WakeReport> wakes,
+        List<AssemblyStateReport> walkers,
         List<PhysicsEvent> events) {
 
     /** Un résultat sans sillages : ce que rendent les sources qui n'en simulent pas. */
@@ -91,7 +94,7 @@ public record CollectResult(
             List<ThermalReport> thermals, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                tracks, thermals, List.of(), events);
+                tracks, thermals, List.of(), List.of(), events);
     }
 
     /** Un résultat sans températures ni sillages : ce que rendent les sources qui n'en simulent pas. */
@@ -104,7 +107,7 @@ public record CollectResult(
             List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                tracks, List.of(), List.of(), events);
+                tracks, List.of(), List.of(), List.of(), events);
     }
 
     /** Un résultat sans chenilles : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
@@ -116,7 +119,7 @@ public record CollectResult(
             List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                List.of(), List.of(), List.of(), events);
+                List.of(), List.of(), List.of(), List.of(), events);
     }
 
     /**
@@ -185,7 +188,8 @@ public record CollectResult(
     static CollectResult failed(int code) {
         return new CollectResult(
                 code, 0, 0, 0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of());
     }
 
     /** {@return vrai si le collect a abouti} */

@@ -69,6 +69,10 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 75 depuis la sauvegarde des pattes (ADR-219 D8, CAP-64) : opcode `RESUME_LEGS` (133, en-tête de 12 octets puis l'état d'un
+/// marcheur : 56 octets, 88 par patte), `SIM_OUT` 23 (section de l'état des marcheurs éveillés, sous la forme d'entrées
+/// d'état, après les sillages ; et les octets 126 et 127 de `LegReport`, à zéro jusque-là, portent l'index du matériau sous
+/// le pied) ; ni `DEFN`, ni bloc d'état ne changent.
 /// 74 depuis le largage et le lancer (ADR-214 D10, tranche 8, CAP-98) : l'opcode `SET_PAIR_EXCLUSION` (75, 24 octets : deux
 /// assemblies, la marge de dégagement, les ticks dégagés requis et le plus de ticks) et, au bloc d'état 15, les paires
 /// d'assemblies dont la collision est écartée ; ni `DEFN` ni `SIM_OUT` ne changent.
@@ -184,7 +188,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 74;
+pub const AXION_ABI_VERSION: u32 = 75;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2843,7 +2847,15 @@ pub unsafe extern "C" fn axion_sim_collect(
                     + ax_model::dm::vehicle::ThermalReport::SECTION_HEADER_BYTES
                     + reports.thermals.len() * ax_model::dm::vehicle::ThermalReport::BYTES
                     + ax_model::dm::vehicle::WakeReport::SECTION_HEADER_BYTES
-                    + reports.wakes.len() * ax_model::dm::vehicle::WakeReport::BYTES,
+                    + reports.wakes.len() * ax_model::dm::vehicle::WakeReport::BYTES
+                    + AssemblyStateReport::SECTION_HEADER_BYTES
+                    + reports
+                        .walkers
+                        .iter()
+                        .map(|state| {
+                            AssemblyStateReport::ENTRY_HEADER_BYTES + state.bytes.len() + 8
+                        })
+                        .sum::<usize>(),
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2886,6 +2898,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             );
             // ADR-214 D8 : les sillages suivent (schéma 22).
             ax_model::dm::vehicle::WakeReport::write_section(&reports.wakes, &mut sim_out_bytes);
+            // ADR-219 D8 : l'état des marcheurs éveillés suit, que Java sauvegarde (schéma 23).
+            AssemblyStateReport::write_section(&reports.walkers, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);

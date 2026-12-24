@@ -157,21 +157,26 @@ class PredictedControlTest {
     }
 
     @Test
-    @DisplayName("T-1133 : les sources d'un pas lisent l'entrée du pas d'avant et la direction du natif, comme au serveur")
+    @DisplayName("T-1133 : les sources d'un pas lisent l'entrée du pas d'avant et la direction du natif, au cran du réseau")
     void lesSourcesLisentLeDebutDuTick() {
         VehicleInput avant = new VehicleInput(0.5f, 0.25f, 0.1f, 0f, 0.75f, (byte) 2, 3, 0.1f, 0.2f, 0.3f);
         VehicleInput ce = new VehicleInput(1f, 0f, -1f, 0f, 0f, (byte) 2, 3, 0.9f, 0.8f, 0.7f);
         // La direction demandée d'un coup à ce pas n'est pas lue d'un coup : celle du natif, posée au pas d'avant.
         VehicleInput lue = PredictedControl.sourceInput(avant, ce, -0.15f);
-        assertEquals(0.5f, lue.throttle());
-        assertEquals(0.25f, lue.brake());
-        assertEquals(0.75f, lue.handbrake());
-        assertEquals(-0.15f, lue.steer());
-        assertEquals(0.1f, lue.pitch());
-        assertEquals(0.2f, lue.roll());
-        assertEquals(0.3f, lue.yaw());
+        // Et chaque grandeur est, au bit près, celle que le serveur lit dans l'état qu'il réplique.
+        dev.axion.net.AssemblyState.Vehicle serveur = dev.axion.net.AssemblyState.Vehicle.of(1234f, 0f, 0, 0, 0.5f,
+                0.25f, -0.15f, 0.75f, new float[0], 0f, dev.axion.net.MotorStates.NONE, new float[0], 0.1f, 0.2f, 0.3f);
+        assertEquals(serveur.throttle(), lue.throttle());
+        assertEquals(serveur.brake(), lue.brake());
+        assertEquals(serveur.handbrake(), lue.handbrake());
+        assertEquals(serveur.steer(), lue.steer());
+        assertEquals(-19f / 127f, lue.steer(), "0,15 se lit 19/127, d'un côté comme de l'autre");
+        assertEquals(serveur.pitch(), lue.pitch());
+        assertEquals(serveur.roll(), lue.roll());
+        assertEquals(serveur.yaw(), lue.yaw());
+        assertEquals(serveur.rpm(), PredictedControl.sourceRpm(1234f));
         // Sans rapport du natif, la direction de l'entrée d'avant ; sans pas d'avant, celle de ce pas.
-        assertEquals(0.1f, PredictedControl.sourceInput(avant, ce, null).steer());
+        assertEquals(13f / 127f, PredictedControl.sourceInput(avant, ce, null).steer());
         assertEquals(1f, PredictedControl.sourceInput(null, ce, null).throttle());
         assertEquals(-1f, PredictedControl.sourceInput(null, ce, null).steer());
     }

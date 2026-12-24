@@ -746,6 +746,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private final dev.axion.net.LegTrack legTrack = new dev.axion.net.LegTrack();
     /** Les pattes du dernier tick éveillé (serveur, ADR-219 D5). */
     private List<dev.axion.net.LegsMessage.Leg> legStates = List.of();
+    /**
+     * L'état de marche que la sauvegarde garde (serveur, ADR-219 D8) : le dernier que le natif a rapporté, ou celui que
+     * son corps a repris à sa création tant qu'il n'en a pas rapporté ; {@code null} sans pattes.
+     */
+    private byte[] walkState;
     /** La chaîne de chaque patte, et la definition tenue dont elle vient. */
     private List<dev.axion.render.LegPoses.Chain> legChains = List.of();
     private dev.axion.definition.HeldDefinition legChainsOf;
@@ -808,6 +813,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     boolean savedEngineRunning() {
         return !inert && PersistedState.engineRunning(stored);
+    }
+
+    /**
+     * Retient l'état de marche du marcheur (serveur, ADR-219 D8) : celui que le natif rapporte à chaque tick éveillé, ou
+     * celui que son corps reprend à sa création.
+     *
+     * @param state l'état, une patte par patte de la definition ; {@code null} : né au repos
+     */
+    void setWalkState(byte[] state) {
+        walkState = state;
     }
 
     /** {@return vrai si l'entité sort d'une sauvegarde : son assembly naît endormie (22.4)} Rendu une fois. */
@@ -3624,7 +3639,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return new dev.axion.entity.VehicleSnapshot(speed, vehicleReport == null ? 0.0 : vehicleReport.rpm(),
                 vehicleReport == null ? 0 : vehicleReport.gear(), input, wheels, wetness, variableNames, variableValues,
                 table.tuning().names(), parameterValues).withSources(sources())
-                .withLegs(legSpec().legs(), legSpec().gaits());
+                .withLegs(legSpec().legs(), legSpec().gaits(), () -> legContacts(serverMotion().bodies()));
     }
 
     /**
@@ -7892,7 +7907,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             java.util.UUID id = getUUID();
             if (is) {
                 net.minecraft.core.BlockPos ground = net.minecraft.core.BlockPos.containing(foot.x, foot.y - 0.05, foot.z);
-                ContentListeners.notify(listeners, listener -> listener.footDown(id, name, foot, ground),
+                java.util.Optional<net.minecraft.resources.ResourceLocation> surface = java.util.Optional.ofNullable(
+                        RuntimeAccess.get().physicsMaterialOfRank(leg.material()))
+                        .map(net.minecraft.resources.ResourceLocation::tryParse);
+                ContentListeners.notify(listeners, listener -> listener.footDown(id, name, foot, ground, surface),
                         "un pied qui se pose");
             } else {
                 ContentListeners.notify(listeners, listener -> listener.footUp(id, name, foot), "un pied qui se lève");
@@ -7959,6 +7977,40 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         org.joml.Vector3f at = new org.joml.Vector3f(points[last * 3], points[last * 3 + 1], points[last * 3 + 2])
                 .rotate(new Quaternionf(q[0], q[1], q[2], q[3]));
         return new net.minecraft.world.phys.Vec3(pose.x() + at.x, pose.y() + at.y, pose.z() + at.z);
+    }
+
+    /**
+     * {@return la cible du pas de chaque patte que ce côté connaît, dans le monde, et le matériau sous son pied (ADR-219
+     * D9)} Vide pour une patte dont le corps porteur n'a pas de pose.
+     *
+     * @param bodies la pose de chaque corps, dans l'ordre de l'assembly ; {@code null} pour un corps inconnu
+     */
+    public List<dev.axion.entity.VehicleSnapshot.LegContact> legContacts(List<dev.axion.render.Motion.Body> bodies) {
+        dev.axion.definition.HeldDefinition tenue = held();
+        List<dev.axion.render.LegPoses.Chain> chains = legChains();
+        if (tenue == null || tenue.summary() == null) {
+            return List.of();
+        }
+        List<dev.axion.entity.VehicleSnapshot.LegContact> contacts = new ArrayList<>();
+        for (dev.axion.net.LegsMessage.Leg leg : currentLegs()) {
+            if (leg.index() >= chains.size() || chains.get(leg.index()) == null) {
+                continue;
+            }
+            int[] nodes = chains.get(leg.index()).nodes();
+            int body = tenue.summary().anatomy().body(nodes[nodes.length - 1]);
+            if (body < 0 || body >= bodies.size() || bodies.get(body) == null) {
+                continue;
+            }
+            dev.axion.render.Motion.Body pose = bodies.get(body);
+            float[] q = pose.rotation();
+            float[] target = leg.target();
+            double[] turned = dev.axion.entity.BodyFrame.rotate(q[0], q[1], q[2], q[3], target[0], target[1], target[2]);
+            contacts.add(new dev.axion.entity.VehicleSnapshot.LegContact(leg.index(),
+                    new net.minecraft.world.phys.Vec3(pose.position()[0] + turned[0], pose.position()[1] + turned[1],
+                            pose.position()[2] + turned[2]),
+                    RuntimeAccess.get().physicsMaterialOfRank(leg.material())));
+        }
+        return contacts;
     }
 
     /** {@return les pattes du dernier tick où le marcheur était éveillé (serveur), vide sans (ADR-219 D8)} */
@@ -8558,7 +8610,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 angularVelocity.clone(),
                 sleeping,
                 List.copyOf(bodies),
-                List.copyOf(joints));
+                List.copyOf(joints),
+                WalkState.of(walkState, legSpec().legs(), legSpec().gaits()));
     }
 
     @Override

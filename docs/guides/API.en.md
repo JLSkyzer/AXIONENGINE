@@ -251,8 +251,8 @@ Vehicles: state, driving, controllers.
 | `BodyView` | interface | `@Experimental` | The state of one body of a vehicle at the start of a tick: attitude, velocities, contact, immersion. |
 | `ControllerOutput` | interface | `@Experimental` | What a controller writes for one tick; valid during its call only. |
 | `DriverInput` | record | `@Experimental` | What drives a vehicle: a seated player's input, or the one a mod sets. |
-| `LegListener` | interface | `@Experimental` | Follows, on the server, the feet a walking vehicle plants and lifts, and its change of gait (CAP-64). |
-| `LegsView` | record | `@Experimental` | The legs of a walking vehicle at one instant (CAP-64): each foot, its contact, the gait and the energy left. |
+| `LegListener` | interface | `@Experimental` | Follows, on the server, the feet a walking vehicle plants and lifts, with the point, the block and the material of the ground (CAP-64). |
+| `LegsView` | record | `@Experimental` | The legs of a walking vehicle at one instant (CAP-64): each foot, its contact, the target of its step, the material of its ground, and the gait. |
 | `Rail` | interface | `@Experimental` | The rails of a rail vehicle: its bogies at the start of a tick, putting it back on the track, derailing it. |
 | `RailListener` | interface | `@Experimental` | Follows, on the server, the sections the bogies of a rail vehicle enter and leave, and their derailments. |
 | `RailProvider` | interface | `@Experimental` | A mod's source of tracks for rail vehicles, asked for each held 16-block section. |

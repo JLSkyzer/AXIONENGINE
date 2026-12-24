@@ -10,6 +10,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Un marcheur garde ses pattes (ADR-219, tranche 10, amendement A336, R-1131, NBT 9, ABI 75, protocole `AXION-39`) : relu d'une
+  sauvegarde en plein trot, il reprend ses pieds posés, son pas en cours, son allure et sa phase, au lieu de repartir au repos ;
+  `rename.legs` et `rename.gaits` des `migrations` suivent les noms. `LegsView` dit la cible de chaque pas et le matériau du sol,
+  `LegListener.footDown` le matériau. Corrigés : au départ ou en virage, un pied posé sautait de 0,5 à 0,6 m sous la hanche ; le
+  monde prédit lisait la direction et les pédales sans la quantification du serveur (0,150 contre 0,1496) ; un contrôleur prédit
+  ne voyait pas les pattes de son véhicule.
 - Un joueur debout dans un véhicule qui boucle ne tourne plus sur lui-même vu d'un autre joueur (ADR-209, tranche 7,
   amendement A351, R-1668, protocole `AXION-38`) : l'azimut de son corps se réplique dans le repère de son siège
   (`C2S_Azimuth`, puis les snapshots) au lieu de se déduire de deux lacets du monde, dont l'un fait un demi-tour d'une image à

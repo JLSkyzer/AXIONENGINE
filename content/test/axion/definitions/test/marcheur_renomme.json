@@ -1,0 +1,202 @@
+{
+  "schema": 18,
+  "revision": 2,
+  "migrations": [
+    {
+      "from": 1,
+      "rename": {
+        "legs": {
+          "av_g": "avant_gauche",
+          "av_d": "avant_droite",
+          "ar_g": "arriere_gauche",
+          "ar_d": "arriere_droite"
+        },
+        "gaits": {
+          "trot": "course"
+        }
+      }
+    }
+  ],
+  "asset": "axion:models/example/quadruped.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 200.0,
+    "linear_damping": 0.05,
+    "angular_damping": 0.3,
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "tronc",
+      "root_node": "chassis"
+    }
+  ],
+  "vehicle": {
+    "legs": {
+      "list": [
+        {
+          "name": "avant_gauche",
+          "chain": [
+            "hanche_av_g",
+            "genou_av_g",
+            "pied_av_g"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        },
+        {
+          "name": "avant_droite",
+          "chain": [
+            "hanche_av_d",
+            "genou_av_d",
+            "pied_av_d"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        },
+        {
+          "name": "arriere_gauche",
+          "chain": [
+            "hanche_ar_g",
+            "genou_ar_g",
+            "pied_ar_g"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        },
+        {
+          "name": "arriere_droite",
+          "chain": [
+            "hanche_ar_d",
+            "genou_ar_d",
+            "pied_ar_d"
+          ],
+          "bend": [
+            0,
+            0,
+            1
+          ],
+          "stance": [
+            0.0,
+            0.0
+          ],
+          "step_height": 0.5
+        }
+      ],
+      "gaits": [
+        {
+          "name": "marche",
+          "max_speed": 1.0,
+          "period": 1.0,
+          "duty": 0.75,
+          "lift": 0.15,
+          "phase": {
+            "avant_gauche": 0.0,
+            "avant_droite": 0.5,
+            "arriere_gauche": 0.75,
+            "arriere_droite": 0.25
+          }
+        },
+        {
+          "name": "course",
+          "max_speed": 2.5,
+          "period": 0.6,
+          "duty": 0.5,
+          "lift": 0.15,
+          "phase": {
+            "avant_gauche": 0.0,
+            "avant_droite": 0.5,
+            "arriere_gauche": 0.5,
+            "arriere_droite": 0.0
+          }
+        }
+      ],
+      "support": {
+        "stiffness": 30,
+        "damping": 11
+      },
+      "turn_rate": 0.5,
+      "balance": {
+        "response": 10,
+        "damping": 1,
+        "max_torque": 20000,
+        "fall_angle": 0.9
+      },
+      "height_range": 0.3
+    }
+  },
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ]
+    }
+  ],
+  "interaction": [
+    {
+      "node": "chassis",
+      "action": "sit",
+      "seat": "conducteur"
+    }
+  ],
+  "cameras": [
+    {
+      "name": "pilote",
+      "kind": "cockpit"
+    },
+    {
+      "name": "dehors",
+      "kind": "follow",
+      "distance": 5.0,
+      "height": 2.0
+    }
+  ]
+}

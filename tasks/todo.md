@@ -4875,7 +4875,7 @@ les commits cités sont ceux de `master`.
       `Assembly.rail().place()` ne redresse pas un wagon posé à plat sur une pente, qui déraille ;
       le heurtoir (20 m/s²) soulève l'essieu arrière d'un wagon `gravity` court et le fait dérailler dès 4 m/s ;
       renommer un bogie n'existe pas ; l'inverseur de la traction n'est pas sauvegardé
-  - [ ] 12. marcheurs (CAP-64)
+  - [x] 12. marcheurs (CAP-64)
     · [ADR-219](../docs/decisions/ADR-219.md) accepté : tranches 1 à 5 livrées (`7d7670e7`, `cbeed73a`, `bb05c093`,
       `f9842414`, `d60b9c74`), quadrupède et bipède d'exemple, film ; l'ADR dit le chantier non clos
     · [x] le pied posé qui sautait de 0,58 à 0,65 m et les passagers qui flottaient : corrigés en tranche 5 (A151, T-401,
@@ -4907,12 +4907,14 @@ les commits cités sont ceux de `master`.
       **Ouvert, non prouvé** : sur quatre passes du bipède faites à la suite, machine chargée par d'autres sessions (latence
       d'acquittement mesurée de 198 à 216 ms pour 120 à 140 configurés), T-415 échoue trois fois (deux fois la prédiction
       coupée par `net.prediction_max_ping`, une fois rien ne bouge pendant vingt ticks après une coupure suivie d'une
-      réouverture) ; T-416, `DEPART` et `MARCHE` réussissent aux quatre. À rejouer au calme avant de conclure. Reste inexpliqué : la direction rampée diffère de 0,001 à 0,003 d'un monde à
-      l'autre (0,1496 contre 0,150 par tick).
-      **Ouverts, proposés** : sauvegarder les pattes (NBT par nom, message natif de reprise, ABI) et avec lui `rename.legs`
-      et `rename.gaits` ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` (la cible n'est pas dans le
-      message réseau : protocole) ; l'affaissement sous une charge portée ; le dernier recours qui téléporte un pied (0,7 m) au
-      départ d'un quadrupède sans `balance`
+      réouverture) ; T-416, `DEPART` et `MARCHE` réussissent aux quatre. À rejouer au calme avant de conclure. La direction rampée (0,1496 contre
+      0,150 par tick) est expliquée et corrigée en tranche 10.
+    · [x] tranche 10 (copie `pattes`, A336, R-1131, T-1170 à T-1175 ; ABI 75, `SIM_OUT` 23, opcode 133, NBT 9, `AXION-39`) : la
+      marche sauvegardée par nom et reprise, `rename.legs` et `rename.gaits` ; le pied qui sautait au départ (0,47 à 0,63 m, puis
+      0) ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` ; la direction rampée (0,1496 contre 0,150 :
+      quantification à 1/127, absente du monde prédit). CAP-64 tenue
+    · [ ] à essayer : casser le bloc sous un marcheur au repos (il semble rester porté jusqu'à son prochain pas, vu à la lecture) ;
+      l'affaissement sous une charge portée est voulu (ADR-219, tranche 10)
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)

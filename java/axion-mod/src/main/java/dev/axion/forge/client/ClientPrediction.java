@@ -381,10 +381,12 @@ public final class ClientPrediction {
                 }
             }
             // ADR-219 D8 : les pattes de ce pas, pour le véhicule et chaque membre de l'ensemble.
-            vehicle.predictLegs(PredictedStates.legs(lastStep.result(), world.handle(), PredictedWorld.GENERATION));
+            vehicle.predictLegs(PredictedStates.legs(lastStep.result(), world.handle(), PredictedWorld.GENERATION,
+                    RuntimeAccess.get()::physicsMaterialRank));
             for (java.util.Map.Entry<Integer, Member> entry : members.entrySet()) {
                 entry.getValue().entity().predictLegs(
-                        PredictedStates.legs(lastStep.result(), entry.getKey(), PredictedWorld.GENERATION));
+                        PredictedStates.legs(lastStep.result(), entry.getKey(), PredictedWorld.GENERATION,
+                                RuntimeAccess.get()::physicsMaterialRank));
             }
             // ADR-168 D2 : la pose de ce pas, au tick de son entrée ; un pas rejoué réécrit le sien.
             AssemblyState pose = PredictedStates.of(lastStep.result(), world.handle(), PredictedWorld.GENERATION,
@@ -1377,7 +1379,8 @@ public final class ClientPrediction {
                 : dev.axion.net.PredictedStates.vehicleReport(resultBefore, world.handle(), PredictedWorld.GENERATION);
         VehicleInput read = dev.axion.entity.PredictedControl.sourceInput(appliedInputs.get(stepSequence - 1), input,
                 report == null ? null : report.steer());
-        dev.axion.net.Interpolation.VehiclePose pose = new dev.axion.net.Interpolation.VehiclePose((float) view.rpm(),
+        dev.axion.net.Interpolation.VehiclePose pose = new dev.axion.net.Interpolation.VehiclePose(
+                dev.axion.entity.PredictedControl.sourceRpm((float) view.rpm()),
                 shown.load(), view.gear(), shown.flags(), read.throttle(), read.brake(), read.steer(),
                 read.handbrake(), (float) Math.abs(view.speed()), (float) view.speed(), shown.store0(),
                 shown.store1(), shown.store2(), shown.store3(), shown.wet(), shown.motors(), shown.thrusters(),
@@ -1482,7 +1485,10 @@ public final class ClientPrediction {
             return out;
         }
         dev.axion.entity.VehicleSnapshot seen = view;
-        view = view.withSources(vehicle.sources(() -> predictedFrame(seen, values, input)));
+        // ADR-219 D9 : les pattes aussi, aux poses du dernier pas prédit : un contrôleur lit la même vue qu'au serveur.
+        view = view.withSources(vehicle.sources(() -> predictedFrame(seen, values, input)))
+                .withLegs(vehicle.legSpec().legs(), vehicle.legSpec().gaits(),
+                        () -> vehicle.legContacts(predictedMotion().bodies()));
         vehicle.predictView(view);
         dev.axion.entity.ControllerRunner.Outcome outcome =
                 control.run(attached, view, vehicle.declaredBodyNames(), vehicle.jointTable(), vehicle.legSpec(), vehicle.trackNames());

@@ -270,7 +270,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             SimCommandStream.Restored restored,
             boolean asleep,
             boolean engineRunning,
-            List<SensorCommand> sensors) {}
+            List<SensorCommand> sensors,
+            byte[] legs) {}
 
     /** Un capteur déclaré à poser avec le corps (ADR-174 D5). */
     private record SensorCommand(int index, int bodyNode, float[] frame, int shape, float[] size) {}
@@ -410,13 +411,16 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         if (restored != null) {
             assembly.restoreJoints(restored.joints());
         }
+        // ADR-219 D8 : et la marche qu'il avait, patte par patte ; sans corps restaurés, il naît au repos.
+        byte[] walk = restored == null ? null : walkOf(persisted, assembly);
+        assembly.setWalkState(walk);
         // ADR-155, tranche 4 d'ADR-156 : l'animation Java joue les clips du résumé, par leur nom.
         // ADR-174 D4 : et ses nodes, que nomme le masque d'une couche.
         assembly.animation().bind(summary.clips(), held != null ? held.nodeNames()
                 : AxionEntities.nodeNames(definition.id().toString()).orElse(List.of()));
         // ADR-198 D1, D2 : le moteur que son corps précédent — ou sa sauvegarde — faisait tourner tourne encore.
         pending.add(new Pending(true, index, dimension, position, rotation, definition.hash(), restored, asleep,
-                assembly.savedEngineRunning(), sensorsOf(assembly, definition)));
+                assembly.savedEngineRunning(), sensorsOf(assembly, definition), walk));
         ledger.attach(index, assembly);
         return true;
     }
@@ -490,6 +494,21 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     outcome.fresh().isEmpty() ? "rien" : String.join(", ", outcome.fresh()));
         }
         return outcome.restored();
+    }
+
+    /**
+     * {@return l'état de marche à rendre au natif (ADR-219 D8), chaque patte et l'allure rapprochées par leur nom ;
+     * {@code null} sans} Ce qui a disparu ou qui est nouveau est dit (E-7012), une fois.
+     */
+    private static byte[] walkOf(PersistedState saved, AxionEntity assembly) {
+        WalkState.Outcome outcome = WalkState.match(saved.walk(), assembly.legSpec().legs(), assembly.legSpec().gaits());
+        if (!outcome.lost().isEmpty() || !outcome.fresh().isEmpty()) {
+            LOGGER.warn("AXION : E-7012 la marche sauvegardée d'une assembly de {} est restaurée en partie : perdu — {} ;"
+                    + " nouveau, à son repos — {}", assembly.definitionId(),
+                    outcome.lost().isEmpty() ? "rien" : String.join(", ", outcome.lost()),
+                    outcome.fresh().isEmpty() ? "rien" : String.join(", ", outcome.fresh()));
+        }
+        return outcome.state();
     }
 
     /**
@@ -636,6 +655,10 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 for (SensorCommand sensor : cmd.sensors()) {
                     stream.setSensor(cmd.index(), GENERATION, sensor.index(), sensor.bodyNode(), sensor.frame(),
                             sensor.shape(), sensor.size());
+                }
+                // ADR-219 D8 : la marche que sa sauvegarde gardait, de même.
+                if (cmd.legs() != null) {
+                    stream.resumeLegs(cmd.index(), GENERATION, cmd.legs());
                 }
                 animationSent.put(cmd.index(), AnimationLayers.NONE);
             } else {
@@ -1351,7 +1374,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         implausibleBounds.remove(index);
         speeds.remove(index);
         rootNodes.remove(index);
-        pending.add(new Pending(false, index, 0L, null, null, 0L, null, false, false, List.of()));
+        pending.add(new Pending(false, index, 0L, null, null, 0L, null, false, false, List.of(), null));
         // Son corps natif part, et ses attaches avec lui (REMOVE_ASSEMBLY) : sans être détruite, elle les retrouve
         // quand on la suit de nouveau et que le natif l'a recréée (ADR-171, 8e). Son état aussi (ADR-153 D3).
         if (!removed) {
@@ -1552,6 +1575,18 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     @Override
+    public void applyWalkers(long tick, List<dev.axion.physics.AssemblyStateReport> walkers) {
+        AuthoritativeThread.require();
+        // ADR-219 D8 : retenu sur l'entité, que sa sauvegarde écrit ; un marcheur endormi garde le dernier.
+        for (dev.axion.physics.AssemblyStateReport walker : walkers) {
+            AxionEntity entity = walker.handleGeneration() == GENERATION ? ledger.entity(walker.handleIndex()) : null;
+            if (entity != null) {
+                entity.setWalkState(walker.state());
+            }
+        }
+    }
+
+    @Override
     public void applyLegs(long tick, List<dev.axion.physics.LegReport> legs) {
         AuthoritativeThread.require();
         // ADR-219 D5 : le natif rapporte toutes les pattes d'un marcheur éveillé à chaque tick ; endormi, il garde les
@@ -1562,7 +1597,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             if (entity != null && leg.index() < dev.axion.net.LegsMessage.MAX_LEGS) {
                 walkers.computeIfAbsent(entity, key -> new ArrayList<>())
                         .add(new dev.axion.net.LegsMessage.Leg(leg.index(), leg.flags(), leg.phase(), leg.gait(),
-                                leg.points()));
+                                leg.points(), leg.target(),
+                                RuntimeAccess.get().physicsMaterialRank(leg.material())));
             }
         }
         walkers.forEach(AxionEntity::setLegStates);

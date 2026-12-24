@@ -8,7 +8,7 @@
 
 use super::{PhysicsWorld, Vehicle};
 use crate::body::BodyId;
-use crate::world::state::{FootSnapshot, LegsSnapshot};
+use crate::world::state::{encode_walker, FootSnapshot, LegsSnapshot};
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::vehicle::{GaitDesc, LegsDesc, VehicleInput, MAX_GAITS, MAX_LEGS, NO_STORE};
@@ -55,6 +55,13 @@ const GET_UP_DELAY: f32 = 1.0;
 
 /// La vitesse, en m/s, sous laquelle un marcheur tombé est dit immobile.
 const GET_UP_REST_SPEED: f32 = 0.5;
+
+/// Combien de sous-pas un marcheur repris d'une sauvegarde cherche le sol sous ses pieds posés ([`Walker::resume`]) avant
+/// de les dire sans appui : un corps mobile né au même tick n'est vu des rayons qu'après son premier pas.
+const RELINK_STEPS: u8 = 4;
+
+/// Au-dessus et au-dessous d'un pied repris, l'écart en mètres où son sol se cherche.
+const RELINK_BAND: f32 = 0.1;
 
 /// Le sinus de l'écart, sous lequel un haut de corps retourné n'a plus d'axe de rotation lisible : on prend l'axe avant.
 const INVERTED_AXIS_MIN: f32 = 1.0e-3;
@@ -188,6 +195,26 @@ pub struct FootState {
     pub load: f32,
     /// Un pas imposé par la commande le mène : il ne suit pas le cycle de l'allure.
     pub led: bool,
+    /// L'index, dans la table de la session, du matériau sous le pied au sol ; aucun en l'air, sur un sol sans matériau,
+    /// ou juste après une restauration qui a déplacé le pied.
+    pub material: Option<u16>,
+}
+
+/// Le sol sous un pied : son frottement, mouillé compris, son corps s'il n'est pas fixe (D7), et l'index de son matériau.
+#[derive(Debug, Clone, Copy)]
+struct Sole {
+    friction: f32,
+    ground: Option<RigidBodyHandle>,
+    material: Option<u16>,
+}
+
+impl Sole {
+    /// Aucun sol.
+    const NONE: Self = Self {
+        friction: 1.0,
+        ground: None,
+        material: None,
+    };
 }
 
 /// Les pattes d'un marcheur, au dernier sous-pas.
@@ -233,6 +260,10 @@ pub(super) struct Walker {
     landing: Vec<bool>,
     /// Le frottement sous chaque pied.
     friction: Vec<f32>,
+    /// Le matériau du sol où chaque pied est posé, ou, en vol, où il se posera.
+    material: Vec<Option<u16>>,
+    /// Les sous-pas qui restent à chaque pied repris d'une sauvegarde pour retrouver son sol ; 0 : rien à chercher.
+    relink: Vec<u8>,
     /// Le corps mobile (dynamique ou cinématique) qui porte chaque pied, et le pied dans son repère (D7) : le pied posé
     /// le suit. Aucun sur le monde fixe.
     ground: Vec<Option<RigidBodyHandle>>,
@@ -288,6 +319,7 @@ impl Walker {
         for led in &mut self.led {
             led.from += shift;
             led.to += shift;
+            led.order += shift;
         }
     }
 
@@ -366,35 +398,77 @@ impl Walker {
         self.height = saved.height;
         self.down_time = saved.down_time;
         for (leg, foot) in saved.feet.iter().enumerate() {
-            let world = |point: Vec3| {
-                bodies
-                    .get(self.carriers[leg])
-                    .map_or(point, |body| from_frame(body, point))
-            };
-            self.feet[leg] = FootState {
-                stance: foot.stance,
-                on_ground: foot.on_ground,
-                foot: world(foot.foot),
-                target: world(foot.target),
-                refused: foot.refused,
-                load: 0.0,
-                led: foot.led,
-            };
-            self.command.feet[leg] = foot.order.map(world);
-            self.led[leg] = Led {
-                active: foot.led,
-                returning: foot.returning,
-                progress: foot.led_progress,
-                from: world(foot.led_from),
-                to: world(foot.led_to),
-                planted: foot.planted,
-                order: foot.order.map_or_else(|| world(foot.led_to), world),
-            };
-            self.liftoff[leg] = world(foot.liftoff);
-            self.landing[leg] = foot.landing;
-            self.friction[leg] = foot.friction;
-            self.ground[leg] = None;
-            self.target_ground[leg] = None;
+            self.command.feet[leg] = foot.order.map(|point| self.carried(leg, point, bodies));
+            self.restore_foot(leg, foot, bodies);
+        }
+        self.poses.clear();
+        self.feet_contacts.clear();
+    }
+
+    /// Un point au repère du corps qui porte la patte, dans le monde.
+    fn carried(&self, leg: usize, point: Vec3, bodies: &RigidBodySet) -> Vec3 {
+        bodies
+            .get(self.carriers[leg])
+            .map_or(point, |body| from_frame(body, point))
+    }
+
+    /// Rend à une patte son pied, son vol et son pas imposé.
+    fn restore_foot(&mut self, leg: usize, foot: &FootSnapshot, bodies: &RigidBodySet) {
+        let before = self.feet[leg];
+        let at = self.carried(leg, foot.foot, bodies);
+        // Le matériau n'est pas dans l'état : un pied posé au même endroit garde celui qu'il avait.
+        let material = self.material[leg].filter(|_| {
+            before.stance == foot.stance && (at - before.foot).length() < REST_TOLERANCE
+        });
+        self.feet[leg] = FootState {
+            stance: foot.stance,
+            on_ground: foot.on_ground,
+            foot: at,
+            target: self.carried(leg, foot.target, bodies),
+            refused: foot.refused,
+            load: 0.0,
+            led: foot.led,
+            material: material.filter(|_| foot.on_ground),
+        };
+        self.led[leg] = Led {
+            active: foot.led,
+            returning: foot.returning,
+            progress: foot.led_progress,
+            from: self.carried(leg, foot.led_from, bodies),
+            to: self.carried(leg, foot.led_to, bodies),
+            planted: foot.planted,
+            order: self.carried(leg, foot.order.unwrap_or(foot.led_to), bodies),
+        };
+        self.liftoff[leg] = self.carried(leg, foot.liftoff, bodies);
+        self.landing[leg] = foot.landing;
+        self.friction[leg] = foot.friction;
+        self.material[leg] = material;
+        self.ground[leg] = None;
+        self.target_ground[leg] = None;
+        self.relink[leg] = 0;
+    }
+
+    /// Rend à un marcheur tout juste né la marche qu'une sauvegarde gardait (ADR-219 D8) : allure, phase, repos, chute,
+    /// hauteur, et le pied, le vol et le pas de chaque patte. Une patte à `None` est nouvelle : elle garde son repos, et
+    /// son pied cherche son sol. La commande n'est pas reprise : Java renvoie la sienne. Chaque pied posé retrouve son sol,
+    /// fixe ou mobile, aux premiers sous-pas ; celui qui n'en a plus le cherche sous sa hanche.
+    fn resume(
+        &mut self,
+        saved: &LegsSnapshot,
+        feet: &[Option<FootSnapshot>],
+        bodies: &RigidBodySet,
+    ) {
+        self.gait = saved.gait.map(usize::from);
+        self.phase = saved.phase;
+        self.resting = saved.resting;
+        self.fallen = saved.fallen;
+        self.blocked = saved.blocked;
+        self.height = saved.height;
+        self.down_time = saved.down_time;
+        for (leg, foot) in feet.iter().enumerate() {
+            let Some(foot) = foot else { continue };
+            self.restore_foot(leg, foot, bodies);
+            self.relink[leg] = RELINK_STEPS;
         }
         self.poses.clear();
         self.feet_contacts.clear();
@@ -426,12 +500,11 @@ pub(super) fn fits(walker: Option<&Walker>, saved: Option<&LegsSnapshot>) -> boo
 const REACH_SLACK: f32 = 1.02;
 
 /// De combien, en mètres, le sol où la patte retrouve sa portée doit être plus haut que le pied posé pour que ce pied hors de
-/// portée fasse un pas (A335) au lieu de se reporter sous la hanche : le corps est monté sur une marche, un bord ou une
-/// pente. Au plat, les deux sont à la même hauteur.
+/// portée fasse un pas (A335) au lieu d'attendre sa levée : le corps est monté sur une marche, un bord ou une pente.
 const STEP_UP_MIN: f32 = 0.1;
 
-/// Jusqu'à quelle portée, en fois la longueur de la patte, un pied qui attend de faire son pas reste tendu avant que
-/// l'ancien recours, sous la hanche, ne le reprenne.
+/// Jusqu'à quelle portée, en fois la longueur de la patte, un pied qui attend sa levée ou son pas reste tendu, au plat comme
+/// sur une marche (A336), avant que le dernier recours, sous la hanche, ne le reprenne.
 const STEP_WAIT_SLACK: f32 = 1.25;
 
 /// Un point du monde au repère d'un corps.
@@ -541,6 +614,7 @@ impl PhysicsWorld {
                 refused: None,
                 load: 0.0,
                 led: false,
+                material: None,
             });
         }
         let count = mounts.len();
@@ -597,6 +671,8 @@ impl PhysicsWorld {
             feet,
             landing: vec![false; count],
             friction: vec![1.0; count],
+            material: vec![None; count],
+            relink: vec![0; count],
             ground: vec![None; count],
             ground_local: vec![Vec3::ZERO; count],
             target_ground: vec![None; count],
@@ -659,6 +735,36 @@ impl PhysicsWorld {
         Some(())
     }
 
+    /// Reprend la marche qu'une sauvegarde gardait (ADR-219 D8, `RESUME_LEGS`), sur un marcheur tout juste né : une patte
+    /// par patte de la definition, `None` pour une nouvelle. Faux, sans rien changer, pour une assembly sans marcheur, un
+    /// autre nombre de pattes, ou une allure qu'il n'a pas.
+    pub fn resume_legs(
+        &mut self,
+        assembly: Handle,
+        saved: &LegsSnapshot,
+        feet: &[Option<FootSnapshot>],
+    ) -> bool {
+        let bodies = &self.inner.bodies;
+        let Some(vehicle) = self.vehicles.iter_mut().find(|v| v.assembly == assembly) else {
+            return false;
+        };
+        let gaits = vehicle
+            .desc
+            .legs
+            .as_ref()
+            .map_or(0, |legs| legs.gaits.len());
+        let Some(walker) = vehicle.walker.as_mut() else {
+            return false;
+        };
+        if feet.len() != walker.feet.len()
+            || saved.gait.is_some_and(|rank| usize::from(rank) >= gaits)
+        {
+            return false;
+        }
+        walker.resume(saved, feet, bodies);
+        true
+    }
+
     /// Les pattes d'un véhicule, ou `None` s'il n'en a pas de montées.
     #[must_use]
     pub fn vehicle_legs(&self, assembly: Handle) -> Option<LegsTelemetry> {
@@ -679,6 +785,24 @@ impl PhysicsWorld {
             attitude: walker.attitude,
             feet: walker.feet.clone(),
         })
+    }
+
+    /// L'état de chaque marcheur éveillé (ADR-219 D8), pour la sauvegarde : les octets d'[`encode_walker`], sous la forme
+    /// d'une entrée d'état, statut nul.
+    #[must_use]
+    pub fn walker_states(&self) -> Vec<ax_model::dm::state::AssemblyStateReport> {
+        self.vehicles
+            .iter()
+            .filter(|vehicle| !self.vehicle_asleep(vehicle))
+            .filter_map(|vehicle| {
+                let walker = vehicle.walker.as_ref()?;
+                Some(ax_model::dm::state::AssemblyStateReport {
+                    handle: vehicle.assembly,
+                    status: ax_model::dm::state::state_status::OK,
+                    bytes: encode_walker(&walker.snapshot(&self.inner.bodies)),
+                })
+            })
+            .collect()
     }
 
     /// La pose de chaque patte des marcheurs éveillés (ADR-219 D5), pour le rendu : la chaîne posée par la cinématique
@@ -732,6 +856,10 @@ impl PhysicsWorld {
                         .gait
                         .and_then(|rank| u8::try_from(rank).ok())
                         .unwrap_or(u8::MAX),
+                    material: foot
+                        .material
+                        .filter(|_| foot.on_ground)
+                        .unwrap_or(ax_model::dm::physics::NO_MATERIAL),
                     target: to_frame(body, foot.target).to_array(),
                     load: foot.load,
                     joints: points,
@@ -741,13 +869,8 @@ impl PhysicsWorld {
         reports
     }
 
-    /// Le frottement du sol au point touché, mouillé compris, et son corps s'il n'est pas fixe (D7).
-    fn foot_ground(
-        &self,
-        collider: ColliderHandle,
-        point: Vec3,
-        wet: f64,
-    ) -> (f32, Option<RigidBodyHandle>) {
+    /// Le sol au point touché : son frottement, son corps s'il n'est pas fixe (D7), son matériau.
+    fn foot_ground(&self, collider: ColliderHandle, point: Vec3, wet: f64) -> Sole {
         let material = self
             .cell_materials
             .get(&collider)
@@ -767,7 +890,11 @@ impl PhysicsWorld {
                     .get(*parent)
                     .is_some_and(|b| !b.is_fixed())
             });
-        (friction, ground)
+        Sole {
+            friction,
+            ground,
+            material: material.map(|m| m.index),
+        }
     }
 
     /// Le sous-pas des pattes d'un véhicule (ADR-219 D2, D3) : la phase, chaque patte, puis les impulsions de soutien.
@@ -1104,9 +1231,10 @@ impl PhysicsWorld {
                     };
                     (collider, point, normal)
                 });
-                let (friction, ground) = found.map_or((1.0, None), |(collider, point, _)| {
+                let sole = found.map_or(Sole::NONE, |(collider, point, _)| {
                     self.foot_ground(collider, point, wet)
                 });
+                let friction = sole.friction;
                 let verdict = match found {
                     Some((_, _, normal)) if normal == Vec3::ZERO => Err(FootholdRefusal::TooHigh),
                     Some((_, point, normal)) => accept_foothold(
@@ -1118,18 +1246,60 @@ impl PhysicsWorld {
                     ),
                     None => Err(FootholdRefusal::NoGround),
                 };
-                (
-                    found.map(|(_, point, _)| (point, friction, ground)),
-                    verdict,
-                )
+                (found.map(|(_, point, _)| (point, sole)), verdict)
             };
+            // Un pied repris d'une sauvegarde retrouve son sol (D8) : le corps mobile qui le porte, son frottement.
+            if walker.relink[leg] > 0 {
+                walker.relink[leg] -= 1;
+                let stance = walker.feet[leg].stance;
+                let point = if stance {
+                    walker.feet[leg].foot
+                } else {
+                    walker.feet[leg].target
+                };
+                let posed = if stance {
+                    walker.feet[leg].on_ground
+                } else {
+                    walker.landing[leg]
+                };
+                let hit = pipeline
+                    .cast_ray_and_get_normal(
+                        &Ray::new(point + up * RELINK_BAND, -up),
+                        2.0 * RELINK_BAND,
+                        true,
+                    )
+                    .filter(|(_, hit)| posed && hit.time_of_impact > 0.0);
+                if let Some((collider, _)) = hit {
+                    let sole = self.foot_ground(collider, point, wet);
+                    walker.relink[leg] = 0;
+                    walker.friction[leg] = sole.friction;
+                    walker.material[leg] = sole.material;
+                    let local = sole
+                        .ground
+                        .and_then(|handle| self.inner.bodies.get(handle))
+                        .map_or(point, |body| to_frame(body, point));
+                    if stance {
+                        walker.ground[leg] = sole.ground;
+                        walker.ground_local[leg] = local;
+                    } else {
+                        walker.target_ground[leg] = sole.ground;
+                        walker.target_local[leg] = local;
+                    }
+                } else if !posed {
+                    walker.relink[leg] = 0;
+                } else if walker.relink[leg] == 0 {
+                    // Le sol a disparu pendant l'absence : le pied n'y porte plus.
+                    walker.feet[leg].on_ground = false;
+                    walker.landing[leg] = false;
+                }
+            }
             // Tranche 6 : un pied qu'une commande mène (`ControllerOutput.foot`) ne suit pas le cycle de l'allure.
             let order = walker.command.feet[leg];
             if order.is_some() || walker.led[leg].active {
                 let swing_lift = desc.gaits.first().map_or(LED_LIFT, |g| g.lift);
                 // Où le pied va : le point ordonné (un sol à `LED_GROUND_BAND` près le porte), ou, l'ordre retiré, son
                 // point neutre.
-                let mut destination: Option<(Vec3, bool, f32, Option<RigidBodyHandle>)> = None;
+                let mut destination: Option<(Vec3, bool, Sole)> = None;
                 match order {
                     Some(point) => {
                         let origin = point + up * (LED_GROUND_BAND + 0.02);
@@ -1139,11 +1309,13 @@ impl PhysicsWorld {
                         destination = Some(match hit {
                             Some((collider, hit)) if hit.time_of_impact > 0.0 => {
                                 let ground_point = origin - up * hit.time_of_impact;
-                                let (friction, ground) =
-                                    self.foot_ground(collider, ground_point, wet);
-                                (ground_point, true, friction, ground)
+                                (
+                                    ground_point,
+                                    true,
+                                    self.foot_ground(collider, ground_point, wet),
+                                )
                             }
-                            _ => (point, false, 1.0, None),
+                            _ => (point, false, Sole::NONE),
                         });
                     }
                     None => {
@@ -1154,12 +1326,12 @@ impl PhysicsWorld {
                         } else {
                             neutral
                         };
-                        if let (Some((point, friction, ground)), Ok(())) = probe(aim) {
-                            destination = Some((point, true, friction, ground));
+                        if let (Some((point, sole)), Ok(())) = probe(aim) {
+                            destination = Some((point, true, sole));
                         }
                     }
                 }
-                let Some((to, planted, friction, ground)) = destination else {
+                let Some((to, planted, sole)) = destination else {
                     // Rien où rentrer : la main revient au cycle.
                     walker.led[leg] = Led::IDLE;
                     walker.feet[leg].led = false;
@@ -1200,9 +1372,11 @@ impl PhysicsWorld {
                         walker.feet[leg].on_ground = planted;
                         walker.landing[leg] = planted;
                         if planted {
-                            walker.friction[leg] = friction;
-                            walker.ground[leg] = ground;
-                            walker.ground_local[leg] = ground
+                            walker.friction[leg] = sole.friction;
+                            walker.material[leg] = sole.material;
+                            walker.ground[leg] = sole.ground;
+                            walker.ground_local[leg] = sole
+                                .ground
                                 .and_then(|handle| self.inner.bodies.get(handle))
                                 .map_or(at, |body| to_frame(body, at));
                         }
@@ -1276,12 +1450,14 @@ impl PhysicsWorld {
                     }
                 }
                 match chosen {
-                    Some((point, friction, ground)) => {
+                    Some((point, sole)) => {
                         walker.feet[leg].target = point;
                         walker.landing[leg] = true;
-                        walker.friction[leg] = friction;
-                        walker.target_ground[leg] = ground;
-                        walker.target_local[leg] = ground
+                        walker.friction[leg] = sole.friction;
+                        walker.material[leg] = sole.material;
+                        walker.target_ground[leg] = sole.ground;
+                        walker.target_local[leg] = sole
+                            .ground
                             .and_then(|handle| self.inner.bodies.get(handle))
                             .map_or(point, |body| to_frame(body, point));
                     }
@@ -1327,12 +1503,14 @@ impl PhysicsWorld {
                     if progress < 1.0
                         && (fit_stride(landing, stride, radius) - landing).length() > REST_TOLERANCE
                     {
-                        if let (Some((point, friction, ground)), Ok(())) = probe(planned) {
+                        if let (Some((point, sole)), Ok(())) = probe(planned) {
                             walker.liftoff[leg] += (target - point) * (progress / (1.0 - progress));
                             walker.feet[leg].target = point;
-                            walker.friction[leg] = friction;
-                            walker.target_ground[leg] = ground;
-                            walker.target_local[leg] = ground
+                            walker.friction[leg] = sole.friction;
+                            walker.material[leg] = sole.material;
+                            walker.target_ground[leg] = sole.ground;
+                            walker.target_local[leg] = sole
+                                .ground
                                 .and_then(|handle| self.inner.bodies.get(handle))
                                 .map_or(point, |body| to_frame(body, point));
                         }
@@ -1349,10 +1527,12 @@ impl PhysicsWorld {
                 // sol où la patte retrouve sa portée est plus haut que le pied, et le pied lâche son appui en faisant un
                 // pas, comme le ferait un animal, vers ce point : il va, en l'air, de sa pose à lui (A335). Il se
                 // reportait avant d'un coup sous la hanche, de la hauteur de la marche ; le film de clôture le mesurait à
-                // 0,283 m. Au plat, ou en descente, le sol n'est pas plus haut : le recours est l'ancien, ci-dessous. Un
-                // pied ne se lève que si trois autres portent (tous les autres, quand il y en a moins de quatre) ; en
-                // attendant qu'un pied en vol se pose, il reste où il est, la patte tendue, jusqu'à
-                // `STEP_WAIT_SLACK` fois sa portée.
+                // 0,283 m. Un pied ne se lève que si trois autres portent (tous les autres, quand il y en a moins de
+                // quatre) ; en attendant qu'un pied en vol se pose, il reste où il est, la patte tendue, jusqu'à
+                // `STEP_WAIT_SLACK` fois sa portée. Au plat aussi, il attend sa levée : la hanche qui monte de quelques
+                // centimètres quand le corps s'incline (le départ d'un quadrupède sans équilibre), ou la foulée plus
+                // longue de la patte extérieure à un virage, le mettaient à 0,92 m pour 0,918 permis, quelques
+                // centièmes de seconde avant sa levée, et il sautait de 0,6 m.
                 let carrying = walker
                     .feet
                     .iter()
@@ -1371,29 +1551,27 @@ impl PhysicsWorld {
                     plan(swing, 0.0, radius_at(rest)).2
                 });
                 let (found, verdict) = probe(aim);
-                if let (Some((to, _, _)), Ok(())) = (found, verdict) {
-                    if (to - walker.feet[leg].foot).dot(up) > STEP_UP_MIN {
-                        if carrying >= needed {
-                            walker.led[leg] = Led {
-                                active: true,
-                                returning: true,
-                                progress: 0.0,
-                                from: walker.feet[leg].foot,
-                                to,
-                                planted: true,
-                                order: to,
-                            };
-                            walker.feet[leg].stance = false;
-                            walker.feet[leg].on_ground = false;
-                            walker.feet[leg].load = 0.0;
-                            walker.feet[leg].led = true;
-                            walker.landing[leg] = false;
-                            continue;
-                        }
-                        waiting = (hip - walker.feet[leg].foot).length()
-                            <= walker.reaches[leg] * STEP_WAIT_SLACK;
+                if let (Some((to, _)), Ok(())) = (found, verdict) {
+                    if (to - walker.feet[leg].foot).dot(up) > STEP_UP_MIN && carrying >= needed {
+                        walker.led[leg] = Led {
+                            active: true,
+                            returning: true,
+                            progress: 0.0,
+                            from: walker.feet[leg].foot,
+                            to,
+                            planted: true,
+                            order: to,
+                        };
+                        walker.feet[leg].stance = false;
+                        walker.feet[leg].on_ground = false;
+                        walker.feet[leg].load = 0.0;
+                        walker.feet[leg].led = true;
+                        walker.landing[leg] = false;
+                        continue;
                     }
                 }
+                waiting =
+                    (hip - walker.feet[leg].foot).length() <= walker.reaches[leg] * STEP_WAIT_SLACK;
             }
             let foot = &mut walker.feet[leg];
             if !foot.stance {
@@ -1412,9 +1590,9 @@ impl PhysicsWorld {
                 && (hip - foot.foot).length() > walker.reaches[leg] * REACH_SLACK
             {
                 // Hors de portée : la patte lâche son appui, et la recherche qui suit repose le pied sous la hanche. Un
-                // dernier recours : le placement tient la foulée à portée (tranche 5), et le pas de secours ci-dessus prend
-                // le corps qui monte au-dessus de son pied (A335) ; il sert encore au plat (un trot sans équilibre), en
-                // descente, et quand trop peu de pieds portent pour en lever un.
+                // dernier recours, au-delà de `STEP_WAIT_SLACK` : le placement tient la foulée à portée (tranche 5), et
+                // le pas de secours ci-dessus prend le corps qui monte au-dessus de son pied (A335) ; il ne sert plus
+                // qu'à un corps qui s'éloigne vraiment de son appui (il culbute, il est emporté).
                 foot.on_ground = false;
             }
             if !foot.on_ground {
@@ -1425,13 +1603,15 @@ impl PhysicsWorld {
                     pipeline.cast_ray_and_get_normal(&Ray::new(origin, -up), length, true)
                 {
                     let point = origin - up * hit.time_of_impact;
-                    let (friction, ground) = self.foot_ground(collider, point, wet);
+                    let sole = self.foot_ground(collider, point, wet);
                     foot.foot = point;
                     foot.target = point;
                     foot.on_ground = true;
-                    walker.friction[leg] = friction;
-                    walker.ground[leg] = ground;
-                    walker.ground_local[leg] = ground
+                    walker.friction[leg] = sole.friction;
+                    walker.material[leg] = sole.material;
+                    walker.ground[leg] = sole.ground;
+                    walker.ground_local[leg] = sole
+                        .ground
                         .and_then(|handle| self.inner.bodies.get(handle))
                         .map_or(point, |body| to_frame(body, point));
                 } else {
@@ -1439,6 +1619,10 @@ impl PhysicsWorld {
                     foot.target = foot.foot;
                 }
             }
+        }
+
+        for (foot, material) in walker.feet.iter_mut().zip(&walker.material) {
+            foot.material = material.filter(|_| foot.stance && foot.on_ground);
         }
 
         // D2 : le soutien et la poussée de chaque pied posé, la masse partagée entre eux (R-1060).

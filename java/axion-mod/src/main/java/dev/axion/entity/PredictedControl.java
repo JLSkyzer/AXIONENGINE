@@ -2,7 +2,9 @@ package dev.axion.entity;
 
 import dev.axion.api.vehicle.DriverInput;
 import dev.axion.definition.VehicleExtensions;
+import dev.axion.net.AssemblyState;
 import dev.axion.net.Interpolation;
+import dev.axion.net.MotorStates;
 import dev.axion.physics.AssemblyStateView;
 import dev.axion.seat.VehicleInput;
 import java.util.ArrayList;
@@ -40,7 +42,8 @@ public final class PredictedControl {
      * (ADR-173 D1) : l'accélérateur, le frein, le frein à main et l'attitude sont ceux de l'entrée que le pas d'avant a
      * appliquée, et la direction celle que le natif a posée à ce pas-là, non celle que le conducteur demande à celui-ci.
      * Un pas prédit qui lirait l'entrée du pas même avancerait d'un tick sur le serveur, et une direction demandée
-     * d'un coup serait lue d'un coup quand le natif la rampe.
+     * d'un coup serait lue d'un coup quand le natif la rampe. Le serveur la lit au cran du réseau (1/255, 1/127) : elle
+     * l'est ici aussi, faute de quoi une direction de 0,15 se lirait 0,15 d'un côté et 19/127 de l'autre.
      *
      * @param applied l'entrée du pas d'avant, ou {@code null} sans pas d'avant : celle de ce pas tient lieu
      * @param current l'entrée de ce pas
@@ -49,8 +52,20 @@ public final class PredictedControl {
      */
     public static VehicleInput sourceInput(VehicleInput applied, VehicleInput current, Float steer) {
         VehicleInput base = applied == null ? current : applied;
-        return new VehicleInput(base.throttle(), base.brake(), steer == null ? base.steer() : steer, base.clutch(),
-                base.handbrake(), base.gear(), base.flags(), base.pitch(), base.roll(), base.yaw());
+        AssemblyState.Vehicle read = AssemblyState.Vehicle.of(0f, 0f, 0, 0, base.throttle(), base.brake(),
+                steer == null ? base.steer() : steer, base.handbrake(), new float[0], 0f, MotorStates.NONE, new float[0],
+                base.pitch(), base.roll(), base.yaw());
+        return new VehicleInput(read.throttle(), read.brake(), read.steer(), base.clutch(), read.handbrake(),
+                base.gear(), base.flags(), read.pitch(), read.roll(), read.yaw());
+    }
+
+    /**
+     * {@return le régime que lisent les sources d'un pas, au cran du réseau, comme au serveur}
+     *
+     * @param rpm le régime du rapport du natif, en tr/min
+     */
+    public static float sourceRpm(float rpm) {
+        return AssemblyState.Vehicle.of(rpm, 0f, 0, 0, 0f, 0f, 0f, 0f).rpm();
     }
 
     /**

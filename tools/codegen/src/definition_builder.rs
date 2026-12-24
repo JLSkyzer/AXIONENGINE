@@ -117,6 +117,7 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("gauges", "gauge"),
     ("floats", "float"),
     ("joints", "joint"),
+    ("legs", "leg"),
     ("loads", "load"),
     ("modifiers", "modifier"),
     ("morphs", "morph"),

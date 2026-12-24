@@ -197,12 +197,12 @@ class AssemblyTagsTest {
     @DisplayName("T-403 : un schéma postérieur est réécrit tel qu'il a été lu (R-1710)")
     void schemaPosterieurConserve() {
         CompoundTag charge = new CompoundTag();
-        charge.putInt("axion:v", 9);
+        charge.putInt("axion:v", 10);
         charge.putLong("axion:def", 77L);
         charge.putString("axion:inconnue", "à garder");
 
         CompoundTag gardees = AssemblyTags.extract(charge);
-        assertEquals(9, AssemblyTags.version(gardees).orElseThrow());
+        assertEquals(10, AssemblyTags.version(gardees).orElseThrow());
         assertEquals(77L, AssemblyTags.definition(gardees).orElseThrow());
 
         CompoundTag sauvegarde = new CompoundTag();

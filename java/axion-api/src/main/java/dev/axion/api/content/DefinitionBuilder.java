@@ -4264,6 +4264,19 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code migrations[].rename.gaits}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename gait(String name, String value) {
+            Map<String, Object> table = object(values, "gaits");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "gaits"));
+            return this;
+        }
+
+        /**
          * {@code migrations[].rename.joints}.
          *
          * @param name clé de la table
@@ -4273,6 +4286,19 @@ public final class DefinitionBuilder {
         public MigrationRename joint(String name, String value) {
             Map<String, Object> table = object(values, "joints");
             table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "joints"));
+            return this;
+        }
+
+        /**
+         * {@code migrations[].rename.legs}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename leg(String name, String value) {
+            Map<String, Object> table = object(values, "legs");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "legs"));
             return this;
         }
 

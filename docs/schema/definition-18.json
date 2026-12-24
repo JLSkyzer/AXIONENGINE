@@ -3593,6 +3593,22 @@
                 },
                 "maxProperties": 256,
                 "x-axion-code": "E-3050"
+              },
+              "legs": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "x-axion-code": "E-3050"
+              },
+              "gaits": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "x-axion-code": "E-3050"
               }
             },
             "additionalProperties": false

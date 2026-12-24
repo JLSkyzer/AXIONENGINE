@@ -1,11 +1,11 @@
-# AXION ENGINE — persistance, schéma 8
+# AXION ENGINE — persistance, schéma 9
 
-Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 8 et le
+Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 9 et le
 journal latéral de récupération (22.5.2). Décidé par [ADR-153](../decisions/ADR-153.md), les variables gardées par
 [ADR-163](../decisions/ADR-163.md) D2, les modificateurs posés par [ADR-167](../decisions/ADR-167.md) D7, les corps et
 les joints rangés par nom par [ADR-175](../decisions/ADR-175.md) D1, le niveau des propulseurs par
 [ADR-204](../decisions/ADR-204.md) D8, la position des moteurs de joints commandés par
-[ADR-216](../decisions/ADR-216.md) D4 ; ce document
+[ADR-216](../decisions/ADR-216.md) D4, la marche d'un marcheur par [ADR-219](../decisions/ADR-219.md) D8 ; ce document
 en donne les octets. `PublishedPersistenceSchemaTest` et `PublishedJournalFormatTest` confrontent les
 valeurs ci-dessous au code : un changement de format qui n'y est pas reporté fait échouer le build.
 
@@ -20,7 +20,7 @@ réécrit telles quelles : une clé qu'une version ultérieure aurait posée ne 
 version-ci ne la comprend pas (R-1710). Les nombres d'un `byte[]` sont en little-endian.
 
 ```text
-axion:v       int       8
+axion:v       int       9
 axion:def     long      identifiant 64 bits de la definition
 axion:pos     [double]  3, position monde du corps racine, en blocs
 axion:rot     [float]   4, orientation du corps racine, quaternion (x, y, z, w)
@@ -32,6 +32,9 @@ axion:joints  byte[]    8 octets par joint, dans l'ordre de la definition
 axion:joint_motors byte[] 4 octets par joint, dans le même ordre, absente tant qu'aucun moteur commandé n'a de position
 axion:body_names  list  le nom du node racine de chaque corps de axion:bodies, dans le même ordre
 axion:joint_names list  le nom de chaque joint de axion:joints, dans le même ordre
+axion:legs    byte[]    56 octets, puis 88 par patte, dans l'ordre de la definition, absente sans pattes
+axion:leg_names list    le nom de chaque patte de axion:legs, dans le même ordre
+axion:leg_gait string   le nom de l'allure en cours, absente sans allure tenue
 axion:custom  byte[]    table CBOR des données personnalisées, absente si elle est vide
 axion:vars    compound  valeur de chaque variable gardée, par nom, absente sans elles
 axion:params  list      modificateurs posés, dans l'ordre de leur pose, absente sans eux
@@ -67,6 +70,20 @@ axion:freeze_causes list  causes du gel, dans l'ordre de leur pose (ADR-183), ab
   commandé. La clé n'est écrite que si un joint au moins en a une. Un tableau d'une autre longueur ne se lit pas, et une
   valeur non finie vaut son absence : la rampe repart alors de la position du joint. Un changement d'échelle de
   l'instance ne la garde pas. Les noms sont ceux de `axion:joint_names` : un renommage par `migrations` la suit.
+- **`axion:legs`**, **`axion:leg_names`** et **`axion:leg_gait`** (schéma 9, ADR-219 D8) : la marche d'un marcheur, telle
+  que le natif la rapporte au dernier tick où il était éveillé (`SIM_OUT` 23) et la reprend (`RESUME_LEGS`). Pour le
+  marcheur, 56 octets : rang de l'allure `u8` (255 aucune), au repos `u8`, tombé `u8`, bloqué `u8`, phase `f32`, direction
+  du blocage `f32[3]`, 4 octets à 0, la commande d'alors (pas de côté et hauteur `f32`, allure imposée `u8`, 3 octets à 0),
+  la hauteur du corps `f32`, le temps à terre `f32`, l'avance et le virage commandés `f32` (`NaN` sans), 4 octets à 0. Pour
+  chaque patte, 88 octets : étapes `u8` (bit 0 en appui, 1 au sol, 2 se pose, 3 un ordre attend, 4 pas mené, 5 revient,
+  6 planté, 7 patte nouvelle), refus `u8`, 2 octets à 0, le pied, la cible et la levée `f32[3]`, le frottement `f32`,
+  4 octets à 0, l'ordre, le départ et l'arrivée du pas mené `f32[3]`, son avancement `f32` ; les points au repère du corps porteur,
+  en blocs. La commande n'est pas reprise : les sources, les contrôleurs et le conducteur la redisent.
+  - Chaque patte se rapproche par son nom, l'allure par le sien ; sans noms, par rang si le nombre n'a pas changé. Une patte
+    nouvelle prend son repos, une patte ou une allure disparue se dit (`E-7012`) ; sans l'allure, le moteur en choisit une,
+    et une patte en l'air reprend son repos. `rename.legs` et `rename.gaits` des `migrations` les suivent.
+  - Relu, chaque pied posé cherche son sol sous lui, fixe ou mobile ; il tombe s'il n'y est plus.
+  - Illisible (longueur, nombre non fini), la marche seule est perdue : le marcheur naît au repos.
 - **`axion:body_names`** et **`axion:joint_names`** (schéma 6, ADR-175 D1) : une liste de textes, un par élément des
   deux tableaux d'octets, dans leur ordre. C'est par eux que la lecture rapproche chaque corps et chaque joint de la
   definition chargée : le `node u32` d'un corps n'est plus qu'un repère, qu'une definition réordonnée rend faux.
@@ -187,7 +204,7 @@ l'état a été écrit (ADR-175 D3), réécrites à chaque sauvegarde. À la lec
 - un état d'une révision antérieure à celle de la definition est mené jusqu'à elle par ses `migrations`, dont le `from`
   va de la révision gardée à la courante : elles **renomment** ce que l'état nomme — les corps et l'état des nodes
   (`nodes`), les joints (et les commandes de `joint_commands`), les variables et leurs sièges, les sockets des attaches, les paramètres des modificateurs, les
-  réserves d'énergie (`stores`, schéma 8), les propulseurs (`thrusters`) et les charges portées (`loads`, ADR-217) —, et
+  réserves d'énergie (`stores`, schéma 8), les propulseurs (`thrusters`) et les charges portées (`loads`, ADR-217), les pattes et les allures d'un marcheur (`legs`, `gaits`, ADR-219) —, et
   rien d'autre ;
 - un contenu qui a changé sans nouvelle révision, ou un état d'une révision plus récente, se restaure par nom (D2) et
   le dit une fois, en avertissement ;
@@ -302,8 +319,11 @@ illisible est gardée telle quelle, en lecture seule.
 | 3 | migrée en 4 : `axion:v` passe à 4, toute clé gardée ; ses variables repartent de leur défaut ; puis en 5 |
 | 4 | migrée en 5 : `axion:v` passe à 5, toute clé gardée ; aucun modificateur posé ; puis en 6 |
 | 5 | migrée en 6 (ADR-175 D1) : `axion:v` passe à 6, toute clé gardée ; aucun nom inventé — la restauration nomme ses corps d'après l'asset chargé (le node de chacun) et rapproche ses joints par rang, seulement si leur nombre n'a pas changé, et le dit (`E-7012`) |
-| 6 | lue |
-| supérieure à 6 | entité inerte, octets réécrits à l'identique (T-433) |
+| 6 | migrée en 7 (ADR-204 D8) : `axion:v` passe à 7, toute clé gardée ; ses propulseurs repartent éteints ; puis en 8 |
+| 7 | migrée en 8 (ADR-216 D4) : `axion:v` passe à 8, toute clé gardée ; ses moteurs de joints repartent de la position de leur joint ; puis en 9 |
+| 8 | migrée en 9 (ADR-219 D8, T-1175) : `axion:v` passe à 9, toute clé gardée ; un marcheur repart de son repos |
+| 9 | lue |
+| supérieure à 9 | entité inerte, octets réécrits à l'identique (T-433) |
 
 Le schéma 2 ne portait que `axion:v`, `axion:def` et `axion:rot`.
 

@@ -301,7 +301,7 @@ class PersistedStateTest {
         v3.putLong("axion:def", 0x1234L);
         v3.putByteArray("axion:parts", new byte[] {4, 5});
         CompoundTag v5 = AssemblyTags.migrate(v3);
-        assertEquals(8, AssemblyTags.version(v5).orElseThrow());
+        assertEquals(9, AssemblyTags.version(v5).orElseThrow());
         assertEquals(AssemblyBinding.NBT_SCHEMA, AssemblyTags.version(v5).orElseThrow());
         assertArrayEquals(new byte[] {4, 5}, v5.getByteArray("axion:parts"), "une clé inconnue reste");
         assertTrue(AssemblyTags.variables(v5).isEmpty(), "le schéma 3 n'avait pas de variables : rien d'inventé");
@@ -317,7 +317,7 @@ class PersistedStateTest {
         v4.putLong("axion:def", 0x1234L);
         AssemblyTags.putVariables(v4, java.util.Map.of("gyrophare", 1.0));
         CompoundTag v5 = AssemblyTags.migrate(v4);
-        assertEquals(8, AssemblyTags.version(v5).orElseThrow());
+        assertEquals(9, AssemblyTags.version(v5).orElseThrow());
         assertEquals(java.util.Map.of("gyrophare", 1.0), AssemblyTags.variables(v5));
         assertTrue(AssemblyTags.parameters(v5).isEmpty());
         assertEquals(4, v4.getInt("axion:v"), "l'original n'est pas touché");
@@ -334,7 +334,7 @@ class PersistedStateTest {
                 List.of(new PersistedState.Body(7, 2.5, 63.0, -3.0, new float[] {0f, 0f, 0f, 1f}, new float[3],
                         new float[3])), List.of(new PersistedState.Joint(true, 0.5f))).write(v5);
         CompoundTag v6 = AssemblyTags.migrate(v5);
-        assertEquals(8, AssemblyTags.version(v6).orElseThrow());
+        assertEquals(9, AssemblyTags.version(v6).orElseThrow());
         assertArrayEquals(new byte[] {9}, v6.getByteArray("axion:parts"), "une clé inconnue reste");
         assertTrue(!v6.contains("axion:body_names") && !v6.contains("axion:joint_names"), "aucun nom inventé");
         PersistedState lu = PersistedState.read(v6).orElseThrow();
@@ -417,7 +417,7 @@ class PersistedStateTest {
         v6.putLong("axion:def", 0x1234L);
         v6.putByteArray("axion:parts", new byte[] {9});
         CompoundTag v7 = AssemblyTags.migrate(v6);
-        assertEquals(8, AssemblyTags.version(v7).orElseThrow());
+        assertEquals(9, AssemblyTags.version(v7).orElseThrow());
         assertEquals(AssemblyBinding.NBT_SCHEMA, AssemblyTags.version(v7).orElseThrow());
         assertArrayEquals(new byte[] {9}, v7.getByteArray("axion:parts"), "une clé inconnue reste");
         assertTrue(AssemblyTags.thrusters(v7).isEmpty(), "ses propulseurs repartent éteints");
@@ -438,7 +438,6 @@ class PersistedStateTest {
         v7.putInt("axion:v", 7);
         v7.putByteArray("axion:parts", new byte[] {9});
         CompoundTag v8 = AssemblyTags.migrate(v7);
-        assertEquals(8, AssemblyTags.version(v8).orElseThrow());
         assertEquals(AssemblyBinding.NBT_SCHEMA, AssemblyTags.version(v8).orElseThrow());
         assertArrayEquals(new byte[] {9}, v8.getByteArray("axion:parts"));
         assertEquals(7, v7.getInt("axion:v"), "l'original n'est pas touché");
@@ -472,7 +471,7 @@ class PersistedStateTest {
     @Test
     @DisplayName("T-433 : un schéma postérieur, ou antérieur à 2, traverse la migration intact (R-1710)")
     void autresVersionsIntactes() {
-        for (int version : new int[] {1, 8, 9, 10}) {
+        for (int version : new int[] {1, 9, 10, 11}) {
             CompoundTag gardees = new CompoundTag();
             gardees.putInt("axion:v", version);
             gardees.putLong("axion:def", 77L);

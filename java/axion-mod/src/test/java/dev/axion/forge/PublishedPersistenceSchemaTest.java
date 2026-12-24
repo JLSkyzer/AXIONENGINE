@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Le NBT publié dans {@code docs/schema/persistence-8.md} est celui qu'écrit le code (PARTIE 22.2,
+ * Le NBT publié dans {@code docs/schema/persistence-9.md} est celui qu'écrit le code (PARTIE 22.2,
  * ADR-153 D2) : une clé, une taille ou une version changée sans être reportée fait échouer le build.
  */
 class PublishedPersistenceSchemaTest {
@@ -54,7 +54,9 @@ class PublishedPersistenceSchemaTest {
                         true,
                         List.of(new PersistedState.Body(7, "capot", 2.5, 63.0, -3.0, new float[] {0f, 0f, 0f, 1f},
                                 new float[] {1f, 2f, 3f}, new float[] {-1f, -2f, -3f})),
-                        List.of(new PersistedState.Joint(true, 0.5f, "charniere_capot", 0.25f)))
+                        List.of(new PersistedState.Joint(true, 0.5f, "charniere_capot", 0.25f)),
+                        new WalkState(new byte[WalkState.WALKER_BYTES + 2 * WalkState.LEG_BYTES], "marche",
+                                List.of("gauche", "droite")))
                 .write(stored);
         CustomTable custom = CustomTable.read(null, () -> 16_384, false);
         assertTrue(custom.put("demo", new byte[] {1, 2, 3}));
@@ -136,6 +138,8 @@ class PublishedPersistenceSchemaTest {
         assertEquals(AssemblyBinding.NBT_SCHEMA, number(doc, "^axion:v\\s+int\\s+(\\d+)$"));
         assertEquals(PersistedState.Body.BYTES, number(doc, "^axion:bodies\\s+byte\\[\\]\\s+(\\d+) octets"));
         assertEquals(PersistedState.Joint.BYTES, number(doc, "^axion:joints\\s+byte\\[\\]\\s+(\\d+) octets"));
+        assertEquals(WalkState.WALKER_BYTES, number(doc, "^axion:legs\\s+byte\\[\\]\\s+(\\d+) octets"));
+        assertEquals(WalkState.LEG_BYTES, number(doc, "^axion:legs\\s+byte\\[\\]\\s+\\d+ octets, puis (\\d+) par patte"));
         assertEquals(PersistedState.SLEEPING, 1L << number(doc, "^axion:flags\\s+int\\s+bit (\\d+) : endormie"));
         assertEquals(PersistedState.Joint.BROKEN, 1L << number(doc, "`flags u8` \\(bit (\\d+) : rompu"));
     }

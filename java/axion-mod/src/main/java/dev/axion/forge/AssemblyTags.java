@@ -250,7 +250,18 @@ final class AssemblyTags {
         migrated = version(migrated).orElse(-1) == 4 ? migrate4To5(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 5 ? migrate5To6(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 6 ? migrate6To7(migrated) : migrated;
-        return version(migrated).orElse(-1) == 7 ? migrate7To8(migrated) : migrated;
+        migrated = version(migrated).orElse(-1) == 7 ? migrate7To8(migrated) : migrated;
+        return version(migrated).orElse(-1) == 8 ? migrate8To9(migrated) : migrated;
+    }
+
+    /**
+     * Le schéma 8 passe au 9 (ADR-219 D8) : il ne portait pas la marche d'un marcheur, qui repart de son repos. Toute clé
+     * est gardée ; seule la version change.
+     */
+    private static CompoundTag migrate8To9(CompoundTag stored) {
+        CompoundTag migrated = stored.copy();
+        migrated.putInt(VERSION, 9);
+        return migrated;
     }
 
     /**
@@ -1321,7 +1332,7 @@ final class AssemblyTags {
     /**
      * Applique une migration aux noms que l'état garde (ADR-175 D3) : les nodes, des corps et de l'état des nodes ; les
      * joints ; les variables, et leurs sièges ; les sockets des attaches ; les paramètres des modificateurs ; les
-     * réserves d'énergie (ADR-182 D6).
+     * réserves d'énergie (ADR-182 D6) ; les pattes et l'allure d'un marcheur (ADR-219 D8).
      *
      * @param stored les clés gardées ; modifiées en place
      * @param migration les renommages
@@ -1332,6 +1343,15 @@ final class AssemblyTags {
         Map<String, String> nodes = migration.of("nodes");
         count += renameList(stored, PersistedState.BODY_NAMES, nodes);
         count += renameList(stored, PersistedState.JOINT_NAMES, migration.of("joints"));
+        // ADR-219 D8, CAP-38 : une patte ou une allure renommée garde sa marche.
+        count += renameList(stored, PersistedState.LEG_NAMES, migration.of("legs"));
+        if (stored.contains(PersistedState.LEG_GAIT, Tag.TAG_STRING)) {
+            String gait = migration.of("gaits").get(stored.getString(PersistedState.LEG_GAIT));
+            if (gait != null) {
+                stored.putString(PersistedState.LEG_GAIT, gait);
+                count++;
+            }
+        }
         if (stored.contains(NODES, Tag.TAG_COMPOUND)) {
             CompoundTag states = stored.getCompound(NODES);
             for (String name : java.util.List.copyOf(states.getAllKeys())) {

@@ -707,6 +707,10 @@ public final class AxionRuntime {
             if (!result.wakes().isEmpty()) {
                 stateSink.applyWakes(tick, result.wakes());
             }
+            // ADR-219 D8 : l'état de marche des marcheurs, que leur sauvegarde garde, avant les états.
+            if (!result.walkers().isEmpty()) {
+                stateSink.applyWalkers(tick, result.walkers());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {
@@ -1123,6 +1127,25 @@ public final class AxionRuntime {
      */
     public String physicsMaterialId(int index) {
         return materialTable.idAt(index);
+    }
+
+    /**
+     * {@return le rang, à partir de 1, du matériau d'un index parmi les identifiants du registre ; 0 sans matériau} Un
+     * index est propre à sa session ; le rang est le même au serveur et chez un client du même registre (ADR-219 D9).
+     *
+     * @param index index que le natif rapporte
+     */
+    public int physicsMaterialRank(int index) {
+        return materialTable.rankOf(index);
+    }
+
+    /**
+     * {@return l'identifiant du matériau de ce rang ({@link #physicsMaterialRank}), {@code null} pour 0 ou hors registre}
+     *
+     * @param rank le rang, à partir de 1
+     */
+    public String physicsMaterialOfRank(int rank) {
+        return materialTable.idOfRank(rank);
     }
 
     /**

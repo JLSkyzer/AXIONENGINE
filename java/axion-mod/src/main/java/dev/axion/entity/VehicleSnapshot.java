@@ -5,6 +5,7 @@ import dev.axion.api.vehicle.VehicleView;
 import dev.axion.api.vehicle.WheelView;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * L'état d'un véhicule au début d'un tick (ADR-167 D9, R-651) : ce que ses contrôleurs lisent et ce que
@@ -68,6 +69,7 @@ public final class VehicleSnapshot implements VehicleView {
     private final java.util.function.ToDoubleFunction<String> sources;
     private final List<String> legNames;
     private final List<String> gaitNames;
+    private final Supplier<List<LegContact>> legContacts;
 
     /**
      * @param speed sa vitesse le long de son avant, en m/s
@@ -100,9 +102,11 @@ public final class VehicleSnapshot implements VehicleView {
         this.sources = null;
         this.legNames = List.of();
         this.gaitNames = List.of();
+        this.legContacts = List::of;
     }
 
-    private VehicleSnapshot(VehicleSnapshot from, List<String> legNames, List<String> gaitNames) {
+    private VehicleSnapshot(VehicleSnapshot from, List<String> legNames, List<String> gaitNames,
+            Supplier<List<LegContact>> legContacts) {
         this.speed = from.speed;
         this.rpm = from.rpm;
         this.gear = from.gear;
@@ -116,6 +120,7 @@ public final class VehicleSnapshot implements VehicleView {
         this.sources = from.sources;
         this.legNames = List.copyOf(legNames);
         this.gaitNames = List.copyOf(gaitNames);
+        this.legContacts = Objects.requireNonNull(legContacts, "legContacts");
     }
 
     private VehicleSnapshot(VehicleSnapshot from, java.util.function.ToDoubleFunction<String> sources) {
@@ -132,6 +137,7 @@ public final class VehicleSnapshot implements VehicleView {
         this.sources = Objects.requireNonNull(sources, "sources");
         this.legNames = from.legNames;
         this.gaitNames = from.gaitNames;
+        this.legContacts = from.legContacts;
     }
 
     /**
@@ -140,11 +146,22 @@ public final class VehicleSnapshot implements VehicleView {
      *
      * @param legNames les noms de {@code vehicle.legs.list}, dans l'ordre ; {@code null} pour une patte sans nom
      * @param gaitNames les noms de {@code vehicle.legs.gaits}, dans l'ordre
+     * @param contacts la cible et le sol de chaque patte connue, lus à chaque {@link #legs()}
      */
-    public VehicleSnapshot withLegs(List<String> legNames, List<String> gaitNames) {
+    public VehicleSnapshot withLegs(List<String> legNames, List<String> gaitNames,
+            Supplier<List<LegContact>> contacts) {
         return new VehicleSnapshot(this, legNames.stream().map(name -> name == null ? "" : name).toList(),
-                gaitNames.stream().map(name -> name == null ? "" : name).toList());
+                gaitNames.stream().map(name -> name == null ? "" : name).toList(), contacts);
     }
+
+    /**
+     * Où va le pied d'une patte, et sur quoi il porte (ADR-219 D9).
+     *
+     * @param index son rang dans {@code vehicle.legs.list}
+     * @param target le point du monde où il se pose, ou s'est posé
+     * @param material l'identifiant du matériau qu'il touche, {@code null} en l'air ou sur un sol qui n'en déclare pas
+     */
+    public record LegContact(int index, net.minecraft.world.phys.Vec3 target, String material) {}
 
     @Override
     public java.util.Optional<dev.axion.api.vehicle.LegsView> legs() {
@@ -157,10 +174,19 @@ public final class VehicleSnapshot implements VehicleView {
         try {
             gait = sources.applyAsDouble("legs.gait");
             speed = sources.applyAsDouble("legs.speed");
-            for (String name : legNames) {
+            List<LegContact> contacts = legContacts.get();
+            for (int rank = 0; rank < legNames.size(); rank++) {
+                String name = legNames.get(rank);
+                LegContact contact = null;
+                for (LegContact candidate : contacts) {
+                    contact = candidate.index() == rank ? candidate : contact;
+                }
                 legs.add(new dev.axion.api.vehicle.LegsView.LegView(name,
                         sources.applyAsDouble("leg." + name + ".on_ground") > 0.5,
-                        sources.applyAsDouble("leg." + name + ".phase")));
+                        sources.applyAsDouble("leg." + name + ".phase"),
+                        java.util.Optional.ofNullable(contact == null ? null : contact.target()),
+                        java.util.Optional.ofNullable(contact == null || contact.material() == null ? null
+                                : net.minecraft.resources.ResourceLocation.tryParse(contact.material()))));
             }
         } catch (IllegalArgumentException | UnsupportedOperationException unknown) {
             return java.util.Optional.empty();

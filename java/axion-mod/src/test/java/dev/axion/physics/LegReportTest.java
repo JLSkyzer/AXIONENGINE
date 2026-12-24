@@ -24,6 +24,7 @@ class LegReportTest {
         // La phase, l'allure, la cible et la charge, aux offsets de la tranche 6.
         buffer.putFloat(at + 12, 0.25f + index);
         buffer.put(at + 124, (byte) (index == 0 ? 1 : 255));
+        buffer.putShort(at + 126, (short) (index == 0 ? 40_000 : LegReport.NO_MATERIAL));
         buffer.putFloat(at + 128, 10f + index);
         buffer.putFloat(at + 132, 20f);
         buffer.putFloat(at + 136, 30f);
@@ -59,6 +60,8 @@ class LegReportTest {
         assertEquals(1, first.gait());
         assertArrayEquals(new float[] {10f, 20f, 30f}, first.target(), 0f);
         assertEquals(490.5f, first.load(), 0f);
+        assertEquals(40_000, first.material());
+        assertEquals(LegReport.NO_MATERIAL, legs.get(1).material());
         assertArrayEquals(new float[] {1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f}, first.points(), 0f);
         assertEquals(5, legs.get(1).index());
         assertEquals(LegReport.NO_GAIT, legs.get(1).gait());

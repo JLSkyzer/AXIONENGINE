@@ -54,6 +54,9 @@ public final class PhysicsMaterialTable {
 
     private final Map<String, Integer> indices = new HashMap<>();
     private PhysicsMaterials registry = PhysicsMaterials.empty();
+    /** Les identifiants du registre, dans leur ordre : le rang d'un matériau, le même de part et d'autre du réseau. */
+    private List<String> ranked = List.of();
+    private Map<String, Integer> ranks = Map.of();
     private boolean changed = true;
 
     /** Une table qui ne connaît que l'acier générique, à envoyer. */
@@ -70,8 +73,11 @@ public final class PhysicsMaterialTable {
      */
     public synchronized void update(PhysicsMaterials materials) {
         registry = materials;
-        for (String id : materials.ids()) {
+        ranked = materials.ids();
+        ranks = new HashMap<>();
+        for (String id : ranked) {
             assign(id);
+            ranks.put(id, ranks.size() + 1);
         }
         changed = true;
     }
@@ -101,6 +107,27 @@ public final class PhysicsMaterialTable {
      */
     public synchronized String idAt(int index) {
         return index > 0 && index < ids.size() ? ids.get(index) : null;
+    }
+
+    /**
+     * {@return le rang, à partir de 1, du matériau d'un index parmi les identifiants du registre ; 0 pour l'acier
+     * générique, un index hors table ou un matériau que le registre n'a plus} L'index est propre à la session, le rang
+     * au registre : c'est lui qui passe le réseau.
+     *
+     * @param index index dans la table de la session
+     */
+    public synchronized int rankOf(int index) {
+        String id = idAt(index);
+        return id == null ? 0 : ranks.getOrDefault(id, 0);
+    }
+
+    /**
+     * {@return l'identifiant du matériau de ce rang, {@code null} pour 0 ou hors registre}
+     *
+     * @param rank le rang que {@link #rankOf} donne
+     */
+    public synchronized String idOfRank(int rank) {
+        return rank > 0 && rank <= ranked.size() ? ranked.get(rank - 1) : null;
     }
 
     /** {@return vrai si la table a changé depuis son dernier envoi} */

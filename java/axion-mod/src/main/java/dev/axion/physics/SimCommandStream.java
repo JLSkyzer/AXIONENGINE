@@ -2883,6 +2883,33 @@ public final class SimCommandStream {
         return this;
     }
 
+    /** Opcode {@code RESUME_LEGS} : un marcheur tout juste né reprend la marche que sa sauvegarde gardait (ADR-219 D8). */
+    public static final int OP_RESUME_LEGS = 133;
+
+    /** Taille de l'en-tête {@code ResumeLegs}, en octets : le handle et la longueur de l'état qui suit. */
+    public static final int RESUME_LEGS_BYTES = 12;
+
+    /**
+     * Ajoute une commande {@code RESUME_LEGS} (ADR-219 D8) : un marcheur que ce flux crée reprend son allure, sa phase et le
+     * pied de chaque patte. Un état qui ne lui convient pas ne change rien : il naît au repos.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param state l'état du marcheur, tel que {@code SIM_OUT} le rapporte, une patte par patte de la definition
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si l'état dépasse {@link #MAX_ASSEMBLY_STATE_BYTES} ou n'est pas un multiple de 8
+     *     octets
+     */
+    public SimCommandStream resumeLegs(int handleIndex, int handleGeneration, byte[] state) {
+        if (state.length > MAX_ASSEMBLY_STATE_BYTES || state.length % 8 != 0) {
+            throw new IllegalArgumentException("état d'un marcheur de " + state.length + " octets");
+        }
+        ByteBuffer command = beginCommand(OP_RESUME_LEGS, RESUME_LEGS_BYTES + state.length);
+        command.putInt(handleIndex).putInt(handleGeneration).putInt(state.length).put(state);
+        commands.add(command.array());
+        return this;
+    }
+
     /**
      * Une charge portée (ADR-217 D7) : un pavé plein dans le repère du corps qui la porte.
      *

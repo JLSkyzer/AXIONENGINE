@@ -997,6 +997,47 @@ impl AssemblyState {
     }
 }
 
+/// Bit d'une patte, dans son octet d'étape, que seule une reprise porte (`RESUME_LEGS`) : la definition l'a, la
+/// sauvegarde ne l'avait pas. Le reste de ses octets ne se lit pas.
+pub const LEG_NEW: u8 = 1 << 7;
+
+/// L'état d'un marcheur seul (ADR-219 D8), tel que `SIM_OUT` le rend et que `RESUME_LEGS` le reprend : [`WALKER_BYTES`]
+/// octets, puis [`LEG_BYTES`] par patte, la disposition du bloc d'état.
+#[must_use]
+pub fn encode_walker(legs: &LegsSnapshot) -> Vec<u8> {
+    let mut out = Vec::with_capacity(WALKER_BYTES + legs.feet.len() * LEG_BYTES);
+    encode_legs(legs, &mut out);
+    out
+}
+
+/// Ce que porte une reprise : l'état du marcheur, et chaque patte, `None` pour une patte nouvelle ([`LEG_NEW`]).
+pub type WalkerState = (LegsSnapshot, Vec<Option<FootSnapshot>>);
+
+/// Lit l'état d'un marcheur seul.
+///
+/// # Errors
+///
+/// [`StateError`] : une longueur qui n'est pas celle d'un nombre entier de pattes, trop de pattes, une valeur non finie.
+pub fn decode_walker(bytes: &[u8]) -> Result<WalkerState, StateError> {
+    let feet = bytes
+        .len()
+        .checked_sub(WALKER_BYTES)
+        .filter(|rest| rest % LEG_BYTES == 0)
+        .ok_or(StateError::Length)?
+        / LEG_BYTES;
+    if feet > MAX_LEGS {
+        return Err(StateError::TooLarge);
+    }
+    let legs = decode_legs(&mut Reader { bytes, at: 0 }, feet)?;
+    let each = legs
+        .feet
+        .iter()
+        .enumerate()
+        .map(|(leg, foot)| (bytes[WALKER_BYTES + leg * LEG_BYTES] & LEG_NEW == 0).then_some(*foot))
+        .collect();
+    Ok((legs, each))
+}
+
 /// Écrit l'état d'un marcheur et de ses pattes (ADR-219 D8).
 fn encode_legs(legs: &LegsSnapshot, out: &mut Vec<u8>) {
     out.push(legs.gait.unwrap_or(u8::MAX));

@@ -77,6 +77,8 @@ public final class NativeSimulation {
     private static final int THERMALS_SINCE_SCHEMA = 21;
     /** Le schéma de {@code SIM_OUT} où la section des sillages apparaît, après les températures (ADR-214 D8). */
     private static final int WAKES_SINCE_SCHEMA = 22;
+    /** Le schéma de {@code SIM_OUT} où la section de l'état des marcheurs apparaît, après les sillages (ADR-219 D8). */
+    private static final int WALKERS_SINCE_SCHEMA = 23;
 
     private final long context;
 
@@ -223,6 +225,7 @@ public final class NativeSimulation {
                 simOut.tracks(),
                 simOut.thermals(),
                 simOut.wakes(),
+                simOut.walkers(),
                 events);
     }
 
@@ -248,7 +251,8 @@ public final class NativeSimulation {
             List<EnvelopeReport> envelopes,
             List<TrackReport> tracks,
             List<ThermalReport> thermals,
-            List<WakeReport> wakes) {}
+            List<WakeReport> wakes,
+            List<AssemblyStateReport> walkers) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -264,7 +268,7 @@ public final class NativeSimulation {
         ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.SIM_OUT, 0);
         if (buffer == null) {
             return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -284,6 +288,7 @@ public final class NativeSimulation {
         List<TrackReport> tracks = List.of();
         List<ThermalReport> thermals = List.of();
         List<WakeReport> wakes = List.of();
+        List<AssemblyStateReport> walkers = List.of();
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -362,6 +367,8 @@ public final class NativeSimulation {
                                                                         ? thermalsAfter(buffer, surfacesAt) : List.of();
                                                                 wakes = schema >= WAKES_SINCE_SCHEMA
                                                                         ? wakesAfter(buffer, surfacesAt) : List.of();
+                                                                walkers = schema >= WALKERS_SINCE_SCHEMA
+                                                                        ? walkersAfter(buffer, surfacesAt) : List.of();
                                                             }
                                                         }
                                                     }
@@ -378,7 +385,7 @@ public final class NativeSimulation {
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
         return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies,
-                legs, surfaces, envelopes, tracks, thermals, wakes);
+                legs, surfaces, envelopes, tracks, thermals, wakes, walkers);
     }
 
     /**
@@ -438,16 +445,39 @@ public final class NativeSimulation {
      * @param surfacesAt l'octet où commence la section des surfaces
      */
     static List<WakeReport> wakesAfter(ByteBuffer buffer, long surfacesAt) {
-        long thermalsAt = thermalsAt(buffer, surfacesAt);
-        if (thermalsAt < 0 || thermalsAt + ThermalReport.SECTION_HEADER_BYTES > buffer.capacity()) {
-            return List.of();
-        }
-        long thermals = Integer.toUnsignedLong(buffer.getInt((int) thermalsAt));
-        long at = thermalsAt + ThermalReport.SECTION_HEADER_BYTES + thermals * ThermalReport.BYTES;
-        if (at + WakeReport.SECTION_HEADER_BYTES > buffer.capacity() || at > Integer.MAX_VALUE) {
+        long at = wakesAt(buffer, surfacesAt);
+        if (at < 0 || at + WakeReport.SECTION_HEADER_BYTES > buffer.capacity()) {
             return List.of();
         }
         return WakeReport.decodeSection(buffer, (int) at);
+    }
+
+    /**
+     * {@return l'état de chaque marcheur éveillé (ADR-219 D8), dont la section suit celle des sillages} Vide si le tampon
+     * s'arrête avant : un natif qui ne l'écrit pas n'en a pas (l'appelant a jugé le schéma 23).
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static List<AssemblyStateReport> walkersAfter(ByteBuffer buffer, long surfacesAt) {
+        long wakesAt = wakesAt(buffer, surfacesAt);
+        if (wakesAt < 0 || wakesAt + WakeReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return List.of();
+        }
+        long wakes = Integer.toUnsignedLong(buffer.getInt((int) wakesAt));
+        long at = wakesAt + WakeReport.SECTION_HEADER_BYTES + wakes * WakeReport.BYTES;
+        return at > Integer.MAX_VALUE ? List.of() : AssemblyStateReport.decodeSection(buffer, (int) at);
+    }
+
+    /** {@return l'octet où commence la section des sillages, ou -1 si le tampon s'arrête avant} */
+    private static long wakesAt(ByteBuffer buffer, long surfacesAt) {
+        long thermalsAt = thermalsAt(buffer, surfacesAt);
+        if (thermalsAt < 0 || thermalsAt + ThermalReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return -1;
+        }
+        long thermals = Integer.toUnsignedLong(buffer.getInt((int) thermalsAt));
+        long at = thermalsAt + ThermalReport.SECTION_HEADER_BYTES + thermals * ThermalReport.BYTES;
+        return at > Integer.MAX_VALUE ? -1 : at;
     }
 
     /** {@return l'octet où commence la section des chenilles, ou -1 si le tampon s'arrête avant} */

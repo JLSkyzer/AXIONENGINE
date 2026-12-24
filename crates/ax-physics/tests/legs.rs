@@ -2185,7 +2185,7 @@ fn t1011_il_gravit_une_pente_de_marches_d_un_demi_bloc() {
 /// d'un coup sous la hanche quand le corps montait au-dessus de lui. Il lève maintenant son pied et fait un pas vers la
 /// marche. Même décor que T-1011 : trois marches d'un demi-bloc, de deux blocs chacune, que le quadrupède d'exemple (son
 /// équilibre, `step_height` 0,6) gravit ; la montée est jugée aussi, pour qu'un marcheur qui ne bouge pas ne passe pas
-/// l'essai. Sans équilibre, le départ du marcheur fait aussi sauter des pieds sur le plat (le dernier recours, voir ADR-219).
+/// l'essai.
 #[test]
 fn t1130_un_pied_pose_ne_se_reporte_pas_sur_une_contremarche() {
     let mut world = monde();
@@ -2230,4 +2230,308 @@ fn t1130_un_pied_pose_ne_se_reporte_pas_sur_une_contremarche() {
         pire < 1.0e-3,
         "un pied posé s'est reporté de {pire} m sur une contremarche ({ou})"
     );
+}
+
+/// Le plus grand saut d'un pied resté posé, sur le plat : le quadrupède, avec ou sans équilibre, debout une demi-seconde
+/// puis conduit. Rend le saut, où il est, et la distance parcourue.
+fn depart_sur_le_plat(
+    balance: Option<LegsBalance>,
+    throttle: f32,
+    steer: f32,
+    secondes: f32,
+) -> (f32, String, f32) {
+    let mut world = monde();
+    dalle(&mut world, -60.0, 60.0, 0.0, 0.8);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = balance;
+    let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut world, 0.5);
+    conduire(&mut world, throttle, steer);
+    let mut avant = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+    let mut pire: f32 = 0.0;
+    let mut ou = String::new();
+    for tick in 0..(secondes / TICK) as u32 {
+        world.advance(TICK);
+        let pieds = world.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+        let (p, r) = {
+            let pose = world.pose(corps).expect("pose");
+            (pose.translation, pose.rotation)
+        };
+        for (rang, (a, b)) in avant.iter().zip(&pieds).enumerate() {
+            if a.stance && a.on_ground && b.stance && b.on_ground {
+                let glisse = (b.foot - a.foot).length();
+                if glisse > pire {
+                    pire = glisse;
+                    ou = format!(
+                        "tick {tick}, patte {rang} : pied {:?} -> {:?}, corps {p:?}, incliné de {:.2}",
+                        a.foot,
+                        b.foot,
+                        inclinaison(r)
+                    );
+                }
+            }
+        }
+        avant = pieds;
+    }
+    let p = world.pose(corps).expect("pose").translation;
+    (pire, ou, Vec3::new(p.x, 0.0, p.z).length())
+}
+
+/// T-1170 — au départ sur le plat, aucun pied posé ne saute, avec ou sans équilibre, droit ou en virage. Avant, une patte
+/// que le corps incliné (sans équilibre) ou le virage tendait de quelques centimètres de trop reportait son pied sous la
+/// hanche juste avant sa levée : 0,63 m au départ droit sans équilibre, 0,47 m en virage, et 0,59 m en virage même avec.
+#[test]
+fn t1170_au_depart_sur_le_plat_aucun_pied_pose_ne_saute() {
+    for (nom, balance) in [("sans", None), ("avec", Some(equilibre()))] {
+        for (gaz, virage) in [
+            (0.2, 0.0),
+            (PAS, 0.0),
+            (PAS, 0.5),
+            (PAS, 1.0),
+            (PAS, -1.0),
+            (0.0, 1.0),
+        ] {
+            let (pire, ou, distance) = depart_sur_le_plat(balance, gaz, virage, 6.0);
+            println!(
+                "T-1170 : {nom} équilibre, gaz {gaz:.2}, virage {virage} : {pire:.4} m, {distance:.2} m parcourus ({ou})"
+            );
+            assert!(
+                gaz == 0.0 || distance > 0.5,
+                "il marche : {distance} m ({nom} équilibre, gaz {gaz}, virage {virage})"
+            );
+            assert!(
+                pire < 1.0e-3,
+                "un pied posé a sauté de {pire} m ({nom} équilibre, gaz {gaz}, virage {virage} : {ou})"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// La sauvegarde des pattes (ADR-219 D8, `RESUME_LEGS`) : un marcheur tout juste né reprend la marche d'un autre monde.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Ce qu'une sauvegarde garde d'un marcheur : le corps, et ses pattes telles que `SIM_OUT` les rend.
+struct Sauvegarde {
+    corps: (Vec3, Quat, Vec3, Vec3),
+    pattes: Vec<u8>,
+}
+
+fn sauver(world: &PhysicsWorld, corps: BodyId) -> Sauvegarde {
+    let mut etats = world.walker_states();
+    assert_eq!(etats.len(), 1, "un marcheur éveillé");
+    assert_eq!(etats[0].handle, ASSEMBLY);
+    Sauvegarde {
+        corps: world.live_body(corps).expect("corps"),
+        pattes: etats.remove(0).bytes,
+    }
+}
+
+/// Fait naître le quadrupède équilibré à la pose sauvée, comme `CREATE_ASSEMBLY`, puis `RESUME_LEGS` s'il le faut.
+fn relire(world: &mut PhysicsWorld, s: &Sauvegarde, pattes_reprises: bool) -> BodyId {
+    let (p, r, v, w) = s.corps;
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    m.rotation = r;
+    let corps = m.poser(world, p);
+    world.restore_saved_body(corps, p, r, v, w);
+    if pattes_reprises {
+        let (etat, pieds) = ax_physics::state::decode_walker(&s.pattes).expect("lisible");
+        assert!(world.resume_legs(ASSEMBLY, &etat, &pieds));
+    }
+    corps
+}
+
+/// Le plus grand écart d'un pied entre deux mondes, ou entre deux instants.
+fn ecart_des_pieds(a: &[ax_physics::FootState], b: &[ax_physics::FootState]) -> f32 {
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (a.foot - b.foot).length())
+        .fold(0.0, f32::max)
+}
+
+/// T-1171 — un marcheur sauvé en pleine marche et relu dans un monde neuf continue la même marche : mêmes appuis, même
+/// allure, mêmes pieds, à chaque tick des deux secondes qui suivent, à chaque tick d'un cycle de pas. Le témoin, sans la
+/// reprise, repart du repos et pose ses pieds ailleurs. Le monde neuf a déjà avancé d'un tick : comme en jeu, où le sol
+/// d'un marcheur est là avant lui, ses rayons le voient.
+#[test]
+fn t1171_un_marcheur_relu_reprend_sa_marche_pied_pour_pied() {
+    let (mut pire_de_tous, mut moindre_temoin) = (0.0f32, f32::INFINITY);
+    for moment in 0..60 {
+        let attente = 1.0 + moment as f32 * TICK;
+        let mut avant = monde();
+        dalle(&mut avant, -60.0, 60.0, 0.0, 0.8);
+        let mut m = Marcheur::quadrupede(pattes(false));
+        m.balance = Some(equilibre());
+        let corps = m.poser(&mut avant, Vec3::new(0.0, HAUTEUR, 0.0));
+        avancer(&mut avant, 0.5);
+        conduire(&mut avant, PAS, 0.3);
+        avancer(&mut avant, attente);
+        let s = sauver(&avant, corps);
+        let poses = avant.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+
+        let mut apres = monde();
+        dalle(&mut apres, -60.0, 60.0, 0.0, 0.8);
+        apres.advance(TICK);
+        let relu = relire(&mut apres, &s, true);
+        let repris = apres.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+        assert!(
+            ecart_des_pieds(&poses, &repris) < 1.0e-4,
+            "relus où ils étaient"
+        );
+        conduire(&mut apres, PAS, 0.3);
+
+        let mut temoin = monde();
+        dalle(&mut temoin, -60.0, 60.0, 0.0, 0.8);
+        temoin.advance(TICK);
+        relire(&mut temoin, &s, false);
+        conduire(&mut temoin, PAS, 0.3);
+
+        let mut pire: f32 = 0.0;
+        let mut pire_temoin: f32 = 0.0;
+        for tick in 0..120 {
+            avant.advance(TICK);
+            apres.advance(TICK);
+            temoin.advance(TICK);
+            let a = avant.vehicle_legs(ASSEMBLY).expect("marcheur");
+            let b = apres.vehicle_legs(ASSEMBLY).expect("marcheur");
+            let t = temoin.vehicle_legs(ASSEMBLY).expect("marcheur");
+            assert_eq!(a.gait, b.gait, "tick {tick}");
+            for (x, y) in a.feet.iter().zip(&b.feet) {
+                assert_eq!(
+                    (x.stance, x.on_ground),
+                    (y.stance, y.on_ground),
+                    "tick {tick}"
+                );
+            }
+            pire = pire.max(ecart_des_pieds(&a.feet, &b.feet));
+            pire_temoin = pire_temoin.max(ecart_des_pieds(&a.feet, &t.feet));
+        }
+        let p = avant.pose(corps).expect("pose").translation;
+        let q = apres.pose(relu).expect("pose").translation;
+        assert!(
+            pire < 5.0e-3,
+            "sauvé à {attente} s : un pied s'écarte de {pire} m"
+        );
+        assert!((p - q).length() < 5.0e-3, "{p:?} contre {q:?}");
+        pire_de_tous = pire_de_tous.max(pire);
+        moindre_temoin = moindre_temoin.min(pire_temoin);
+    }
+    println!(
+        "T-1171 : pire écart d'un pied {pire_de_tous:.5} m ; sans reprise, au moins {moindre_temoin:.3} m"
+    );
+    assert!(moindre_temoin > 0.1, "le témoin : {moindre_temoin}");
+}
+
+/// T-1172 — relu sur un sol mobile, le marcheur en retrouve le corps aux premiers sous-pas : ses pieds posés suivent la
+/// plateforme qui avance.
+#[test]
+fn t1172_relu_sur_une_plateforme_qui_avance_ses_pieds_la_suivent() {
+    let pont = |world: &mut PhysicsWorld| {
+        world
+            .add_assembly(
+                BodyKind::Kinematic,
+                Vec3::new(0.0, -0.5, 0.0),
+                Quat::IDENTITY,
+                &[collider([8.0, 0.5, 8.0], 1000.0, 0.8)],
+            )
+            .expect("pont")
+    };
+    let mut avant = monde();
+    pont(&mut avant);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut avant, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut avant, 0.2);
+    let s = sauver(&avant, corps);
+
+    let mut apres = monde();
+    let plateau = pont(&mut apres);
+    let relu = relire(&mut apres, &s, true);
+    let mut x = 0.0;
+    for _ in 0..240 {
+        x += TICK * 0.5;
+        apres.set_kinematic_pose(plateau, Vec3::new(x, -0.5, 0.0), Quat::IDENTITY);
+        apres.advance(TICK);
+    }
+    let p = apres.pose(relu).expect("pose").translation;
+    println!("T-1172 : pont avancé de {x:.3} m, marcheur de {:.3} m", p.x);
+    assert!((p.x - x).abs() < 0.15, "il suit : {} contre {x}", p.x);
+    assert!(tous_au_sol(&apres, ASSEMBLY));
+}
+
+/// T-1173 — le sol a disparu pendant l'absence : aucun pied ne porte plus sur un appui fantôme, le marcheur tombe.
+#[test]
+fn t1173_relu_sans_son_sol_il_tombe() {
+    let mut avant = monde();
+    dalle(&mut avant, -60.0, 60.0, 0.0, 0.8);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut avant, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut avant, 0.2);
+    let s = sauver(&avant, corps);
+    let mut apres = monde();
+    let relu = relire(&mut apres, &s, true);
+    avancer(&mut apres, 1.0);
+    assert!(aucun_au_sol(&apres, ASSEMBLY));
+    let y = apres.pose(relu).expect("pose").translation.y;
+    assert!(y < HAUTEUR - 2.0, "il tombe : {y}");
+}
+
+/// T-1174 — une patte que la sauvegarde n'avait pas (son bit la dit nouvelle) garde son repos, les autres reprennent ; et
+/// un état qui ne convient pas, ou qui ne se lit pas, ne change rien.
+#[test]
+fn t1174_une_patte_nouvelle_garde_son_repos_et_un_etat_refuse_ne_change_rien() {
+    use ax_physics::state::{decode_walker, StateError, LEG_BYTES, LEG_NEW, WALKER_BYTES};
+    let mut avant = monde();
+    dalle(&mut avant, -60.0, 60.0, 0.0, 0.8);
+    let mut m = Marcheur::quadrupede(pattes(false));
+    m.balance = Some(equilibre());
+    let corps = m.poser(&mut avant, Vec3::new(0.0, HAUTEUR, 0.0));
+    avancer(&mut avant, 0.5);
+    conduire(&mut avant, PAS, 0.0);
+    avancer(&mut avant, 1.3);
+    let s = sauver(&avant, corps);
+    assert_eq!(s.pattes.len(), WALKER_BYTES + 4 * LEG_BYTES);
+    let mut apres = monde();
+    dalle(&mut apres, -60.0, 60.0, 0.0, 0.8);
+    relire(&mut apres, &s, false);
+    let repos = apres.vehicle_legs(ASSEMBLY).expect("marcheur");
+
+    // Refusés : tronqué, trop de pattes, une valeur non finie, trois pattes pour quatre, une allure qu'il n'a pas.
+    assert_eq!(
+        decode_walker(&s.pattes[..s.pattes.len() - 1]).err(),
+        Some(StateError::Length)
+    );
+    assert_eq!(decode_walker(&[]).err(), Some(StateError::Length));
+    assert_eq!(
+        decode_walker(&vec![0; WALKER_BYTES + 33 * LEG_BYTES]).err(),
+        Some(StateError::TooLarge)
+    );
+    let mut infini = s.pattes.clone();
+    infini[WALKER_BYTES + 4..WALKER_BYTES + 8].copy_from_slice(&f32::INFINITY.to_le_bytes());
+    assert_eq!(decode_walker(&infini).err(), Some(StateError::NotFinite));
+    let (etat, pieds) = decode_walker(&s.pattes).expect("lisible");
+    assert!(!apres.resume_legs(ASSEMBLY, &etat, &pieds[..3]));
+    let mut allure = etat.clone();
+    allure.gait = Some(7);
+    assert!(!apres.resume_legs(ASSEMBLY, &allure, &pieds));
+    assert_eq!(apres.vehicle_legs(ASSEMBLY).expect("marcheur"), repos);
+
+    // La patte 2 est nouvelle.
+    let mut octets = s.pattes.clone();
+    octets[WALKER_BYTES + 2 * LEG_BYTES] |= LEG_NEW;
+    let (etat, pieds) = decode_walker(&octets).expect("lisible");
+    assert!(pieds[2].is_none() && pieds[0].is_some());
+    assert!(apres.resume_legs(ASSEMBLY, &etat, &pieds));
+    let repris = apres.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+    let poses = avant.vehicle_legs(ASSEMBLY).expect("marcheur").feet;
+    assert_eq!(repris[2], repos.feet[2]);
+    for leg in [0, 1, 3] {
+        assert!((repris[leg].foot - poses[leg].foot).length() < 1.0e-4);
+        assert_eq!(repris[leg].stance, poses[leg].stance);
+    }
+    conduire(&mut apres, PAS, 0.0);
+    avancer(&mut apres, 2.0);
+    assert!(!apres.vehicle_legs(ASSEMBLY).expect("marcheur").fallen);
 }

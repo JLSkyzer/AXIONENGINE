@@ -24,6 +24,7 @@ import org.joml.Quaternionf;
  * @param sleeping l'assembly dort
  * @param bodies les corps autres que le corps racine
  * @param joints les joints, dans l'ordre de la definition
+ * @param walk la marche de ses pattes (schéma 9, ADR-219 D8), {@code null} sans pattes ou sans état connu
  */
 record PersistedState(
         double[] position,
@@ -32,7 +33,14 @@ record PersistedState(
         float[] angular,
         boolean sleeping,
         List<Body> bodies,
-        List<Joint> joints) {
+        List<Joint> joints,
+        WalkState walk) {
+
+    /** Un état sans marche : une assembly sans pattes, ou un NBT d'avant le schéma 9. */
+    PersistedState(double[] position, float[] rotation, float[] linear, float[] angular, boolean sleeping,
+            List<Body> bodies, List<Joint> joints) {
+        this(position, rotation, linear, angular, sleeping, bodies, joints, null);
+    }
 
     /** Position monde du corps racine : trois doubles. */
     static final String POSITION = "axion:pos";
@@ -66,6 +74,18 @@ record PersistedState(
      * (schéma 8, ADR-216 D4) ; absente tant qu'aucun joint n'en a.
      */
     static final String JOINT_MOTORS = "axion:joint_motors";
+
+    /**
+     * L'état de marche d'un marcheur : {@link WalkState#WALKER_BYTES} octets, puis {@link WalkState#LEG_BYTES} par patte
+     * (schéma 9, ADR-219 D8) ; absente sans pattes.
+     */
+    static final String LEGS = "axion:legs";
+
+    /** Le nom de chaque patte de {@link #LEGS}, dans le même ordre (schéma 9). */
+    static final String LEG_NAMES = "axion:leg_names";
+
+    /** Le nom de l'allure en cours (schéma 9) ; absente sans allure tenue. */
+    static final String LEG_GAIT = "axion:leg_gait";
 
     /** Drapeau de {@link #FLAGS} : l'assembly dort. */
     static final int SLEEPING = 1;
@@ -144,14 +164,16 @@ record PersistedState(
         }
         List<Body> moved = bodies.stream().map(body -> new Body(body.node(), body.name(), body.x() + dx, body.y() + dy,
                 body.z() + dz, body.rotation(), body.linear(), body.angular())).toList();
-        return new PersistedState(new double[] {x, y, z}, rotation, linear, angular, sleeping, moved, joints);
+        // Les points des pattes sont au repère du corps qui les porte : ils suivent, et le natif leur cherche un sol.
+        return new PersistedState(new double[] {x, y, z}, rotation, linear, angular, sleeping, moved, joints, walk);
     }
 
     /**
      * {@return le même état à une autre échelle, autour de l'origine du corps racine (ADR-189 D3)} Les longueurs sont
      * multipliées par {@code ratio} : la pose de chaque corps secondaire par rapport au corps racine, qui reste en place,
      * et le désalignement de chaque joint. Les vitesses, les angles et les orientations gardent leur valeur. La position
-     * des moteurs commandés tombe (ADR-216 D4) : longueur ou angle, sa rampe repart de la position du joint.
+     * des moteurs commandés tombe (ADR-216 D4) : longueur ou angle, sa rampe repart de la position du joint. Les points
+     * des pattes suivent l'échelle ({@link WalkState#scaled}).
      *
      * @param ratio échelle d'arrivée sur échelle de départ, fini et positif
      */
@@ -164,7 +186,8 @@ record PersistedState(
                 position[2] + (body.z() - position[2]) * ratio, body.rotation(), body.linear(), body.angular())).toList();
         List<Joint> joints = this.joints.stream()
                 .map(joint -> new Joint(joint.broken(), (float) (joint.misalignment() * ratio), joint.name())).toList();
-        return new PersistedState(position, rotation, linear, angular, sleeping, scaled, joints);
+        return new PersistedState(position, rotation, linear, angular, sleeping, scaled, joints,
+                walk == null ? null : walk.scaled(ratio));
     }
 
     /**
@@ -205,6 +228,18 @@ record PersistedState(
         // ADR-175 D1 : les noms, que la lecture rapproche de la definition ; sans nom pour tous, aucune clé.
         putNames(stored, BODY_NAMES, bodies.stream().map(Body::name).toList());
         putNames(stored, JOINT_NAMES, this.joints.stream().map(Joint::name).toList());
+        // ADR-219 D8 : la marche ; sans elle, aucune des trois clés.
+        if (walk == null) {
+            stored.remove(LEGS);
+        } else {
+            stored.putByteArray(LEGS, walk.state());
+        }
+        putNames(stored, LEG_NAMES, walk == null || walk.legs() == null ? List.of() : walk.legs());
+        if (walk == null || walk.gait() == null) {
+            stored.remove(LEG_GAIT);
+        } else {
+            stored.putString(LEG_GAIT, walk.gait());
+        }
     }
 
     /** Pose dans les clés gardées d'une entité si le moteur de son véhicule tournait (ADR-198 D1). */
@@ -307,7 +342,17 @@ record PersistedState(
             joints.set(i, new Joint(joint.broken(), joint.misalignment(), jointNames.get(i), joint.motorPosition()));
         }
         return Optional.of(new PersistedState(position, new float[] {q.x, q.y, q.z, q.w}, linear, angular,
-                (stored.getInt(FLAGS) & SLEEPING) != 0, List.copyOf(bodies), List.copyOf(joints)));
+                (stored.getInt(FLAGS) & SLEEPING) != 0, List.copyOf(bodies), List.copyOf(joints), walk(stored)));
+    }
+
+    /** {@return la marche gardée, {@code null} sans elle ou illisible} Le reste de l'état se lit : le marcheur naît au repos. */
+    private static WalkState walk(CompoundTag stored) {
+        byte[] state = stored.getByteArray(LEGS);
+        if (!WalkState.readable(state)) {
+            return null;
+        }
+        return new WalkState(state, stored.contains(LEG_GAIT, Tag.TAG_STRING) ? stored.getString(LEG_GAIT) : null,
+                names(stored, LEG_NAMES, WalkState.legCount(state)));
     }
 
     private static ListTag floats(float[] values) {
