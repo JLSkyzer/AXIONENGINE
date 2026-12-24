@@ -76,6 +76,15 @@ comme le serveur, `LegSync`) — mené au clavier : il part, passe du pas au tro
 ailleurs ; le verdict MARCHE dit que le monde prédit a porté les pattes comme le serveur au même pas (allure, phase du
 cycle, appuis, pieds posés, commande) et qu'aucun écart ne grandit.
 
+Avec --charge KG (ADR-217 D7, CAP-34), le véhicule est le tombereau chenillé d'exemple (ou `AXION_ESSAI_VEHICULE`), sa
+première charge portée posée à KG kilogrammes avant la montée, puis à la moitié en pleine conduite. T-415 et T-416 s'y
+jugent comme ailleurs ; le verdict CHARGE dit que le monde prédit a pesé la charge annoncée à chaque pas, et que la
+conduite chargée s'accorde avec le serveur au même pas.
+
+L'appui attend un client prêt : aucun écran ouvert, la prédiction tenue et aucun calage pendant quarante ticks. --calage MS
+et --ecran TICKS rejouent à coup sûr ce qu'une machine chargée fait au client à la connexion, et --appui-fixe rend l'appui à
+tick fixe : ensemble, ils sont le témoin de cette attente, et T-415 doit y échouer.
+
 Avec --canot ou --sous-marin (ADR-213, tranche 5), le véhicule est le canot ou le sous-marin d'exemple, sur un canal de
 quatre blocs d'eau, l'obstacle garé de côté : il flotte et avance à l'hélice dans le monde prédit comme au serveur ; T-415
 et T-416 s'y jugent comme ailleurs. L'eau entre dans le monde prédit par les tuiles du client.
@@ -192,7 +201,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           remorque: bool = False, loin: int = 0, longue: int = 0, eloigne: bool = False,
           levier: bool = False, souris: bool = False, moto: bool = False, eau: str = "",
           bras: bool = False, siege: str = "", marcheur: str = "",
-          rails: bool = False) -> dict[str, str]:
+          rails: bool = False, passe: int = 0, charge: int = 0,
+          appui_fixe: bool = False, calage: int = 0, ecran: int = 0) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -208,13 +218,16 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         pose = MARCHEURS[marcheur]
     elif rails:
         pose = "axion:example/rail_locomotive"
+    elif charge:
+        pose = os.environ.get("AXION_ESSAI_VEHICULE", "axion:example/crawler_dumper")
     elif eau:
         pose = {"canot": "axion:example/canoe", "sous_marin": "axion:example/submarine"}[eau]
     elif remorque:
         pose = "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
-    nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (
-        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager])
+    nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (f"-charge{charge}" if charge else "") + ("-appuifixe" if appui_fixe else "") + (
+        f"-calage{calage}" if calage else "") + (f"-ecran{ecran}" if ecran else "") + (
+        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager]) + (f"-p{passe}" if passe else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
     # Un monde neuf : les véhicules d'un essai d'avant, que le journal latéral rend, heurtaient le nouveau à sa pose
@@ -235,6 +248,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_RAILS", None)
     if rails:
         environnement["AXION_ESSAI_RAILS"] = "1"
+    environnement.pop("AXION_ESSAI_CHARGE", None)
+    if charge:
+        environnement["AXION_ESSAI_CHARGE"] = str(charge)
     environnement.pop("AXION_ESSAI_ELOIGNE", None)
     if eloigne:
         environnement["AXION_ESSAI_ELOIGNE"] = "1"
@@ -327,6 +343,10 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiBras", "-PessaiAttenteStable"] if bras else []) + (
                             ["-PessaiRails", "-PessaiAttenteStable", "-PessaiProlonger=2"] if rails else []) + (
                             ["-PessaiRemorque"] if remorque else []) + (
+                            [f"-PessaiCharge={charge}"] if charge else []) + (
+                            ["-PessaiAppuiFixe"] if appui_fixe else []) + (
+                            [f"-PessaiCalage={calage}"] if calage else []) + (
+                            [f"-PessaiEcran={ecran}"] if ecran else []) + (
                             ["-PessaiAttenteStable"] if passager or couplage else []) + (
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
@@ -354,7 +374,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         raise RuntimeError("aucun rapport : le client n'a pas conduit")
     lignes = RAPPORT.read_text("utf-8").splitlines()
     (SORTIES / f"rapport-{nom}.txt").write_text("\n".join(lignes) + "\n", encoding="utf-8")
-    for releve in ("trajectoire-prediction.csv", "images-prediction.csv"):
+    for releve in ("trajectoire-prediction.csv", "images-prediction.csv", "acquittements-prediction.csv"):
         if (ESSAI / releve).exists():
             (SORTIES / f"{releve[:-4]}-{nom}.csv").write_bytes((ESSAI / releve).read_bytes())
     verdicts = {}
@@ -364,6 +384,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
                 else VERDICTS + ("RAILS",) if rails
                 else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
+                else VERDICTS + ("CHARGE",) if charge
                 else VERDICTS + ("MARCHE",) if marcheur else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
@@ -453,6 +474,18 @@ def main() -> int:
                              "1 350 le serveur et le client rebasent en route ; T-415, T-416 et le verdict LONGUE")
     parser.add_argument("--siege", default="", metavar="NOM",
                         help="le siège du conducteur, quand la definition d'AXION_ESSAI_VEHICULE ne l'appelle pas « conducteur »")
+    parser.add_argument("--appui-fixe", action="store_true",
+                        help="le témoin : l'appui tombe à tick fixe, sans attendre que le client soit prêt")
+    parser.add_argument("--calage", type=int, default=0, metavar="MS",
+                        help="figer le client MS millisecondes juste avant l'appui, comme à une connexion sous charge")
+    parser.add_argument("--ecran", type=int, default=0, metavar="TICKS",
+                        help="garder un écran ouvert TICKS ticks juste avant l'appui, comme le chargement du terrain")
+    parser.add_argument("--charge", type=int, default=0, metavar="KG",
+                        help="le tombereau chenillé d'exemple, sa benne chargée de KG puis à moitié vidée en pleine conduite "
+                             "(ADR-217 D7) ; T-415, T-416 et le verdict CHARGE")
+    parser.add_argument("--passes", type=int, default=1, metavar="N",
+                        help="jouer chaque réglage N fois : chaque passe garde ses relevés (-pK), un bilan compte les verdicts. "
+                             "Un essai à deux processus sur une machine partagée ne se juge pas sur une passe")
     arguments = parser.parse_args()
     if arguments.longue and arguments.longue < 1350:
         parser.error("--longue : au moins 1 350 (1 100 blocs parcourus et 250 de freinage)")
@@ -462,22 +495,33 @@ def main() -> int:
         parser.error("--observateur accompagne --recharge")
     reglages = [tuple(int(x) for x in r.split(":")) for r in (arguments.reglage or ["100:20", "50:20"])]
     echecs = 0
-    for latence, gigue in reglages:
-        print(f"--- {latence} ms par sens, gigue de 0 à {gigue} ms", flush=True)
+    bilan: dict[str, list[bool]] = {}
+    for latence, gigue, passe in [(*r, p) for r in reglages for p in range(1, arguments.passes + 1)]:
+        print(f"--- {latence} ms par sens, gigue de 0 à {gigue} ms"
+              + (f", passe {passe} sur {arguments.passes}" if arguments.passes > 1 else ""), flush=True)
         try:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
                              arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
-                             arguments.marcheur or "", arguments.rails)
+                             arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
+                             arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran)
         except RuntimeError as faute:
-            print(f"ÉCHEC : {faute}")
+            print(f"ÉCHEC : {faute}", flush=True)
+            bilan.setdefault("passe menée au bout", []).append(False)
             echecs += 1
             continue
-        for ligne in verdicts.values():
-            print(ligne)
+        bilan.setdefault("passe menée au bout", []).append(True)
+        for test, ligne in verdicts.items():
+            print(ligne, flush=True)
+            bilan.setdefault(test, []).append(" : réussi — " in ligne)
             echecs += 0 if " : réussi — " in ligne else 1
+    if arguments.passes > 1:
+        for test, resultats in bilan.items():
+            rouges = [str(rang) for rang, reussi in enumerate(resultats, 1) if not reussi]
+            print(f"bilan {test} : {sum(resultats)} sur {len(resultats)}"
+                  + (f" (échecs aux rangs {', '.join(rouges)})" if rouges else ""))
     print("campagne de la prédiction : " + ("réussie" if echecs == 0 else f"{echecs} échec(s)"))
     return 0 if echecs == 0 else 1
 

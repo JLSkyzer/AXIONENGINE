@@ -138,6 +138,15 @@ public final class EssaiPrediction {
      */
     private static final String BASCULER = System.getProperty("axion.essai.basculer", "");
 
+    /**
+     * ADR-217 D7 : sous {@code AXION_ESSAI_CHARGE=<kg>}, le serveur pose cette masse sur la première charge portée de la
+     * definition, avant que le conducteur ne monte, puis en ôte la moitié {@link #AVANT_LE_GEL} ticks après
+     * l'accélérateur ; sous {@code -Daxion.essai.charge=<kg>}, le client juge que son monde prédit pèse la même (verdict
+     * {@code CHARGE}). 0 : aucune.
+     */
+    private static final double CHARGE = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_CHARGE", "0"));
+    private static final double CHARGE_CLIENT = Double.parseDouble(System.getProperty("axion.essai.charge", "0"));
+
     /** Le contrôleur que le serveur attache au véhicule de l'essai (ADR-168 D6, 6d-4) ; vide : aucun. */
     private static final String CONTROLEUR = System.getenv().getOrDefault("AXION_ESSAI_CONTROLEUR", "");
 
@@ -200,6 +209,17 @@ public final class EssaiPrediction {
     private static final boolean PASSAGER_CLIENT = Boolean.getBoolean("axion.essai.passager");
     /** La conduite attend une prédiction qui tient, avec le passager comme avec son témoin. */
     private static final boolean ATTENTE_STABLE = Boolean.getBoolean("axion.essai.attente_stable");
+    /**
+     * Le témoin de l'appui à tick fixe : {@code axion.essai.appui_fixe}, posé par {@code -PessaiAppuiFixe}. Sans lui,
+     * l'appui attend un client prêt ({@code clientPret}) ; avec lui, il tombe au tick {@link #ATTENTE} quoi qu'il arrive.
+     */
+    private static final boolean APPUI_FIXE = Boolean.getBoolean("axion.essai.appui_fixe");
+    /**
+     * Ce qu'une machine chargée fait au client à sa connexion, rejoué à coup sûr juste avant l'appui : il se fige
+     * {@code axion.essai.calage} millisecondes, ou un écran reste ouvert {@code axion.essai.ecran} ticks. 0 : rien.
+     */
+    private static final int CALAGE_FORCE_MS = Integer.getInteger("axion.essai.calage", 0);
+    private static final int ECRAN_FORCE = Integer.getInteger("axion.essai.ecran", 0);
     /**
      * CAP-33 : sous {@code AXION_ESSAI_REGARD=1}, un second client ({@link RegardDeReliure}, {@code Observateur}) regarde
      * le conducteur en spectateur ; le serveur l'attend avant de poser la piste, et le place à côté du véhicule.
@@ -336,6 +356,9 @@ public final class EssaiPrediction {
                         vehicule.orientation(), new Vec3(1, 1, 1)), false);
                 LOGGER.info("[essai] serveur : véhicule téléporté en {}", arrivee);
             }
+            if (CHARGE > 0 && depuisLAccelerateur == AVANT_LE_GEL) {
+                charger(CHARGE / 2);
+            }
             if (GEL && depuisLAccelerateur == AVANT_LE_GEL) {
                 vehicule.setFrozen(true);
                 LOGGER.info("[essai] serveur : véhicule figé à {}", vehicule.position());
@@ -343,6 +366,14 @@ public final class EssaiPrediction {
                 LOGGER.info("[essai] serveur : véhicule rendu au moteur à {}", vehicule.position());
                 vehicule.setFrozen(false);
             }
+        }
+
+        /** Pose cette masse sur la première charge que la definition du véhicule déclare (ADR-217 D7). */
+        private static void charger(double kilogrammes) {
+            dev.axion.api.assembly.Loads charges = ForgeAxionApi.view(vehicule).loads();
+            String nom = charges.names().get(0);
+            charges.set(nom, kilogrammes);
+            LOGGER.info("[essai] serveur : charge « {} » à {} kg, sur {} au plus", nom, kilogrammes, charges.maxMass(nom));
         }
 
         /** Tourne l'aiguillage peu après l'accélérateur, et dit au journal l'état des bogies à chaque demi-seconde. */
@@ -582,6 +613,9 @@ public final class EssaiPrediction {
                         LOGGER.error("[essai] ÉCHEC : remorque non posée — {}", refus.getMessage());
                     }
                 }
+                if (CHARGE > 0) {
+                    charger(CHARGE);
+                }
                 if (!CONTROLEUR.isEmpty()) {
                     vehicule.attachController(CONTROLEUR);
                     LOGGER.info("[essai] contrôleur {} attaché au véhicule", CONTROLEUR);
@@ -636,7 +670,7 @@ public final class EssaiPrediction {
                     conduit = -1;
                 }
             }
-            if ((GEL || TP || ECHELLE > 0) && assis) {
+            if ((GEL || TP || ECHELLE > 0 || CHARGE > 0) && assis) {
                 perturber();
             }
             if (RAILS && assis) {
@@ -701,6 +735,8 @@ public final class EssaiPrediction {
 
         /** Ticks laissés, une fois en jeu, pour se retrouver au volant ; au-delà, l'essai échoue et s'arrête. */
         private static final int VOLANT_MAX = 1200;
+        /** Le tick où l'essai attend un client prêt : avant tout ce que le conducteur touche. */
+        private static final int AVANT_L_APPUI = ATTENTE - 5;
 
         /** Connexions tentées avant d'abandonner, quand elles expirent (défaut ouvert, voir {@link #deconnexion}). */
         private static final int TENTATIVES_MAX = 3;
@@ -719,6 +755,64 @@ public final class EssaiPrediction {
          */
         private static final int PREDICTION_STABLE = 100;
         private static int predictionTenue;
+        /** Ticks de suite où le client était prêt à conduire, ticks attendus pour cela, et l'écran ouvert le plus tard. */
+        private static int pret;
+        private static int attendus;
+        private static String dernierEcran = "";
+        /** Les ticks de suite qu'il faut : deux secondes, le temps que la latence d'un à-coup ait quitté la file. */
+        private static final int PRET_TICKS = 40;
+        /** L'écart entre deux ticks au-delà duquel le client a calé : la rafale que le serveur mettrait en file. */
+        private static final double CALAGE_MS = 250;
+
+        /** Les ticks que l'écran forcé a encore à passer ouvert ; -1 avant lui. */
+        private static int ecranForce = -1;
+        private static boolean calageFait;
+
+        /** Rejoue le calage et l'écran de la connexion, l'horloge de l'essai juste avant l'appui. */
+        private static void forcerLeCalage(Minecraft minecraft) {
+            if (CALAGE_FORCE_MS > 0 && !calageFait && tick == AVANT_L_APPUI - 1) {
+                calageFait = true;
+                try {
+                    Thread.sleep(CALAGE_FORCE_MS);
+                } catch (InterruptedException interrompu) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (ECRAN_FORCE > 0 && ecranForce < 0 && tick == AVANT_L_APPUI - 1) {
+                ecranForce = ECRAN_FORCE;
+                minecraft.setScreen(new EcranForce());
+            } else if (ecranForce > 0 && --ecranForce == 0) {
+                minecraft.setScreen(null);
+            }
+        }
+
+        /** Un écran vide, comme celui du chargement du terrain : il ne met rien en pause et prend les touches de jeu. */
+        private static final class EcranForce extends net.minecraft.client.gui.screens.Screen {
+            EcranForce() {
+                super(net.minecraft.network.chat.Component.empty());
+            }
+
+            @Override
+            public boolean isPauseScreen() {
+                return false;
+            }
+        }
+
+        /**
+         * Compte les ticks où le client peut conduire : aucun écran ouvert — sous l'écran de chargement du terrain, Forge
+         * rend inactives toutes les touches de jeu, et l'avant tenu n'entre dans aucune entrée —, la prédiction tenue, et
+         * pas de calage.
+         *
+         * @return vrai s'il l'a été {@link #PRET_TICKS} ticks de suite
+         */
+        private static boolean clientPret(Minecraft minecraft) {
+            if (minecraft.screen != null) {
+                dernierEcran = minecraft.screen.getClass().getSimpleName();
+            }
+            boolean libre = minecraft.screen == null && ClientPrediction.predicting() && depuisLeTick < CALAGE_MS;
+            pret = libre ? pret + 1 : 0;
+            return pret >= PRET_TICKS;
+        }
         /** La caméra du film, qui suit le véhicule de derrière ; sa position et la direction qu'elle suit. */
         private static net.minecraft.world.entity.Entity camera;
         private static Vec3 oeil;
@@ -1171,6 +1265,7 @@ public final class EssaiPrediction {
                         sansPrediction++;
                         return;
                     }
+                    acquitter(predit, serveur);
                     dev.axion.physics.AssemblyStateView.Vehicle vp = dev.axion.physics.AssemblyStateView.vehicle(predit);
                     dev.axion.physics.AssemblyStateView.Vehicle vs = dev.axion.physics.AssemblyStateView.vehicle(serveur);
                     if (vp != null && vs != null && vp.wheels().size() == vs.wheels().size()) {
@@ -1204,6 +1299,25 @@ public final class EssaiPrediction {
         private Client() {}
 
         /**
+         * Les deux mondes au même pas : la séquence acquittée, la position que la prédiction lui a donnée, celle du serveur.
+         * La réponse à l'appui s'y lit des deux côtés, à la même entrée, sans la latence.
+         */
+        private static final List<double[]> acquittements = new ArrayList<>();
+
+        private static void acquitter(byte[] predit, byte[] serveur) {
+            double[] p = dev.axion.physics.AssemblyStateView.position(predit);
+            double[] s = dev.axion.physics.AssemblyStateView.position(serveur);
+            Prediction boucle = ClientPrediction.loop();
+            if (p != null && s != null && boucle != null) {
+                acquittements.add(new double[] {tick, boucle.lastAppliedSequence(), p[0], p[1], p[2], s[0], s[1], s[2]});
+            }
+        }
+
+        /** L'heure du tick précédent du client, et le temps passé depuis à ce tick-ci, en millisecondes. */
+        private static long tickPrecedent;
+        private static double depuisLeTick;
+
+        /**
          * Chaque tick du client. Le nom de la méthode est à elle : EventBus 6 nomme le gestionnaire qu'il génère
          * d'après le paquet, le nom simple de la classe, la méthode et l'événement, et un {@code Client.tick} de
          * {@link EssaiAddonsExiges} y aurait pris sa place.
@@ -1214,6 +1328,9 @@ public final class EssaiPrediction {
                 return;
             }
             ticksClient++;
+            long maintenant = System.nanoTime();
+            depuisLeTick = tickPrecedent == 0 ? 0 : (maintenant - tickPrecedent) / 1e6;
+            tickPrecedent = maintenant;
             releverLeCout();
             Minecraft minecraft = Minecraft.getInstance();
             if (!annonce) {
@@ -1267,6 +1384,19 @@ public final class EssaiPrediction {
                     return;
                 }
             }
+            forcerLeCalage(minecraft);
+            boolean estPret = clientPret(minecraft);
+            if (tick == AVANT_L_APPUI && !APPUI_FIXE && !estPret) {
+                // L'horloge de l'essai s'arrête : la prédiction tourne et se relève, l'appui attend.
+                if (++attendus > VOLANT_MAX) {
+                    echec(minecraft, "client jamais prêt en " + VOLANT_MAX / 20 + " s : prédiction "
+                            + (ClientPrediction.predicting() ? "tenue" : "coupée (" + ClientPrediction.refusal() + ")")
+                            + ", écran " + (minecraft.screen == null ? "aucun" : dernierEcran));
+                    return;
+                }
+                noter(assembly, false, false);
+                return;
+            }
             tick++;
             if (FILM && tournage == null) {
                 camera = new net.minecraft.world.entity.decoration.ArmorStand(
@@ -1314,6 +1444,9 @@ public final class EssaiPrediction {
             }
             if (PASSAGER_CLIENT) {
                 suivreLePassager(minecraft, assembly);
+            }
+            if (CHARGE_CLIENT > 0) {
+                suivreLaCharge(assembly);
             }
             int[] proxies = ClientPrediction.proxyCounts();
             proxiesAssemblies = Math.max(proxiesAssemblies, proxies[0]);
@@ -1816,6 +1949,10 @@ public final class EssaiPrediction {
                 // échouer le critère de la poussée, sans retomber sur celui des roues. Un engin chenillé n'a pas de roue
                 // ni de propulseur : ses bandes sont ses roues, il se juge comme un véhicule à roues (A307). Un marcheur
                 // non plus : ses pattes le poussent au sol, au premier tick, comme des roues motrices (ADR-219 D2).
+                axeAppui = axeDeLaPoussee(assembly);
+                sequenceAppui = ClientPrediction.lastSentSequence() + 1;
+                byte[] etat = ClientPrediction.lastServerState();
+                serveurAppui = etat == null ? null : dev.axion.physics.AssemblyStateView.position(etat);
                 sansRoue = assembly.wheelNodes().isEmpty() && assembly.trackNames().isEmpty()
                         && !assembly.legSpec().declared();
                 commandeParSource = assembly.legSpec().declared() && assembly.legSpec().linked();
@@ -1831,7 +1968,8 @@ public final class EssaiPrediction {
                 predictionTenueApresAppui = false;
             }
             if (tick == ATTENTE + 1 && poseAppui != null && racine != null) {
-                premierPas = ReponsePredite.horizontal(poseAppui, predite);
+                premierPas = sansRoue && !RAILS_CLIENT ? ReponsePredite.selonLAxe(poseAppui, predite, axeAppui)
+                        : ReponsePredite.horizontal(poseAppui, predite);
                 float[] niveaux = assembly.renderPose(1f).vehicle().thrusters();
                 niveauPremierPas = niveaux.length == 0 ? Float.NaN : niveaux[0];
             }
@@ -1840,11 +1978,15 @@ public final class EssaiPrediction {
             }
             if (tick > ATTENTE && poseAppui != null && reponsePredite < 0 && racine != null
                     && (sansRoue && RAILS_CLIENT ? ReponsePredite.aAvance(poseAppui, predite, rotationAppui)
-                            : sansRoue ? ReponsePredite.aPousse(poseAppui, predite, rotationAppui,
+                            : sansRoue ? ReponsePredite.aPousse(poseAppui, predite, axeAppui,
                             assembly.renderPose(1f).vehicle().thrusters().length == 0 ? 0f
                                     : assembly.renderPose(1f).vehicle().thrusters()[0])
                             : ReponsePredite.aRepondu(poseAppui, predite))) {
                 reponsePredite = tick - ATTENTE;
+            }
+            if (tick > ATTENTE && sequenceAppui >= 0 && racine != null && ClientPrediction.predicting()) {
+                pasPredits.add(new double[] {ClientPrediction.lastSentSequence() - sequenceAppui, predite[0], predite[1],
+                    predite[2], tick});
             }
             if (tick < ATTENTE && ClientPrediction.predicting() && !Double.isNaN(predite[0])) {
                 ticksDepart++;
@@ -1854,12 +1996,73 @@ public final class EssaiPrediction {
                 departX = Double.isNaN(departX) ? predite[0] : departX;
                 devie = Math.max(devie, departX - predite[0]);
             }
-            trajectoire.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.1f;%d;%d;%d;%d;%.0f;%d;%d;%d",
+            trajectoire.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%.6f;%.6f;%.6f;%.4f;%.4f;%.4f;%.1f;%d;%d;%d;%d;%.0f;%d;%d;%d;%d;%.4f;%.1f;%.2f;%s",
                     tick, avant ? 1 : 0, gauche ? 1 : 0, ClientPrediction.predicting() ? 1 : 0, predite[0], predite[1],
                     predite[2], assembly.getX(),
                     assembly.getY(), assembly.getZ(), boucle.latencyMillis(), boucle.pending(), boucle.matches(),
                     boucle.replays(), boucle.accepted(), boucle.stepNanos(), ClientPrediction.lastQueued(),
-                    ClientPrediction.pacingAdjustments()[0], ClientPrediction.pacingAdjustments()[1]));
+                    ClientPrediction.pacingAdjustments()[0], ClientPrediction.pacingAdjustments()[1],
+                    ClientPrediction.lastSentSequence(), niveau(assembly), depuisLeTick,
+                    Minecraft.getInstance().player.input.forwardImpulse,
+                    Minecraft.getInstance().screen == null ? "" : Minecraft.getInstance().screen.getClass().getSimpleName()));
+        }
+
+        /** L'axe du premier propulseur au monde à l'appui, la séquence de l'appui, et la place du véhicule au serveur alors. */
+        private static double[] axeAppui = {0, 0, -1};
+        private static long sequenceAppui = -1;
+        private static double[] serveurAppui;
+        /** Les pas prédits en direct depuis l'appui : rang depuis l'appui, x, y, z, tick du client où la pose se lit. */
+        private static final List<double[]> pasPredits = new ArrayList<>();
+
+        /** {@return l'axe du premier propulseur, tourné par son node au monde ; l'avant du modèle sans propulseur} */
+        private static double[] axeDeLaPoussee(AxionEntity assembly) {
+            dev.axion.definition.Definition definition = assembly.readDefinition();
+            List<com.google.gson.JsonObject> propulseurs = definition == null ? List.of()
+                    : dev.axion.definition.Thrusters.declared(definition.root());
+            org.joml.Vector3d axe = new org.joml.Vector3d(0, 0, -1);
+            org.joml.Quaternionf tourne = assembly.orientation();
+            if (!propulseurs.isEmpty()) {
+                com.google.gson.JsonObject premier = propulseurs.get(0);
+                if (premier.get("axis") instanceof com.google.gson.JsonArray dit && dit.size() == 3) {
+                    axe.set(dit.get(0).getAsDouble(), dit.get(1).getAsDouble(), dit.get(2).getAsDouble()).normalize();
+                }
+                dev.axion.seat.SeatPlacement.Pose node = premier.get("node") == null ? null
+                        : assembly.nodePoseAt(assembly.assetNodeNames().indexOf(premier.get("node").getAsString()),
+                                assembly.renderPose(1f));
+                if (node != null) {
+                    float[] q = node.rotation();
+                    tourne = new org.joml.Quaternionf(q[0], q[1], q[2], q[3]);
+                }
+            }
+            new org.joml.Quaterniond(tourne).transform(axe);
+            return new double[] {axe.x, axe.y, axe.z};
+        }
+
+        /** Ce que T-415 lit d'un engin que sa poussée ne libère pas au pas de l'appui ({@link ReponsePredite#aReponduRetenu}). */
+        private record Retenu(boolean serveurRetenu, int predit, int serveur, int avance) {}
+
+        private static Retenu retenu() {
+            if (serveurAppui == null || poseAppui == null) {
+                return new Retenu(false, -1, -1, 0);
+            }
+            List<double[]> auServeur = acquittements.stream().filter(a -> a[1] >= sequenceAppui)
+                    .map(a -> new double[] {a[1] - sequenceAppui, a[5], a[6], a[7], a[0]}).toList();
+            boolean immobile = auServeur.stream().anyMatch(a -> a[0] >= 1 && ReponsePredite.selonLAxe(serveurAppui,
+                    new double[] {a[1], a[2], a[3]}, axeAppui) < ReponsePredite.SEUIL_POUSSEE_M);
+            int predit = ReponsePredite.pasDegage(poseAppui, pasPredits, axeAppui);
+            int serveur = ReponsePredite.pasDegage(serveurAppui, auServeur, axeAppui);
+            return new Retenu(immobile, predit, serveur, tickDuPas(auServeur, serveur) - tickDuPas(pasPredits, predit));
+        }
+
+        /** {@return le premier tick du client où ce pas s'est lu, 0 sans} */
+        private static int tickDuPas(List<double[]> pas, int rang) {
+            return pas.stream().filter(p -> rang >= 0 && (int) p[0] == rang).mapToInt(p -> (int) p[4]).findFirst().orElse(0);
+        }
+
+        /** {@return le niveau prédit du premier propulseur, NaN sans propulseur} */
+        private static float niveau(AxionEntity assembly) {
+            float[] niveaux = assembly.renderPose(1f).vehicle().thrusters();
+            return niveaux.length == 0 ? Float.NaN : niveaux[0];
         }
 
         /** CAP-53 : la durée de chaque pas neuf et de chaque correction, relevée tick après tick, en nanosecondes. */
@@ -1925,6 +2128,8 @@ public final class EssaiPrediction {
             rapport.add(String.format(Locale.ROOT, "délai injecté par sens : %d ms, gigue de 0 à %d ms, %d s"
                     + " prolongées", DELAI_MS, GIGUE_MS, PROLONGER_S));
             rapport.add("tentatives de connexion : " + tentatives);
+            rapport.add((APPUI_FIXE ? "appui à tick fixe (témoin)" : "appui retenu " + attendus + " tick(s), le temps que le"
+                    + " client soit prêt") + " ; dernier écran ouvert : " + (dernierEcran.isEmpty() ? "aucun" : dernierEcran));
             if (boucle == null) {
                 rapport.add("aucune entrée partie : rien de prédit");
                 boucle = new Prediction(System::nanoTime, 1);
@@ -1997,6 +2202,9 @@ public final class EssaiPrediction {
             if (REMORQUE_CLIENT) {
                 rapport.add(attelage());
             }
+            if (CHARGE_CLIENT > 0) {
+                rapport.add(charge());
+            }
             long[] reglage = ClientPrediction.pacingAdjustments();
             rapport.add("cadence réglée par le client : " + reglage[0] + " tick(s) à deux entrées, " + reglage[1]
                     + " à aucune");
@@ -2043,7 +2251,8 @@ public final class EssaiPrediction {
             try {
                 Files.write(dossier.resolve("rapport-prediction.txt"), rapport, StandardCharsets.UTF_8);
                 List<String> csv = new ArrayList<>();
-                csv.add("tick;avant;gauche;predit;px;py;pz;ix;iy;iz;latence_ms;en_attente;egales;rejouees;acceptees;pas_lisse_ns;file;deux;aucune");
+                csv.add("tick;avant;gauche;predit;px;py;pz;ix;iy;iz;latence_ms;en_attente;egales;rejouees;acceptees;pas_lisse_ns;file;deux;aucune"
+                        + ";sequence;niveau;depuis_le_tick_ms;entree_avant;ecran");
                 csv.addAll(trajectoire);
                 Files.write(dossier.resolve("trajectoire-prediction.csv"), csv, StandardCharsets.UTF_8);
                 List<String> lignes = new ArrayList<>();
@@ -2052,6 +2261,13 @@ public final class EssaiPrediction {
                     lignes.add(String.format(Locale.ROOT, "%.0f;%.5f;%.5f;%.5f;%.0f;%.0f", i[0], i[1], i[2], i[3], i[4], i[5]));
                 }
                 Files.write(dossier.resolve("images-prediction.csv"), lignes, StandardCharsets.UTF_8);
+                List<String> memesPas = new ArrayList<>();
+                memesPas.add("tick;sequence;px;py;pz;sx;sy;sz");
+                for (double[] a : acquittements) {
+                    memesPas.add(String.format(Locale.ROOT, "%.0f;%.0f;%.6f;%.6f;%.6f;%.6f;%.6f;%.6f", a[0], a[1], a[2], a[3],
+                            a[4], a[5], a[6], a[7]));
+                }
+                Files.write(dossier.resolve("acquittements-prediction.csv"), memesPas, StandardCharsets.UTF_8);
             } catch (IOException faute) {
                 LOGGER.error("[essai] rapport non écrit : {}", faute.toString());
             }
@@ -2402,13 +2618,16 @@ public final class EssaiPrediction {
          */
         private static String t415(Prediction boucle) {
             int ticksMax = commandeParSource ? ReponsePredite.TICKS_MAX_PAR_SOURCE : ReponsePredite.TICKS_MAX;
-            boolean reussi = poseAppui != null && reponsePredite >= 0 && reponsePredite <= ticksMax
-                    && predictionTenueApresAppui;
+            boolean immediate = reponsePredite >= 0 && reponsePredite <= ticksMax;
+            Retenu retenu = sansRoue && !RAILS_CLIENT && !immediate ? retenu() : null;
+            boolean reussi = poseAppui != null && predictionTenueApresAppui && (immediate || retenu != null
+                    && ReponsePredite.aReponduRetenu(niveauPremierPas, retenu.serveurRetenu(), retenu.predit(),
+                            retenu.serveur(), retenu.avance()));
             String detail = poseAppui == null ? "la prédiction ne tournait pas à l'appui"
-                    : String.format(Locale.ROOT, "le véhicule prédit répond %s après l'appui (%.2f mm à l'horizontale au"
+                    : String.format(Locale.ROOT, "le véhicule prédit répond %s après l'appui (%.2f mm %s au"
                             + " tick suivant, %.2f demandés) ; sans prédiction, il attendrait l'aller-retour mesuré de %.0f ms, soit %.1f ticks ; prédiction %s pendant la"
                             + " seconde qui suit", reponsePredite < 0 ? "jamais" : reponsePredite + " tick(s)",
-                            premierPas * 1000,
+                            premierPas * 1000, sansRoue && !RAILS_CLIENT ? "le long de la poussée" : "à l'horizontale",
                             (sansRoue && !RAILS_CLIENT ? ReponsePredite.SEUIL_POUSSEE_M : ReponsePredite.SEUIL_M) * 1000,
                             boucle.latencyMillis(), boucle.latencyMillis() / dev.axion.net.ServerClock.TICK_MILLIS,
                             predictionTenueApresAppui ? "tenue" : "coupée");
@@ -2419,6 +2638,14 @@ public final class EssaiPrediction {
             if (!Float.isNaN(niveauPremierPas)) {
                 detail += String.format(Locale.ROOT, " ; premier propulseur prédit au niveau %.3f au tick suivant",
                         niveauPremierPas);
+            }
+            if (retenu != null && poseAppui != null) {
+                detail += String.format(Locale.ROOT, " ; %s, il se juge à son départ : dégagé (%.0f mm le long de la poussée)"
+                        + " au pas %d dans le monde prédit, au pas %d au serveur à la même entrée (%d d'écart au plus), vu %d"
+                        + " tick(s) avant que le serveur ne le dise", retenu.serveurRetenu() ? "engin que sa poussée ne"
+                        + " libère pas au premier pas, au serveur non plus" : "engin que le serveur, lui, déplace au premier"
+                        + " pas", ReponsePredite.SEUIL_DEGAGE_M * 1000, retenu.predit(), retenu.serveur(),
+                        ReponsePredite.PAS_D_ECART, retenu.avance());
             }
             detail += String.format(Locale.ROOT, " ; bruit au repos %.4f mm par tick%s", bruitRepos * 1000,
                     sansRoue ? ", jugé le long de la poussée" : "");
@@ -2522,6 +2749,86 @@ public final class EssaiPrediction {
             return String.format(Locale.ROOT, "ENSEMBLE : %s — %d membre(s) prédit(s) au plus, %d correction(s) sur %d à"
                     + " plusieurs états", reussi ? "réussi" : "ÉCHOUÉ", ensemble[4], ensemble[1], ensemble[0]);
         }
+
+        /** Le tick où le client a lu la benne à moitié vidée ; -1 avant. */
+        private static int tickDecharge = -1;
+        /** Les ticks prédits où la masse des charges au monde prédit n'est pas celle que le serveur a annoncée. */
+        private static int ticksMalCharges;
+        private static int ticksCharges;
+        private static double masseAnnonceeAuDepart = Double.NaN;
+
+        /**
+         * ADR-217 D7 : à chaque tick prédit, la masse que le monde prédit a reçue pour le véhicule, face à celle que le
+         * serveur a annoncée avant ce pas. L'annonce arrive entre deux pas : le pas qui suit la porte.
+         */
+        private static void suivreLaCharge(AxionEntity assembly) {
+            double annoncee = 0;
+            for (float masse : assembly.announcedLoadMasses()) {
+                annoncee += masse;
+            }
+            if (!ClientPrediction.predicting() || ClientPrediction.predictedRoot() == null) {
+                return;
+            }
+            if (Double.isNaN(masseAnnonceeAuDepart)) {
+                masseAnnonceeAuDepart = annoncee;
+            }
+            if (annoncee != masseAnnonceePrecedente) {
+                sequenceDeLAnnonce = ClientPrediction.lastSentSequence();
+            }
+            masseAnnonceePrecedente = annoncee;
+            if (tickDecharge < 0 && Math.abs(annoncee - CHARGE_CLIENT / 2) < 0.5) {
+                tickDecharge = tick;
+            }
+            // Un tick dont l'envoi est retenu ne fait pas de pas : l'annonce ne compte qu'une fois un pas fait après elle.
+            if (ClientPrediction.lastSentSequence() > sequenceDeLAnnonce) {
+                ticksCharges++;
+                if (Math.abs(ClientPrediction.sentLoadMass() - annoncee) > 0.5) {
+                    ticksMalCharges++;
+                }
+            }
+        }
+
+        private static double masseAnnonceePrecedente = Double.NaN;
+        private static long sequenceDeLAnnonce;
+
+        /** L'écart entre deux mondes au même pas, sur les corrections de {@code [debut ; fin[} : p90 de chaque mesure. */
+        private static double[] ecartsEntre(int debut, int fin) {
+            List<double[]> dedans = ecarts.stream().filter(e -> e[3] >= debut && e[3] < fin).toList();
+            int n = dedans.size();
+            double[] p90 = {n, Double.NaN, Double.NaN, Double.NaN};
+            for (int rang = 0; rang < 3 && n > 0; rang++) {
+                int mesure = rang;
+                double[] tries = dedans.stream().mapToDouble(e -> e[mesure]).sorted().toArray();
+                p90[rang + 1] = tries[Math.min(n - 1, n * 9 / 10)];
+            }
+            return p90;
+        }
+
+        /**
+         * {@return le verdict CHARGE (ADR-217 D7, CAP-34)} Le monde prédit pèse la charge que le serveur a annoncée, à chaque
+         * pas, puis la moitié quand le serveur l'ôte en pleine conduite ; et la conduite chargée s'accorde avec le serveur
+         * au même pas, avant comme après.
+         */
+        private static String charge() {
+            double[] plein = ecartsEntre(ATTENTE, tickDecharge < 0 ? Integer.MAX_VALUE : tickDecharge);
+            double[] moitie = tickDecharge < 0 ? new double[] {0, Double.NaN, Double.NaN, Double.NaN}
+                    : ecartsEntre(tickDecharge + REPRISE / 2, Integer.MAX_VALUE);
+            boolean reussi = Math.abs(masseAnnonceeAuDepart - CHARGE_CLIENT) < 0.5 && tickDecharge > ATTENTE
+                    && ticksCharges >= 60 && ticksMalCharges == 0 && plein[0] >= 20 && moitie[0] >= 20
+                    && plein[3] <= ECART_VITESSE_CHARGE && moitie[3] <= ECART_VITESSE_CHARGE;
+            return String.format(Locale.ROOT, "CHARGE : %s — %.0f kg annoncés au départ (%.0f posés), la moitié lue au tick"
+                    + " %d ; monde prédit chargé d'une autre masse que l'annonce à %d tick(s) sur %d ; écart au serveur au même"
+                    + " pas, p90 : plein, %.0f corrections, %.5f m, %.5f rad, %.4f m/s ; à moitié, %.0f corrections, %.5f m,"
+                    + " %.5f rad, %.4f m/s (vitesse admise %.2f)", reussi ? "réussi" : "ÉCHOUÉ", masseAnnonceeAuDepart,
+                    CHARGE_CLIENT, tickDecharge, ticksMalCharges, ticksCharges, plein[0], plein[1], plein[2], plein[3],
+                    moitie[0], moitie[1], moitie[2], moitie[3], ECART_VITESSE_CHARGE);
+        }
+
+        /**
+         * L'écart de vitesse accepté au p90 des acquittements d'un engin chargé, en m/s : 0,0000 relevé sur trois passes,
+         * 0,157 m/s au moins quand le monde prédit ne pèse pas la charge (ADR-168, précision du 2026-12-24).
+         */
+        private static final double ECART_VITESSE_CHARGE = 0.05;
 
         /** L'écart de position admis avant l'appui, en mètres : 1,2 mm relevé sans défaut, 0,31 m au moins avec. */
         private static final double ECART_DEPART_M = 0.05;

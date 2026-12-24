@@ -24,25 +24,74 @@ public final class ReponsePredite {
     public static final double SEUIL_M = 0.00025;
 
     /**
-     * Le seuil d'un engin sans roue, en blocs le long de sa poussée (ADR-204, tranche 5). La luge d'exemple sur la glace,
+     * Le seuil d'un engin sans roue, en blocs le long de l'axe de son propulseur (ADR-204, tranche 5). La luge d'exemple sur la glace,
      * au tick qui suit l'appui : son propulseur n'a fait que trois pas de sa réponse de 0,4 s, et le frottement retient
      * presque toute cette poussée — 0,09 à 0,11 mm relevés le 2026-12-13, sous le seuil d'un véhicule à roues.
      */
     public static final double SEUIL_POUSSEE_M = 0.00004;
 
+    /**
+     * Le déplacement qui dit un engin dégagé de ce qui le retenait, en blocs le long de sa poussée. L'hélicoptère d'exemple,
+     * posé, relevé le 2026-12-24 : son patin se soulage de 0,3 mm au plus tant que le rotor porte moins que son poids, puis
+     * il monte de 5 à 13 mm au quatorzième pas, au serveur comme dans le monde prédit.
+     */
+    public static final double SEUIL_DEGAGE_M = 0.005;
+
+    /** L'écart admis entre le pas où l'engin se dégage dans le monde prédit et celui du serveur, à la même entrée. */
+    public static final int PAS_D_ECART = 1;
+
     private ReponsePredite() {}
 
     /**
-     * {@return si un engin sans roue a répondu} Son premier propulseur est prédit allumé, et lui a avancé vers son avant,
-     * la seule direction que la poussée produit : ni le rebond d'un réveil ni un glissement de côté n'en font une réponse.
+     * {@return si un engin sans roue a répondu} Son premier propulseur est prédit allumé, et lui a avancé le long de l'axe
+     * de ce propulseur, la seule direction que la poussée produit : ni le rebond d'un réveil ni un glissement de côté n'en
+     * font une réponse.
      *
      * @param appui la position prédite au tick de l'appui : x, y, z, en blocs
      * @param pose la position prédite à un tick d'après
-     * @param rotation l'orientation à l'appui, quaternion {@code [x, y, z, w]} ; l'avant du modèle est son -Z
+     * @param axe l'axe du propulseur au monde à l'appui, unitaire : -Z du modèle pour un canot, +Y pour un rotor
      * @param niveau le niveau prédit du premier propulseur à ce tick
      */
-    public static boolean aPousse(double[] appui, double[] pose, float[] rotation, float niveau) {
-        return niveau > 0 && selonLAvant(appui, pose, rotation) >= SEUIL_POUSSEE_M;
+    public static boolean aPousse(double[] appui, double[] pose, double[] axe, float niveau) {
+        return niveau > 0 && selonLAxe(appui, pose, axe) >= SEUIL_POUSSEE_M;
+    }
+
+    /** {@return le déplacement d'une position à l'autre le long d'un axe unitaire, en blocs} */
+    public static double selonLAxe(double[] appui, double[] pose, double[] axe) {
+        return (pose[0] - appui[0]) * axe[0] + (pose[1] - appui[1]) * axe[1] + (pose[2] - appui[2]) * axe[2];
+    }
+
+    /**
+     * {@return le premier pas où l'engin s'est dégagé le long de sa poussée, -1 s'il ne l'a pas fait}
+     *
+     * @param appui sa position au pas d'avant l'appui
+     * @param pas à chaque pas, dans l'ordre : son rang depuis l'appui, puis la position x, y, z qu'il laisse
+     * @param axe l'axe du propulseur au monde à l'appui, unitaire
+     */
+    public static int pasDegage(double[] appui, java.util.List<double[]> pas, double[] axe) {
+        for (double[] p : pas) {
+            if (p[0] >= 0 && selonLAxe(appui, new double[] {p[1], p[2], p[3]}, axe) >= SEUIL_DEGAGE_M) {
+                return (int) p[0];
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * {@return si un engin que sa poussée ne libère pas au premier pas a répondu} — un hélicoptère posé, dont le rotor
+     * monte en régime avant de porter son poids. Aucun monde ne le déplace au pas de l'appui : sa réponse est celle de son
+     * propulseur, prédit allumé au tick qui suit, et son départ se juge contre celui du serveur à la même entrée. Une
+     * entrée prédite en retard, un niveau de propulseur mal repris le décaleraient d'autant de pas.
+     *
+     * @param niveau le niveau prédit du premier propulseur au tick qui suit l'appui
+     * @param serveurRetenu vrai si l'engin du serveur n'a pas répondu non plus au pas qui suit l'appui
+     * @param predit le pas où l'engin prédit s'est dégagé, -1 sans
+     * @param serveur celui de l'engin du serveur, -1 sans
+     * @param avance les ticks du client entre le départ prédit et l'arrivée de celui du serveur
+     */
+    public static boolean aReponduRetenu(float niveau, boolean serveurRetenu, int predit, int serveur, int avance) {
+        return niveau > 0 && serveurRetenu && predit >= 0 && serveur >= 0 && Math.abs(predit - serveur) <= PAS_D_ECART
+                && avance > 0;
     }
 
     /**

@@ -388,6 +388,11 @@ public final class Prediction {
         return lastServerTick;
     }
 
+    /** {@return la séquence que la dernière correction traitée acquitte, -1 avant ou sans entrée appliquée} */
+    public long lastAppliedSequence() {
+        return lastAppliedSequence;
+    }
+
     /** {@return les corrections égales à la prédiction, depuis la création} */
     public long matches() {
         return matches;

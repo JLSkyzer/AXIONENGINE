@@ -16,6 +16,9 @@ import java.util.TreeMap;
  */
 public final class LoadSync {
 
+    /** Les nombres d'une charge à plat : corps, masse, centre, rotation, côtés. */
+    private static final int LOAD_FLOATS = 12;
+
     private final Map<Integer, float[]> sent = new HashMap<>();
 
     /**
@@ -37,6 +40,20 @@ public final class LoadSync {
     }
 
     /**
+     * {@return la masse totale des charges que ce monde a reçues pour une assembly, en kg ; 0 sans}
+     *
+     * @param handle le rang de son handle
+     */
+    public double mass(int handle) {
+        float[] flat = sent.getOrDefault(handle, new float[0]);
+        double total = 0.0;
+        for (int at = 1; at < flat.length; at += LOAD_FLOATS) {
+            total += flat[at];
+        }
+        return total;
+    }
+
+    /**
      * Oublie ce qu'une assembly avait reçu : son corps est refait, ou elle a quitté le monde.
      *
      * @param handle le rang de son handle
@@ -52,7 +69,7 @@ public final class LoadSync {
 
     /** {@return une liste de charges à plat, douze nombres par charge} */
     static float[] flatten(List<SimCommandStream.Load> loads) {
-        float[] flat = new float[loads.size() * 12];
+        float[] flat = new float[loads.size() * LOAD_FLOATS];
         int at = 0;
         for (SimCommandStream.Load load : loads) {
             flat[at++] = load.body();

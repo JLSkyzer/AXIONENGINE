@@ -131,7 +131,8 @@ La prédiction ne tourne pas :
 - au-delà de `net.prediction_max_ping` (400 ms) de latence : elle revient sous 90 % de ce seuil
   (`net.prediction_reenable_ratio`), pour ne pas basculer d'un état à l'autre au seuil même ;
 - si plus de `net.prediction_max_corrections` des 100 dernières corrections l'ont démentie : elle se retente d'elle-même
-  100 corrections plus tard ;
+  100 corrections plus tard. Une correction qui n'acquitte aucune entrée neuve ne compte pas : le client figé à son
+  chargement en reçoit des dizaines d'un coup, et elles ne disent rien du lien ;
 - tant que le client n'a pas les chunks où se trouve le véhicule, à l'arrivée du joueur ou après une téléportation : le
   véhicule arrive souvent avant son chunk. Elle s'ouvre au tick où le chunk est là ;
 - tant que le client n'a pas compilé la definition d'une assembly voisine, à l'ouverture seulement : une voie portée par un

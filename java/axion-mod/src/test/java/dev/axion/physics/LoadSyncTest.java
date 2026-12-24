@@ -35,4 +35,16 @@ class LoadSyncTest {
         sync.forget(3);
         assertEquals(1, commandes(sync, Map.of(3, List.of(charge(400f)))), "un corps refait la reçoit");
     }
+
+    @Test
+    @DisplayName("ADR-217 D7 : la masse qu'un monde a reçue pour une assembly est la somme de ses charges ; 0 sans, ou déchargée")
+    void ditLaMasseRecue() {
+        LoadSync sync = new LoadSync();
+        assertEquals(0.0, sync.mass(3));
+        commandes(sync, Map.of(3, List.of(charge(400f), charge(150f)), 4, List.of(charge(70f))));
+        assertEquals(550.0, sync.mass(3));
+        assertEquals(70.0, sync.mass(4));
+        commandes(sync, Map.of(3, List.of(), 4, List.of(charge(70f))));
+        assertEquals(0.0, sync.mass(3));
+    }
 }

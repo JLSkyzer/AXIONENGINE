@@ -130,7 +130,8 @@ Prediction does not run:
 - beyond `net.prediction_max_ping` (400 ms) of latency: it comes back below 90 % of that threshold
   (`net.prediction_reenable_ratio`), so that it does not flip back and forth at the threshold itself;
 - if more than `net.prediction_max_corrections` of the last 100 corrections contradicted it: it tries again by itself
-  100 corrections later;
+  100 corrections later. A correction that acknowledges no new input does not count: a client frozen while loading
+  receives dozens of them at once, and they say nothing about the link;
 - as long as the client does not have the chunks the vehicle is in, when the player joins or after a teleport: the
   vehicle often arrives before its chunk. It opens on the tick the chunk is there;
 - as long as the client has not compiled the definition of a neighbouring assembly, on opening only: a track carried by a

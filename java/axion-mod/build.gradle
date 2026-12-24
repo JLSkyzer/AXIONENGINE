@@ -259,6 +259,8 @@ minecraft {
             property 'axion.essai.levier', project.hasProperty('essaiLevier').toString()
             // -PessaiBras (prediction.py --bras) : la fleche de la pelleteuse d'exemple, un joint commande et predit (ADR-216).
             property 'axion.essai.bras', project.hasProperty('essaiBras').toString()
+            // -PessaiCharge=<kg> (prediction.py --charge) : le client juge que son monde prédit pèse la charge portée (ADR-217 D7).
+            property 'axion.essai.charge', (project.findProperty('essaiCharge') ?: '0').toString()
             // -PessaiRails (prediction.py --rails) : le client conduit sur la voie d'une autre assembly et la juge (ADR-218).
             property 'axion.essai.rails', project.hasProperty('essaiRails').toString()
             // -PessaiSouris (prediction.py --souris) : le levier se mène à la souris, et le regard libre la rend
@@ -271,6 +273,12 @@ minecraft {
             // -PessaiAttenteStable (prediction.py --passager, --passager-temoin, --couplage) : la conduite attend une prédiction qui
             // tient, sans quoi un client figé à son premier rendu part d'une latence qui la coupe (CAP-14).
             property 'axion.essai.attente_stable', project.hasProperty('essaiAttenteStable').toString()
+            // -PessaiAppuiFixe (prediction.py --appui-fixe) : le témoin, l'appui n'attend pas que le client soit prêt.
+            property 'axion.essai.appui_fixe', project.hasProperty('essaiAppuiFixe').toString()
+            // -PessaiCalage=<ms>, -PessaiEcran=<ticks> (prediction.py --calage, --ecran) : le client se fige, ou garde un écran
+            // ouvert, juste avant l'appui, comme une machine chargée le fait à la connexion.
+            property 'axion.essai.calage', (project.findProperty('essaiCalage') ?: '0').toString()
+            property 'axion.essai.ecran', (project.findProperty('essaiEcran') ?: '0').toString()
             // -PessaiGel : le client juge le gel au volant (ADR-183 D3 ; le serveur sous AXION_ESSAI_GEL=1).
             property 'axion.essai.gel', project.hasProperty('essaiGel').toString()
             // -PessaiTp : le client juge la téléportation au volant (ADR-183 D2 ; le serveur sous AXION_ESSAI_TP=1).

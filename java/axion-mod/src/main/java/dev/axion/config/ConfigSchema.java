@@ -976,7 +976,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.FLOAT_RANGE, 0.0, 1.0, List.of()),
                     false,
                     false,
-                    "Part des corrections, sur les 100 dernières, qui démentent la prédiction (rejouées ou acceptées sans rejeu) au-delà de laquelle elle est désactivée ; 1 ne la désactive jamais."),
+                    "Part des corrections, sur les 100 dernières, qui démentent la prédiction (rejouées ou acceptées sans rejeu), parmi celles qui acquittent une entrée neuve, au-delà de laquelle elle est désactivée ; 1 ne la désactive jamais."),
             new Option(
                     "net.prediction_replay_budget_ns",
                     Kind.INTEGER,

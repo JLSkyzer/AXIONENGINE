@@ -4845,9 +4845,15 @@ les commits cités sont ceux de `master`.
       engin et par pas), grille D7 dans ADR-217, guides FR et EN, film du char local
     · [x] bond du monde prédit au départ (A320, T-1104, T-1105) : le véhicule arrivait au client avant son chunk et naissait
       dans la section pleine de R-640 ; la prédiction attend le chunk ; roues et hélicoptère étaient touchés aussi
-    · [ ] T-415 de `axion:example/helicopter` à deux processus échoue (avant comme après A320) : le rotor qui
-      monte en régime en est la cause probable, non vérifiée ; critère ou essai à trancher (ADR-168, précision du 2026-12-23)
-    · [ ] ouverts après la tranche 6 : prédiction avec charge portée, palier du gouverneur,
+    · [x] T-415 de `axion:example/helicopter` à deux processus : le critère mesurait à l'horizontale une poussée verticale, et
+      l'engin ne quitte pas le sol au premier pas, au serveur non plus ; critère le long du propulseur et au pas du serveur,
+      dix passes sur dix (ADR-168, précision du 2026-12-24, A352)
+    · [ ] un engin de plus de 40 m/s se téléporte à l'écran sur un seul tick de décalage : `net.snap_threshold` (2 blocs, D5)
+      est fixe, l'écart d'un tick croît avec la vitesse. Vu une fois sur dix en fin de vol de l'hélicoptère (T-416)
+    · [x] prédiction avec charge portée : `prediction.py --charge`, verdict `CHARGE` (A352)
+    · [ ] un engin chenillé chargé à l'arrière avance seul sur sol plat, sans commande, dès que sa rampe arrière touche
+      (0,85 m/s à 3 t, natif) : la rampe pousse selon la normale de son tracé ; chiffres et piste en fin d'ADR-217
+    · [ ] ouverts après la tranche 6 : palier du gouverneur,
       touches par défaut des commandes 9 à 16 ; coût au calme mesuré (0,006 à 0,016 ms par engin et par pas selon
       les échantillons par intervalle) et mutations de `TrackLinks` et `TrackPath` jouées, rouges comme voulu
   - [ ] 11. rails (CAP-19)
@@ -4909,10 +4915,10 @@ les commits cités sont ceux de `master`.
       trois passes sur trois pour le marcheur à commande du siège. T-416 frôlait son seuil **au départ** (le corps prédit glissait
       de 1,3 m au premier tick, tout engin) : c'était le défaut du lot « bond » (A320) ; rejoué sur l'état rebasé de son
       correctif, plus aucun bond (quadrupède, bipède et marcheur à commande du siège réussissent tout, deux passes chacun).
-      **Ouvert, non prouvé** : sur quatre passes du bipède faites à la suite, machine chargée par d'autres sessions (latence
+      **Résolu le 2026-12-24** (ADR-168, A352 : calage de connexion, écran de chargement, taux de corrections) : sur quatre passes du bipède faites à la suite, machine chargée par d'autres sessions (latence
       d'acquittement mesurée de 198 à 216 ms pour 120 à 140 configurés), T-415 échoue trois fois (deux fois la prédiction
       coupée par `net.prediction_max_ping`, une fois rien ne bouge pendant vingt ticks après une coupure suivie d'une
-      réouverture) ; T-416, `DEPART` et `MARCHE` réussissent aux quatre. À rejouer au calme avant de conclure. La direction rampée (0,1496 contre
+      réouverture) ; T-416, `DEPART` et `MARCHE` réussissent aux quatre. Dix passes sur dix depuis. La direction rampée (0,1496 contre
       0,150 par tick) est expliquée et corrigée en tranche 10.
     · [x] tranche 10 (copie `pattes`, A336, R-1131, T-1170 à T-1175 ; ABI 75, `SIM_OUT` 23, opcode 133, NBT 9, `AXION-39`) : la
       marche sauvegardée par nom et reprise, `rename.legs` et `rename.gaits` ; le pied qui sautait au départ (0,47 à 0,63 m, puis

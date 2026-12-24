@@ -65,6 +65,29 @@ class CorrectionRateTest {
     }
 
     @Test
+    @DisplayName("D8 : les corrections d'un serveur sans entrée neuve ne remplissent pas la fenêtre")
+    void leCalageDuClientNeCompteQuUneFois() {
+        CorrectionRate rate = new CorrectionRate();
+        // Relevé le 2026-12-24, le bipède : le client se fige 4,5 s à son chargement, 93 corrections d'un coup.
+        for (int i = 0; i < 93; i++) {
+            rate.record(-1, true);
+        }
+        for (int i = 0; i < 40; i++) {
+            rate.record(0, true);
+        }
+        for (int sequence = 1; sequence < CorrectionRate.WINDOW; sequence++) {
+            rate.record(sequence, false);
+            assertFalse(rate.cut(0.5));
+        }
+        assertEquals(0.01, rate.rate(), 1e-12, "le calage, compté une fois");
+        // Un lien dont chaque entrée est démentie reste coupé, au même seuil.
+        for (int sequence = 0; sequence < CorrectionRate.WINDOW; sequence++) {
+            rate.record(1000 + sequence, true);
+        }
+        assertTrue(rate.cut(0.5));
+    }
+
+    @Test
     @DisplayName("D8 : un seuil de 1 ne coupe jamais")
     void seuilUn() {
         CorrectionRate rate = new CorrectionRate();

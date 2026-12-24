@@ -585,7 +585,7 @@ public final class ClientPrediction {
             }
         }
         if (prediction.replays() + prediction.accepted() + prediction.matches() > reconciledBefore) {
-            correctionRate.record(prediction.replays() + prediction.accepted() > divergedBefore);
+            correctionRate.record(correction.appliedSequence(), prediction.replays() + prediction.accepted() > divergedBefore);
         }
         recreateIfIrreconcilable();
     }
@@ -852,6 +852,16 @@ public final class ClientPrediction {
     /** {@return la boucle de la connexion courante, {@code null} sans} Les essais y lisent latence et corrections. */
     public static Prediction loop() {
         return loop;
+    }
+
+    /** {@return la séquence de la dernière entrée partie, -1 avant la première} Les essais y datent l'appui. */
+    public static long lastSentSequence() {
+        return lastSentSequence;
+    }
+
+    /** {@return la cause d'une prédiction coupée (D8), vide si elle ne l'est pas} Les essais la citent. */
+    public static String refusal() {
+        return refusal;
     }
 
     /** {@return vrai si un monde prédit est ouvert} */
@@ -1791,6 +1801,11 @@ public final class ClientPrediction {
     private static void sendRails(SimCommandStream out, int handle, AxionEntity entity) {
         modelRails.send(out, world.dimension(), handle, PredictedWorld.GENERATION, entity.modelRails(),
                 entity::railGeometry, entity.announcedRailControls(), track -> {});
+    }
+
+    /** {@return la masse des charges portées que le monde prédit a reçues pour le véhicule, en kg ; 0 sans} */
+    public static double sentLoadMass() {
+        return world == null ? 0.0 : loads.mass(world.handle());
     }
 
     /** {@return les paramètres envoyés au monde prédit en dernier, copie ; {@code null} avant} Les essais les lisent. */

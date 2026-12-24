@@ -13,6 +13,9 @@ package dev.axion.net;
  *       {@link #WINDOW} corrections, sur une fenêtre vide — elle se rétablit d'elle-même si la cause a cessé, et se
  *       recoupe une fenêtre plus tard sinon.</li>
  *   <li>Un seuil de 1 ou plus ne coupe jamais.</li>
+ *   <li>Une correction qui n'acquitte aucune entrée neuve ne compte pas : le serveur a fait son pas sur une file vide,
+ *       et ce pas, le client ne l'a pas prédit. Un client figé quatre secondes à son chargement en reçoit quatre-vingts
+ *       d'un coup : elles rempliraient la fenêtre et couperaient la prédiction cinq secondes sans rien dire du lien.</li>
  * </ul>
  *
  * <p>Logique pure, sans Forge ni natif. Thread du client seul.
@@ -28,6 +31,22 @@ public final class CorrectionRate {
     private int diverged;
     private int hold;
     private double cutRate = -1;
+    /** La dernière séquence acquittée qui a compté ; -1 avant la première. */
+    private long judged = -1;
+
+    /**
+     * Note une correction réconciliée par le monde prédit, si elle acquitte une entrée que nulle autre n'acquittait.
+     *
+     * @param appliedSequence la séquence qu'elle acquitte, -1 sans
+     * @param divergent vrai si elle a démenti le monde prédit : rejouée, ou acceptée sans rejeu
+     */
+    public void record(long appliedSequence, boolean divergent) {
+        if (appliedSequence <= judged) {
+            return;
+        }
+        judged = appliedSequence;
+        record(divergent);
+    }
 
     /**
      * Note une correction réconciliée par le monde prédit.

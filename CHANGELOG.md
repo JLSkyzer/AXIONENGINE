@@ -109,6 +109,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Prédiction : un client figé quelques secondes à son chargement ne perd plus la prédiction cinq secondes de plus (ADR-168,
+  amendement A352, R-1683). Les corrections envoyées pendant qu'il n'envoyait aucune entrée ne comptent plus dans
+  `net.prediction_max_corrections`. L'essai à deux processus juge un hélicoptère le long de son rotor et au même pas que
+  le serveur, attend un client prêt avant d'appuyer, et joue une charge portée (`prediction.py --charge`).
 - Prédiction : le véhicule conduit ne bondit plus au départ (ADR-168, amendement A320, T-1104, T-1105). Quand il arrivait
   chez le client avant son chunk, le monde prédit le faisait naître dans une section pleine et l'en expulsait, jusqu'à 2,57 m
   sur le tombereau chenillé, 0,48 m sur l'hélicoptère, 0,31 m sur un véhicule à roues. La prédiction attend maintenant le
