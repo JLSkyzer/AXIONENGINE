@@ -46,6 +46,7 @@ axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), abse
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
 axion:loads   compound  masse que l'API tient sur chaque charge portée, en kg, par nom (ADR-217 D7), absente sans elle
 axion:ballasts compound niveau de chaque ballast, de 0 à 1, par nom (ADR-213 D7), absente sans ballast
+axion:bogies  compound  état de chaque bogie moteur en marche arrière, par nom (ADR-218 D6), absente en marche avant
 axion:temperatures compound température de chaque moteur, propulseur et air chaud, en K, par clé (ADR-214 D6, D7), absente sans elles
 axion:joint_commands compound commande que l'API tient sur chaque moteur de joint, par nom (ADR-216 D4), absente sans elle
 axion:nodes   compound  état de chaque node changé, par nom (ADR-174 D3), absente sans lui
@@ -117,6 +118,17 @@ de l'assembly : un sous-marin relu garde sa flottabilité, puis le niveau suit d
 que la definition ne déclare plus reste. Une valeur non finie ne se lit pas ; une autre est ramenée à [0, 1]. Un
 renommage `ballasts` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur d'avant la garde, la réécrit et
 l'ignore (R-1710) — l'assembly y repart ballasts vides.
+
+### `axion:bogies`
+
+L'état qu'un bogie moteur garde (ADR-218 D6, tranche 8), un compound par nom de bogie : `reverse`, un octet à 1 quand
+l'inverseur de la traction de la rame est en marche arrière (accélérateur et frein échangés, comme la marche arrière d'une
+voiture). Écrite tant qu'un bogie moteur est en marche arrière, retirée sinon. Relue, elle est rendue une fois au natif
+(`SET_RAIL_REVERSE`) quand les bogies de l'assembly existent : la rame relue repart dans le sens où elle était. Un nom que
+la definition ne déclare plus reste. Une entrée qui n'est pas un compound, ou dont `reverse` n'est pas 1, ne se lit pas.
+Un renommage `bogies` des `migrations` la suit. Clé optionnelle du schéma 8 : un lecteur d'avant la garde la réécrit et
+l'ignore (R-1710) — la rame y repart en marche avant. La place des bogies sur la voie, leur déraillement et leur parcours,
+eux, sont au bloc d'état natif (`axion:state`), dans l'ordre de la definition.
 
 ### `axion:temperatures`
 

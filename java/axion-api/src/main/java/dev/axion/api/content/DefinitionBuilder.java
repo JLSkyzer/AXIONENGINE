@@ -4251,6 +4251,19 @@ public final class DefinitionBuilder {
         }
 
         /**
+         * {@code migrations[].rename.bogies}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename bogie(String name, String value) {
+            Map<String, Object> table = object(values, "bogies");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "bogies"));
+            return this;
+        }
+
+        /**
          * {@code migrations[].rename.envelopes}.
          *
          * @param name clé de la table

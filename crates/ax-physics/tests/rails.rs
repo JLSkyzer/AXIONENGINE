@@ -2217,3 +2217,229 @@ fn t1044_un_essieu_qui_ne_porte_pas_encore_ne_deraille_pas() {
         "au bout : {abscisse} sur {longueur}"
     );
 }
+
+// ---- Tranche 8 (copie `rails4`) : la pose redresse le wagon, le heurtoir ne le soulève pas ----
+
+/// Un wagon `gravity` : la caisse de 1 × 0,5 × 2 blocs de `wagon_monde`, son nœud et son centre de masse à `hauteur` du
+/// rail, deux essieux à ± `empattement / 2`.
+fn wagon_gravity(corps: BodyId, hauteur: f32, empattement: f32) -> BogieSpec {
+    let mut porte = bogie(
+        corps,
+        RailRetention::Gravity {
+            derail_ratio: 1.0,
+            flange: 0.0625,
+        },
+        TrackEndMode::Buffer,
+    );
+    porte.height = hauteur;
+    porte.axles = vec![empattement / 2.0, -empattement / 2.0];
+    porte
+}
+
+/// Une voie du monde droite, de `depart` selon `sens` (−Y vers le bas, le haut perpendiculaire en restant dans le plan
+/// vertical de la voie), sur `longueur` blocs.
+fn voie_en_pente(depart: Vec3, sens: Vec3, longueur: f32) -> RailTrack {
+    let sens = sens.normalize();
+    let haut = (Vec3::Y - sens * sens.dot(Vec3::Y)).normalize();
+    RailTrack::new(
+        vec![RailSegment::new(
+            bout(depart, sens, haut),
+            bout(depart + sens * longueur, sens, haut),
+        )
+        .unwrap()],
+        false,
+    )
+    .unwrap()
+}
+
+/// Le plus grand écart au rail des essieux d'un wagon, selon sa pose.
+fn ecart_au_rail(
+    world: &PhysicsWorld,
+    corps: BodyId,
+    voie: &RailTrack,
+    hauteur: f32,
+    demi: f32,
+) -> f32 {
+    let pose = world.pose(corps).unwrap();
+    [demi, -demi]
+        .iter()
+        .map(|a| {
+            voie.nearest(pose.translation + pose.rotation * Vec3::new(0.0, -hauteur, -a))
+                .1
+        })
+        .fold(0.0, f32::max)
+}
+
+/// T-1160 : `place_on_rail` redresse un wagon `gravity` posé à plat sur une pente de 20 % (l'ouvert de la tranche 7 :
+/// il trouvait sa voie à un demi-bloc près, puis déraillait, un essieu soulevé de plus que son boudin). Le wagon
+/// prend l'assiette et le lacet de la voie sous son nœud, puis descend la rampe sans dérailler.
+#[test]
+fn t1160_un_wagon_pose_a_plat_sur_une_pente_est_redresse_par_la_pose() {
+    for pente in [0.05_f32, 0.2, 0.5] {
+        let mut world = monde();
+        let voie = voie_en_pente(Vec3::new(4.0, 6.0, 0.0), Vec3::new(0.0, -pente, 1.0), 30.0);
+        world
+            .set_world_rail_track(Voie(1), DVec3::ZERO, voie.clone(), vec![0])
+            .unwrap();
+        // À plat : son avant (−Z) vers +Z, le nœud au-dessus du rail à 4 blocs de son début, ni tangage ni roulis.
+        let rail = voie.frame(4.0).position;
+        let corps = world
+            .add_assembly(
+                BodyKind::Dynamic,
+                rail + Vec3::Y * HAUTEUR,
+                Quat::from_rotation_y(std::f32::consts::PI),
+                &[BodyCollider {
+                    shape: Shape::Cuboid {
+                        half_extents: [0.5, 0.25, 1.0],
+                    },
+                    density: 500.0,
+                    material: ContactMaterial::default(),
+                    translation: Vec3::ZERO,
+                    rotation: Quat::IDENTITY,
+                }],
+            )
+            .unwrap();
+        world.set_body_identity(corps, ASSEMBLY, 0);
+        assert_eq!(
+            world.attach_rail_bogies(ASSEMBLY, &[wagon_gravity(corps, HAUTEUR, 1.2)]),
+            1
+        );
+        // Posé à la main, comme `Assembly.rail().place()`, avant le premier pas.
+        assert!(world.place_on_rail(ASSEMBLY));
+        let b = world.rail_bogies(ASSEMBLY)[0];
+        let mut abscisse = 0.0_f32;
+        for pas in 0..120 {
+            world.advance(TICK);
+            let etat = world.bogie_state(b).unwrap();
+            assert!(
+                !etat.derailed,
+                "pente {pente}, tick {pas} : {etat:?}, écart {:.4}",
+                ecart_au_rail(&world, corps, &voie, HAUTEUR, 0.6)
+            );
+            if pas == 0 {
+                let ecart = ecart_au_rail(&world, corps, &voie, HAUTEUR, 0.6);
+                assert!(
+                    ecart < 0.01,
+                    "pente {pente} : posé à {ecart:.4} bloc du rail"
+                );
+            }
+            abscisse = etat.abscissa;
+            // Au bout de la voie, le heurtoir (T-1161) prend le relais : ici on ne juge que la pose.
+            if abscisse > voie.length() - 4.0 {
+                break;
+            }
+        }
+        assert!(
+            abscisse > 8.0,
+            "pente {pente} : il a descendu la rampe, abscisse {abscisse}"
+        );
+    }
+}
+
+/// T-1161 : le heurtoir arrête un wagon `gravity` court sans soulever un essieu ni le faire dérailler, à toute vitesse
+/// d'arrivée et à toute hauteur de centre de masse (l'ouvert de la tranche 7 : empattement 1,2, centre de masse à
+/// 0,35 bloc du rail, déraillé dès 4 m/s ; la décélération du heurtoir reste 20 m/s²). **Cause** : l'effort qui
+/// arrête le wagon s'appliquait au rail, à `h` sous son centre de masse ; il bascule le wagon vers l'avant dès que
+/// `a·h > g·L/2` (`L` l'empattement), soit 7 contre 5,9 ici, et le tangage soulevait l'essieu arrière de plus que son
+/// boudin (mesuré : 0,025 bloc à 2 m/s, 0,066 à 4 m/s). Le heurtoir pousse maintenant à hauteur du centre de masse.
+#[test]
+fn t1161_le_heurtoir_ne_souleve_pas_l_essieu_d_un_wagon_court() {
+    for hauteur in [0.25_f32, 0.35, 0.6] {
+        for arrivee in [1.0_f32, 2.0, 4.0, 6.0, 8.0] {
+            let mut world = monde();
+            let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 16, &[0; 4]);
+            world
+                .set_world_rail_track(Voie(1), origine, voie.clone(), genres)
+                .unwrap();
+            // Parti assez près du bout pour y arriver à sa vitesse en moins de deux secondes.
+            let depart = (15.4 - arrivee * 1.5).max(1.0);
+            let corps = wagon_monde(&mut world, Vec3::new(depart, hauteur, 0.0), arrivee);
+            world.attach_rail_bogies(ASSEMBLY, &[wagon_gravity(corps, hauteur, 1.2)]);
+            let b = world.rail_bogies(ASSEMBLY)[0];
+            let mut plus_loin: f32 = 0.0;
+            let mut pire_ecart: f32 = 0.0;
+            let mut tangage: f32 = 0.0;
+            let mut deraille = None;
+            for pas in 0..400 {
+                world.advance(DT);
+                let pose = world.pose(corps).unwrap();
+                plus_loin = plus_loin.max(pose.translation.x);
+                pire_ecart = pire_ecart.max(ecart_au_rail(&world, corps, &voie, hauteur, 0.6));
+                tangage = tangage.max((pose.rotation * Vec3::Y).x.abs());
+                if world.bogie_state(b).unwrap().derailed && deraille.is_none() {
+                    deraille = Some(pas);
+                }
+            }
+            eprintln!(
+                "T-1161 : centre de masse à {hauteur}, heurtoir à {arrivee} m/s : x au plus {plus_loin:.3}, écart au rail {pire_ecart:.4}, tangage {tangage:.4}, déraillé au pas {deraille:?}"
+            );
+            assert!(
+                deraille.is_none(),
+                "hauteur {hauteur}, {arrivee} m/s : déraillé au pas {deraille:?}"
+            );
+            assert!(
+                (plus_loin - (16.0 - 0.6)).abs() < 0.05,
+                "hauteur {hauteur}, {arrivee} m/s : au bout {plus_loin}"
+            );
+            assert!(
+                pire_ecart < 0.005,
+                "hauteur {hauteur}, {arrivee} m/s : un essieu soulevé de {pire_ecart}"
+            );
+        }
+    }
+}
+
+/// T-1162 (ADR-218 D6, tranche 8) : l'inverseur de la traction se dit au rapport (`REVERSE`) et se reprend d'un état
+/// sauvegardé (`set_rail_reverse`) : la rame relue repart dans le même sens, accélérateur et frein échangés. Sans bogie
+/// moteur, il n'y a rien à poser.
+#[test]
+fn t1162_l_inverseur_de_la_traction_se_dit_et_se_reprend() {
+    use ax_model::dm::vehicle::bogie_report_flags::REVERSE;
+    // La rame a marché à reculons : son rapport le dit.
+    let (mut avant, _) = wagon_moteur_en(TRACTION, 100.0, 0.0);
+    assert!(!avant.rail_reverse(ASSEMBLY));
+    assert_eq!(avant.bogie_reports()[0].flags & REVERSE, 0);
+    rouler(&mut avant, 0.5, &entree(0.0, 1.0, 0.0), true);
+    rouler(&mut avant, 5.0, &entree(0.0, 1.0, 0.0), true);
+    assert!(avant.rail_reverse(ASSEMBLY));
+    assert_eq!(avant.bogie_reports()[0].flags & REVERSE, REVERSE);
+
+    // Une rame neuve, à qui l'on rend l'inverseur : l'accélérateur, 0,2 s (moins que la tenue qui change le sens), ne la
+    // pousse pas, car il est devenu son frein ; la même sans l'inverseur part en avant. Puis le frein, devenu son
+    // accélérateur, la fait reculer.
+    let (mut relue, _) = wagon_moteur_en(TRACTION, 100.0, 0.0);
+    assert!(relue.set_rail_reverse(ASSEMBLY, true));
+    assert!(relue.rail_reverse(ASSEMBLY));
+    rouler(&mut relue, 0.2, &entree(1.0, 0.0, 0.0), true);
+    assert!(
+        vitesse_du_bogie(&relue).abs() < 0.05,
+        "l'accélérateur d'une rame en marche arrière ne la pousse pas : {}",
+        vitesse_du_bogie(&relue)
+    );
+    assert_eq!(relue.bogie_reports()[0].flags & REVERSE, REVERSE);
+    rouler(&mut relue, 3.0, &entree(0.0, 1.0, 0.0), true);
+    let arriere = vitesse_du_bogie(&relue);
+    eprintln!("rame relue en marche arrière, frein tenu 3 s : {arriere:.3}");
+    assert!((arriere + 3.0).abs() < 0.05, "marche arrière : {arriere}");
+    let (mut neuve, _) = wagon_moteur_en(TRACTION, 100.0, 0.0);
+    rouler(&mut neuve, 0.2, &entree(1.0, 0.0, 0.0), true);
+    assert!(
+        vitesse_du_bogie(&neuve) > 1.0,
+        "marche avant : {}",
+        vitesse_du_bogie(&neuve)
+    );
+    assert_eq!(neuve.bogie_reports()[0].flags & REVERSE, 0);
+
+    // On la remet en marche avant ; un bogie qui n'est pas moteur ne porte pas d'inverseur.
+    assert!(relue.set_rail_reverse(ASSEMBLY, false));
+    assert!(!relue.rail_reverse(ASSEMBLY));
+    let mut simple = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 16, &[0; 4]);
+    simple
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    let corps = wagon_monde(&mut simple, Vec3::new(4.0, HAUTEUR, 0.0), 0.0);
+    simple.attach_rail_bogies(ASSEMBLY, &[retenu(corps)]);
+    assert!(!simple.set_rail_reverse(ASSEMBLY, true));
+    assert!(!simple.rail_reverse(ASSEMBLY));
+}

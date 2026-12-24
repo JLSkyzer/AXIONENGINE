@@ -597,8 +597,9 @@ le freine sous `off.force`.
 À sa création, chaque bogie cherche la voie la plus proche de ses essieux, à un demi-bloc au plus, pendant une seconde ;
 sans voie, il déraille, et son corps est libre. Les virages de Minecraft sont des quarts de cercle, les pentes se
 raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord de ce qui est chargé. Posé
-par l'API sur une pente, un véhicule `gravity` doit déjà y être incliné : à plat, un essieu soulevé de plus que `flange` le
-fait dérailler aussitôt.
+par l'API sur une pente, un véhicule `gravity` peut l'être à plat : `place()` l'aligne sur la voie (le tangage et le lacet
+qu'elle a au point de pose) avant de le faire chercher ; sans cela, un essieu soulevé de plus que `flange` l'aurait fait dérailler
+aussitôt. Sans voie à `0,5` bloc de son premier bogie, `place()` ne déplace pas le wagon : il cherche sa voie une seconde là où il est, puis déraille.
 
 **Le lire.** Les sources `rail.on_track` (1 si chaque bogie est sur sa voie) et `bogie.<nom>.speed` (m/s, vers son
 avant), `.travel` (blocs parcourus), `.grade` (la pente, positive en montée), `.curvature` (1/bloc) et `.derailed` (0 ou
@@ -627,7 +628,9 @@ tous sur un même corps. La voie bouge avec lui ; ce qui roule dessus le pousse 
 **Raccords.** Deux voies se raccordent seules quand un bout de l'une est sur un bout de l'autre — à 0,05 bloc et 8° près,
 dans le même sens de marche : les voies d'un modèle, deux modules posés bout à bout, un module au bout des rails de
 Minecraft. Un bout sans raccord reste un heurtoir (ou une sortie, selon le bogie) ; le heurtoir arrête le wagon sans le
-renvoyer.
+renvoyer. Il le freine à 20 blocs/s² en poussant à la **hauteur du centre de masse** du corps, et non au rail : un effort
+au rail, sous un centre de masse haut sur un empattement court, bascule le wagon vers l'avant (à 4 m/s, un wagon de 1,2 bloc
+d'empattement et de 0,35 bloc de centre de masse soulevait son essieu arrière au-delà de son boudin et déraillait).
 
 **Aiguillages.** Au bout d'une voie ouverte, `rail_switches` choisit la branche où continuer ; `command` donne le rang de
 la branche (arrondi : 0 la première). En sens inverse, d'une branche vers le tronc, il n'y a qu'un chemin.
@@ -684,8 +687,10 @@ Minecraft que le véhicule déclare (`powered_rail`), puis la traction. `driven`
 le chemin.
 
 **Les voitures.** Une voiture sans bogie moteur ne pousse rien : l'attelage la tire, et elle suit en courbe sur ses
-propres bogies. Le heurtoir de bout de voie arrête toute la rame sans la renvoyer. Le sens de marche inversé n'est pas
-sauvegardé : après un rechargement la rame repart en marche avant.
+propres bogies. Le heurtoir de bout de voie arrête toute la rame sans la renvoyer. Le sens de marche inversé se sauve avec
+l'assembly (`axion:bogies`, par nom de bogie moteur) : après un rechargement la rame repart dans le sens où elle était, et
+le rapport du bogie le dit (`BogieReport.reverse()`). Un renommage de bogie passe par `migrations[].rename.bogies` : l'inverseur sauvegardé suit
+le bogie.
 
 **Ce qu'on lit.** `bogie.<nom>.speed`, `.travel`, `.section` pour chaque bogie, moteur ou non ; une définition de rame
 affiche la vitesse de sa tête sur son tableau de bord comme n'importe quelle source.

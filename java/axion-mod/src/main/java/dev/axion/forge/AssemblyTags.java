@@ -119,6 +119,13 @@ final class AssemblyTags {
     static final String BALLASTS = "axion:ballasts";
 
     /**
+     * L'état que chaque bogie moteur garde, par nom (ADR-218 D6, tranche 8) : un compound {@code <nom> : compound}, dont
+     * {@code reverse} (octet, 1 : l'inverseur de la traction est en marche arrière) ; clé facultative, absente tant que
+     * l'inverseur est en marche avant.
+     */
+    static final String BOGIES = "axion:bogies";
+
+    /**
      * La température du moteur, des propulseurs et de l'air chaud, par clé (ADR-214 D6, D7) : {@code engine},
      * {@code thruster.<nom>}, {@code envelope.<nom>}, en K ; clé facultative.
      */
@@ -946,6 +953,47 @@ final class AssemblyTags {
     }
 
     /**
+     * Écrit les bogies moteurs dont l'inverseur est en marche arrière (ADR-218 D6) ; sans aucun, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param reversed les noms des bogies moteurs de la rame qui marche à reculons
+     */
+    static void putBogies(CompoundTag stored, java.util.Collection<String> reversed) {
+        if (reversed.isEmpty()) {
+            stored.remove(BOGIES);
+            return;
+        }
+        CompoundTag bogies = new CompoundTag();
+        for (String name : new java.util.TreeSet<>(reversed)) {
+            CompoundTag bogie = new CompoundTag();
+            bogie.putByte("reverse", (byte) 1);
+            bogies.put(name, bogie);
+        }
+        stored.put(BOGIES, bogies);
+    }
+
+    /**
+     * {@return les noms des bogies moteurs dont l'inverseur est gardé en marche arrière ; vide sans {@code axion:bogies}}
+     * Une entrée qui n'est pas un compound, ou dont {@code reverse} n'est pas 1, est ignorée : un NBT ne fait pas foi
+     * (obligation 3.13).
+     *
+     * @param stored les clés gardées
+     */
+    static java.util.Set<String> railReverse(CompoundTag stored) {
+        java.util.Set<String> reversed = new java.util.TreeSet<>();
+        if (!stored.contains(BOGIES, Tag.TAG_COMPOUND)) {
+            return reversed;
+        }
+        CompoundTag bogies = stored.getCompound(BOGIES);
+        for (String name : bogies.getAllKeys()) {
+            if (bogies.contains(name, Tag.TAG_COMPOUND) && bogies.getCompound(name).getByte("reverse") == 1) {
+                reversed.add(name);
+            }
+        }
+        return reversed;
+    }
+
+    /**
      * Écrit le niveau de chaque ballast, par nom (ADR-213 D7) ; sans aucun, la clé est retirée.
      *
      * @param stored les clés gardées
@@ -1385,6 +1433,10 @@ final class AssemblyTags {
         // ADR-216 D4, CAP-38 : un joint renommé garde la commande que l'API tenait sur lui.
         if (stored.contains(JOINT_COMMANDS, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(JOINT_COMMANDS), migration.of("joints"));
+        }
+        // ADR-218 D6, CAP-38 : un bogie renommé garde l'inverseur de sa traction.
+        if (stored.contains(BOGIES, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(BOGIES), migration.of("bogies"));
         }
         // ADR-217 D7, CAP-38 : une charge renommée garde sa masse.
         if (stored.contains(LOADS, Tag.TAG_COMPOUND)) {

@@ -20,8 +20,11 @@ public interface Rail {
     }
 
     /**
-     * Pose ses bogies sur la voie au prochain pas : chacun cherche, une seconde durant, la voie la plus proche de ses
-     * essieux (à un demi-bloc au plus), déraillé ou non ; sans voie trouvée, il déraille.
+     * Pose ses bogies sur la voie au prochain pas : l'assembly est d'abord mise à l'assiette de la voie la plus proche
+     * du premier bogie (à un demi-bloc au plus : le tangage et le lacet de la voie au point de pose, d'un mouvement
+     * rigide), de sorte qu'un wagon posé à plat sur une pente n'y déraille pas ; puis chaque bogie cherche, une seconde
+     * durant, la voie la plus proche de ses essieux (à un demi-bloc au plus), déraillé ou non ; sans voie trouvée, il
+     * déraille.
      */
     void place();
 

@@ -799,6 +799,17 @@ impl SimDriver {
             .is_some_and(|sim| sim.world.derail_assembly(handle))
     }
 
+    /// Pose l'inverseur de la traction d'une assembly (`SET_RAIL_REVERSE`, ADR-218 D6) ; faux sans bogie moteur.
+    pub fn set_rail_reverse(&mut self, handle: Handle, reverse: bool) -> bool {
+        let Some((key, _)) = self.routes.get(&handle_key(handle)) else {
+            return false;
+        };
+        let key = *key;
+        self.dimensions
+            .get_mut(&key)
+            .is_some_and(|sim| sim.world.set_rail_reverse(handle, reverse))
+    }
+
     /// La distance de fusion des grappes (ADR-207 D1) : `2 × sim.simulation_radius + 64` blocs. Deux grappes dont des
     /// membres s'approchent en deçà fusionnent ; deux membres d'une grappe s'en séparent au-delà de cette distance plus
     /// [`CLUSTER_HYSTERESIS`].

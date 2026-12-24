@@ -71,6 +71,7 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putThrusters(stored, java.util.Map.of("tuyere", 0.75));
         AssemblyTags.putLoads(stored, java.util.Map.of("godet", 400.0));
         AssemblyTags.putBallasts(stored, java.util.Map.of("avant", 0.5));
+        AssemblyTags.putBogies(stored, List.of("moteur_avant"));
         AssemblyTags.putTemperatures(stored, java.util.Map.of("engine", 350.0));
         AssemblyTags.putJointCommands(stored,
                 java.util.Map.of("bras", dev.axion.api.assembly.JointCommand.target(0.8)));

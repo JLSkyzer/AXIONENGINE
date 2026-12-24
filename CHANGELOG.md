@@ -10,6 +10,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Rails, tranche 8 (ADR-218, amendements A298 et A299, ABI 76, T-1160 à T-1164) : `Assembly.rail().place()` met d'abord le
+  wagon à l'assiette de la voie (un wagon posé à plat sur une pente de 5, 20 ou 50 % n'y déraille plus) ; le heurtoir pousse
+  à la hauteur du centre de masse et non au rail, de sorte qu'un wagon court n'a plus d'essieu soulevé ni ne déraille, à la
+  même décélération de 20 m/s² et sans seuil changé ; `migrations[].rename.bogies` renomme un bogie ; l'inverseur de la
+  traction se sauve (`axion:bogies`, opcode `SET_RAIL_REVERSE`, drapeau `REVERSE` du rapport d'un bogie) et la rame relue
+  repart dans le même sens.
 - Un marcheur garde ses pattes (ADR-219, tranche 10, amendement A336, R-1131, NBT 9, ABI 75, protocole `AXION-39`) : relu d'une
   sauvegarde en plein trot, il reprend ses pieds posés, son pas en cours, son allure et sa phase, au lieu de repartir au repos ;
   `rename.legs` et `rename.gaits` des `migrations` suivent les noms. `LegsView` dit la cible de chaque pas et le matériau du sol,

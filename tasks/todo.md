@@ -4871,10 +4871,15 @@ les commits cités sont ceux de `master`.
     · [x] tranche 7 (copie `rails3`, A295 à A297, R-794, T-1045 à T-1047, CAP-120) : essai à deux processus joué, vert à 50 et
       100 ms (debout, assis, sur le toit, voie d'une autre assembly prédite) ; trois défauts corrigés (saut de 1,85 bloc à la
       montée, clics perdus en roulant assis et debout), et la prédiction attend les voisines compilées (ADR-168 D8) ; un siège déclare ses boutons (`seats[].buttons`, option 1 de Killian)
-    · [ ] ouverts :
-      `Assembly.rail().place()` ne redresse pas un wagon posé à plat sur une pente, qui déraille ;
-      le heurtoir (20 m/s²) soulève l'essieu arrière d'un wagon `gravity` court et le fait dérailler dès 4 m/s ;
-      renommer un bogie n'existe pas ; l'inverseur de la traction n'est pas sauvegardé
+    · [x] tranche 8 (copie `rails4`, A298, A299, ABI 76, T-1160 à T-1164) : les quatre ouverts de la tranche 7 sont
+      fermés, chacun avec sa cause mesurée, son essai rouge avant et sa mutation rouge : `Assembly.rail().place()` met
+      le wagon à l'assiette de la voie (T-1160, T-1163) ; le heurtoir pousse au centre de masse et non au rail, un wagon
+      court ne soulève plus d'essieu (T-1161) ; `migrations[].rename.bogies` ; l'inverseur de la traction se sauve
+      (`axion:bogies`, `SET_RAIL_REVERSE`, T-1162, T-1164)
+    · [ ] ouverts : l'objet d'un véhicule utilisé sur un rail montant le pose encore à plat (`VehiclePlacing` ne demande pas
+      `requestRail(true)`) ; l'inverseur se perd au transfert de dimension (`take_rail_bogies`) ; essais joués sur le mini
+      PC après le dernier rebase : fmt, clippy, `cargo test --workspace`, `gradlew build` verts, et les 33 GameTests des
+      deux classes de rails (T-1163, T-1164, T-521, T-522 compris) ; pas de passe complète de GameTests (CI GitHub)
   - [x] 12. marcheurs (CAP-64)
     · [ADR-219](../docs/decisions/ADR-219.md) accepté : tranches 1 à 5 livrées (`7d7670e7`, `cbeed73a`, `bb05c093`,
       `f9842414`, `d60b9c74`), quadrupède et bipède d'exemple, film ; l'ADR dit le chantier non clos

@@ -339,8 +339,8 @@ pub(super) struct Rails {
     drives: BTreeMap<u64, DriveState>,
 }
 
-/// La traction d'une assembly au sous-pas : ce que le conducteur demande, et l'inverseur. Il n'est pas sauvegardé : une
-/// assembly relue repart en marche avant.
+/// La traction d'une assembly au sous-pas : ce que le conducteur demande, et l'inverseur, que Java sauvegarde par bogie
+/// moteur (`REVERSE` du rapport, `SET_RAIL_REVERSE` à la relecture, ADR-218 D6).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct DriveState {
     /// Marche arrière : accélérateur et frein s'échangent, comme pour une voiture (ADR-159 D6).
@@ -407,6 +407,32 @@ struct BogieEntry {
     seeking: u32,
     /// L'abscisse de son nœud sur la voie de son premier essieu, sans la borner aux bouts : le parcours la suit.
     raw: f32,
+    /// Le joint du heurtoir, ancré au centre de masse du corps : la vitesse qui arrête le bogie au bout de la voie
+    /// passe par lui, non par le rail (voir [`Self::drive_buffer`]).
+    buffer: Option<BufferJoint>,
+}
+
+/// Le joint du heurtoir d'un bogie, et le corps porteur de sa voie à sa création.
+#[derive(Debug, Clone, Copy)]
+struct BufferJoint {
+    handle: ImpulseJointHandle,
+    carrier: BodyId,
+}
+
+/// Ce qu'un essieu demande au heurtoir d'un pas : la vitesse que le bogie ne doit pas passer vers le bout, et de quoi
+/// poser le joint du heurtoir sur le repère de la voie de cet essieu.
+#[derive(Debug, Clone, Copy)]
+struct StopRequest {
+    /// La vitesse permise vers le bout, en blocs/s, positive : `√(2·a·d)` à `d` du bout.
+    allowed: f32,
+    /// Sa vitesse visée, relative au repère du joint (le long de son X).
+    target: f32,
+    /// La vitesse dont le repère avance le long de son X.
+    slide: f32,
+    /// Sa voie.
+    track: u32,
+    /// Le repère du joint à la voie : sa position et sa rotation.
+    frame: (Vec3, Quat),
 }
 
 /// Aucune voie encore.
@@ -1093,6 +1119,7 @@ impl PhysicsWorld {
                 },
                 seeking: 0,
                 raw: 0.0,
+                buffer: None,
             },
         );
         id
@@ -1165,12 +1192,18 @@ impl PhysicsWorld {
         self.bogies_of(assembly).into_iter().map(BogieId).collect()
     }
 
-    /// Pose sur la voie les bogies d'une assembly (ADR-218 D5, D10) : chacun cherche la voie la plus proche de ses
-    /// essieux, déraillé ou non. Faux si elle n'a aucun bogie.
+    /// Pose sur la voie les bogies d'une assembly (ADR-218 D5, D10) : elle prend l'assiette et le lacet de la voie sous
+    /// le nœud de son premier bogie, ce nœud au rail ([`Self::align_on_track`]) ; puis chaque bogie cherche la voie la plus
+    /// proche de ses essieux, déraillé ou non. Faux si elle n'a aucun bogie.
     pub fn place_on_rail(&mut self, assembly: Handle) -> bool {
         let ids = self.bogies_of(assembly);
         for id in &ids {
             self.disengage_bogie(*id);
+        }
+        if let Some(first) = ids.first() {
+            self.align_on_track(assembly, *first);
+        }
+        for id in &ids {
             if let Some(bogie) = self.rails.bogies.get_mut(id) {
                 bogie.state.derailed = false;
                 bogie.state.lifted = false;
@@ -1179,6 +1212,77 @@ impl PhysicsWorld {
             }
         }
         !ids.is_empty()
+    }
+
+    /// Redresse une assembly sur la voie la plus proche du nœud d'un de ses bogies (à [`MAX_PLACE_GAP`] au plus) : son
+    /// avant dans le sens de la voie que le sien suit le mieux, le haut du bogie au haut de la voie, le nœud au point du
+    /// rail dessous. Un wagon posé à plat sur une pente retrouvait sa voie à un demi-bloc près, puis déraillait, un essieu
+    /// soulevé de plus que son boudin : la pose le met d'abord à l'assiette de la voie. D'un même mouvement rigide
+    /// ([`PhysicsWorld::move_assembly`]), vitesses tournées avec lui. Faux sans voie à portée.
+    fn align_on_track(&mut self, assembly: Handle, id: u32) -> bool {
+        let Some(spec) = self.rails.bogies.get(&id).map(|b| b.spec.clone()) else {
+            return false;
+        };
+        let Some(old) = self
+            .inner
+            .bodies
+            .get(spec.body.handle())
+            .map(|b| *b.position())
+        else {
+            return false;
+        };
+        let mut best: Option<(f32, u32, f32)> = None;
+        for (track, entry) in &self.rails.tracks {
+            let Some(carrier) = self.carrier_of(*track) else {
+                continue;
+            };
+            let node = carrier.to_track(old.transform_point(spec.node_contact()));
+            if !inside(&entry.bounds, node) {
+                continue;
+            }
+            let (abscissa, gap) = entry.track.nearest(node);
+            if gap <= MAX_PLACE_GAP && best.is_none_or(|(least, _, _)| gap < least) {
+                best = Some((gap, *track, abscissa));
+            }
+        }
+        let Some((_, track, abscissa)) = best else {
+            return false;
+        };
+        let Some(carrier) = self.carrier_of(track) else {
+            return false;
+        };
+        let frame = self.rails.tracks[&track].track.frame(abscissa);
+        let forward = carrier.to_track_vector(old.rotation * (spec.frame.1 * -Vec3::Z));
+        let direction = if forward.dot(frame.tangent) >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let rotation = (carrier.pose.rotation
+            * track_rotation(&frame, direction)
+            * spec.axle_rotation().inverse())
+        .normalize();
+        let translation =
+            carrier.pose.transform_point(frame.position) - rotation * spec.node_contact();
+        // Le même mouvement rigide pour tous les corps : le delta de ce corps-ci, appliqué au corps racine.
+        let Some(root) = self
+            .members
+            .get(&handle_key(assembly))
+            .and_then(|members| members.first())
+            .copied()
+        else {
+            return false;
+        };
+        let Some(root_pose) = self.pose(root) else {
+            return false;
+        };
+        let turn = rotation * old.rotation.inverse();
+        self.move_assembly(
+            assembly,
+            translation + turn * (root_pose.translation - old.translation),
+            (turn * root_pose.rotation).normalize(),
+            false,
+        )
     }
 
     /// Fait dérailler tous les bogies d'une assembly. Faux si elle n'en a aucun.
@@ -1343,6 +1447,85 @@ impl PhysicsWorld {
             }
             axle.holds_roll = false;
         }
+        if let Some(buffer) = bogie.buffer.take() {
+            self.inner.impulse_joints.remove(buffer.handle, true);
+        }
+    }
+
+    /// Le heurtoir d'un pas (ADR-218 D5, tranche 8) : le moteur qui ne laisse au bogie que la vitesse qui l'arrête au
+    /// bout. Il vit sur un joint à part, ancré au **centre de masse** du corps, sans aucun axe bloqué : un heurtoir pousse
+    /// à hauteur de caisse, et l'effort qui arrête le wagon n'a pas de bras de levier sur ses essieux. Posé au rail, ce
+    /// même effort (20 m/s² sur 0,35 bloc de centre de masse, 1,2 d'empattement : 7 contre 5,9, la moitié de `g` par le
+    /// demi-empattement) soulevait l'essieu arrière et faisait basculer le wagon, mesuré dès 4 m/s. `None` : le moteur
+    /// est lâché ; le joint reste, sans effet.
+    fn drive_buffer(&mut self, id: u32, stop: Option<StopRequest>) {
+        let Some(bogie) = self.rails.bogies.get(&id) else {
+            return;
+        };
+        let Some(stop) = stop else {
+            if let Some(buffer) = bogie.buffer {
+                if let Some(joint) = self.inner.impulse_joints.get_mut(buffer.handle, false) {
+                    joint.data.set_axion_frame_velocity([0.0; 6]);
+                    joint.data.motor_axes.remove(JointAxesMask::LIN_X);
+                }
+            }
+            return;
+        };
+        let body = bogie.spec.body;
+        let axle_rotation = bogie.spec.axle_rotation();
+        let Some(carrier) = self.carrier_body(stop.track) else {
+            return;
+        };
+        let Some(centre) = self
+            .inner
+            .bodies
+            .get(body.handle())
+            .map(|b| b.position().inverse_transform_point(b.center_of_mass()))
+        else {
+            return;
+        };
+        let stale = self
+            .rails
+            .bogies
+            .get(&id)
+            .and_then(|b| b.buffer)
+            .filter(|buffer| buffer.carrier != carrier);
+        if let Some(buffer) = stale {
+            self.inner.impulse_joints.remove(buffer.handle, true);
+            if let Some(bogie) = self.rails.bogies.get_mut(&id) {
+                bogie.buffer = None;
+            }
+        }
+        if self
+            .rails
+            .bogies
+            .get(&id)
+            .is_none_or(|bogie| bogie.buffer.is_none())
+        {
+            let joint = GenericJointBuilder::new(JointAxesMask::empty())
+                .local_frame1(RapierPose::from_parts(stop.frame.0, stop.frame.1))
+                .local_frame2(RapierPose::from_parts(centre, axle_rotation))
+                .contacts_enabled(true)
+                .build();
+            let handle =
+                self.inner
+                    .impulse_joints
+                    .insert(carrier.handle(), body.handle(), joint, true);
+            if let Some(bogie) = self.rails.bogies.get_mut(&id) {
+                bogie.buffer = Some(BufferJoint { handle, carrier });
+            }
+        }
+        let Some(buffer) = self.rails.bogies.get(&id).and_then(|b| b.buffer) else {
+            return;
+        };
+        if let Some(joint) = self.inner.impulse_joints.get_mut(buffer.handle, false) {
+            let data = &mut joint.data;
+            data.set_local_frame1(RapierPose::from_parts(stop.frame.0, stop.frame.1));
+            data.set_axion_frame_velocity([stop.slide, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            data.set_motor_model(JointAxis::LinX, MotorModel::AccelerationBased);
+            data.set_motor(JointAxis::LinX, 0.0, stop.target, 0.0, RIGID);
+            data.set_motor_max_force(JointAxis::LinX, RIGID);
+        }
     }
 
     /// Fait dérailler un bogie : son corps devient libre (ADR-218 D5). Faux s'il n'existe pas ou a déjà déraillé.
@@ -1470,6 +1653,31 @@ impl PhysicsWorld {
         true
     }
 
+    /// Pose l'inverseur de la traction d'une assembly (`SET_RAIL_REVERSE`, ADR-218 D6) : vrai, la rame marche à
+    /// reculons (accélérateur et frein échangés), tel que l'état sauvegardé l'a gardé. Faux sans bogie moteur.
+    pub fn set_rail_reverse(&mut self, assembly: Handle, reverse: bool) -> bool {
+        let driven = self
+            .rails
+            .bogies
+            .values()
+            .any(|bogie| bogie.assembly == assembly && bogie.spec.driven);
+        if driven {
+            let drive = self.rails.drives.entry(handle_key(assembly)).or_default();
+            drive.reverse = reverse;
+            drive.hold = 0.0;
+        }
+        driven
+    }
+
+    /// L'inverseur de la traction d'une assembly : vrai, elle marche à reculons. Faux sans bogie moteur.
+    #[must_use]
+    pub fn rail_reverse(&self, assembly: Handle) -> bool {
+        self.rails
+            .drives
+            .get(&handle_key(assembly))
+            .is_some_and(|drive| drive.reverse)
+    }
+
     /// Ce que chaque bogie dit à Java à la fin d'un tick (ADR-218 D10), dans l'ordre des assemblies puis des bogies.
     #[must_use]
     pub fn bogie_reports(&self) -> Vec<BogieReport> {
@@ -1492,6 +1700,15 @@ impl PhysicsWorld {
                 }
                 if s.forward {
                     flags |= bogie_report_flags::FORWARD;
+                }
+                if bogie.spec.driven
+                    && self
+                        .rails
+                        .drives
+                        .get(&handle_key(bogie.assembly))
+                        .is_some_and(|drive| drive.reverse)
+                {
+                    flags |= bogie_report_flags::REVERSE;
                 }
                 flags |= u16::from(s.section) << bogie_report_flags::SECTION_SHIFT;
                 BogieReport {
@@ -1574,6 +1791,7 @@ impl PhysicsWorld {
                     },
                     seeking,
                     raw: state.abscissa,
+                    buffer: None,
                 },
             );
         }
@@ -1717,6 +1935,7 @@ impl PhysicsWorld {
         }
         let body_pose = *body.position();
         let mut updates = Vec::with_capacity(bogie.axles.len());
+        let mut stops: Vec<StopRequest> = Vec::new();
         for axle in &bogie.axles {
             let Some(carrier) = self.carrier_of(axle.track) else {
                 return Guide::Unseated;
@@ -1775,7 +1994,7 @@ impl PhysicsWorld {
                         let allowed = (2.0 * BUFFER_DECELERATION * remaining)
                             .sqrt()
                             .min(remaining / dt);
-                        (toward * allowed * direction, RIGID)
+                        (allowed, toward * allowed * direction)
                     });
                     // Le repère est au bout même : la butée y arrête l'essieu.
                     let end = track.frame(if far { length } else { 0.0 });
@@ -1803,7 +2022,7 @@ impl PhysicsWorld {
                         && bogie.spec.end == TrackEndMode::Buffer
                         && along.abs() > allowed
                         && self.junction(axle.track, toward > 0.0, id).is_none();
-                    let stop = braking.then_some(((toward * allowed - along) * direction, RIGID));
+                    let stop = braking.then_some((allowed, (toward * allowed - along) * direction));
                     (
                         frame.position,
                         rotation,
@@ -1838,8 +2057,17 @@ impl PhysicsWorld {
                     _ => None,
                 }
             });
-            let motor = stop
-                .or(section)
+            // Le heurtoir ne passe pas par le moteur de l'essieu : voir `drive_buffer`.
+            if let Some((allowed, target)) = stop {
+                stops.push(StopRequest {
+                    allowed,
+                    target,
+                    slide: slide[0],
+                    track: axle.track,
+                    frame: (position, rotation),
+                });
+            }
+            let motor = section
                 .or(powered)
                 .or_else(|| self.traction_motor(bogie, along * direction));
             updates.push((axle.joint, held, position, rotation, slide, limit, motor));
@@ -1872,6 +2100,12 @@ impl PhysicsWorld {
                 bogie.axles[rank].abscissa = held;
             }
         }
+        // L'essieu le plus près du bout mène : la plus petite vitesse permise.
+        let stop = stops
+            .iter()
+            .min_by(|a, b| a.allowed.total_cmp(&b.allowed))
+            .copied();
+        self.drive_buffer(id, stop);
         Guide::Held
     }
 

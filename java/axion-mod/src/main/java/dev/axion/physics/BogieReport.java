@@ -17,7 +17,8 @@ import java.util.List;
  * @param handleIndex index du handle de l'assembly
  * @param handleGeneration génération du handle de l'assembly
  * @param index son rang dans la definition
- * @param flags {@link #ON_TRACK}, {@link #DERAILED}, {@link #LIFTED}, {@link #FORWARD}, {@link #SEEKING}
+ * @param flags {@link #ON_TRACK}, {@link #DERAILED}, {@link #LIFTED}, {@link #FORWARD}, {@link #SEEKING},
+ *     {@link #REVERSE}
  * @param track l'identifiant de sa voie ; {@code -1} sans voie
  * @param segment le segment de la voie sous son nœud
  * @param abscissa l'abscisse de son nœud sur la voie, en blocs
@@ -49,6 +50,14 @@ public record BogieReport(int handleIndex, int handleGeneration, int index, int 
 
     /** Le bogie cherche sa voie ({@code SEEKING}). */
     public static final int SEEKING = 16;
+
+    /** L'inverseur de la traction est en marche arrière ({@code REVERSE}, un bogie moteur seulement, ADR-218 D6). */
+    public static final int REVERSE = 32;
+
+    /** {@return vrai si l'inverseur de la traction de son assembly est en marche arrière} */
+    public boolean reverse() {
+        return (flags & REVERSE) != 0;
+    }
 
     /** {@return vrai si le bogie est tenu à sa voie} */
     public boolean onTrack() {

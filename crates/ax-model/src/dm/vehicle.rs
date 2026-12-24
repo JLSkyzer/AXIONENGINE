@@ -599,6 +599,8 @@ pub mod bogie_report_flags {
     pub const FORWARD: u16 = 1 << 3;
     /// Le bogie cherche sa voie.
     pub const SEEKING: u16 = 1 << 4;
+    /// L'inverseur de la traction de son assembly est en marche arrière (un bogie moteur seulement ; ADR-218 D6).
+    pub const REVERSE: u16 = 1 << 5;
     /// Le premier bit du genre de la section en marche sous son premier essieu (`rail_section_kind` des commandes) ; 0 :
     /// aucune (ADR-218 tranche 3).
     pub const SECTION_SHIFT: u16 = 8;

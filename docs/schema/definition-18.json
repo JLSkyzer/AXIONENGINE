@@ -3609,6 +3609,14 @@
                 },
                 "maxProperties": 256,
                 "x-axion-code": "E-3050"
+              },
+              "bogies": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 256,
+                "x-axion-code": "E-3050"
               }
             },
             "additionalProperties": false

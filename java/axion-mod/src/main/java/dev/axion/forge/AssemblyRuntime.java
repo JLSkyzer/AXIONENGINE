@@ -1146,6 +1146,10 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 case 2 -> stream.derail(index, GENERATION);
                 default -> { }
             }
+            // ADR-218 D6 : l'inverseur d'une rame relue, une fois ses bogies nés.
+            if (assembly.takeRailReverse()) {
+                stream.setRailReverse(index, GENERATION, true);
+            }
         });
     }
 

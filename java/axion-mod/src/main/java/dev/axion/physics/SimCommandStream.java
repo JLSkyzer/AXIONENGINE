@@ -96,6 +96,12 @@ public final class SimCommandStream {
     /** Opcode {@code DERAIL} (ADR-218 D5), 8 octets. */
     public static final int OP_DERAIL = 50;
 
+    /** Opcode {@code SET_RAIL_REVERSE} (ADR-218 D6, tranche 8) : l'inverseur de la traction, 16 octets. */
+    public static final int OP_SET_RAIL_REVERSE = 115;
+
+    /** Taille de {@code SET_RAIL_REVERSE} : le handle, la marche (0 avant, 1 arrière) et 4 octets réservés. */
+    public static final int SET_RAIL_REVERSE_BYTES = 16;
+
     /** Drapeau {@code GUSTS_PRESENT} de {@code SetDimensionEnv} : les rafales sont déclarées (ADR-214 D2). */
     public static final int GUSTS_PRESENT = 1 << 2;
 
@@ -1084,6 +1090,25 @@ public final class SimCommandStream {
      */
     public SimCommandStream derail(int handleIndex, int handleGeneration) {
         return handleOnly(OP_DERAIL, handleIndex, handleGeneration);
+    }
+
+    /**
+     * Ajoute une commande {@code SET_RAIL_REVERSE} (ADR-218 D6) : l'inverseur de la traction de l'assembly, tel qu'un
+     * état sauvegardé l'a gardé.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param reverse vrai : marche arrière, accélérateur et frein échangés
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setRailReverse(int handleIndex, int handleGeneration, boolean reverse) {
+        ByteBuffer command = beginCommand(OP_SET_RAIL_REVERSE, SET_RAIL_REVERSE_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putInt(reverse ? 1 : 0);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
     }
 
     private SimCommandStream handleOnly(int opcode, int handleIndex, int handleGeneration) {

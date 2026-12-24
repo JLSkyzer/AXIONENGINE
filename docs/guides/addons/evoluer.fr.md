@@ -54,7 +54,7 @@ Au schéma 7, une definition déclare sa **révision** et ce qui mène une sauve
 - **`revision`** : un entier, 1 par défaut. Monte-la quand tu renommes quelque chose qu'une sauvegarde nomme.
 - **`migrations`** : une par révision que tu quittes (`from`), qui **renomment** — `nodes` (corps et état des nodes),
   `joints`, `variables`, `seats` (les sièges d'une variable par siège), `sockets` (des attaches), `parameters`, `legs` et
-  `gaits` (les pattes et les allures d'un [marcheur](vehicule.fr.md)). Une
+  `gaits` (les pattes et les allures d'un [marcheur](vehicule.fr.md)) et `bogies` (l'inverseur d'une rame sur rails). Une
   assembly sauvegardée à la révision 1, chargée sous la révision 3, passe par les deux. Une migration ne crée ni ne
   calcule rien. Son `from` précède la révision de la definition, et deux migrations ne partent pas de la même. Les
   renommages d'une même migration valent tous à la fois : deux noms peuvent s'échanger.

@@ -138,6 +138,64 @@ public final class RailsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * T-1163 (ADR-218 D10, tranche 8) : `place()` redresse le wagonnet posé à plat sur une pente. Une montée de rails de
+     * Minecraft à 45° (quatre rails montants, entre deux paliers) ; le wagonnet, l'avant vers +Z, est posé à plat au milieu
+     * de la montée, puis déraillé et reposé par l'API. Avant la tranche 8, la pose ne l'alignait pas : un essieu à plus de
+     * 0,06 bloc du rail déraillait aussitôt. Reposé, il est sur la voie, son dessus penché de 45° vers l'arrière de la montée.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 300, batch = "rails_pente")
+    public static void t1163PlaceRedresseUnWagonnetPoseAPlatSurUnePente(GameTestHelper helper) {
+        net.minecraft.world.level.block.state.BlockState montant = Blocks.RAIL.defaultBlockState().setValue(
+                net.minecraft.world.level.block.state.properties.BlockStateProperties.RAIL_SHAPE,
+                net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_SOUTH);
+        for (int z = 1; z <= 4; z++) {
+            helper.setBlock(new BlockPos(LIGNE_X, RAILS_Y - 1, z), Blocks.STONE);
+            helper.setBlock(new BlockPos(LIGNE_X, RAILS_Y, z), Blocks.RAIL);
+        }
+        for (int z = 5; z <= 8; z++) {
+            int y = RAILS_Y + (z - 5);
+            for (int dessous = RAILS_Y - 1; dessous < y; dessous++) {
+                helper.setBlock(new BlockPos(LIGNE_X, dessous, z), Blocks.STONE);
+            }
+            helper.setBlock(new BlockPos(LIGNE_X, y, z), montant);
+        }
+        for (int z = 9; z <= 14; z++) {
+            for (int dessous = RAILS_Y - 1; dessous < RAILS_Y + 4; dessous++) {
+                helper.setBlock(new BlockPos(LIGNE_X, dessous, z), Blocks.STONE);
+            }
+            helper.setBlock(new BlockPos(LIGNE_X, RAILS_Y + 4, z), Blocks.RAIL);
+        }
+        // Au milieu de la montée (z = 6,5 : le rail monte de 1,5 bloc depuis le palier), à plat.
+        Vec3 ici = new Vec3(LIGNE_X + 0.5, RAILS_Y + 1.5 + 1.0 / 16.0 + 0.1, 6.5);
+        ObservateursDeTest.declarer(helper, ici);
+        AxionEntity wagon = AssembliesDeTest.poser(helper, WAGONNET, ici, VERS_LE_SUD);
+        Rail[] rails = new Rail[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(!wagon.bogieReports().isEmpty() && wagon.bogieReports().get(0) != null,
+                            "le wagonnet n'a pas encore de rapport");
+                })
+                .thenExecute(() -> {
+                    rails[0] = dev.axion.api.AxionApi.get().assemblies().byEntity(wagon)
+                            .flatMap(dev.axion.api.assembly.Assembly::rail)
+                            .orElseThrow(() -> new net.minecraft.gametest.framework.GameTestAssertException(
+                                    "aucun rail à l'API"));
+                    rails[0].derail();
+                    rails[0].place();
+                })
+                .thenIdle(12)
+                .thenExecute(() -> {
+                    BogieReport rapport = bogie(helper, wagon);
+                    helper.assertTrue(rapport.onTrack() && !rapport.derailed(),
+                            "reposé et redressé, il est sur la voie : drapeaux " + rapport.flags());
+                    org.joml.Vector3f haut = wagon.orientation().transform(new org.joml.Vector3f(0f, 1f, 0f));
+                    helper.assertTrue(Math.abs(haut.z + Math.sqrt(0.5)) < 0.1 && Math.abs(haut.y - Math.sqrt(0.5)) < 0.1,
+                            "son dessus suit la pente de 45° : " + haut);
+                })
+                .thenSucceed();
+    }
+
     // ---- Tranche 3 : un module de voie à aiguillage (ADR-218 D2, D6 ; T-499) ----
 
     private static final String MODULE = "axion:test/rails/module_aiguillage";

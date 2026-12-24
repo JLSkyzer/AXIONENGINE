@@ -69,6 +69,9 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 76 depuis l'inverseur de la traction d'une rame sur rails (ADR-218 D6, tranche 8) : opcode `SET_RAIL_REVERSE` (115, 16
+/// octets : le handle, la marche, 4 octets à zéro) et drapeau `REVERSE` (bit 5) du rapport d'un bogie moteur ; ni `DEFN`,
+/// ni bloc d'état, ni la taille de `SIM_OUT` n'y changent.
 /// 75 depuis la sauvegarde des pattes (ADR-219 D8, CAP-64) : opcode `RESUME_LEGS` (133, en-tête de 12 octets puis l'état d'un
 /// marcheur : 56 octets, 88 par patte), `SIM_OUT` 23 (section de l'état des marcheurs éveillés, sous la forme d'entrées
 /// d'état, après les sillages ; et les octets 126 et 127 de `LegReport`, à zéro jusque-là, portent l'index du matériau sous
@@ -188,7 +191,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 75;
+pub const AXION_ABI_VERSION: u32 = 76;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

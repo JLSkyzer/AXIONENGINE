@@ -53,7 +53,7 @@ From schema 7, a definition declares its **revision** and what leads a save from
 - **`revision`**: an integer, 1 by default. Raise it when you rename something a save names.
 - **`migrations`**: one per revision you leave (`from`), which **rename** — `nodes` (bodies and node state), `joints`,
   `variables`, `seats` (the seats of a per-seat variable), `sockets` (of attachments), `parameters`, `legs` and
-  `gaits` (the legs and gaits of a [walker](vehicule.en.md)). An assembly saved
+  `gaits` (the legs and gaits of a [walker](vehicule.en.md)) and `bogies` (the reverser of a train on rails). An assembly saved
   at revision 1, loaded under revision 3, goes through both. A migration creates and computes nothing. Its `from`
   precedes the definition's revision, and two migrations do not start from the same one. The renames of one migration
   all apply at once: two names can be swapped.

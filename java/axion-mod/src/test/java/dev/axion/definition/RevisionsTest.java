@@ -107,6 +107,21 @@ class RevisionsTest {
         assertThrows(DefinitionException.class, () -> lire(definition("\"replaces\": [\"Mauvais Id\"]")));
     }
 
+    @Test
+    @DisplayName("ADR-218 D6 : rename.bogies est du schéma 18 ; une migration le lit et le suit, le schéma 17 ne l'a pas")
+    void renommerUnBogie() {
+        assertTrue(Revisions.kinds(DefinitionRegistry.SCHEMA_EIGHTEEN).contains("bogies"));
+        assertTrue(!Revisions.kinds(DefinitionRegistry.SCHEMA_SEVENTEEN).contains("bogies"));
+        assertTrue(Revisions.kinds(DefinitionRegistry.SCHEMA_SEVENTEEN).contains("loads"));
+        assertTrue(!Revisions.kinds(DefinitionRegistry.SCHEMA_TWELVE).contains("loads"));
+        Revisions revisions = Revisions.of(definition("\"revision\": 3, \"migrations\": ["
+                + "{\"from\": 1, \"rename\": {\"bogies\": {\"moteur_avant\": \"locomotive\"}}},"
+                + " {\"from\": 2, \"rename\": {\"bogies\": {\"locomotive\": \"motrice\"}}}]"));
+        assertEquals(java.util.Optional.of("motrice"), revisions.follow("bogies", 1, "moteur_avant"));
+        assertEquals(java.util.Optional.of("autre"), revisions.follow("bogies", 1, "autre"));
+        assertEquals(Map.of("moteur_avant", "motrice"), revisions.successors("bogies", 1, List.of("moteur_avant")));
+    }
+
     /** Une source de definitions en mémoire. */
     private static final class FakeSource implements AssetSource {
         private final Map<String, byte[]> files = new LinkedHashMap<>();

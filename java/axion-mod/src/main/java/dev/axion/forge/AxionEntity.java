@@ -243,6 +243,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private dev.axion.physics.BogieReport[] bogieReports = new dev.axion.physics.BogieReport[0];
 
     /**
+     * Ce que le dernier rapport de chaque bogie dit de l'inverseur de la traction ({@code REVERSE}), au même rang. Lu
+     * à la réception du rapport : la sauvegarde, que le tick de l'entité atteint, ne touche pas à la physique (R-701).
+     */
+    private boolean[] bogieReverse = new boolean[0];
+
+    /**
      * Retient ce que le natif a rapporté d'un bogie (serveur, thread autoritatif, ADR-218 D10).
      *
      * @param report le rapport
@@ -256,9 +262,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         if (index >= bogieReports.length) {
             bogieReports = java.util.Arrays.copyOf(bogieReports, index + 1);
+            bogieReverse = java.util.Arrays.copyOf(bogieReverse, index + 1);
         }
         dev.axion.physics.BogieReport before = bogieReports[index];
         bogieReports[index] = report;
+        bogieReverse[index] = report.reverse();
         return before;
     }
 
@@ -291,6 +299,46 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     public java.util.List<String> trackNames() {
         Definition read = document();
         return read == null ? java.util.List.of() : dev.axion.definition.Tracks.names(read.root());
+    }
+
+    /**
+     * Les bogies moteurs dont l'inverseur était en marche arrière quand l'état a été sauvegardé, par nom (ADR-218 D6) ;
+     * rendu une fois au natif ({@code SET_RAIL_REVERSE}) quand ses bogies existent.
+     */
+    private java.util.Set<String> savedRailReverse = new java.util.TreeSet<>();
+    private boolean railReversePending;
+
+    /**
+     * {@return vrai une seule fois, quand l'inverseur sauvegardé doit repartir au natif} Il attend le premier rapport
+     * d'un bogie : le natif n'a alors un bogie moteur à qui le poser. Faux si aucun des noms gardés n'est celui d'un
+     * bogie de la definition.
+     */
+    boolean takeRailReverse() {
+        if (!railReversePending || java.util.Arrays.stream(bogieReports).allMatch(java.util.Objects::isNull)) {
+            return false;
+        }
+        railReversePending = false;
+        return bogieNames().stream().anyMatch(savedRailReverse::contains);
+    }
+
+    /**
+     * {@return les noms des bogies moteurs à sauvegarder en marche arrière} Tant que l'état relu n'a pas été rendu au
+     * natif, celui qu'il portait ; ensuite, ce que le dernier rapport de chaque bogie dit, et les noms que la definition
+     * ne déclare plus.
+     */
+    private java.util.Set<String> railReverseToSave() {
+        if (railReversePending) {
+            return savedRailReverse;
+        }
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        java.util.List<String> declared = bogieNames();
+        savedRailReverse.stream().filter(name -> !declared.contains(name)).forEach(names::add);
+        for (int rank = 0; rank < declared.size() && rank < bogieReverse.length; rank++) {
+            if (bogieReverse[rank]) {
+                names.add(declared.get(rank));
+            }
+        }
+        return names;
     }
 
     /** Ce que l'API a demandé aux bogies pour le prochain pas (ADR-218 D10) : 0 rien, 1 poser, 2 dérailler. */
@@ -8224,6 +8272,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         energyPending = false;
         // ADR-204 D8 : le niveau de chaque propulseur direct, par nom.
         savedThrusters = AssemblyTags.thrusters(stored);
+        // ADR-218 D6 : l'inverseur de la traction, par nom de bogie moteur ; rendu au natif quand ses bogies existent.
+        savedRailReverse = AssemblyTags.railReverse(stored);
+        railReversePending = !savedRailReverse.isEmpty();
         // ADR-214 D6, D7 : la température du moteur, des propulseurs et de l'air chaud, par clé ; renvoyée une fois au natif.
         savedTemperatures.clear();
         savedTemperatures.putAll(AssemblyTags.temperatures(stored));
@@ -8456,6 +8507,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 }
             }
             AssemblyTags.putThrusters(stored, levels);
+        }
+        // ADR-218 D6 : l'inverseur de la traction, par nom de bogie moteur ; la clé gardée reste pour une assembly inerte.
+        if (!inert) {
+            AssemblyTags.putBogies(stored, railReverseToSave());
         }
         // ADR-214 D6, D7 : la température du moteur, des propulseurs et de l'air chaud, par clé ; sans, la clé gardée reste.
         if (!inert) {

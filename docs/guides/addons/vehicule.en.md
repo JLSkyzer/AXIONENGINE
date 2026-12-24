@@ -590,8 +590,10 @@ brakes it under `off.force`.
 **Placing it.** Its item, used on a rail block, places it on the rail, along the track, on the side the player faces.
 When it is created, each bogie looks for the track nearest its axles, half a block away at most, for one second;
 without one it derails and its body is free. Minecraft curves are quarter circles, slopes join smoothly. A track loads
-no chunk: it stops at the edge of what is loaded. Placed through the API on a slope, a `gravity` vehicle must
-already be tilted: flat, an axle lifted by more than `flange` derails it at once.
+no chunk: it stops at the edge of what is loaded. Placed through the API on a slope, a `gravity` vehicle may lie flat:
+`place()` aligns it on the track (the pitch and yaw the track has at the placing point) before it looks for it; without
+that, an axle lifted by more than `flange` would have derailed it at once. With no track within `0.5` block of its first bogie, `place()` does not move the wagon: it looks for a
+track for one second where it is, then derails.
 
 **Reading it.** The sources `rail.on_track` (1 when every bogie is on its track) and `bogie.<name>.speed` (m/s, towards
 its front), `.travel` (blocks travelled), `.grade` (the slope, positive uphill), `.curvature` (1/block) and `.derailed`
@@ -620,7 +622,9 @@ body. The track moves with that body; whatever runs on it pushes it back.
 **Joins.** Two tracks join on their own when an end of one lies on an end of the other — within 0.05 block and 8°, in
 the same direction of travel: the tracks of one model, two modules laid end to end, a module at the end of Minecraft
 rails. An end without a join stays a buffer stop (or an exit, depending on the bogie); the buffer stop stops the car
-without bouncing it back.
+without bouncing it back. It brakes it at 20 blocks/s² by pushing at the height of the body's **centre of mass**, not
+at the rail: a force at the rail, under a high centre of mass on a short wheelbase, tips the wagon forward (at 4 m/s, a
+wagon with a 1.2-block wheelbase and a 0.35-block centre of mass lifted its rear axle past its flange and derailed).
 
 **Switches.** At the end of an open track, `rail_switches` chooses the branch to continue on; `command` gives the branch
 rank (rounded: 0 is the first). The other way, from a branch to the trunk, there is only one path.
@@ -678,8 +682,10 @@ precedence over everything (a roller-coaster lift drives the train), then a Mine
 without `traction`, or `traction` without a `driven` bogie, is refused with its path.
 
 **The cars.** A car without a driven bogie pushes nothing: the coupling pulls it, and it follows through curves on its own
-bogies. A buffer at the end of a track stops the whole train without sending it back. The reversed sense is not saved:
-after a reload the train starts forward again.
+bogies. A buffer at the end of a track stops the whole train without sending it back. The reversed sense is saved with the
+assembly (`axion:bogies`, by driven-bogie name): after a reload the train leaves in the direction it was in, and
+the bogie report tells it (`BogieReport.reverse()`). Renaming a bogie goes through `migrations[].rename.bogies`: the saved reverser follows
+the bogie.
 
 **What you read.** `bogie.<name>.speed`, `.travel`, `.section` for every bogie, driven or not; a train definition shows
 the speed of its head on its dashboard like any other source.

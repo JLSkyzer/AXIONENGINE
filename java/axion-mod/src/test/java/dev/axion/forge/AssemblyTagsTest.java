@@ -356,6 +356,34 @@ class AssemblyTagsTest {
     }
 
     @Test
+    @DisplayName("ADR-218 D6 : l'inverseur de la traction se garde par nom de bogie moteur dans axion:bogies, et suit un"
+            + " renommage ; une entrée fautive se lit absente")
+    void inverseurDeLaTractionGarde() {
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putBogies(stored, java.util.List.of("moteur_arriere", "moteur_avant"));
+        assertEquals(java.util.Set.of("moteur_arriere", "moteur_avant"), AssemblyTags.railReverse(stored));
+        CompoundTag fautif = stored.getCompound(AssemblyTags.BOGIES);
+        fautif.putString("texte", "arriere");
+        fautif.put("vide", new CompoundTag());
+        CompoundTag zero = new CompoundTag();
+        zero.putByte("reverse", (byte) 0);
+        fautif.put("zero", zero);
+        assertEquals(java.util.Set.of("moteur_arriere", "moteur_avant"), AssemblyTags.railReverse(stored),
+                "un texte, un compound vide et reverse 0 ne se lisent pas");
+        AssemblyTags.putBogies(stored, java.util.List.of());
+        assertFalse(stored.contains(AssemblyTags.BOGIES), "marche avant : la clé part");
+        assertEquals(java.util.Set.of(), AssemblyTags.railReverse(stored));
+
+        AssemblyTags.putBogies(stored, java.util.List.of("moteur_avant"));
+        dev.axion.definition.Revisions revisions = dev.axion.definition.Revisions.of(com.google.gson.JsonParser
+                .parseString("{\"schema\": 18, \"revision\": 2, \"migrations\": [ { \"from\": 1,"
+                        + " \"rename\": { \"bogies\": { \"moteur_avant\": \"locomotive\" } } } ] }")
+                .getAsJsonObject());
+        AssemblyTags.rename(stored, revisions.migrations().get(0));
+        assertEquals(java.util.Set.of("locomotive"), AssemblyTags.railReverse(stored));
+    }
+
+    @Test
     @DisplayName("ADR-216 D4 : les commandes de joint de l'API se gardent par nom dans axion:joint_commands, et suivent un"
             + " renommage ; une entrée fautive se lit absente")
     void commandesDeJointGardees() {

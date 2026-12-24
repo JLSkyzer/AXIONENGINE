@@ -140,6 +140,9 @@ pub mod opcode {
     pub const PLACE_ON_RAIL: u32 = 49;
     /// Fait dérailler les bogies d'une assembly ([`super::Derail`]). ADR-218 D5, D10.
     pub const DERAIL: u32 = 50;
+    /// Pose l'inverseur de la traction d'une assembly sur rails ([`super::SetRailReverse`]) : ce qu'un état sauvegardé a
+    /// gardé. ADR-218 D6, A290 (tranche 8).
+    pub const SET_RAIL_REVERSE: u32 = 115;
     /// Pose ou retire des colonnes du relief d'une dimension ([`super::SetTerrainColumns`], puis `count`
     /// [`super::TerrainColumnEntry`]) : ce que l'échelle des distances juge proche sans tuile posée. ADR-207 D5, A178.
     pub const SET_TERRAIN_COLUMNS: u32 = 71;
@@ -754,6 +757,23 @@ pub struct Derail {
 impl Derail {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 8;
+}
+
+/// Payload de `SET_RAIL_REVERSE` : 16 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetRailReverse {
+    /// L'assembly dont la traction est à poser.
+    pub handle: Handle,
+    /// 1 : marche arrière (accélérateur et frein échangés) ; 0 : marche avant. Toute autre valeur est refusée.
+    pub reverse: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetRailReverse {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
 }
 
 /// Drapeaux d'un [`JointMotorOrder`].
@@ -2495,6 +2515,10 @@ mod tests {
         assert_eq!(offset_of!(RailTrackControls, next_end), 8);
         assert_eq!(size_of::<PlaceOnRail>(), PlaceOnRail::BYTES);
         assert_eq!(size_of::<Derail>(), Derail::BYTES);
+        // ADR-218 D6, tranche 8 : l'inverseur de la traction, repris d'un état sauvegardé.
+        assert_eq!(opcode::SET_RAIL_REVERSE, 115);
+        assert_eq!(size_of::<SetRailReverse>(), SetRailReverse::BYTES);
+        assert_eq!(offset_of!(SetRailReverse, reverse), 8);
 
         // ADR-214 D3 : SET_ENV_ZONES, 16 octets d'en-tête et 128 par zone.
         assert_eq!(opcode::SET_ENV_ZONES, 42);

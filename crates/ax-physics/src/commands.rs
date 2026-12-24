@@ -30,13 +30,13 @@ use ax_model::dm::commands::{
     SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
     SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals, SetJointMotors, SetKinematic, SetLegCommand,
     SetLoads, SetMovingSurfaces, SetObservers, SetPairExclusion, SetParameters,
-    SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailTrack, SetRotors, SetSensor, SetSimMode,
-    SetSpeedLimit, SetStateExport, SetSurfaces, SetTemperatures, SetTerrainColumns, SetThrusters,
-    SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet, SetWheelTorques,
-    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
-    MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS, MAX_LEG_FOOT_ORDERS,
-    MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES, MAX_TERRAIN_CHUNK,
-    MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
+    SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailReverse, SetRailTrack, SetRotors,
+    SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces, SetTemperatures,
+    SetTerrainColumns, SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet,
+    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
+    TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
+    MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
+    MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
@@ -474,6 +474,20 @@ fn apply_one(
         opcode::DERAIL => {
             expect_len(payload, Derail::BYTES)?;
             driver.derail(read_handle(payload, 0));
+            outcome.applied += 1;
+        }
+        // ADR-218 D6 : l'inverseur de la traction, repris d'un état sauvegardé.
+        opcode::SET_RAIL_REVERSE => {
+            expect_len(payload, SetRailReverse::BYTES)?;
+            let reverse = match read_u32(payload, 8) {
+                0 => false,
+                1 => true,
+                _ => return Err(CommandError::InvalidField),
+            };
+            if read_u32(payload, 12) != 0 {
+                return Err(CommandError::InvalidField);
+            }
+            driver.set_rail_reverse(read_handle(payload, 0), reverse);
             outcome.applied += 1;
         }
         // ADR-214 D2 : l'horloge des rafales d'une dimension.
