@@ -1022,17 +1022,18 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 | `name` | required | unique in the definition; `input.<name>` reads it |
 | `label` | the name | the **translation key** naming it at the seat, to write in `assets/<ns>/lang/` |
 | `target` **or** `variable` | one of the two | a vehicle input (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), or a `float` variable this seat may write |
-| `mode` | required | `direct`: the bound while the command is held, neutral otherwise; `progressive`: moves and **stays**; `return`: moves, then comes back to neutral |
+| `mode` | required | `direct`: the bound while the command is held, neutral otherwise; `progressive`: moves and **stays**; `return`: moves, then comes back to neutral; `trim` (schema 18): [a trim](#trim) |
 | `up`, `down` | at least one, unless `source` | the command (1 to 16) that raises it, the one that lowers it |
 | `source`, `sensitivity` | — | `mouse_x` or `mouse_y`: the axis is driven [by the mouse](#gaze-and-mouse) |
 | `min`, `max` | `[0, 1]`; `[-1, 1]` for `steer`, `pitch`, `roll`, `yaw`; the variable's bounds | within `[-1, 1]` |
 | `neutral` | 0, clamped to the bounds | the rest position |
 | `rate` | required except `direct` and `source` | units per second |
 | `return_rate` | required for `return` | speed of the way back to neutral |
-| `detents` | none | notches, `progressive` only: the held command stops there; release it and press again |
+| `reset` | — | `trim` only: the command that brings it back to neutral at once |
+| `detents` | none | notches, `progressive` and `trim` only: the held command stops there; release it and press again |
 
 - **A command is used once per seat**, by a binding or an axis. An input an axis drives is not also listed in
-  `controls`.
+  `controls`, except the one a `trim` axis trims.
 - **The position is a variable.** With `target`, the engine adds a variable named after the axis: `/axion variables`
   shows it, the API reads and sets it (`assembly.variables()`), `var.<name>` and `input.<name>` read it. It is saved,
   except for a `direct` axis. It counts among the 64 variables. With `variable`, the driven variable is the position;
@@ -1044,7 +1045,7 @@ the key is worth right now. A throttle lever, a winch, a flap ([ADR-208](../../d
 - A `direct` or `return` axis brings its variable back to neutral even if the API or another command set it elsewhere.
 - A passenger's axes that target a vehicle input can be read but have no effect on it, like their `controls`.
 
-Axes are driven with the command keys (`G`, `H`, …; commands 9 to 16 are for the player to bind). When taking the seat,
+Axes are driven with the command keys ([the key table](#how-the-player-drives)) or with a [gamepad](#gamepad-and-joystick). When taking the seat,
 the player reads the key that raises each axis and the one that lowers it, with its label (`G / H : Throttle lever`) or,
 without `label`, its name. To invert an
 axis for themselves, they swap those two keys in the options; to invert it for everyone, the definition swaps `up` and
@@ -1053,6 +1054,57 @@ axis for themselves, they swap those two keys in the options; to invert it for e
 **The driver's client predicts them**: the position moves there as the input leaves, one step per input as on the server,
 and the control it drives enters the predicted driving at once; a correction replays it from the server's state. A
 per-seat variable is not predicted, and neither are a passenger's axes: they follow the server.
+
+### Trim
+
+A tail-heavy aircraft makes you hold the stick forward for the whole flight. A `trim` axis (schema 18,
+[ADR-223](../../decisions/ADR-223.md)) moves the neutral point of a control: its position **adds** to the input instead of
+replacing it.
+
+```json
+"controls": ["roll"],
+"axes": [
+  { "name": "stick", "target": "pitch", "mode": "return", "rate": 3, "return_rate": 5, "up": 1, "down": 2 },
+  { "name": "pitch_trim", "target": "pitch", "mode": "trim", "rate": 0.1, "min": -0.4, "max": 0.4,
+    "up": 9, "down": 10, "reset": 11, "label": "mymod.axis.pitch_trim" },
+  { "name": "roll_trim", "target": "roll", "mode": "trim", "rate": 0.1, "up": 12, "down": 13 }
+]
+```
+
+- `target` is `steer`, `pitch`, `roll` or `yaw`, already driven at that seat by `controls` or by another axis; otherwise
+  loading refuses it. One trim per input. The sum stays within `[-1, 1]`.
+- It moves while its command is held, then **stays**: seat left, world reloaded. `reset` brings it back to neutral.
+- The player reads its value in the action bar whenever it moves (`Pitch trim : +12 %`); to keep it in view, put a
+  dashboard gauge on `input.pitch_trim`.
+
+### Gamepad and joystick
+
+A key is all or nothing; a stick is graded. The client reads the gamepad or joystick plugged into the seated player's
+computer, with nothing to declare in the definition:
+
+- **An input in `controls`** takes the position of the stick; a held key wins over it.
+- **An axis with a `target`** follows it in proportion: `direct` sits at the stick's position; `return` goes there at its
+  `rate` and holds it; `progressive` moves at the share of `rate` the stick asks for. A held command wins.
+- **An axis with a `variable`** and the bindings are driven by the **buttons**, one command each.
+
+The settings belong to the player, in the `[input]` section of `axion-client.toml`
+([CONFIGURATION](../CONFIGURATION.en.md)): the source of each input, reversed by a leading `-`; the dead zone; the curve;
+the command of each button. Out of the box:
+
+| Gamepad | What it drives |
+|---|---|
+| Right / left trigger | throttle / brake |
+| Left stick, sideways | steering and yaw |
+| Right stick | pitch (pulled: nose up) and roll |
+| `A`, `B`, `X`, `Y` | commands 1 to 4 |
+| Left, right bumper | commands 5, 6 |
+| Back, start | commands 7, 8 |
+| D-pad: up, down, left, right | commands 9 to 12 |
+| Left, right stick pressed | commands 13, 14 |
+
+A device GLFW does not know as a gamepad — a joystick, rudder pedals — is set up by the rank of its axes: `axis_0` to
+`axis_7`. On the throttle or the brake, such an axis gives its whole travel, end to end. One device is read at a time
+(`input.device_rank`), with the window focused and no screen open.
 
 ### Gaze and mouse
 
@@ -1184,14 +1236,19 @@ values; the six-value constructor leaves them at zero).
 | Handbrake | jump |
 | Shift up / down (manual gearbox) | `R` / `F` |
 | Commands 1 to 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
-| Commands 9 to 16 | unbound by default |
+| Commands 9 and 10 | page up, page down |
+| Commands 11 and 12 | home, end |
+| Commands 13 and 14 | insert, delete |
+| Commands 15 and 16 | `O`, `I` |
 | Pitch nose up / nose down | keypad `2` / `8` |
 | Roll left / right | keypad `4` / `6` |
 | Yaw left / right | keypad `7` / `9` |
 | Free look (mouse-driven seat) | left Alt |
 | Get off | sneak |
 
-All can be rebound ("AXION ENGINE" category of the controls). When taking a seat, the player reads `key : label` once for
+All can be rebound ("AXION ENGINE" category of the controls). None of these commands takes a key of the base game. A player
+who ran the mod before commands 9 to 16 had a key keeps them unbound: the game saved their settings; the reset button of
+each line gives the key. When taking a seat, the player reads `key : label` once for
 each binding, then `key / key : label` (or the name) for each axis.
 
 ### Getting in

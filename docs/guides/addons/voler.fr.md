@@ -271,6 +271,10 @@ Un propulseur qui porte un bloc `rotor` devient un rotor d'hélicoptère. Il exi
   couple `autorotation · ρ/ρ₀ · vitesse de descente`, qui le fait tourner moteur coupé. `autorotation` est un facteur à
   toi (de 0 exclu à 10⁶) ; le règle en jeu.
 
+**Ce que ton tableau de bord en lit** (schéma 18) : `thruster.<n>.collective`, la commande appliquée au pas, de −1 à 1,
+négative en poussée inverse ; `thruster.<n>.tilt_pitch` et `tilt_roll`, l'inclinaison du disque en radians, bornée à
+`max_tilt` : une piste sur `rotation` penche le rotor dessiné. Un propulseur sans cyclique n'a pas d'inclinaison.
+
 L'exemple `axion:example/helicopter` : monte par un clic droit sur la cabine ; **W** monte le collectif, **S** le
 baisse, le pavé numérique incline le cyclique (2 / 8 tangage, 4 / 6 roulis) et les touches 7 / 9 pilotent le rotor de
 queue. Sa poussée maximale (9 000 N) passe son poids (600 kg, 5 886 N) : un calcul, pas une mesure en vol ; c'est
@@ -278,8 +282,7 @@ le réglage à retoucher selon ton goût. Sa definition et son modèle (`tools/a
 dépôt.
 
 !!! note "Pas encore"
-    Les sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` et `rpm` ne sont pas lues : le collectif se lit
-    par `thruster.<n>.ratio`. Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).
+    Le régime d'un rotor (`thruster.<n>.rpm`) ne se lit pas : le natif ne le rapporte pas. Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).
 
 
 ## 11. La chaleur et l'aspiration
@@ -408,16 +411,20 @@ code propre à un engin ; seuls les nombres changent. Ce sont les chiffres de **
 
 - **Le sens des gouvernes** : sur un avion au nez vers −Z, ailerons gauche `+1` et droit `−1`, profondeur `−1`, dérive `−1`
   (voir section 3) ; un signe inversé retourne l'engin au premier coup de manche.
-- **Le manche** : au clavier, une commande vaut −1, 0 ou 1. Un avion dont la gouverne est puissante oscille alors autour de
-  l'assiette voulue ; un pilote qui dose (une manette, ou une touche tenue un tick sur deux, modulation que fait le pilote
-  automatique des films) la tient. Ce n'est pas un défaut du moteur : c'est la puissance de la gouverne
-  (`effectiveness`, `max_deflection`) qu'on règle, comme l'avion d'exemple.
+- **Le manche** : une entrée de `controls` vaut −1, 0 ou 1 au clavier. Un avion dont la gouverne est puissante oscille alors
+  autour de l'assiette voulue. Trois remèdes, qui se cumulent : une manette ou un manche ([lus sans rien
+  déclarer](vehicule.md#la-manette-et-le-manche)) ; un axe `return` sur `pitch` et `roll`, dont la touche fait monter la
+  commande au lieu de la jeter à fond ; et la puissance de la gouverne elle-même (`effectiveness`, `max_deflection`).
+- **La compensation** : un avion qui demande de tenir le manche en palier se compense par un axe `trim`
+  ([vehicule](vehicule.md#la-compensation-trim)).
+- **Un pilote automatique** (le tien, par l'API ou par une source) agit en retard sur ce qu'il lit. Tenir le cap au palonnier,
+  sans amortissement, a renversé l'avion de 20 t dès 2 ticks de retard au clavier ; le tenir **en penchant** (une cible de
+  roulis selon l'écart de cap) et retrancher la vitesse angulaire à l'écart a tenu jusqu'à 4 ticks.
 - **Le centre de masse** : `physics.center_of_mass` règle l'assiette au sol et la stabilité en tangage ; les foils et les
   nodes sont posés au repère du modèle.
-- **L'hélicoptère** : le collectif d'un rotor se lit de `vehicle.throttle` (ou d'une source) ; au clavier, `W` vaut 0 ou 1,
-  il n'y a pas de levier qui tienne 0,63. Le pilote automatique l'obtient en modulant la touche ; un joueur au clavier
-  tient un stationnaire par à-coups, ou bien ta definition donne au rotor une commande qui garde son niveau (une variable
-  que tes touches montent et baissent).
+- **L'hélicoptère** : le collectif d'un rotor se lit de `vehicle.throttle` (ou d'une source) ; au clavier, `W` vaut 0 ou 1.
+  Pour tenir les 0,63 du stationnaire, donne au siège un axe `progressive` sur `throttle` : la touche monte le levier, il
+  reste où on le lâche ; une gâchette ou un manche le dose aussi.
 
 **La vitesse maximale que ce guide peut recommander.** Le chargement du terrain borne la vitesse d'un engin, quelle que soit
 sa forme ; [FLIGHT.md](../FLIGHT.md) donne la mesure. Trois cas, dits tels qu'ils sont :

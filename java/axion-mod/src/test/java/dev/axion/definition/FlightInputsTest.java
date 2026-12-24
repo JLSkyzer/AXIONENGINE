@@ -94,10 +94,13 @@ class FlightInputsTest {
         assertEquals(1f, menee.roll(), "borné");
         assertEquals(0f, menee.yaw());
         assertEquals(0f, menee.throttle());
-        // Bornée par le siège : le lacet, contrôle déclaré, passe ; un tangage de touche sans contrôle déclaré, non.
-        VehicleInput recue = new VehicleInput(0.5f, 0f, 0f, 0f, 0f, (byte) 0, 0x8300, 0.75f, 0f, -0.25f);
+        // Bornée par le siège : le lacet, contrôle déclaré, passe ; la direction, que rien n'y mène, non. Le tangage,
+        // qu'un axe mène, garde ce que le périphérique demande (ADR-223 D2), et l'entrée appliquée vaut l'axe seul.
+        VehicleInput recue = new VehicleInput(0.5f, 0f, 0.6f, 0f, 0f, (byte) 0, 0x8300, 0.75f, 0f, -0.25f);
         VehicleInput bornee = recue.sanitized(pilote);
-        assertEquals(0f, bornee.pitch());
+        assertEquals(0f, bornee.steer());
+        assertEquals(0.75f, bornee.pitch());
+        assertEquals(-0.5f, bornee.withAxes(pilote.axes(), axis -> axis.name().equals("manche") ? -0.5 : 0).pitch());
         assertEquals(-0.25f, bornee.yaw());
         assertEquals(0x8300, bornee.flags(), "les commandes 9, 10 et 16");
     }

@@ -90,6 +90,49 @@ public final class SeatAxesGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * T-1188 : au serveur, une compensation s'ajoute une seule fois à l'entrée — entrée reçue, muette, siège quitté —, un
+     * manche analogique mène l'axe à rappel en proportion, et la remise à zéro la ramène au neutre.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void laCompensationEtLeManche(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, "axion:test/siege_compense",
+                new Vec3(4.5, DESSUS_DALLE, 4.5), new float[] {0f, 0f, 0f, 1f});
+        ServerPlayer pilote = SiegesGameTests.joueur(helper, "pilote_compense");
+        VehicleInput manche = new VehicleInput(1f, 0f, 0f, 0f, 0f, (byte) 0, 0, 0.3f, -0.5f, 0f);
+        int silence = (int) (AxionEntities.inputTimeoutMillis() / 50 + 3);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenExecute(() -> {
+                    helper.assertTrue(assembly.sit(pilote, 0), "assis au poste");
+                    envoyer(helper, assembly, pilote, 0, 5, commandes(9, 12));
+                })
+                .thenExecuteAfter(4, () -> {
+                    proche(helper, assembly.seatInput(0).pitch(), 0.1, "cinq entrées de compensation, manche au neutre");
+                    proche(helper, assembly.seatInput(0).roll(), 0.1, "la compensation de roulis");
+                    envoyer(helper, assembly, pilote, 0, 4, manche);
+                })
+                .thenExecuteAfter(4, () -> {
+                    proche(helper, assembly.seatInput(0).pitch(), 0.4, "le manche à 0,3 et la compensation");
+                    proche(helper, assembly.seatInput(0).roll(), -0.4, "le roulis du périphérique et sa compensation");
+                    proche(helper, assembly.seatInput(0).throttle(), 0.0, "un contrôle que rien ne mène au siège");
+                })
+                .thenIdle(silence + 15)
+                .thenExecute(() -> {
+                    proche(helper, assembly.seatInput(0).pitch(), 0.1, "entrées tues : le manche revient, pas elle");
+                    envoyer(helper, assembly, pilote, 0, 1, commandes(11));
+                })
+                .thenExecuteAfter(2, () -> {
+                    proche(helper, assembly.seatInput(0).pitch(), 0.0, "remise à zéro");
+                    proche(helper, assembly.seatInput(0).roll(), 0.1, "l'autre compensation reste");
+                    pilote.stopRiding();
+                })
+                .thenIdle(3)
+                .thenExecute(() -> proche(helper, assembly.seatInput(0).roll(), 0.1, "siège quitté : elle reste"))
+                .thenSucceed();
+    }
+
     private static dev.axion.api.assembly.Assembly vueDe(GameTestHelper helper, AxionEntity assembly) {
         dev.axion.api.assembly.Assembly vue = dev.axion.api.AxionApi.get().assemblies().byEntity(assembly).orElse(null);
         helper.assertTrue(vue != null, "l'API voit l'assembly");

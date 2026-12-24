@@ -171,6 +171,8 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
     /**
      * {@return cette entrée, chaque contrôle qu'un axe mène pris à la position de l'axe (ADR-208 D1), bornée comme
      * une entrée du réseau} Un axe qui mène une variable ne change rien ; sans axe d'entrée, c'est cette entrée même.
+     * Une compensation ({@code trim}) s'ajoute à la fin, à ce que la touche, le périphérique ou l'autre axe commande.
+     * À n'appliquer qu'à l'entrée reçue : deux fois, elle compterait deux compensations.
      *
      * @param axes les axes du siège
      * @param position la position de chacun
@@ -183,11 +185,49 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
             if (target == null || target == Seating.Control.GEAR) {
                 continue;
             }
-            int rank = valueRank(target);
-            value[rank] = clamp((float) position.applyAsDouble(axis), target.lowest());
             driven = true;
+            if (axis.mode() != Seating.AxisMode.TRIM) {
+                value[valueRank(target)] = clamp((float) position.applyAsDouble(axis), target.lowest());
+            }
+        }
+        for (Seating.Axis axis : axes) {
+            if (axis.mode() == Seating.AxisMode.TRIM && axis.target() != null) {
+                int rank = valueRank(axis.target());
+                value[rank] = clamp(value[rank] + (float) position.applyAsDouble(axis), axis.target().lowest());
+            }
         }
         return driven ? of(value, gear, flags, gaze) : this;
+    }
+
+    /**
+     * {@return la valeur que l'entrée donne à un contrôle}
+     *
+     * @param control le contrôle, sauf le rapport
+     */
+    public float value(Seating.Control control) {
+        return values()[valueRank(control)];
+    }
+
+    /**
+     * {@return cette entrée du clavier, complétée par un périphérique analogique du client} Pour un contrôle que le
+     * siège déclare, la touche tenue passe avant le périphérique. Pour un contrôle qu'un axe du siège mène, l'axe a ses
+     * propres commandes : seule la valeur du périphérique part, et l'axe la suit.
+     *
+     * @param seat le siège d'où elle part
+     * @param device ce que le périphérique demande de chaque contrôle, 0 au repos ou sans périphérique
+     */
+    public VehicleInput withDevice(Seating.Seat seat, ToDoubleFunction<Seating.Control> device) {
+        float[] value = values();
+        for (Seating.Control control : Seating.Control.values()) {
+            if (control == Seating.Control.GEAR) {
+                continue;
+            }
+            int rank = valueRank(control);
+            if (seat.analog(control) || value[rank] == 0f) {
+                value[rank] = clamp((float) device.applyAsDouble(control), control.lowest());
+            }
+        }
+        return of(value, gear, flags, gaze);
     }
 
     /** {@return les huit valeurs, dans l'ordre de {@link #valueRank}} */
@@ -213,6 +253,15 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
             case YAW -> 7;
             case GEAR -> throw new IllegalArgumentException("le rapport n'est pas une valeur continue");
         };
+    }
+
+    /**
+     * {@return cette entrée, ces commandes tenues en plus des siennes}
+     *
+     * @param commands un bit par commande, le bit 0 pour la commande 1
+     */
+    public VehicleInput withCommands(int commands) {
+        return withFlags(flags | commands & 0xFFFF);
     }
 
     /** {@return cette entrée, ses drapeaux remplacés} */
@@ -266,7 +315,8 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
 
     /**
      * {@return l'entrée que le serveur retient (R-1110, INV-02) : une valeur non finie vaut zéro, chacune est
-     * bornée, un contrôle que le siège ne déclare pas vaut zéro, une commande qu'il ne lie pas n'est pas tenue ; le
+     * bornée, un contrôle que le siège ne déclare pas et qu'aucun de ses axes ne mène vaut zéro — celui qu'un axe mène
+     * porte ce qu'un périphérique analogique demande à cet axe —, une commande qu'il ne lie pas n'est pas tenue ; le
      * regard ne reste que pour un siège qui le demande, chaque mouvement de souris que pour un siège dont un axe le
      * suit (ADR-208 D4)}
      *
@@ -274,19 +324,23 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
      */
     public VehicleInput sanitized(Seating.Seat seat) {
         return new VehicleInput(
-                seat.allows(Seating.Control.THROTTLE) ? clamp(throttle, 0f) : 0f,
-                seat.allows(Seating.Control.BRAKE) ? clamp(brake, 0f) : 0f,
-                seat.allows(Seating.Control.STEER) ? clamp(steer, -1f) : 0f,
-                seat.allows(Seating.Control.CLUTCH) ? clamp(clutch, 0f) : 0f,
-                seat.allows(Seating.Control.HANDBRAKE) ? clamp(handbrake, 0f) : 0f,
+                takes(seat, Seating.Control.THROTTLE) ? clamp(throttle, 0f) : 0f,
+                takes(seat, Seating.Control.BRAKE) ? clamp(brake, 0f) : 0f,
+                takes(seat, Seating.Control.STEER) ? clamp(steer, -1f) : 0f,
+                takes(seat, Seating.Control.CLUTCH) ? clamp(clutch, 0f) : 0f,
+                takes(seat, Seating.Control.HANDBRAKE) ? clamp(handbrake, 0f) : 0f,
                 seat.allows(Seating.Control.GEAR) ? gear : 0,
                 flags & seat.commandMask(),
-                seat.allows(Seating.Control.PITCH) ? clamp(pitch, -1f) : 0f,
-                seat.allows(Seating.Control.ROLL) ? clamp(roll, -1f) : 0f,
-                seat.allows(Seating.Control.YAW) ? clamp(yaw, -1f) : 0f,
+                takes(seat, Seating.Control.PITCH) ? clamp(pitch, -1f) : 0f,
+                takes(seat, Seating.Control.ROLL) ? clamp(roll, -1f) : 0f,
+                takes(seat, Seating.Control.YAW) ? clamp(yaw, -1f) : 0f,
                 new Gaze(seat.look() ? gaze.lookYaw() : (short) 0, seat.look() ? gaze.lookPitch() : (short) 0,
                         seat.follows(Seating.Mouse.X) ? gaze.mouseX() : (short) 0,
                         seat.follows(Seating.Mouse.Y) ? gaze.mouseY() : (short) 0));
+    }
+
+    private static boolean takes(Seating.Seat seat, Seating.Control control) {
+        return seat.allows(control) || seat.analog(control);
     }
 
     private static float clamp(float value, float min) {

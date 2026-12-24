@@ -105,8 +105,11 @@ final class SchemaOne {
             // ADR-204 D5 : au schéma 12, la poussée et le niveau d'un propulseur nommé.
             // ADR-213 D7 : au schéma 18, la part immergée de son disque.
             // ADR-214 D6, D9 : au schéma 18, la température (K) et le nombre d'entités avalées au dernier tick.
-            named("thruster", NameCategory.THRUSTER, "thrust", "ratio", "immersion", "temperature", "ingested")
-                    .since(12).added(DefinitionRegistry.SCHEMA_EIGHTEEN, "immersion", "temperature", "ingested"),
+            // ADR-223 D5 : au schéma 18, le pas collectif avec son signe et l'inclinaison (rad) du disque d'un rotor.
+            named("thruster", NameCategory.THRUSTER, "thrust", "ratio", "immersion", "temperature", "ingested",
+                    "collective", "tilt_pitch", "tilt_roll")
+                    .since(12).added(DefinitionRegistry.SCHEMA_EIGHTEEN, "immersion", "temperature", "ingested",
+                            "collective", "tilt_pitch", "tilt_roll"),
             // ADR-217 D7 : au schéma 17, la masse et le niveau d'une charge portée nommée.
             named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-213 D7 : au schéma 18, le niveau d'un ballast nommé, de 0 à 1.
@@ -1274,7 +1277,7 @@ final class SchemaOne {
             seat.opt("occupant", occupant(version));
         }
         if (version >= DefinitionRegistry.SCHEMA_FOURTEEN) {
-            seat.opt("axes", cap(axis(), MAX_AXES));
+            seat.opt("axes", cap(axis(version), MAX_AXES));
             // ADR-208 D4 : le siège demande le regard de son occupant, envoyé avec ses entrées.
             seat.opt("look", bool());
         }
@@ -1299,15 +1302,17 @@ final class SchemaOne {
      * bornes, les vitesses et les crans selon le mode, les commandes employées une fois se jugent ensemble dans
      * {@link DefinitionChecker}.
      */
-    private static SchemaNode axis() {
+    private static SchemaNode axis(int version) {
         SchemaNode position = new Num(-1.0, 1.0, false, false);
         SchemaNode speed = new Num(0, Double.POSITIVE_INFINITY, true, false);
         SchemaNode command = new Num(1, commandCount(DefinitionRegistry.SCHEMA_FOURTEEN), false, true);
-        return obj()
+        boolean trims = version >= DefinitionRegistry.SCHEMA_EIGHTEEN;
+        ObjBuilder axis = obj()
                 .req("name", declares(NameCategory.AXIS))
                 .opt("target", oneOf("throttle", "brake", "steer", "clutch", "handbrake", "pitch", "roll", "yaw"))
                 .opt("variable", refers(NameCategory.VARIABLE))
-                .req("mode", oneOf("direct", "progressive", "return"))
+                .req("mode", trims ? oneOf("direct", "progressive", "return", "trim")
+                        : oneOf("direct", "progressive", "return"))
                 .opt("min", position)
                 .opt("max", position)
                 .opt("neutral", position)
@@ -1320,8 +1325,12 @@ final class SchemaOne {
                 .opt("source", oneOf("mouse_x", "mouse_y"))
                 .opt("sensitivity", position)
                 // Sa clé de langue : la ligne du siège la montre à la place du nom.
-                .opt("label", text())
-                .build();
+                .opt("label", text());
+        if (trims) {
+            // La commande qui ramène une compensation au neutre.
+            axis.opt("reset", command);
+        }
+        return axis.build();
     }
 
     /**

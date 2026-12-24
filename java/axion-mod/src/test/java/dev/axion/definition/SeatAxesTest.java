@@ -411,4 +411,79 @@ class SeatAxesTest {
         assertEquals(List.of("gaz", Seating.Control.THROTTLE, Seating.AxisMode.PROGRESSIVE, 1, 2),
                 List.of(gaz.name(), gaz.target(), gaz.mode(), gaz.up(), gaz.down()));
     }
+
+    /** Le document au schéma 18, son conducteur compensé en direction. */
+    private static JsonObject compense() {
+        JsonObject root = document();
+        root.addProperty("schema", 18);
+        siege(root, 0).getAsJsonArray("axes").add(JsonParser.parseString("""
+                { "name": "compensation", "target": "steer", "mode": "trim", "rate": 0.1, "min": -0.3, "max": 0.3,
+                  "up": 9, "down": 10, "reset": 11, "detents": [0] }"""));
+        return root;
+    }
+
+    @Test
+    @DisplayName("T-1185 : au schéma 18 une compensation s'ajoute à un axe ou à un contrôle du même siège")
+    void compensation() {
+        Seating.Axis axe = compile(compense()).seats().get(0).axes().get(3);
+        assertEquals(Seating.AxisMode.TRIM, axe.mode());
+        assertEquals(11, axe.reset());
+        assertEquals(-0.3, axe.min());
+        assertTrue(compile(compense()).variables().get(axe.variable()).persist(), "elle est sauvegardée");
+        assertEquals(0b111 << 8, axe.commandMask());
+        assertFalse(axe.analog());
+
+        JsonObject touche = compense();
+        siege(touche, 0).getAsJsonArray("controls").add("roll");
+        axe(touche, 0, 3).addProperty("target", "roll");
+        assertEquals(Map.of(), fautes(touche), "sur un contrôle à la touche");
+
+        JsonObject dixSept = compense();
+        dixSept.addProperty("schema", 17);
+        assertEquals(java.util.Set.of("$.seats[0].axes[3].mode", "$.seats[0].axes[3].reset"), fautes(dixSept).keySet());
+    }
+
+    @Test
+    @DisplayName("T-1185 : ses refus nommés")
+    void compensationRefusee() {
+        String at = "$.seats[0].axes[3]";
+        JsonObject seule = compense();
+        axe(seule, 0, 3).addProperty("target", "yaw");
+        attendu(seule, at + ".target", "rien ne mène « yaw »");
+        JsonObject gaz = compense();
+        axe(gaz, 0, 3).addProperty("target", "throttle");
+        axe(gaz, 0, 3).addProperty("min", 0);
+        attendu(gaz, at + ".target", "deux sens");
+        JsonObject retour = compense();
+        axe(retour, 0, 3).addProperty("return_rate", 1);
+        attendu(retour, at + ".return_rate", "ne vaut que");
+        JsonObject lente = compense();
+        axe(lente, 0, 3).remove("rate");
+        attendu(lente, at + ".rate", "demande « rate »");
+        JsonObject prise = compense();
+        axe(prise, 0, 3).addProperty("reset", 3);
+        attendu(prise, at + ".reset", "déjà employée");
+        JsonObject deux = compense();
+        JsonObject seconde = axe(deux, 0, 3).deepCopy();
+        seconde.addProperty("name", "autre");
+        seconde.addProperty("up", 12);
+        seconde.addProperty("down", 13);
+        seconde.addProperty("reset", 14);
+        siege(deux, 0).getAsJsonArray("axes").add(seconde);
+        attendu(deux, "$.seats[0].axes[4].target", "déjà compensé");
+        JsonObject levier = compense();
+        axe(levier, 0, 0).addProperty("reset", 12);
+        attendu(levier, "$.seats[0].axes[0].reset", "ne vaut que pour un axe « trim »");
+        JsonObject souris = compense();
+        for (String cle : new String[] {"up", "down", "reset", "rate"}) {
+            axe(souris, 0, 3).remove(cle);
+        }
+        axe(souris, 0, 3).addProperty("source", "mouse_x");
+        axe(souris, 0, 3).addProperty("sensitivity", 0.1);
+        attendu(souris, at + ".source", "par ses commandes");
+        JsonObject variable = compense();
+        axe(variable, 0, 3).remove("target");
+        axe(variable, 0, 3).addProperty("variable", "bras");
+        assertTrue(fautes(variable).get(at + ".variable").contains("progressive"));
+    }
 }

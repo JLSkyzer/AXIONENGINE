@@ -145,6 +145,21 @@ public final class Rotors {
         return Double.isFinite(value) ? (float) Math.max(-1.0, Math.min(1.0, value)) : 0f;
     }
 
+    /**
+     * {@return les rangs des propulseurs dont un cyclique incline le disque}
+     *
+     * @param root la definition
+     */
+    public static java.util.Set<Integer> tilting(JsonObject root) {
+        java.util.Set<Integer> tilting = new java.util.HashSet<>();
+        for (Rotor rotor : of(root)) {
+            if (rotor.tiltSlope() > 0f) {
+                tilting.add(rotor.thruster());
+            }
+        }
+        return tilting;
+    }
+
     /** {@return les rotors à plat, pour juger d'un changement} */
     public static float[] flatten(List<Rotor> rotors) {
         float[] flat = new float[rotors.size() * (10 + 4 * CURVE_POINTS + 2)];
@@ -209,6 +224,13 @@ public final class Rotors {
                     if (cyclic.get(axis) instanceof JsonObject order && order.has("gain") && order.has("source")) {
                         fault.accept(at + ".cyclic." + axis, "un cyclique suit l'entrée du conducteur (gain) ou une "
                                 + "source (source), pas les deux");
+                    }
+                    // Une inclinaison se lit de la commande de son cyclique : l'une par l'autre, elles se chercheraient
+                    // sans fin.
+                    if (cyclic.get(axis) instanceof JsonObject order && string(order, "source") != null
+                            && string(order, "source").matches("thruster\\..+\\.tilt_(pitch|roll)")) {
+                        fault.accept(at + ".cyclic." + axis + ".source", "un cyclique ne suit pas l'inclinaison d'un "
+                                + "rotor, qui se lit de sa commande ; donner aux deux la même source");
                     }
                 }
             }

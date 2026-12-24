@@ -50,5 +50,33 @@ widget_budget_ns = 200000         # 10000..5000000
 [camera]
 level_horizon = false
 
+[input]
+device = true
+device_rank = -1                  # -1..15
+device_deadzone = 0.12            # 0.0..0.9
+device_curve = 1.5                # 1.0..4.0
+device_throttle = "right_trigger" # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_brake = "left_trigger"     # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_steer = "left_x"           # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_clutch = "none"            # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_handbrake = "none"         # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_pitch = "right_y"          # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_roll = "right_x"           # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_yaw = "left_x"             # none | left_x | -left_x | left_y | -left_y | right_x | -right_x | right_y | -right_y | left_trigger | -left_trigger | right_trigger | -right_trigger | axis_0 | -axis_0 | axis_1 | -axis_1 | axis_2 | -axis_2 | axis_3 | -axis_3 | axis_4 | -axis_4 | axis_5 | -axis_5 | axis_6 | -axis_6 | axis_7 | -axis_7
+device_button_a = 1               # 0..16
+device_button_b = 2               # 0..16
+device_button_x = 3               # 0..16
+device_button_y = 4               # 0..16
+device_button_left_bumper = 5     # 0..16
+device_button_right_bumper = 6    # 0..16
+device_button_back = 7            # 0..16
+device_button_start = 8           # 0..16
+device_button_dpad_up = 9         # 0..16
+device_button_dpad_down = 10      # 0..16
+device_button_dpad_left = 11      # 0..16
+device_button_dpad_right = 12     # 0..16
+device_button_left_thumb = 13     # 0..16
+device_button_right_thumb = 14    # 0..16
+
 [debug]
 gl = false

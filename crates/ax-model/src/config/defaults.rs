@@ -16,6 +16,39 @@ use super::{ConfigDomain, ConfigOption, ConfigValue};
 /// respectivement Q-0 à Q-4.
 const QUALITY: &[&str] = &["auto", "off", "low", "medium", "high", "ultra"];
 
+/// Axes d'un périphérique analogique : ceux d'une manette par leur nom, sinon par leur rang ; `-` inverse.
+const DEVICE_AXES: &[&str] = &[
+    "none",
+    "left_x",
+    "-left_x",
+    "left_y",
+    "-left_y",
+    "right_x",
+    "-right_x",
+    "right_y",
+    "-right_y",
+    "left_trigger",
+    "-left_trigger",
+    "right_trigger",
+    "-right_trigger",
+    "axis_0",
+    "-axis_0",
+    "axis_1",
+    "-axis_1",
+    "axis_2",
+    "-axis_2",
+    "axis_3",
+    "-axis_3",
+    "axis_4",
+    "-axis_4",
+    "axis_5",
+    "-axis_5",
+    "axis_6",
+    "-axis_6",
+    "axis_7",
+    "-axis_7",
+];
+
 // --- Constructeurs -------------------------------------------------------
 //
 // Ils existent pour que le registre reste lisible : une option par ligne, avec
@@ -815,6 +848,205 @@ pub const CLIENT: &[ConfigOption] = &[
         "Tient l'horizon sur toutes les vues de véhicule, celles qui le déclarent solidaire comprises.",
     ))
     .en("Keeps the horizon level on every vehicle view, including those declared attached."),
+    // [input] — le périphérique analogique du joueur assis, lu par GLFW : ni Minecraft ni Forge n'en lisent.
+    hot(b(
+        "input.device",
+        true,
+        "Lit la manette ou le manche du joueur assis à un siège, fenêtre au premier plan et sans écran ouvert.",
+    ))
+    .en("Reads the gamepad or joystick of a seated player, with the window focused and no screen open."),
+    hot(i(
+        "input.device_rank",
+        -1,
+        -1,
+        15,
+        "Rang du périphérique lu ; -1 prend le premier branché.",
+    ))
+    .en("Rank of the device read; -1 takes the first one connected."),
+    hot(f(
+        "input.device_deadzone",
+        0.12,
+        0.0,
+        0.9,
+        "Part de la course ignorée autour du repos ; le reste s'étend à toute la course.",
+    ))
+    .en("Share of the travel ignored around rest; the remainder is stretched over the full travel."),
+    hot(f(
+        "input.device_curve",
+        1.5,
+        1.0,
+        4.0,
+        "Exposant de la réponse : 1 linéaire, au-delà plus fin près du neutre.",
+    ))
+    .en("Response exponent: 1 is linear, above it is finer near neutral."),
+    hot(e(
+        "input.device_throttle",
+        "right_trigger",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène l'accélérateur ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the throttle; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_brake",
+        "left_trigger",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène le frein ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the brake; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_steer",
+        "left_x",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène la direction, positive à droite ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the steering, positive to the right; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_clutch",
+        "none",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène l'embrayage ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the clutch; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_handbrake",
+        "none",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène le frein à main ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the handbrake; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_pitch",
+        "right_y",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène le tangage, positif nez en haut : manche tiré ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the pitch, positive nose up: stick pulled; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_roll",
+        "right_x",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène le roulis, positif à droite ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the roll, positive to the right; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(e(
+        "input.device_yaw",
+        "left_x",
+        DEVICE_AXES,
+        "Axe du périphérique qui mène le lacet, positif à droite ; - devant l'inverse, axis_N prend l'axe de ce rang.",
+    ))
+    .en("Device axis driving the yaw, positive to the right; a leading - reverses it, axis_N takes the axis of that rank."),
+    hot(i(
+        "input.device_button_a",
+        1,
+        0,
+        16,
+        "Commande générique que tient le bouton A de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the A button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_b",
+        2,
+        0,
+        16,
+        "Commande générique que tient le bouton B de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the B button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_x",
+        3,
+        0,
+        16,
+        "Commande générique que tient le bouton X de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the X button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_y",
+        4,
+        0,
+        16,
+        "Commande générique que tient le bouton Y de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the Y button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_left_bumper",
+        5,
+        0,
+        16,
+        "Commande générique que tient le bouton d'épaule gauche de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the left bumper button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_right_bumper",
+        6,
+        0,
+        16,
+        "Commande générique que tient le bouton d'épaule droit de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the right bumper button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_back",
+        7,
+        0,
+        16,
+        "Commande générique que tient le bouton retour de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the back button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_start",
+        8,
+        0,
+        16,
+        "Commande générique que tient le bouton départ de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the start button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_dpad_up",
+        9,
+        0,
+        16,
+        "Commande générique que tient le bouton haut de la croix de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the D-pad up button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_dpad_down",
+        10,
+        0,
+        16,
+        "Commande générique que tient le bouton bas de la croix de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the D-pad down button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_dpad_left",
+        11,
+        0,
+        16,
+        "Commande générique que tient le bouton gauche de la croix de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the D-pad left button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_dpad_right",
+        12,
+        0,
+        16,
+        "Commande générique que tient le bouton droite de la croix de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the D-pad right button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_left_thumb",
+        13,
+        0,
+        16,
+        "Commande générique que tient le bouton du manche gauche de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the left stick button of the gamepad; 0 holds none."),
+    hot(i(
+        "input.device_button_right_thumb",
+        14,
+        0,
+        16,
+        "Commande générique que tient le bouton du manche droit de la manette ; 0 n'en tient aucune.",
+    ))
+    .en("Generic command held by the right stick button of the gamepad; 0 holds none."),
     // [debug]
     hot(b(
         "debug.gl",

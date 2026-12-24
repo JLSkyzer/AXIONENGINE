@@ -99,11 +99,17 @@ public final class PredictedVariables {
      */
     public List<String> step(long sequence, int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes,
             int mask, Gaze gaze) {
+        return step(sequence, seat, bindings, axes,
+                new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, mask).withGaze(gaze));
+    }
+
+    private List<String> step(long sequence, int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes,
+            VehicleInput input) {
         // ADR-174 D2 : une variable par siège ne se prédit pas — elle arrive du serveur, siège par siège.
         List<Seating.Binding> bound = bindings.stream().filter(binding -> predicts(binding.variable())).toList();
         List<Seating.Axis> driven = axes.stream().filter(axis -> predicts(axis.variable())).toList();
         List<String> refusals = bound.isEmpty() && driven.isEmpty() ? List.of()
-                : variables.input(seat, bound, driven, mask, gaze, DRIVER);
+                : variables.input(seat, bound, driven, input, DRIVER);
         variables.tick();
         states.remove(sequence);
         states.put(sequence, variables.state());
@@ -121,7 +127,7 @@ public final class PredictedVariables {
      * @return l'entrée de ce pas ; {@code input} même si aucun axe ne mène de contrôle
      */
     public VehicleInput drive(long sequence, int rank, Seating.Seat seat, VehicleInput input) {
-        step(sequence, rank, seat.bindings(), seat.axes(), input.flags(), input.gaze());
+        step(sequence, rank, seat.bindings(), seat.axes(), input);
         // Une position d'axe d'entrée est toujours une variable de l'assembly.
         return input.withAxes(seat.axes(), axis -> variables.get(axis.variable()));
     }

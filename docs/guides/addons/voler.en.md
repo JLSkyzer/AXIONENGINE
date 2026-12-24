@@ -270,14 +270,17 @@ A thruster that carries a `rotor` block becomes a helicopter rotor. It requires 
   `autorotation · ρ/ρ₀ · descent speed`, which spins it with the engine off. `autorotation` is a factor of yours
   (0 excluded to 10⁶); tune it in game.
 
+**What your dashboard reads from it** (schema 18): `thruster.<n>.collective`, the command applied to the pitch, −1 to 1,
+negative in reverse thrust; `thruster.<n>.tilt_pitch` and `tilt_roll`, the disc's tilt in radians, bounded by `max_tilt`: a
+track on `rotation` leans the drawn rotor. A thruster without a cyclic has no tilt.
+
 The `axion:example/helicopter` example: right-click the cabin to board; **W** raises the collective, **S** lowers it,
 the numeric keypad tilts the cyclic (2 / 8 pitch, 4 / 6 roll) and keys 7 / 9 drive the tail rotor. Its maximum thrust
 (9,000 N) exceeds its weight (600 kg, 5,886 N): a calculation, not a flight measurement; tune it to taste. Its
 definition and model (`tools/assets/exemple_helicoptere.py`) are in the repository.
 
 !!! note "Not yet"
-    The sources `thruster.<n>.collective`, `tilt_pitch`, `tilt_roll` and `rpm` are not read: the collective is read
-    through `thruster.<n>.ratio`. The rotor and its commands are not saved (the cyclic is re-read from its source).
+    A rotor's speed (`thruster.<n>.rpm`) is not read: the native side does not report it. The rotor and its commands are not saved (the cyclic is re-read from its source).
 
 
 ## 11. Heat and intake
@@ -405,14 +408,20 @@ craft; only the numbers change. These are the figures of **those flights**, not 
 
 - **Control direction**: on a plane with its nose toward −Z, left aileron `+1` and right `−1`, elevator `−1`, fin `−1`
   (see section 3); a reversed sign turns the craft over at the first stick input.
-- **The stick**: on a keyboard, a command is −1, 0 or 1. A craft with a powerful control surface then swings around the wanted
-  attitude; a pilot who doses it (a gamepad, or a key held one tick in two, the modulation the films' autopilot does) holds it.
-  It is not an engine defect: tune the control power (`effectiveness`, `max_deflection`), as the example plane does.
+- **The stick**: an input in `controls` is −1, 0 or 1 on a keyboard. A craft with a powerful control surface then swings around
+  the wanted attitude. Three remedies, which add up: a gamepad or a joystick ([read with nothing to
+  declare](vehicule.md#gamepad-and-joystick)); a `return` axis on `pitch` and `roll`, whose key ramps the command up instead
+  of throwing it to the stop; and the control power itself (`effectiveness`, `max_deflection`).
+- **The trim**: a craft that makes you hold the stick in level flight is trimmed with a `trim` axis
+  ([vehicule](vehicule.md#trim)).
+- **An autopilot** (yours, through the API or a source) acts late on what it reads. Holding the heading with the rudder,
+  undamped, rolled the 20 t plane over from 2 ticks of delay on a keyboard; holding it **by banking** (a roll target from the
+  heading error) and subtracting the angular rate from the error held up to 4 ticks.
 - **The centre of mass**: `physics.center_of_mass` sets the ground attitude and the pitch stability; foils and nodes sit in
   the model's frame.
-- **The helicopter**: a rotor's collective reads `vehicle.throttle` (or a source); on a keyboard `W` is 0 or 1, there is no
-  lever that holds 0.63. The autopilot gets it by modulating the key; a keyboard player holds a hover with taps, or your
-  definition gives the rotor a command that keeps its level (a variable your keys raise and lower).
+- **The helicopter**: a rotor's collective reads `vehicle.throttle` (or a source); on a keyboard `W` is 0 or 1. To
+  hold the 0.63 of a hover, give the seat a `progressive` axis on `throttle`: the key raises the lever, and it stays where
+  you let go; a trigger or a stick grades it too.
 
 **The top speed this guide can recommend.** Terrain loading bounds a craft's speed, whatever its shape;
 [FLIGHT.md](../FLIGHT.en.md) gives the measurement. Three cases, said as they are:

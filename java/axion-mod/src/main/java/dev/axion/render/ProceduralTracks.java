@@ -118,6 +118,7 @@ public final class ProceduralTracks {
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED,
+        THRUSTER_COLLECTIVE, THRUSTER_TILT_PITCH, THRUSTER_TILT_ROLL,
         WAKE,
         LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
         MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL,
@@ -902,6 +903,10 @@ public final class ProceduralTracks {
                 // ADR-214 D6, D9 : sa température, et le nombre d'entités qu'il a avalées au dernier tick.
                 case "temperature" -> Source.THRUSTER_TEMPERATURE;
                 case "ingested" -> Source.THRUSTER_INGESTED;
+                // ADR-223 D5 : son pas collectif, avec son signe, et l'inclinaison de son disque.
+                case "collective" -> Source.THRUSTER_COLLECTIVE;
+                case "tilt_pitch" -> Source.THRUSTER_TILT_PITCH;
+                case "tilt_roll" -> Source.THRUSTER_TILT_ROLL;
                 default -> null;
             };
             // ADR-213 D7 : le niveau d'un ballast nommé.
@@ -1064,7 +1069,13 @@ public final class ProceduralTracks {
                 int leg = named.legs().indexOf(element(source));
                 yield leg < 0 ? null : leg;
             }
-            case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED -> {
+            // Un disque sans cyclique ne s'incline pas : la source n'existe pas.
+            case THRUSTER_TILT_PITCH, THRUSTER_TILT_ROLL -> {
+                int thruster = thrusters.indexOf(element(source));
+                yield thruster < 0 || !named.tilting().contains(thruster) ? null : thruster;
+            }
+            case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED,
+                    THRUSTER_COLLECTIVE -> {
                 int thruster = thrusters.indexOf(element(source));
                 yield thruster < 0 ? null : thruster;
             }
@@ -1306,6 +1317,48 @@ public final class ProceduralTracks {
     }
 
     /**
+     * {@return l'inclinaison du disque d'un rotor, en radians, telle que le natif la calcule (ADR-214 D5) : la tangente de
+     * {@code max_tilt} fois la commande du cyclique, bornée à [−1, 1] ; {@code null} sans cyclique} La commande est
+     * l'entrée du conducteur par son gain, ou la source que le cyclique déclare, lue sur la même trame.
+     *
+     * @param thruster le rang du propulseur
+     * @param pitch vrai pour le tangage, faux pour le roulis
+     * @param frame la trame
+     */
+    private Double tilt(int thruster, boolean pitch, Frame frame) {
+        if (cyclics == null) {
+            Map<Integer, Cyclic> found = new HashMap<>();
+            for (dev.axion.definition.Rotors.Rotor rotor : dev.axion.definition.Rotors.of(root)) {
+                found.put(rotor.thruster(), new Cyclic(rotor,
+                        rotor.pitchSource() == null ? null : probe(root, rotor.pitchSource()),
+                        rotor.rollSource() == null ? null : probe(root, rotor.rollSource())));
+            }
+            cyclics = found;
+        }
+        Cyclic cyclic = cyclics.get(thruster);
+        if (cyclic == null) {
+            return null;
+        }
+        dev.axion.definition.Rotors.Rotor rotor = cyclic.rotor();
+        double command;
+        if ((pitch ? rotor.pitchSource() : rotor.rollSource()) == null) {
+            command = pitch ? frame.vehicle().pitch() * rotor.pitchGain() : frame.vehicle().roll() * rotor.rollGain();
+        } else {
+            Probe source = pitch ? cyclic.pitch() : cyclic.roll();
+            command = source == null ? 0.0 : source.read(frame);
+        }
+        // Comme au natif : une commande illisible ou non finie compte pour zéro.
+        double bounded = Double.isFinite(command) ? Math.max(-1.0, Math.min(1.0, command)) : 0.0;
+        return Math.atan(rotor.tiltSlope() * bounded);
+    }
+
+    /** Un rotor et les sondes des sources de son cyclique, {@code null} pour une commande du conducteur. */
+    private record Cyclic(dev.axion.definition.Rotors.Rotor rotor, Probe pitch, Probe roll) {}
+
+    /** Les cycliques de la definition, par propulseur ; bâtis à la première lecture d'une inclinaison. */
+    private Map<Integer, Cyclic> cyclics;
+
+    /**
      * {@return la masse d'une charge portée, en kg, ou son niveau, de 0 à 1 (ADR-217 D7) ; {@code null} sans masse connue}
      * Le niveau rapporte la masse à la masse pleine que l'instance règle ({@code load.<nom>.max_mass}), sinon à celle de la
      * fiche.
@@ -1380,6 +1433,9 @@ public final class ProceduralTracks {
             case ENVELOPE_TEMPERATURE, ENVELOPE_LIFT -> envelope(track, frame);
             case ENGINE_TEMPERATURE, THRUSTER_TEMPERATURE, THRUSTER_INGESTED, WAKE -> thermal(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
+            case THRUSTER_COLLECTIVE -> (double) vehicle.thruster(track.index());
+            case THRUSTER_TILT_PITCH -> tilt(track.index(), true, frame);
+            case THRUSTER_TILT_ROLL -> tilt(track.index(), false, frame);
             case THRUSTER_IMMERSION -> known(frame.motion().get().thrusterImmersion(track.index()));
             case BALLAST_LEVEL -> known(frame.motion().get().ballast(track.index()));
             case THRUSTER_THRUST -> (double) vehicle.thruster(track.index()) * maxThrust(track.index(), frame);
@@ -1770,11 +1826,12 @@ public final class ProceduralTracks {
      * @param legs les noms des pattes d'un marcheur, {@code vehicle.legs.list} (ADR-219 D1)
      * @param tracks les noms des chenilles, {@code vehicle.tracks.list} (ADR-217 D1)
      * @param roadWheels les nodes des galets de chaque chenille, dans l'ordre de la definition (ADR-217 D6)
+     * @param tilting les rangs des propulseurs dont un cyclique incline le disque (ADR-214 D5)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
             List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes,
             List<String> movingSurfaces, List<String> legs, List<String> tracks,
-            List<List<String>> roadWheels) {
+            List<List<String>> roadWheels, Set<Integer> tilting) {
 
         /** Le rang d'un galet se code {@code chenille × WHEELS_PER_TRACK + galet}. */
         static final int WHEELS_PER_TRACK = dev.axion.definition.Tracks.MAX_ROAD_WHEELS;
@@ -1798,7 +1855,7 @@ public final class ProceduralTracks {
                     dev.axion.definition.Foils.names(root),
                     names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root),
                     names(root, "moving_surfaces"), dev.axion.definition.LegCommands.names(root), dev.axion.definition.Tracks.names(root),
-                    roadWheelNodes(root));
+                    roadWheelNodes(root), dev.axion.definition.Rotors.tilting(root));
         }
 
         private static List<List<String>> roadWheelNodes(JsonObject root) {
@@ -1902,6 +1959,19 @@ public final class ProceduralTracks {
                 }
             }
         }
+        // L'inclinaison d'un disque se calcule chez chacun, de la source de son cyclique : c'est elle qui part.
+        List<String> thrusters = dev.axion.definition.Thrusters.names(root);
+        List<String> cyclics = new ArrayList<>();
+        for (dev.axion.definition.Rotors.Rotor rotor : dev.axion.definition.Rotors.of(root)) {
+            String thruster = "thruster." + thrusters.get(rotor.thruster());
+            if (rotor.pitchSource() != null && names.contains(thruster + ".tilt_pitch")) {
+                cyclics.add(rotor.pitchSource());
+            }
+            if (rotor.rollSource() != null && names.contains(thruster + ".tilt_roll")) {
+                cyclics.add(rotor.rollSource());
+            }
+        }
+        names.addAll(cyclics);
         Names named = Names.of(root);
         // ADR-208 D4 : le regard d'un siège se réplique, son rang dit s'il existe.
         Map<String, Integer> seats = ranks(root, "seats", "name");
@@ -1961,6 +2031,12 @@ public final class ProceduralTracks {
                 candidates.add("thruster." + thruster + ".temperature");
             }
             candidates.add("thruster." + thruster + ".ingested");
+            candidates.add("thruster." + thruster + ".collective");
+            if (dev.axion.definition.Rotors.tilting(root)
+                    .contains(dev.axion.definition.Thrusters.names(root).indexOf(thruster))) {
+                candidates.add("thruster." + thruster + ".tilt_pitch");
+                candidates.add("thruster." + thruster + ".tilt_roll");
+            }
         }
         for (String load : dev.axion.definition.Loads.names(root)) {
             candidates.add("load." + load + ".mass");

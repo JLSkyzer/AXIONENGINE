@@ -7965,7 +7965,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code seats[].axes[].mode} : parmi {@code direct}, {@code progressive}, {@code return}.
+         * {@code seats[].axes[].mode} : parmi {@code direct}, {@code progressive}, {@code return}, {@code trim}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -8005,6 +8005,17 @@ public final class DefinitionBuilder {
          */
         public SeatAxis rate(double value) {
             values.put("rate", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].axes[].reset} : au moins 1 ; au plus 16.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatAxis reset(long value) {
+            values.put("reset", value);
             return this;
         }
 

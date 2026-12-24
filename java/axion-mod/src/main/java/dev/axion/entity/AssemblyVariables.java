@@ -1,8 +1,9 @@
 package dev.axion.entity;
 
 import dev.axion.definition.Seating;
-import dev.axion.seat.Gaze;
 import dev.axion.definition.Variables;
+import dev.axion.seat.Gaze;
+import dev.axion.seat.VehicleInput;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -341,6 +342,26 @@ public final class AssemblyVariables {
      */
     public List<String> input(int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes, int mask,
             Gaze gaze, String writer) {
+        return input(seat, bindings, axes, new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, mask).withGaze(gaze),
+                writer);
+    }
+
+    /**
+     * Comme {@link #input(int, List, List, int, Gaze, String)}, pour une entrée entière : un axe qui mène un contrôle
+     * suit aussi ce qu'un périphérique analogique en demande, que l'entrée porte à la place de ce contrôle
+     * ({@link VehicleInput#withDevice}).
+     *
+     * @param seat rang du siège
+     * @param bindings les commandes que ce siège lie
+     * @param axes les axes de ce siège
+     * @param input l'entrée, déjà réduite à ce que le siège admet
+     * @param writer ce qui écrit, pour le diagnostic
+     * @return les écritures que le garde a refusées, à journaliser ; vide d'ordinaire
+     */
+    public List<String> input(int seat, List<Seating.Binding> bindings, List<Seating.Axis> axes, VehicleInput input,
+            String writer) {
+        // Les seize commandes seules : au-dessus, les sens de la souris et du périphérique.
+        int mask = input.flags() & COMMANDS;
         List<String> refusals = new ArrayList<>();
         if (seat >= held.length) {
             held = Arrays.copyOf(held, seat + 1);
@@ -350,7 +371,7 @@ public final class AssemblyVariables {
         // si le mouvement est neuf, et un rejeu le retrouve.
         int pressed = mask;
         for (Seating.Axis axis : axes) {
-            pressed |= axis.movement(axis.travel(gaze.mouseRight(), gaze.mouseUp()));
+            pressed |= axis.movement(travel(axis, input));
         }
         held[seat] = pressed;
         for (Seating.Binding binding : bindings) {
@@ -392,9 +413,18 @@ public final class AssemblyVariables {
             }
         }
         for (Seating.Axis axis : axes) {
-            advance(seat, axis, pressed, before, axis.travel(gaze.mouseRight(), gaze.mouseUp()), writer, refusals);
+            advance(seat, axis, pressed, before, travel(axis, input), writer, refusals);
         }
         return refusals;
+    }
+
+    /** Les bits des seize commandes génériques. */
+    private static final int COMMANDS = 0xFFFF;
+
+    /** Ce que la souris ou le périphérique analogique de l'entrée demande à l'axe ; 0 sans. */
+    private static double travel(Seating.Axis axis, VehicleInput input) {
+        return axis.analog() ? input.value(axis.target())
+                : axis.travel(input.gaze().mouseRight(), input.gaze().mouseUp());
     }
 
     /** Un pas d'un axe ; une position qui ne change pas n'est pas réécrite, son écrivain reste. */
@@ -406,8 +436,8 @@ public final class AssemblyVariables {
             return;
         }
         String by = writer + " (axe « " + axis.name() + " »)";
-        boolean commanded = ((mask & axis.upMask()) != 0) != ((mask & axis.downMask()) != 0);
-        if (commanded) {
+        // Un retour au neutre, de lui-même ou par sa commande, passe toujours.
+        if (axis.direction(mask) != 0 && (mask & axis.resetMask()) == 0) {
             guarded(slot, next, by, refusals);
         } else {
             write(slot, next, by);
@@ -416,7 +446,7 @@ public final class AssemblyVariables {
 
     /**
      * Un tick sans entrée d'un siège — libre, ou muet depuis {@code net.extrapolation_max_ms} (ADR-208 D2) : un axe
-     * {@code progressive} reste, un axe {@code return} fait un pas vers son neutre, un axe {@code direct} y retombe.
+     * {@code progressive} ou {@code trim} reste, un axe {@code return} fait un pas vers son neutre, un axe {@code direct} y retombe.
      * Plus rien n'est tenu : la prochaine commande est neuve. Les commandes liées se relâchent par {@link #release},
      * avant.
      *

@@ -1,0 +1,20 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/siege.gltf",
+  "kind": "rigid_object",
+  "seats": [
+    {
+      "name": "pilote",
+      "node": "siege_g",
+      "role": "driver",
+      "exit_offsets": [[2.0, 0.0, 0.0], [-1.0, 0.0, 0.0]],
+      "controls": ["roll"],
+      "axes": [
+        { "name": "manche", "target": "pitch", "mode": "return", "rate": 4, "return_rate": 2, "up": 1, "down": 2 },
+        { "name": "trim_tangage", "target": "pitch", "mode": "trim", "rate": 0.4, "min": -0.5, "max": 0.5,
+          "up": 9, "down": 10, "reset": 11 },
+        { "name": "trim_roulis", "target": "roll", "mode": "trim", "rate": 0.4, "up": 12, "down": 13 }
+      ]
+    }
+  ]
+}

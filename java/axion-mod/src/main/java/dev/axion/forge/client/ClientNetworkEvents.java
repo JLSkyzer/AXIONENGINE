@@ -100,14 +100,16 @@ public final class ClientNetworkEvents {
                 VehicleKeys.presses(VehicleKeys.GEAR_DOWN), assembly.gearRange());
         if (assembly.seatTakesInput(seat)) {
             // ADR-208 D4 : le regard de la dernière image et le mouvement de la souris depuis l'entrée d'avant.
-            VehicleInput input = VehicleInput.ofKeys(player.input.forwardImpulse, player.input.leftImpulse,
-                    player.input.jumping, gear, VehicleKeys.heldCommands())
-                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw())
+            VehicleInput input = AnalogDevice.complete(VehicleInput.ofKeys(player.input.forwardImpulse,
+                    player.input.leftImpulse, player.input.jumping, gear, VehicleKeys.heldCommands())
+                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw()),
+                    assembly.declaredSeat(seat))
                     .withGaze(SeatAim.drain());
             // ADR-168 D3 : l'entrée partie s'applique aussitôt au véhicule prédit, qui règle aussi leur cadence.
             ClientPrediction.sendInputs(connection.getConnection(), assembly, seat, input);
         }
         SeatCommands.show(player, assembly, seat);
+        SeatCommands.showTrim(player, assembly, seat);
     }
 
     /**

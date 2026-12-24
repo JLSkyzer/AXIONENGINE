@@ -675,6 +675,7 @@ final class DefinitionChecker {
             });
         }
         Map<Seating.Control, String> targets = new HashMap<>();
+        Map<Seating.Control, String> trims = new HashMap<>();
         Map<String, String> mice = new HashMap<>();
         int count = variableCount;
         for (int k = 0; k < axes.size(); k++) {
@@ -688,14 +689,21 @@ final class DefinitionChecker {
             }
             Seating.Control target = axis.has("variable") || string(axis, "target") == null
                     ? null : Seating.Control.of(string(axis, "target"));
+            boolean trim = "trim".equals(string(axis, "mode"));
+            if (trim) {
+                checkTrim(axis, at, target);
+            } else if (axis.has("reset")) {
+                invalid(at + ".reset", "« reset » ne vaut que pour un axe « trim », qu'il ramène au neutre");
+            }
             if (target != null && target != Seating.Control.GEAR) {
-                if (controls.contains(target.key())) {
+                if (!trim && controls.contains(target.key())) {
                     invalid(at + ".target", "« " + target.key() + " » est déjà dans « controls » de ce siège : la"
                             + " touche ou l'axe, pas les deux");
                 }
-                String first = targets.putIfAbsent(target, at);
+                String first = (trim ? trims : targets).putIfAbsent(target, at);
                 if (first != null) {
-                    invalid(at + ".target", "« " + target.key() + " » est déjà mené par " + first);
+                    invalid(at + ".target", "« " + target.key() + " » est déjà " + (trim ? "compensé" : "mené") + " par "
+                            + first);
                 }
                 String name = string(axis, "name");
                 if (name != null && declaredVariables.contains(name)) {
@@ -718,7 +726,31 @@ final class DefinitionChecker {
             }
             checkAxisMode(axis, at);
         }
+        trims.forEach((target, at) -> {
+            if (!controls.contains(target.key()) && !targets.containsKey(target)) {
+                invalid(at + ".target", "rien ne mène « " + target.key() + " » à ce siège : une compensation s'ajoute à"
+                        + " un contrôle de « controls » ou à un autre axe");
+            }
+        });
         return count;
+    }
+
+    /**
+     * Une compensation déplace le neutre d'une commande à deux sens ; elle avance par ses commandes, et sa position, une
+     * variable du moteur, n'est celle d'aucune variable de la definition.
+     */
+    private void checkTrim(JsonObject axis, String at, Seating.Control target) {
+        if (axis.has("variable")) {
+            invalid(at + ".variable", "une compensation s'ajoute à une entrée du véhicule (target) ; une variable se mène"
+                    + " par un axe « progressive »");
+        }
+        if (axis.has("source")) {
+            invalid(at + ".source", "une compensation avance par ses commandes, pas par la souris");
+        }
+        if (target != null && target != Seating.Control.GEAR && !target.signed()) {
+            invalid(at + ".target", "« " + target.key() + " » n'a pas deux sens autour d'un neutre à compenser ; attendu"
+                    + " steer, pitch, roll ou yaw");
+        }
     }
 
     /** ADR-208 D4 : un axe à la souris n'a pas de commandes, et chaque mouvement ne sert qu'une fois par siège. */
@@ -747,7 +779,7 @@ final class DefinitionChecker {
         if (!axis.has("up") && !axis.has("down")) {
             invalid(at, "un axe demande « up » ou « down », la commande qui le fait monter ou descendre");
         }
-        for (String key : new String[] {"up", "down"}) {
+        for (String key : new String[] {"up", "down", "reset"}) {
             if (axis.get(key) instanceof JsonPrimitive number && number.isNumber()) {
                 String first = commands.putIfAbsent(number.getAsInt(), at + "." + key);
                 if (first != null) {
@@ -761,7 +793,8 @@ final class DefinitionChecker {
     private void checkAxisMode(JsonObject axis, String at) {
         String mode = string(axis, "mode");
         boolean direct = "direct".equals(mode);
-        boolean progressive = "progressive".equals(mode);
+        // Une compensation avance et reste, comme un levier.
+        boolean progressive = "progressive".equals(mode) || "trim".equals(mode);
         boolean returns = "return".equals(mode);
         boolean mouse = axis.has("source");
         if (mouse && direct) {

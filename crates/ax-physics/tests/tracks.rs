@@ -979,3 +979,79 @@ fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_ro
         (apres - avant).length()
     );
 }
+
+/// Un engin dont chaque chenille a `echantillons` rayons entre deux galets, à l'équilibre sur une dalle portant une
+/// arête de 0,2 bloc de large et de `arete` de haut, à mi-chemin des galets de z = 0 et z = 0,8.
+fn sur_une_arete(echantillons: u8, arete: f32) -> (PhysicsWorld, BodyId) {
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [200.0, 200.0], Quat::IDENTITY, 0.8);
+    if arete > 0.0 {
+        dalle(
+            &mut world,
+            Vec3::new(0.0, arete, 0.4),
+            [3.0, 0.1],
+            Quat::IDENTITY,
+            0.8,
+        );
+    }
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, HAUTEUR, 0.0),
+            Quat::IDENTITY,
+            &[collider(DEMI, MASSE / volume, 0.5)],
+        )
+        .expect("châssis");
+    world.attach_vehicle(
+        ENGIN,
+        &[chassis],
+        engin(),
+        &[],
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    let chenilles = [-1.0, 1.0]
+        .map(|x| TrackSpec {
+            samples_per_gap: echantillons,
+            ..chenille(x, true)
+        })
+        .to_vec();
+    world
+        .attach_tracks(ENGIN, chenilles, direction(TrackSteeringMode::Differential))
+        .expect("chenilles");
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 3.0);
+    (world, chassis)
+}
+
+#[test]
+fn adr223_d4_retirer_des_echantillons_change_ce_que_la_bande_porte() {
+    // T-1186 : pourquoi le gouverneur (FM-21) ne baisse pas `samples_per_gap`. Au plat, l'engin tient à la même hauteur
+    // mais braque moins vite avec moins d'échantillons ; sur une arête plus étroite que l'intervalle des galets, ils
+    // décident de ce que la bande porte. Un palier changerait donc la conduite au gré de la charge du serveur, et le monde
+    // prédit du client, qui ne connaît pas ce palier, le démentirait.
+    let mesure = |echantillons: u8, arete: f32| {
+        let (mut world, v) = sur_une_arete(echantillons, arete);
+        let repos = world.pose(v).expect("pose").translation.y;
+        conduire(&mut world, 0.0, 1.0);
+        avancer(&mut world, 2.0);
+        (repos, cap(&world, v).abs())
+    };
+    let plat = [0, 1, 4].map(|n| mesure(n, 0.0));
+    let arete = [0, 1, 4].map(|n| mesure(n, 0.15));
+    println!("T-1186 : (hauteur, cap après 2 s de braquage) à 0, 1 et 4 échantillons par intervalle : au plat {plat:?} ; sur l'arête {arete:?}");
+    for (hauteur, _) in plat {
+        assert!((hauteur - plat[1].0).abs() < 0.005, "au plat : {plat:?}");
+    }
+    assert!(
+        plat[0].1 < 0.97 * plat[1].1 && plat[1].1 < 0.98 * plat[2].1,
+        "le braquage suit le nombre d'échantillons : {plat:?}"
+    );
+    // Mesuré : 1,6 cm.
+    assert!(
+        arete[1].0 - arete[0].0 > 0.01,
+        "l'arête ne porte l'engin que si un échantillon la voit : {arete:?}"
+    );
+}

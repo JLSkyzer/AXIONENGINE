@@ -1761,6 +1761,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      */
     private static final class SeatInputs {
         final dev.axion.seat.InputQueue<QueuedInput> queue = new dev.axion.seat.InputQueue<>();
+        /** L'entrée appliquée telle que reçue, avant ses axes : une compensation ne s'y ajoute qu'à la lecture. */
+        VehicleInput received;
+        /** La même, ses axes pris à leur position du tick où elle s'est appliquée. */
         VehicleInput applied;
         int appliedTick;
     }
@@ -4097,7 +4100,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
             hold(seat, declared, step.applied());
             VehicleInput before = inputs.applied;
-            inputs.applied = withAxes(seat, step.applied().input());
+            inputs.received = step.applied().input();
+            inputs.applied = withAxes(seat, inputs.received);
             inputs.appliedTick = tickCount;
             // ADR-187 D3 : les mods apprennent que l'entrée du conducteur a changé, jamais qu'elle est restée la même. Le
             // regard et la souris, qu'elle ne porte pas, ne comptent pas (ADR-208 D4).
@@ -4116,8 +4120,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private void hold(int seat, Seating.Seat declared, QueuedInput input) {
         AssemblyVariables held = declared.bindings().isEmpty() && declared.axes().isEmpty() ? null : variables();
         if (held != null) {
-            logRefusals(held.input(seat, declared.bindings(), declared.axes(), input.input().flags(),
-                    input.input().gaze(), input.writer()));
+            logRefusals(held.input(seat, declared.bindings(), declared.axes(), input.input(), input.writer()));
         }
     }
 
@@ -4143,7 +4146,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param seat rang du siège
      */
     public VehicleInput seatInput(int seat) {
-        return withAxes(seat, inputSilent(seat) ? VehicleInput.NONE : seatInputs.get(seat).applied);
+        return withAxes(seat, inputSilent(seat) ? VehicleInput.NONE : seatInputs.get(seat).received);
     }
 
     /** {@return vrai si rien n'est appliqué à ce siège, ou plus rien depuis {@code net.extrapolation_max_ms}} */

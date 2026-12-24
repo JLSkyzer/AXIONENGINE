@@ -113,6 +113,14 @@ class RotorsTest {
         rotor(deux).getAsJsonObject("cyclic").getAsJsonObject("roll").addProperty("gain", 1.0);
         assertFalse(DefinitionChecker.check(deux).isEmpty(), "un gain ou une source, pas les deux");
 
+        JsonObject boucle = helico();
+        rotor(boucle).getAsJsonObject("cyclic").getAsJsonObject("roll")
+                .addProperty("source", "thruster.tuyere.tilt_pitch");
+        List<String> sansFin = new java.util.ArrayList<>();
+        Rotors.check(boucle, (chemin, motif) -> sansFin.add(chemin));
+        assertEquals(List.of("$.propulsion.thrusters[0].rotor.cyclic.roll.source"), sansFin,
+                "T-1187 : une inclinaison ne commande pas une inclinaison");
+
         JsonObject sansTilt = helico();
         rotor(sansTilt).remove("max_tilt");
         assertFalse(DefinitionChecker.check(sansTilt).isEmpty(), "un cyclique déclare son inclinaison");

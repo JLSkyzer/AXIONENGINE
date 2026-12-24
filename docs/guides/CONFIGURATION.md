@@ -341,6 +341,37 @@ alors ignorée (R-1830).
 |---|---|---|---|---|---|---|
 | `level_horizon` | booléen | `false` | `true \| false` | oui | non | Tient l'horizon sur toutes les vues de véhicule, celles qui le déclarent solidaire comprises. |
 
+### `[input]`
+
+| Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
+|---|---|---|---|---|---|---|
+| `device` | booléen | `true` | `true \| false` | oui | non | Lit la manette ou le manche du joueur assis à un siège, fenêtre au premier plan et sans écran ouvert. |
+| `device_rank` | entier | `-1` | `-1..15` | oui | non | Rang du périphérique lu ; -1 prend le premier branché. |
+| `device_deadzone` | flottant | `0.12` | `0.0..0.9` | oui | non | Part de la course ignorée autour du repos ; le reste s'étend à toute la course. |
+| `device_curve` | flottant | `1.5` | `1.0..4.0` | oui | non | Exposant de la réponse : 1 linéaire, au-delà plus fin près du neutre. |
+| `device_throttle` | chaîne | `"right_trigger"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène l'accélérateur ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_brake` | chaîne | `"left_trigger"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène le frein ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_steer` | chaîne | `"left_x"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène la direction, positive à droite ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_clutch` | chaîne | `"none"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène l'embrayage ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_handbrake` | chaîne | `"none"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène le frein à main ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_pitch` | chaîne | `"right_y"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène le tangage, positif nez en haut : manche tiré ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_roll` | chaîne | `"right_x"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène le roulis, positif à droite ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_yaw` | chaîne | `"left_x"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | oui | non | Axe du périphérique qui mène le lacet, positif à droite ; - devant l'inverse, axis_N prend l'axe de ce rang. |
+| `device_button_a` | entier | `1` | `0..16` | oui | non | Commande générique que tient le bouton A de la manette ; 0 n'en tient aucune. |
+| `device_button_b` | entier | `2` | `0..16` | oui | non | Commande générique que tient le bouton B de la manette ; 0 n'en tient aucune. |
+| `device_button_x` | entier | `3` | `0..16` | oui | non | Commande générique que tient le bouton X de la manette ; 0 n'en tient aucune. |
+| `device_button_y` | entier | `4` | `0..16` | oui | non | Commande générique que tient le bouton Y de la manette ; 0 n'en tient aucune. |
+| `device_button_left_bumper` | entier | `5` | `0..16` | oui | non | Commande générique que tient le bouton d'épaule gauche de la manette ; 0 n'en tient aucune. |
+| `device_button_right_bumper` | entier | `6` | `0..16` | oui | non | Commande générique que tient le bouton d'épaule droit de la manette ; 0 n'en tient aucune. |
+| `device_button_back` | entier | `7` | `0..16` | oui | non | Commande générique que tient le bouton retour de la manette ; 0 n'en tient aucune. |
+| `device_button_start` | entier | `8` | `0..16` | oui | non | Commande générique que tient le bouton départ de la manette ; 0 n'en tient aucune. |
+| `device_button_dpad_up` | entier | `9` | `0..16` | oui | non | Commande générique que tient le bouton haut de la croix de la manette ; 0 n'en tient aucune. |
+| `device_button_dpad_down` | entier | `10` | `0..16` | oui | non | Commande générique que tient le bouton bas de la croix de la manette ; 0 n'en tient aucune. |
+| `device_button_dpad_left` | entier | `11` | `0..16` | oui | non | Commande générique que tient le bouton gauche de la croix de la manette ; 0 n'en tient aucune. |
+| `device_button_dpad_right` | entier | `12` | `0..16` | oui | non | Commande générique que tient le bouton droite de la croix de la manette ; 0 n'en tient aucune. |
+| `device_button_left_thumb` | entier | `13` | `0..16` | oui | non | Commande générique que tient le bouton du manche gauche de la manette ; 0 n'en tient aucune. |
+| `device_button_right_thumb` | entier | `14` | `0..16` | oui | non | Commande générique que tient le bouton du manche droit de la manette ; 0 n'en tient aucune. |
+
 ### `[debug]`
 
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |

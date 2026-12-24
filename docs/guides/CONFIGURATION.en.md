@@ -341,6 +341,37 @@ ignored (R-1830).
 |---|---|---|---|---|---|---|
 | `level_horizon` | boolean | `false` | `true \| false` | yes | no | Keeps the horizon level on every vehicle view, including those declared attached. |
 
+### `[input]`
+
+| Option | Type | Default | Domain | Hot | Server | Description |
+|---|---|---|---|---|---|---|
+| `device` | boolean | `true` | `true \| false` | yes | no | Reads the gamepad or joystick of a seated player, with the window focused and no screen open. |
+| `device_rank` | integer | `-1` | `-1..15` | yes | no | Rank of the device read; -1 takes the first one connected. |
+| `device_deadzone` | float | `0.12` | `0.0..0.9` | yes | no | Share of the travel ignored around rest; the remainder is stretched over the full travel. |
+| `device_curve` | float | `1.5` | `1.0..4.0` | yes | no | Response exponent: 1 is linear, above it is finer near neutral. |
+| `device_throttle` | string | `"right_trigger"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the throttle; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_brake` | string | `"left_trigger"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the brake; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_steer` | string | `"left_x"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the steering, positive to the right; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_clutch` | string | `"none"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the clutch; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_handbrake` | string | `"none"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the handbrake; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_pitch` | string | `"right_y"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the pitch, positive nose up: stick pulled; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_roll` | string | `"right_x"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the roll, positive to the right; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_yaw` | string | `"left_x"` | `none \| left_x \| -left_x \| left_y \| -left_y \| right_x \| -right_x \| right_y \| -right_y \| left_trigger \| -left_trigger \| right_trigger \| -right_trigger \| axis_0 \| -axis_0 \| axis_1 \| -axis_1 \| axis_2 \| -axis_2 \| axis_3 \| -axis_3 \| axis_4 \| -axis_4 \| axis_5 \| -axis_5 \| axis_6 \| -axis_6 \| axis_7 \| -axis_7` | yes | no | Device axis driving the yaw, positive to the right; a leading - reverses it, axis_N takes the axis of that rank. |
+| `device_button_a` | integer | `1` | `0..16` | yes | no | Generic command held by the A button of the gamepad; 0 holds none. |
+| `device_button_b` | integer | `2` | `0..16` | yes | no | Generic command held by the B button of the gamepad; 0 holds none. |
+| `device_button_x` | integer | `3` | `0..16` | yes | no | Generic command held by the X button of the gamepad; 0 holds none. |
+| `device_button_y` | integer | `4` | `0..16` | yes | no | Generic command held by the Y button of the gamepad; 0 holds none. |
+| `device_button_left_bumper` | integer | `5` | `0..16` | yes | no | Generic command held by the left bumper button of the gamepad; 0 holds none. |
+| `device_button_right_bumper` | integer | `6` | `0..16` | yes | no | Generic command held by the right bumper button of the gamepad; 0 holds none. |
+| `device_button_back` | integer | `7` | `0..16` | yes | no | Generic command held by the back button of the gamepad; 0 holds none. |
+| `device_button_start` | integer | `8` | `0..16` | yes | no | Generic command held by the start button of the gamepad; 0 holds none. |
+| `device_button_dpad_up` | integer | `9` | `0..16` | yes | no | Generic command held by the D-pad up button of the gamepad; 0 holds none. |
+| `device_button_dpad_down` | integer | `10` | `0..16` | yes | no | Generic command held by the D-pad down button of the gamepad; 0 holds none. |
+| `device_button_dpad_left` | integer | `11` | `0..16` | yes | no | Generic command held by the D-pad left button of the gamepad; 0 holds none. |
+| `device_button_dpad_right` | integer | `12` | `0..16` | yes | no | Generic command held by the D-pad right button of the gamepad; 0 holds none. |
+| `device_button_left_thumb` | integer | `13` | `0..16` | yes | no | Generic command held by the left stick button of the gamepad; 0 holds none. |
+| `device_button_right_thumb` | integer | `14` | `0..16` | yes | no | Generic command held by the right stick button of the gamepad; 0 holds none. |
+
 ### `[debug]`
 
 | Option | Type | Default | Domain | Hot | Server | Description |

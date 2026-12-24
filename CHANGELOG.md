@@ -10,6 +10,13 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Piloter finement (ADR-223, amendements A360 à A364, schéma 18) : un axe de siège `trim` déplace le neutre d'une commande —
+  il s'ajoute à l'entrée, reste, se remet à zéro par `reset`, s'affiche quand il bouge — ; le client lit la manette ou le
+  manche du joueur (section `[input]` d'`axion-client.toml` : source de chaque contrôle, zone morte, courbe, boutons), et
+  les axes de siège le suivent en proportion ; les commandes 9 à 16 ont une touche par défaut (page précédente, page
+  suivante, début, fin, insertion, suppression, `O`, `I`) ; sources `thruster.<n>.collective`, `.tilt_pitch` et
+  `.tilt_roll`. Ni ABI, ni protocole, ni format de sauvegarde ne changent. Une manette branchée agit sans réglage :
+  `input.device = false` l'éteint.
 - Rails, tranche 8 (ADR-218, amendements A298 et A299, ABI 76, T-1160 à T-1164) : `Assembly.rail().place()` met d'abord le
   wagon à l'assiette de la voie (un wagon posé à plat sur une pente de 5, 20 ou 50 % n'y déraille plus) ; le heurtoir pousse
   à la hauteur du centre de masse et non au rail, de sorte qu'un wagon court n'a plus d'essieu soulevé ni ne déraille, à la

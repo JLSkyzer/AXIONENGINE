@@ -22,8 +22,12 @@ final class SeatCommands {
 
     private SeatCommands() {}
 
+    /** La position de chaque axe du siège au dernier tick, lue pour ses compensations ; vide avant la première lecture. */
+    private static double[] trims = new double[0];
+
     /** Le joueur n'est plus assis : le prochain siège qu'il prendra se montrera. */
     static void forget() {
+        trims = new double[0];
         shownAssembly = -1;
         shownSeat = -1;
     }
@@ -42,12 +46,62 @@ final class SeatCommands {
         List<Seating.Binding> bindings = assembly.seatBindings(seat);
         shownAssembly = assembly.getId();
         shownSeat = seat;
+        trims = new double[0];
         List<Seating.Axis> axes = assembly.seatAxes(seat);
         if (!bindings.isEmpty() || !axes.isEmpty()) {
             player.displayClientMessage(line(bindings, axes,
                     command -> VehicleKeys.COMMANDS.get(command - 1).getTranslatedKeyMessage(),
                     VehicleKeys.FREE_LOOK.getTranslatedKeyMessage()), true);
         }
+    }
+
+    /**
+     * Montre une compensation dans la barre d'action chaque fois qu'elle bouge : sans jauge déclarée, le pilote devrait
+     * sinon deviner son réglage à l'assiette de l'engin.
+     *
+     * @param player le joueur
+     * @param assembly l'assembly où il est assis
+     * @param seat le rang de son siège, {@code -1} sans
+     */
+    static void showTrim(LocalPlayer player, AxionEntity assembly, int seat) {
+        List<Seating.Axis> axes = assembly.seatAxes(seat);
+        if (axes.stream().noneMatch(axis -> axis.mode() == Seating.AxisMode.TRIM)) {
+            return;
+        }
+        float[] values = assembly.renderPose(1f).variables().values();
+        boolean known = trims.length == axes.size();
+        double[] next = new double[axes.size()];
+        for (int rank = 0; rank < next.length; rank++) {
+            Seating.Axis axis = axes.get(rank);
+            if (axis.variable() >= values.length) {
+                // Avant le premier état reçu.
+                return;
+            }
+            next[rank] = values[axis.variable()];
+            if (known && axis.mode() == Seating.AxisMode.TRIM && percent(next[rank]) != percent(trims[rank])) {
+                player.displayClientMessage(trim(axis, next[rank]), true);
+            }
+        }
+        trims = next;
+    }
+
+    private static long percent(double position) {
+        return Math.round(position * 100.0);
+    }
+
+    /**
+     * {@return « libellé : +12 % », la position d'une compensation en part de la course de l'entrée}
+     *
+     * @param axis la compensation
+     * @param position sa position
+     */
+    static Component trim(Seating.Axis axis, double position) {
+        long percent = percent(position);
+        return Component.empty().append(name(axis)).append(" : " + (percent > 0 ? "+" : "") + percent + " %");
+    }
+
+    private static Component name(Seating.Axis axis) {
+        return axis.label() != null ? Component.translatable(axis.label()) : Component.literal(axis.name());
     }
 
     /**
@@ -86,9 +140,11 @@ final class SeatCommands {
             if (axis.down() > 0) {
                 line.append(key.apply(axis.down()));
             }
-            line.append(" : ").append(axis.label() != null
-                    ? Component.translatable(axis.label())
-                    : Component.literal(axis.name()));
+            if (axis.reset() > 0) {
+                // La touche qui ramène la compensation au neutre.
+                line.append(" (0 = ").append(key.apply(axis.reset())).append(")");
+            }
+            line.append(" : ").append(name(axis));
         }
         if (mouse) {
             separate(line).append(freeLook).append(" : ").append(Component.translatable("key.axion.free_look"));

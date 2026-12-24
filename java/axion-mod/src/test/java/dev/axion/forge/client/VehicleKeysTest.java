@@ -29,19 +29,38 @@ class VehicleKeysTest {
             GLFW.GLFW_KEY_D, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_LEFT_CONTROL,
             GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT);
 
+    /**
+     * Les touches que Minecraft 1.20.1 prend par défaut en jeu ({@code net.minecraft.client.Options}), hors celles de
+     * conduite et les chiffres de la barre d'objets, puis celles qu'il lit sans les déclarer.
+     */
+    private static final Set<Integer> JEU = Set.of(GLFW.GLFW_KEY_E, GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_Q, GLFW.GLFW_KEY_T,
+            GLFW.GLFW_KEY_P, GLFW.GLFW_KEY_L, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_SLASH, GLFW.GLFW_KEY_TAB,
+            GLFW.GLFW_KEY_ESCAPE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_F1, GLFW.GLFW_KEY_F2, GLFW.GLFW_KEY_F3,
+            GLFW.GLFW_KEY_F5, GLFW.GLFW_KEY_F11);
+
     private static List<KeyMapping> vol() {
         return List.of(VehicleKeys.PITCH_UP, VehicleKeys.PITCH_DOWN, VehicleKeys.ROLL_LEFT, VehicleKeys.ROLL_RIGHT,
                 VehicleKeys.YAW_LEFT, VehicleKeys.YAW_RIGHT);
     }
 
     @Test
-    @DisplayName("seize commandes ; les huit premières gardent leur touche, les huit suivantes n'en ont pas")
+    @DisplayName("T-1184 : seize commandes, chacune sur sa touche, aucune prise par le jeu ni par une autre d'AXION")
     void commandes() {
         assertEquals(16, VehicleKeys.COMMANDS.size());
+        int[] attendues = {GLFW.GLFW_KEY_G, GLFW.GLFW_KEY_H, GLFW.GLFW_KEY_J, GLFW.GLFW_KEY_K, GLFW.GLFW_KEY_Y,
+            GLFW.GLFW_KEY_U, GLFW.GLFW_KEY_B, GLFW.GLFW_KEY_N, GLFW.GLFW_KEY_PAGE_UP, GLFW.GLFW_KEY_PAGE_DOWN,
+            GLFW.GLFW_KEY_HOME, GLFW.GLFW_KEY_END, GLFW.GLFW_KEY_INSERT, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_O,
+            GLFW.GLFW_KEY_I};
+        Set<Integer> prises = new HashSet<>(List.of(VehicleKeys.GEAR_UP.getDefaultKey().getValue(),
+                VehicleKeys.GEAR_DOWN.getDefaultKey().getValue(), VehicleKeys.FREE_LOOK.getDefaultKey().getValue()));
+        vol().forEach(key -> prises.add(key.getDefaultKey().getValue()));
         for (int rank = 0; rank < 16; rank++) {
             KeyMapping commande = VehicleKeys.COMMANDS.get(rank);
             assertEquals("key.axion.command_" + (rank + 1), commande.getName());
-            assertEquals(rank >= 8, InputConstants.UNKNOWN.equals(commande.getDefaultKey()), commande.getName());
+            int touche = commande.getDefaultKey().getValue();
+            assertEquals(attendues[rank], touche, commande.getName());
+            assertFalse(CONDUITE.contains(touche) || JEU.contains(touche), commande.getName() + " prend une touche du jeu");
+            assertTrue(prises.add(touche), commande.getName() + " prend une touche déjà prise par AXION");
         }
     }
 

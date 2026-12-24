@@ -4734,8 +4734,13 @@ les commits cités sont ceux de `master`.
     · **tranche 4 faite** le 2026-12-17 (regard et souris, AXION-28, sans Mixin, A114)
     · **tranche 5 faite** le 2026-12-17 (grille D7, `axes[].label`, propulseur lisant un regard, exemple
       `axion:example/control_post`, guides, film ; A115, T-637)
+    · [x] ADR-223 (A360, A362, T-1180 à T-1188) : compensation `trim`, manette et manche du joueur lus par le client
+      (`[input]`) ; **reste** : aucune manette réelle branchée, un essai à la main par Killian
+    · [ ] vu pendant ADR-223, non expliqué : dix avions roulant ensemble à 55 m/s, serveur jusqu'à 518 ticks en retard, quatre
+      secoués au sol (une roue à −0,15 m, un renversé) ; jamais seul (15 vols). Hypothèse : sol de collision en retard sous
+      cette charge ; à mesurer (date d'arrivée des colliders de terrain contre la position des roues)
     · **à proposer à Killian** (ADR-208, Clôture point 3) : un registre de l'API pour qu'un mod alimente un axe depuis un
-      périphérique du client (manette de jeu, manche, volant) — la liste des sources d'un axe est fermée (ADR-160 D5)
+      périphérique du client de plus — la liste des sources d'un axe est fermée (ADR-160 D5)
     · non essayé à la clôture : un véhicule mené au levier qui remorque ; coût (temps, octets) non mesuré ; `--levier` non
       rejoué depuis la clôture
     · **fait** le 2026-12-17 (ADR-210, A119) : les êtres vivants ne sont plus des murs de masse infinie — masse tirée du
@@ -4798,10 +4803,18 @@ les commits cités sont ceux de `master`.
     · tranche 9 (clôture : vols d'essai, coûts mesurés, grille D7, guide §14, mutations) livrée le 2026-12-23
     · films rendus le 2026-12-23 (`C:\Users\killi\Videos\AxionEngine\`, voir ADR-214 « Films ») : l'avion léger décolle, vole et se
       pose ; l'hélicoptère léger décolle, stationne, avance et se pose ; l'avion de 20 t décolle et vole jusqu'à 41 m puis
-      **perd le contrôle en roulis** (trois tentatives, règle atteinte : cause retenue non prouvée, pilote au clavier sans
-      manette analogique ni trim)
-    · [ ] reste : refaire le film de l'avion de 20 t quand le moteur aura une manette analogique et un trim au clavier (ou qu'un pilote à
-      commande analogique existera) ; non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4), manette analogique et trim au clavier (manque au moteur)
+      **perd le contrôle en roulis** (trois tentatives, règle atteinte ; **cause prouvée le 2026-12-24, ADR-223** : le cap
+      tenu au palonnier par le pilote d'essai, avec le retard du client ; l'avion est stable)
+    · [x] manette analogique et trim au clavier ; cause du roulis de l'avion de 20 t prouvée (la loi du pilote d'essai et son
+      retard), l'avion se pilote (ADR-223)
+    · [x] film de l'avion de 20 t au manche simulé : décollage, virage, pose, freinage (ADR-223)
+    · [ ] **défaut ouvert : un avion à 100 m/s disparaît de son client en vol**, trois vols filmés sur cinq en monde solo
+      (pose figée, puis entité retirée). Relevé au serveur sur un vol réussi : la zone où les entités tournent n'a plus que
+      2 à 4 chunks d'avance vers z = −1 284, là où un autre vol s'est figé (z = −1 240). Hypothèse, non prouvée : à zéro,
+      l'avion ne tourne plus et n'emmène plus son joueur. À faire : reproduire en GameTest (véhicule piloté sur un chunk de
+      niveau 33), puis juger un ticket à entités pour les colonnes les plus proches (R-646, ADR-212). Sonde : `[sonde]` de
+      `local/outillage-films/air/FilmDeLAeronef.java`
+    · [ ] non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4)
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
     · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces
@@ -4853,8 +4866,9 @@ les commits cités sont ceux de `master`.
     · [x] prédiction avec charge portée : `prediction.py --charge`, verdict `CHARGE` (A352)
     · [ ] un engin chenillé chargé à l'arrière avance seul sur sol plat, sans commande, dès que sa rampe arrière touche
       (0,85 m/s à 3 t, natif) : la rampe pousse selon la normale de son tracé ; chiffres et piste en fin d'ADR-217
-    · [ ] ouverts après la tranche 6 : palier du gouverneur,
-      touches par défaut des commandes 9 à 16 ; coût au calme mesuré (0,006 à 0,016 ms par engin et par pas selon
+    · [x] ADR-223 (A361, A363) : touches par défaut des commandes 9 à 16 ; pas de palier du gouverneur sur
+      `samples_per_gap`, chiffré (T-1186 : il changerait le braquage et la hauteur)
+    · [x] tranche 6 : coût au calme mesuré (0,006 à 0,016 ms par engin et par pas selon
       les échantillons par intervalle) et mutations de `TrackLinks` et `TrackPath` jouées, rouges comme voulu
   - [ ] 11. rails (CAP-19)
     · [ADR-218](../docs/decisions/ADR-218.md) accepté : tranche 1 voie et bogies au natif (`0b26c696`), tranche 2 rails de

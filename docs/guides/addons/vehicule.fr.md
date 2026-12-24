@@ -1030,17 +1030,18 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 | `name` | obligatoire | unique dans la definition ; `input.<nom>` le lit |
 | `label` | le nom | la **clé de traduction** qui le nomme au siège, à écrire dans `assets/<ns>/lang/` |
 | `target` **ou** `variable` | l'un des deux | une entrée du véhicule (`throttle`, `brake`, `steer`, `clutch`, `handbrake`, `pitch`, `roll`, `yaw`), ou une variable `float` que ce siège peut écrire |
-| `mode` | obligatoire | `direct` : la borne tant que la commande est tenue, le neutre sinon ; `progressive` : avance et **reste** ; `return` : avance, puis revient au neutre |
+| `mode` | obligatoire | `direct` : la borne tant que la commande est tenue, le neutre sinon ; `progressive` : avance et **reste** ; `return` : avance, puis revient au neutre ; `trim` (schéma 18) : [une compensation](#la-compensation-trim) |
 | `up`, `down` | au moins l'une, sauf avec `source` | la commande (1 à 16) qui fait monter, celle qui fait descendre |
 | `source`, `sensitivity` | — | `mouse_x` ou `mouse_y` : l'axe se mène [à la souris](#le-regard-et-la-souris) |
 | `min`, `max` | `[0, 1]` ; `[-1, 1]` pour `steer`, `pitch`, `roll`, `yaw` ; les bornes de la variable | dans `[-1, 1]` |
 | `neutral` | 0, ramené dans les bornes | la position au repos |
 | `rate` | obligatoire sauf `direct` et `source` | unités par seconde |
 | `return_rate` | obligatoire pour `return` | vitesse du retour au neutre |
-| `detents` | aucun | crans, pour `progressive` seul : la commande tenue s'y arrête, il faut la relâcher et la reprendre |
+| `reset` | — | pour `trim` seul : la commande qui le ramène au neutre d'un coup |
+| `detents` | aucun | crans, pour `progressive` et `trim` : la commande tenue s'y arrête, il faut la relâcher et la reprendre |
 
 - **Une commande ne sert qu'une fois par siège**, liaison ou axe. Une entrée menée par un axe ne se met pas aussi dans
-  `controls`.
+  `controls`, sauf celle qu'un axe `trim` compense.
 - **La position est une variable.** Avec `target`, le moteur ajoute une variable du nom de l'axe : `/axion variables` la
   montre, l'API la lit et la pose (`assembly.variables()`), `var.<nom>` et `input.<nom>` la lisent. Elle est
   sauvegardée, sauf pour un axe `direct`. Elle compte dans les 64 variables. Avec `variable`, la variable menée est la
@@ -1052,7 +1053,7 @@ ce que la touche vaut à l'instant. Une manette des gaz, un treuil, un volet ([A
 - Un axe `direct` ou `return` ramène sa variable au neutre même si l'API ou une autre commande l'a posée ailleurs.
 - Les axes d'un passager qui visent une entrée du véhicule sont lisibles mais sans effet sur lui, comme ses `controls`.
 
-Les axes se pilotent avec les touches des commandes (`G`, `H`, … ; les commandes 9 à 16 sont à affecter par le joueur).
+Les axes se pilotent avec les touches des commandes ([la table des touches](#comment-le-joueur-conduit)), ou à la [manette](#la-manette-et-le-manche).
 En prenant le siège, le joueur lit la touche qui monte et celle qui descend de chaque axe, avec son libellé
 (`G / H : Manette des gaz`) ou, sans `label`, son nom. Pour inverser un axe chez lui, il échange ces deux touches dans les options ; pour l'inverser chez tout
 le monde, la definition échange `up` et `down`.
@@ -1060,6 +1061,57 @@ le monde, la definition échange `up` et `down`.
 **Le client du conducteur les prédit** : la position avance chez lui au moment où l'entrée part, d'un pas par entrée comme
 au serveur, et le contrôle qu'elle mène entre aussitôt dans la conduite prédite ; une correction la rejoue depuis l'état
 du serveur. Une variable par siège ne se prédit pas, et les axes d'un passager non plus : ils suivent le serveur.
+
+### La compensation (`trim`)
+
+Un avion chargé de l'arrière demande de tenir le manche poussé tout le vol. Un axe `trim` (schéma 18,
+[ADR-223](../../decisions/ADR-223.md)) déplace le neutre d'une commande : sa position **s'ajoute** à l'entrée au lieu de
+la remplacer.
+
+```json
+"controls": ["roll"],
+"axes": [
+  { "name": "manche", "target": "pitch", "mode": "return", "rate": 3, "return_rate": 5, "up": 1, "down": 2 },
+  { "name": "trim_tangage", "target": "pitch", "mode": "trim", "rate": 0.1, "min": -0.4, "max": 0.4,
+    "up": 9, "down": 10, "reset": 11, "label": "monmod.axe.trim_tangage" },
+  { "name": "trim_roulis", "target": "roll", "mode": "trim", "rate": 0.1, "up": 12, "down": 13 }
+]
+```
+
+- `target` est `steer`, `pitch`, `roll` ou `yaw`, que le siège mène déjà par `controls` ou par un autre axe : sinon le
+  chargement le refuse. Une compensation par entrée. La somme reste dans `[-1, 1]`.
+- Elle avance tant que sa commande est tenue, puis **reste** : siège quitté, monde rechargé. `reset` la ramène au neutre.
+- Le joueur lit sa valeur dans la barre d'action chaque fois qu'elle bouge (`Trim de tangage : +12 %`) ; pour l'avoir
+  sous les yeux, une jauge du tableau de bord sur `input.trim_tangage`.
+
+### La manette et le manche
+
+Une touche vaut tout ou rien ; un manche dose. Le client lit la manette ou le manche branché sur l'ordinateur du joueur
+assis, sans rien à déclarer dans la definition :
+
+- **Une entrée de `controls`** vaut la position du manche ; une touche tenue passe avant lui.
+- **Un axe à `target`** le suit en proportion : `direct` est à la position du manche ; `return` y va à sa vitesse `rate`
+  et la tient ; `progressive` avance à la fraction de `rate` que le manche demande. Une commande tenue passe avant.
+- **Un axe à `variable`** et les liaisons se mènent par les **boutons**, chacun une commande.
+
+Les réglages sont ceux du joueur, dans la section `[input]` d'`axion-client.toml` ([CONFIGURATION](../CONFIGURATION.md)) :
+la source de chaque entrée, inversée par un `-` ; la zone morte ; la courbe ; la commande de chaque bouton. Sans rien
+toucher :
+
+| Manette | Ce qu'elle mène |
+|---|---|
+| Gâchette droite / gauche | accélérateur / frein |
+| Manche gauche, à l'horizontale | direction et lacet |
+| Manche droit | tangage (tiré : nez en haut) et roulis |
+| `A`, `B`, `X`, `Y` | commandes 1 à 4 |
+| Boutons d'épaule gauche, droit | commandes 5, 6 |
+| Retour, départ | commandes 7, 8 |
+| Croix : haut, bas, gauche, droite | commandes 9 à 12 |
+| Manche gauche, droit enfoncé | commandes 13, 14 |
+
+Un périphérique que GLFW ne connaît pas comme manette — un manche, un palonnier — se règle par le rang de ses axes :
+`axis_0` à `axis_7`. Sur l'accélérateur ou le frein, un tel axe donne toute sa course d'un bout à l'autre. Un seul
+périphérique se lit à la fois (`input.device_rank`), fenêtre au premier plan et sans écran ouvert.
 
 ### Le regard et la souris
 
@@ -1191,14 +1243,19 @@ les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les la
 | Frein à main | saut |
 | Rapport supérieur / inférieur (boîte manuelle) | `R` / `F` |
 | Commandes 1 à 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
-| Commandes 9 à 16 | aucune par défaut |
+| Commandes 9 et 10 | page précédente, page suivante |
+| Commandes 11 et 12 | début, fin |
+| Commandes 13 et 14 | insertion, suppression |
+| Commandes 15 et 16 | `O`, `I` |
 | Tangage nez en haut / nez en bas | pavé numérique `2` / `8` |
 | Roulis à gauche / à droite | pavé numérique `4` / `6` |
 | Lacet à gauche / à droite | pavé numérique `7` / `9` |
 | Regard libre (siège à la souris) | Alt gauche |
 | Descendre | s'accroupir |
 
-Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Quand il prend un siège, le joueur lit une fois
+Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Aucune de ces commandes ne prend une touche du jeu de
+base. Un joueur qui a déjà lancé le mod avant que les commandes 9 à 16 aient une touche les garde sans touche : le jeu a
+enregistré ses réglages ; le bouton de remise à zéro de chaque ligne la donne. Quand il prend un siège, le joueur lit une fois
 `touche : libellé` pour chaque liaison, puis `touche / touche : libellé` (ou le nom) pour chaque axe.
 
 ### Monter à bord

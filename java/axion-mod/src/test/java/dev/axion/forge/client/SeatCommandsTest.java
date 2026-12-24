@@ -37,6 +37,19 @@ class SeatCommandsTest {
     }
 
     @Test
+    @DisplayName("T-1184 : une compensation dit sa touche de remise à zéro, puis sa valeur en pour cent et avec son signe")
+    void compensation() {
+        Seating.Axis trim = new Seating.Axis("trim", Seating.Control.PITCH, 0, Seating.AxisMode.TRIM, -1, 1, 0, 1, 0,
+                new double[0], 9, 10, null, 0.0, "demo.axe.trim", 11);
+        Component ligne = SeatCommands.line(List.of(), List.of(trim), commande -> Component.literal("T" + commande),
+                Component.literal("Alt"));
+        assertEquals("T9 / T10 (0 = T11) : demo.axe.trim", ligne.getString());
+        assertEquals("demo.axe.trim : +13 %", SeatCommands.trim(trim, 0.125).getString());
+        assertEquals("demo.axe.trim : 0 %", SeatCommands.trim(trim, -0.001).getString());
+        assertEquals("demo.axe.trim : -30 %", SeatCommands.trim(trim, -0.3).getString());
+    }
+
+    @Test
     @DisplayName("un siège sans commande liée annonce ses axes")
     void axesSeuls() {
         Component ligne = SeatCommands.line(List.of(), List.of(axe("gaz", 1, 2)),

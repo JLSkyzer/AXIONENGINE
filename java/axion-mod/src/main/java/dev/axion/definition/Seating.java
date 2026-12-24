@@ -157,6 +157,34 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             return this == STEER || this == PITCH || this == ROLL || this == YAW ? -1f : 0f;
         }
 
+        /** {@return vrai si le contrôle a deux sens autour d'un neutre à zéro : direction, tangage, roulis, lacet} */
+        public boolean signed() {
+            return lowest() < 0f;
+        }
+
+        /**
+         * {@return le bit du sens positif d'un périphérique analogique sur ce contrôle} Au-dessus des seize commandes et
+         * à côté des mouvements de souris : le calcul d'un pas y lit, comme pour la souris, si le mouvement est neuf.
+         */
+        int analogUp() {
+            return switch (this) {
+                case STEER -> 1 << 16;
+                case PITCH -> 1 << 18;
+                case ROLL -> 1 << 20;
+                case YAW -> 1 << 22;
+                case THROTTLE -> 1 << 28;
+                case BRAKE -> 1 << 29;
+                case CLUTCH -> 1 << 30;
+                case HANDBRAKE -> 1 << 31;
+                case GEAR -> 0;
+            };
+        }
+
+        /** {@return le bit du sens négatif, 0 pour un contrôle qui n'en a pas} */
+        int analogDown() {
+            return signed() ? analogUp() << 1 : 0;
+        }
+
         /** {@return vrai si le contrôle n'est connu qu'à partir du schéma 14 (ADR-208 D3)} */
         public boolean sinceFourteen() {
             return this == PITCH || this == ROLL || this == YAW;
@@ -275,6 +303,21 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         public boolean follows(Mouse mouse) {
             for (Axis axis : axes) {
                 if (axis.source() == mouse) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * {@return vrai si un axe du siège mène ce contrôle et suit un périphérique analogique qui le demande : sa
+         * valeur, dans l'entrée, est alors ce que le périphérique demande à l'axe}
+         *
+         * @param control le contrôle
+         */
+        public boolean analog(Control control) {
+            for (Axis axis : axes) {
+                if (axis.analog() && axis.target() == control) {
                     return true;
                 }
             }
@@ -514,7 +557,12 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         /** Avance à {@code rate} tant que la commande est tenue ; relâchée, reste. */
         PROGRESSIVE,
         /** Avance à {@code rate} tant que la commande est tenue ; relâchée, revient au neutre à {@code return_rate}. */
-        RETURN;
+        RETURN,
+        /**
+         * Une compensation : avance et reste comme {@code progressive}, mais sa position s'ajoute à l'entrée au lieu de
+         * la remplacer, et sa commande {@code reset} la ramène au neutre d'un coup.
+         */
+        TRIM;
 
         /**
          * {@return le mode de ce nom}
@@ -590,16 +638,43 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param source le mouvement de souris qu'il suit à la place des commandes (ADR-208 D4), {@code null} sans
      * @param sensitivity unités de position par degré de vue ; négative, elle inverse ; 0 sans {@code source}
      * @param label la clé de langue qui le nomme au siège, {@code null} pour son nom
+     * @param reset la commande qui le ramène au neutre, de 1 à 16, pour un axe {@code trim} ; 0 sans
      */
     public record Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
             double neutral, double rate, double returnRate, double[] detents, int up, int down, Mouse source,
-            double sensitivity, String label) {
+            double sensitivity, String label, int reset) {
 
         /** Copie les crans. */
         public Axis {
             java.util.Objects.requireNonNull(name, "name");
             java.util.Objects.requireNonNull(mode, "mode");
             detents = detents.clone();
+        }
+
+        /**
+         * Un axe sans commande de retour au neutre.
+         *
+         * @param name son nom
+         * @param target l'entrée qu'il mène, {@code null} pour une variable
+         * @param variable le rang de sa variable
+         * @param mode son mode
+         * @param min sa borne basse
+         * @param max sa borne haute
+         * @param neutral sa position au repos
+         * @param rate sa vitesse
+         * @param returnRate sa vitesse de retour
+         * @param detents ses crans
+         * @param up la commande qui monte
+         * @param down la commande qui descend
+         * @param source le mouvement de souris qu'il suit, {@code null} sans
+         * @param sensitivity ses unités par degré de vue
+         * @param label la clé de langue qui le nomme, {@code null} pour son nom
+         */
+        public Axis(String name, Control target, int variable, AxisMode mode, double min, double max,
+                double neutral, double rate, double returnRate, double[] detents, int up, int down, Mouse source,
+                double sensitivity, String label) {
+            this(name, target, variable, mode, min, max, neutral, rate, returnRate, detents, up, down, source,
+                    sensitivity, label, 0);
         }
 
         /**
@@ -664,9 +739,38 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             return source != null ? 2 << source.shift : down > 0 ? 1 << (down - 1) : 0;
         }
 
+        /** {@return le bit de la commande qui le ramène au neutre ; 0 sans} */
+        public int resetMask() {
+            return reset > 0 ? 1 << (reset - 1) : 0;
+        }
+
         /** {@return les commandes qu'il lit, un bit par commande ; aucune pour un axe à la souris} */
         public int commandMask() {
-            return source != null ? 0 : upMask() | downMask();
+            return source != null ? 0 : upMask() | downMask() | resetMask();
+        }
+
+        /**
+         * {@return vrai si un périphérique analogique peut le mener, en plus de ses commandes : il mène une entrée du
+         * véhicule, sans souris, et n'est pas une compensation}
+         */
+        public boolean analog() {
+            return target != null && target != Control.GEAR && source == null && mode != AxisMode.TRIM;
+        }
+
+        /**
+         * {@return −1, 0 ou 1 : le sens que demandent ses commandes ou la souris, sinon le périphérique analogique ; une
+         * commande tenue passe avant lui, deux commandes opposées ne demandent rien}
+         *
+         * @param mask les commandes tenues, et les sens de la souris et du périphérique ({@link #movement})
+         */
+        public int direction(int mask) {
+            int held = sign(mask, upMask(), downMask());
+            return held != 0 || !analog() || (mask & commandMask()) != 0 ? held
+                    : sign(mask, target.analogUp(), target.analogDown());
+        }
+
+        private static int sign(int mask, int up, int down) {
+            return ((mask & up) != 0 ? 1 : 0) - ((mask & down) != 0 ? 1 : 0);
         }
 
         /**
@@ -680,12 +784,19 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         }
 
         /**
-         * {@return le bit du sens que la souris prend, à joindre aux commandes tenues ; 0 immobile}
+         * {@return le bit du sens que la souris ou le périphérique analogique prend, à joindre aux commandes tenues ; 0
+         * immobile}
          *
-         * @param travel ce que {@link #travel} rend
+         * @param travel ce que {@link #travel} rend, ou la valeur du périphérique, dans [−1, 1], pour un axe
+         *     {@link #analog}
          */
         public int movement(double travel) {
-            return travel > 0.0 ? upMask() : travel < 0.0 ? downMask() : 0;
+            if (source == null && !analog()) {
+                return 0;
+            }
+            int up = source != null ? upMask() : target.analogUp();
+            int down = source != null ? downMask() : target.analogDown();
+            return travel > 0.0 ? up : travel < 0.0 ? down : 0;
         }
 
         /**
@@ -706,15 +817,32 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
          * {@return la position après un pas d'entrée} Comme {@link #step(double, int, int)} ; un axe à la souris avance
          * de la grandeur de {@code travel} dans le sens que {@code mask} porte, au lieu de {@code rate}.
          *
+         * <p>Sans commande tenue, un périphérique analogique mène un axe {@link #analog} en proportion : {@code direct}
+         * est à sa position, la fraction de la course entre le neutre et la borne de ce côté ; {@code return} y va à
+         * {@code rate} ; {@code progressive} avance à cette fraction de {@code rate}. La compensation d'un axe
+         * {@code trim} revient au neutre tant que sa commande {@code reset} est tenue.
+         *
          * @param position la position avant le pas
          * @param mask les commandes tenues à cette entrée, et le sens de la souris ({@link #movement})
          * @param before les mêmes à l'entrée précédente
-         * @param travel ce que {@link #travel} rend pour cette entrée
+         * @param travel ce que {@link #travel} rend pour cette entrée, ou la valeur du périphérique, dans [−1, 1]
          */
         public double step(double position, int mask, int before, double travel) {
-            int held = ((mask & upMask()) != 0 ? 1 : 0) - ((mask & downMask()) != 0 ? 1 : 0);
+            if ((mask & resetMask()) != 0) {
+                return neutral;
+            }
+            int held = direction(mask);
+            // Le périphérique ne mène que sans commande tenue : une touche vaut toute la course.
+            boolean device = source == null && held != 0 && (mask & commandMask()) == 0;
+            double share = device ? Math.min(1.0, Math.abs(travel)) : 1.0;
             if (mode == AxisMode.DIRECT) {
-                return held > 0 ? max : held < 0 ? min : neutral;
+                return goal(held, share);
+            }
+            if (device && mode == AxisMode.RETURN) {
+                double goal = goal(held, share);
+                double from = clamp(position);
+                double reach = rate * STEP_SECONDS;
+                return snap(clamp(goal > from ? Math.min(goal, from + reach) : Math.max(goal, from - reach)), goal);
             }
             if (held == 0) {
                 if (mode != AxisMode.RETURN || position == neutral) {
@@ -726,8 +854,10 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 return snap(clamp(next), neutral);
             }
             double from = clamp(position);
-            boolean fresh = (before & (held > 0 ? upMask() : downMask())) == 0;
-            double next = clamp(from + held * (source == null ? rate * STEP_SECONDS : Math.abs(travel)));
+            int same = held > 0 ? upMask() | (analog() ? target.analogUp() : 0)
+                    : downMask() | (analog() ? target.analogDown() : 0);
+            boolean fresh = (before & same) == 0;
+            double next = clamp(from + held * (source == null ? share * rate * STEP_SECONDS : Math.abs(travel)));
             next = snap(snap(snap(next, min), max), neutral);
             double stop = Double.NaN;
             for (double detent : detents) {
@@ -743,6 +873,15 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 }
             }
             return Double.isNaN(stop) ? next : stop;
+        }
+
+        /** La position d'un manche tenu de ce côté à cette fraction de sa course ; la borne même, au bit près, à 1. */
+        private double goal(int held, double share) {
+            if (held == 0) {
+                return neutral;
+            }
+            double bound = held > 0 ? max : min;
+            return share >= 1.0 ? bound : clamp(neutral + share * (bound - neutral));
         }
 
         private double clamp(double value) {
@@ -1385,7 +1524,7 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 AxisMode.of(text(declared, "mode")), bounds.min(), bounds.max(), bounds.neutral(),
                 number(declared, "rate"), number(declared, "return_rate"), detents,
                 (int) number(declared, "up"), (int) number(declared, "down"), Mouse.of(text(declared, "source")),
-                number(declared, "sensitivity"), text(declared, "label"));
+                number(declared, "sensitivity"), text(declared, "label"), (int) number(declared, "reset"));
     }
 
     private static double number(JsonObject object, String key) {

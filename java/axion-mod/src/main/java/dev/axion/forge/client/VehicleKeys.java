@@ -36,25 +36,26 @@ public final class VehicleKeys {
     public static final KeyMapping GEAR_DOWN = new KeyMapping(
             "key.axion.gear_down", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, CATEGORY);
 
-    /** Touches par défaut des commandes 1 à 8 (ADR-163 Q1) : G, H, J, K, Y, U, B, N, libres dans le jeu de base. */
+    /**
+     * Touches par défaut des seize commandes : 1 à 8 (ADR-163 Q1) sur G, H, J, K, Y, U, B, N ; 9 à 14 sur les paires du
+     * bloc de navigation — page haut et bas, début et fin, insérer et supprimer —, 15 et 16 sur O et I. Toutes libres
+     * dans le jeu de base, où elles ne servent que dans un écran.
+     */
     private static final int[] COMMAND_KEYS = {
         GLFW.GLFW_KEY_G, GLFW.GLFW_KEY_H, GLFW.GLFW_KEY_J, GLFW.GLFW_KEY_K,
         GLFW.GLFW_KEY_Y, GLFW.GLFW_KEY_U, GLFW.GLFW_KEY_B, GLFW.GLFW_KEY_N,
+        GLFW.GLFW_KEY_PAGE_UP, GLFW.GLFW_KEY_PAGE_DOWN, GLFW.GLFW_KEY_HOME, GLFW.GLFW_KEY_END,
+        GLFW.GLFW_KEY_INSERT, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_O, GLFW.GLFW_KEY_I,
     };
-
-    /** Les commandes d'un siège au schéma 14 (ADR-208 D3) : les huit dernières n'ont pas de touche par défaut. */
-    private static final int COMMAND_COUNT = 16;
 
     /** Les commandes génériques 1 à 16 (ADR-163 D2, ADR-208 D3), au rang {@code commande - 1}. */
     public static final List<KeyMapping> COMMANDS = commands();
 
     private static List<KeyMapping> commands() {
-        List<KeyMapping> commands = new ArrayList<>(COMMAND_COUNT);
-        for (int rank = 0; rank < COMMAND_COUNT; rank++) {
+        List<KeyMapping> commands = new ArrayList<>(COMMAND_KEYS.length);
+        for (int rank = 0; rank < COMMAND_KEYS.length; rank++) {
             commands.add(new KeyMapping("key.axion.command_" + (rank + 1), KeyConflictContext.IN_GAME,
-                    rank < COMMAND_KEYS.length ? InputConstants.Type.KEYSYM.getOrCreate(COMMAND_KEYS[rank])
-                            : InputConstants.UNKNOWN,
-                    CATEGORY));
+                    InputConstants.Type.KEYSYM, COMMAND_KEYS[rank], CATEGORY));
         }
         return List.copyOf(commands);
     }
