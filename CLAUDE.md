@@ -44,7 +44,7 @@ build et tests sans jeu verts, **puis une seule recette en jeu sur le jalon
 entier** : clients à deux processus, GameTests complets, films. On y critique les
 images, les valeurs et les journaux, on corrige tout en une vague, on rejoue
 jusqu'à ce que ce soit propre. Pendant un chantier, on ne lance le jeu que pour
-reproduire un défaut ou prouver un correctif précis, pas pour le recette. La CI
+reproduire un défaut ou prouver un correctif précis, pas pour la recette. La CI
 GitHub rejoue la suite complète : ne pas la refaire en local à chaque lot.
 
 **DOCUMENT, c'est dans le même commit.** Chaque tranche met à jour ce qu'elle
