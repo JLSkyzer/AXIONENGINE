@@ -31,8 +31,21 @@ Régénérer après toute modification du CDC : `python tools/spec/spec_index.py
 `READ SPEC -> PLAN -> IMPLEMENT -> BUILD -> TEST -> FIX -> DOCUMENT`
 
 Lire la fiche du composant en PARTIE 5 **avant** de coder. Builder et tester
-**après chaque** implémentation. Ne jamais empiler plusieurs composants non
-testés. Un travail n'est terminé que quand sa Definition of Done est cochée.
+**sans le jeu** (fmt, clippy, `cargo test`, `gradlew build`, essais natifs et
+unitaires) **après chaque** implémentation : c'est rapide et ça attrape les erreurs
+bêtes. Ne jamais empiler plusieurs composants qui ne compilent pas ou dont les
+tests sans jeu sont rouges. Un travail n'est terminé que quand sa Definition of
+Done est cochée.
+
+**Le jeu se lance à la fin du lot, pas à chaque chantier** (Killian, 2026-12-24).
+Lancer Minecraft est ce qui coûte (3 places par machine, essais de prédiction
+instables sous charge). Un jalon se code donc chantier après chantier, chacun
+build et tests sans jeu verts, **puis une seule recette en jeu sur le jalon
+entier** : clients à deux processus, GameTests complets, films. On y critique les
+images, les valeurs et les journaux, on corrige tout en une vague, on rejoue
+jusqu'à ce que ce soit propre. Pendant un chantier, on ne lance le jeu que pour
+reproduire un défaut ou prouver un correctif précis, pas pour le recette. La CI
+GitHub rejoue la suite complète : ne pas la refaire en local à chaque lot.
 
 **DOCUMENT, c'est dans le même commit.** Chaque tranche met à jour ce qu'elle
 change : le guide (`docs/guides/`, en français **et** en anglais), le CDC (règle,
