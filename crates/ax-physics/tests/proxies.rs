@@ -566,3 +566,124 @@ fn t1035_une_assembly_agitee_sous_un_joueur_est_toujours_jugee() {
         Some((5.0, 5.0))
     );
 }
+
+/// Le véhicule plat de T-1209, sa face du dessus à y = 0,15, lancé à `vitesse`.
+fn plateau(driver: &mut SimDriver, vitesse: Vec3) -> BodyId {
+    let corps = driver
+        .create_assembly(
+            0,
+            BILLE,
+            WorldTransform {
+                position: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            BodyKind::Dynamic,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [1.0, 0.15, 1.0],
+                },
+                density: 1000.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .expect("un plateau est valide");
+    assert!(driver.set_assembly_velocity(BILLE, Some(vitesse), None));
+    corps
+}
+
+fn position(driver: &mut SimDriver, body: BodyId) -> Vec3 {
+    driver.world_mut(0).unwrap().pose(body).unwrap().translation
+}
+
+/// T-1209 : le balayage de la collision continue tient sa cible pour immobile. Une entité qui avance avec le véhicule, juste
+/// au-dessus de son toit, n'est pas un obstacle : le véhicule parcourt toute la distance que dit sa vitesse.
+#[test]
+fn t1209_l_entite_que_le_vehicule_emporte_ne_lui_prend_aucune_part_de_pas() {
+    let mut fautes = Vec::new();
+    for masse in [0.0f32, 80.0] {
+        for allure in [10.0f32, 25.0, 43.0] {
+            for montee in [0.05f32, 0.1, 0.2, 0.4] {
+                for jeu in [0.0065f64, 0.007, 0.008, 0.01] {
+                    let mut driver = pilote();
+                    let corps = plateau(&mut driver, Vec3::new(allure, montee, 0.0));
+                    let passager = EntityProxy {
+                        center: DVec3::new(0.0, 0.15 + jeu + 0.9, 0.0),
+                        half_extents: [0.3, 0.9, 0.3],
+                        velocity: Vec3::new(allure, 0.0, 0.0),
+                        mass: masse,
+                        ..entite(42, 0.0, 0.0)
+                    };
+                    tick(&mut driver, vec![passager]);
+                    let part = position(&mut driver, corps).x / (allure / 20.0);
+                    if part < 0.99 {
+                        fautes.push(format!(
+                            "masse {masse}, {allure} m/s, monte à {montee} m/s, jeu {jeu} : {:.0} % du pas",
+                            part * 100.0
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        fautes.is_empty(),
+        "{} cas sur 96 :\n{}",
+        fautes.len(),
+        fautes.join("\n")
+    );
+}
+
+/// T-1209 : un véhicule qui monte avec son passager, un rien plus vite que lui, garde tout son pas : c'est le rapprochement
+/// des deux qui compte, pas la vitesse du seul véhicule.
+#[test]
+fn t1209_un_vehicule_qui_monte_avec_son_passager_garde_tout_son_pas() {
+    for masse in [0.0f32, 80.0] {
+        for allure in [10.0f32, 25.0, 43.0] {
+            for jeu in [0.007f64, 0.01] {
+                let mut driver = pilote();
+                let corps = plateau(&mut driver, Vec3::new(allure, 2.0, 0.0));
+                let passager = EntityProxy {
+                    center: DVec3::new(0.0, 0.15 + jeu + 0.9, 0.0),
+                    half_extents: [0.3, 0.9, 0.3],
+                    velocity: Vec3::new(allure, 1.2, 0.0),
+                    mass: masse,
+                    ..entite(42, 0.0, 0.0)
+                };
+                tick(&mut driver, vec![passager]);
+                let part = position(&mut driver, corps).x / (allure / 20.0);
+                assert!(
+                    part >= 0.99,
+                    "masse {masse}, {allure} m/s, jeu {jeu} : {:.0} % du pas",
+                    part * 100.0
+                );
+            }
+        }
+    }
+}
+
+/// T-1209 : une entité qui n'avance pas, ou qui vient d'en face, arrête toujours le balayage : rien ne la traverse.
+#[test]
+fn t1209_un_vehicule_tres_rapide_ne_traverse_pas_une_entite() {
+    for (allure, face) in [
+        (60.0f32, 0.0f32),
+        (200.0, 0.0),
+        (200.0, -20.0),
+        (200.0, 100.0),
+    ] {
+        let mut driver = pilote();
+        let corps = plateau(&mut driver, Vec3::new(allure, 0.0, 0.0));
+        let mut x = 4.0f64;
+        for _ in 0..4 {
+            tick(&mut driver, vec![entite(42, x, face)]);
+            x += f64::from(face) / 20.0;
+            // Son avant reste devant l'entité, d'un demi-bloc d'épaisseur de part et d'autre.
+            let avant = position(&mut driver, corps).x + 1.0;
+            assert!(
+                f64::from(avant) < x + 0.5,
+                "{allure} m/s contre {face} : avant à {avant}, entité à {x}"
+            );
+        }
+    }
+}

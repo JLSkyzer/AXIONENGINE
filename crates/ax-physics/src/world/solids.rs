@@ -267,6 +267,242 @@ impl WorldSolids {
     }
 }
 
+/// Un impact du balayage continu avec une boîte d'une tuile, en blocs relatifs à l'origine de sa section. Les emprises
+/// s'écrivent comme les boîtes : `[x0, y0, z0, x1, y1, z1]`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SweepImpact {
+    /// La boîte touchée.
+    pub(crate) carrier: [f32; 6],
+    /// Son point le plus proche du corps, à l'impact.
+    pub(crate) point: Vec3,
+    /// La direction unitaire de la boîte vers le corps, à l'impact.
+    pub(crate) normal: Vec3,
+    /// L'emprise du corps au début du pas.
+    pub(crate) start: [f32; 6],
+    /// Son emprise de l'impact à la fin du pas.
+    pub(crate) ahead: [f32; 6],
+    /// La distance à une surface en deçà de laquelle le balayage tient un corps pour déjà posé sur elle.
+    pub(crate) reach: f32,
+}
+
+/// Une face d'une boîte : son axe, et si elle est du côté des coordonnées croissantes.
+type Face = (usize, bool);
+
+/// La coordonnée du plan d'une face, et celle de la sonde à [`PROBE`] devant elle.
+fn plane_and_probe(carrier: &[f32; 6], (axis, outward): Face) -> (f32, f32) {
+    if outward {
+        (carrier[axis + 3], carrier[axis + 3] + PROBE)
+    } else {
+        (carrier[axis], carrier[axis] - PROBE)
+    }
+}
+
+impl WorldSolids {
+    /// Vrai si l'impact est avec une face enfouie, pas avec la surface du monde : la boîte n'arrête pas le corps.
+    ///
+    /// Le balayage teste chaque boîte seule et n'a qu'un point par impact, là où une variété de contact en a plusieurs :
+    /// [`Self::buried_in`] ne suffit donc pas. Un impact n'est écarté que si le point est sur une face cachée et que, pour
+    /// **chaque** face cachée qui y passe :
+    ///
+    /// 1. toute la part de cette face que le corps peut atteindre d'ici la fin du pas est cachée. Le mur dont le bas est
+    ///    enfoui par le sol arrête le corps par le haut de la même face ;
+    /// 2. la surface libre se prolonge à plat au-delà d'elle : si la boîte voisine dépasse, l'arête est un creux, et la face
+    ///    libre au pied d'un mur porte le corps ;
+    ///
+    /// et que le corps n'arrive pas par une face libre (la boîte voisine rend alors l'impact) : la normale penche vers une
+    /// face cachée, de plus de [`LEAN`], ou le corps était déjà posé, au début du pas, sur chaque face libre vers laquelle
+    /// elle penche — la même surface, que le balayage laisse au solveur de contacts quand elle est d'un seul tenant.
+    ///
+    /// La voisine qui cache la face contient le point elle aussi : elle est à la même distance du corps, et son propre
+    /// balayage l'arrête, ou le tient pour déjà en contact. Deux boîtes ne se renvoient jamais l'impact : la normale ne
+    /// penche pas vers les deux à la fois.
+    pub(crate) fn sweep_buried(&self, section: [i32; 3], impact: &SweepImpact) -> bool {
+        let Some(home) = self.section(section) else {
+            return false;
+        };
+        let (mut p, n) = (impact.point.to_array(), impact.normal.to_array());
+        let carrier = &impact.carrier;
+        // Le point d'une boîte le plus proche d'un corps est sur chaque face vers laquelle penche la direction de ce corps :
+        // l'y ramener corrige l'à-peu-près du balayage des cylindres et des cônes, et ne change rien à un point exact.
+        for k in 0..3 {
+            if n[k].abs() > LEAN {
+                p[k] = if n[k] > 0.0 {
+                    carrier[k + 3]
+                } else {
+                    carrier[k]
+                };
+            }
+        }
+        let lean = |(axis, outward): Face| if outward { n[axis] } else { -n[axis] };
+        let faces = (0..3)
+            .flat_map(|axis| [(axis, false), (axis, true)])
+            .filter(|&face| (p[face.0] - plane_and_probe(carrier, face).0).abs() <= TOLERANCE);
+        let mut hidden = [None; 6];
+        let mut free = [None; 6];
+        for (rank, face) in faces.enumerate() {
+            if self.face_hidden(section, home, carrier, p, face.0, face.1) {
+                hidden[rank] = Some(face);
+            } else {
+                free[rank] = Some(face);
+            }
+        }
+        let hidden = || hidden.iter().flatten().copied();
+        let free = || free.iter().flatten().copied();
+        if hidden().next().is_none() {
+            return false;
+        }
+        let through = hidden().any(|face| lean(face) > LEAN);
+        let already_on = || {
+            let mut facing = free().filter(|&face| lean(face) > -LEAN).peekable();
+            facing.peek().is_some()
+                && facing.all(|face| {
+                    let plane = plane_and_probe(carrier, face).0;
+                    if face.1 {
+                        impact.start[face.0] <= plane + impact.reach
+                    } else {
+                        impact.start[face.0 + 3] >= plane - impact.reach
+                    }
+                })
+        };
+        (through || already_on())
+            && !self.sinks(section, home, impact, p)
+            && hidden().all(|face| {
+                free().all(|side| !self.hollow(section, home, carrier, p, face, side))
+                    && self.covered(section, carrier, face, &impact.ahead)
+            })
+    }
+
+    /// Vrai si le corps s'enfonce de plus de [`PROBE`] d'ici la fin du pas, dans une face libre proche du point : il ne
+    /// glisse pas, il tombe.
+    fn sinks(
+        &self,
+        section: [i32; 3],
+        home: &SectionSolids,
+        impact: &SweepImpact,
+        p: [f32; 3],
+    ) -> bool {
+        let carrier = &impact.carrier;
+        (0..3)
+            .flat_map(|axis| [(axis, false), (axis, true)])
+            .any(|face| {
+                let (axis, outward) = face;
+                let plane = plane_and_probe(carrier, face).0;
+                // Le point peut être sur la face cachée un peu sous le bord : à la profondeur du corps, pas au plan.
+                if (p[axis] - plane).abs() > PROBE {
+                    return false;
+                }
+                let depth = |b: &[f32; 6]| {
+                    if outward {
+                        plane - b[axis]
+                    } else {
+                        b[axis + 3] - plane
+                    }
+                };
+                depth(&impact.ahead) > depth(&impact.start).max(0.0) + PROBE
+                    && !self.face_hidden(section, home, carrier, p, axis, outward)
+            })
+    }
+
+    /// Vrai si, au-delà de la face cachée `face` et devant la face libre `side`, le monde est plein : la voisine dépasse.
+    fn hollow(
+        &self,
+        section: [i32; 3],
+        home: &SectionSolids,
+        carrier: &[f32; 6],
+        p: [f32; 3],
+        face: Face,
+        side: Face,
+    ) -> bool {
+        let mut probe = p;
+        for k in 0..3 {
+            let (low, high) = (carrier[k] + PROBE, carrier[k + 3] - PROBE);
+            probe[k] = if low <= high {
+                p[k].clamp(low, high)
+            } else {
+                (carrier[k] + carrier[k + 3]) * 0.5
+            };
+        }
+        probe[face.0] = plane_and_probe(carrier, face).1;
+        probe[side.0] = plane_and_probe(carrier, side).1;
+        self.solid_at(section, home, Vec3::from(probe))
+    }
+
+    /// Vrai si toute la part de la face que couvre l'emprise `within` est cachée par des boîtes du monde. Une emprise qui
+    /// ne fait que frôler la face se ramène à son bord.
+    fn covered(
+        &self,
+        section: [i32; 3],
+        carrier: &[f32; 6],
+        face: Face,
+        within: &[f32; 6],
+    ) -> bool {
+        let axis = face.0;
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        let clip = |k: usize| {
+            [
+                within[k].clamp(carrier[k], carrier[k + 3]),
+                within[k + 3].clamp(carrier[k], carrier[k + 3]),
+            ]
+        };
+        let depth = plane_and_probe(carrier, face).1;
+        let mut left = vec![[clip(u), clip(v)]];
+        let cell = |c: f32| (c / SECTION).floor() as i32;
+        // Les sections que la part touche, bords compris.
+        let span = |k: usize| {
+            let [low, high] = clip(k);
+            cell(low - TOLERANCE)..=cell(high + TOLERANCE)
+        };
+        for su in span(u) {
+            for sv in span(v) {
+                let mut offset = [0; 3];
+                (offset[axis], offset[u], offset[v]) = (cell(depth), su, sv);
+                let key = [0, 1, 2].map(|k| section[k] + offset[k]);
+                let Some(solids) = self.sections.get(&key) else {
+                    continue;
+                };
+                for b in &solids.boxes {
+                    let at = |k: usize| {
+                        let shift = offset[k % 3] as f32 * SECTION;
+                        b[k] + shift
+                    };
+                    if depth <= at(axis) + TOLERANCE || depth >= at(axis + 3) - TOLERANCE {
+                        continue;
+                    }
+                    let cover = [
+                        [at(u) - TOLERANCE, at(u + 3) + TOLERANCE],
+                        [at(v) - TOLERANCE, at(v + 3) + TOLERANCE],
+                    ];
+                    left = left.iter().flat_map(|r| subtract(*r, cover)).collect();
+                    if left.is_empty() {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Un rectangle sur une face : son étendue sur chacun de ses deux axes, bords compris.
+type Rect = [[f32; 2]; 2];
+
+/// Ce qui reste d'un rectangle dont `cover` est retiré : quatre au plus.
+fn subtract(rect: Rect, cover: Rect) -> impl Iterator<Item = Rect> {
+    let [[u0, u1], [v0, v1]] = rect;
+    let [[cu0, cu1], [cv0, cv1]] = cover;
+    let apart = cu1 < u0 || cu0 > u1 || cv1 < v0 || cv0 > v1;
+    let (mid0, mid1) = (u0.max(cu0), u1.min(cu1));
+    [
+        (apart, rect),
+        (!apart && u0 < cu0, [[u0, cu0], [v0, v1]]),
+        (!apart && u1 > cu1, [[cu1, u1], [v0, v1]]),
+        (!apart && v0 < cv0, [[mid0, mid1], [v0, cv0]]),
+        (!apart && v1 > cv1, [[mid0, mid1], [cv1, v1]]),
+    ]
+    .into_iter()
+    .filter_map(|(kept, piece)| kept.then_some(piece))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,5 +651,111 @@ mod tests {
         let diagonale = Vec3::new(-1.0, 0.0, -1.0).normalize();
         assert!(solids.buried([1, 0, 1], Vec3::new(0.0, 1.0, 0.0), diagonale));
         assert!(solids.buried([1, 0, 1], Vec3::new(0.0, 0.5, 0.0), diagonale));
+    }
+
+    /// Un impact avec la dalle de la section, à `x`, d'une caisse d'un bloc qui file vers +x, `bas` au-dessus du sol au début
+    /// du pas et `fin` à la fin.
+    fn impact(carrier: [f32; 6], point: Vec3, normal: Vec3, bas: f32, fin: f32) -> SweepImpact {
+        SweepImpact {
+            carrier,
+            point,
+            normal,
+            start: [-2.0, 1.0 + bas, 7.5, -1.0, 2.0 + bas, 8.5],
+            ahead: [-1.005, 1.0 + fin, 7.5, 1.0, 2.0 + fin, 8.5],
+            reach: 0.00625,
+        }
+    }
+
+    /// Les dalles des sections `sections`, chacune de ses boîtes.
+    fn poses(sections: &[([i32; 3], Vec<[f32; 6]>)]) -> WorldSolids {
+        let (body, _) = handles();
+        let mut solids = WorldSolids::default();
+        for (section, boxes) in sections {
+            solids.insert(*section, body, &[], boxes.clone());
+        }
+        solids
+    }
+
+    const DALLE: [f32; 6] = [0.0, 0.0, 0.0, 16.0, 1.0, 16.0];
+    const ARETE: Vec3 = Vec3::new(0.0, 1.0, 8.0);
+
+    #[test]
+    fn un_impact_sur_le_bout_enfoui_de_la_dalle_suivante_est_ecarte() {
+        let plat = poses(&[([0, 0, 0], sol()), ([1, 0, 0], sol())]);
+        // De face, un rien enfoncé ; par l'arête, un rien au-dessus ; presque à la verticale, déjà posé.
+        for (point, normal, bas) in [
+            (Vec3::new(0.0, 0.9999, 8.0), Vec3::NEG_X, -1.0e-4),
+            (ARETE, Vec3::new(-0.8, 0.6, 0.0), 2.0e-3),
+            (ARETE, Vec3::new(-0.003, 1.0, 0.0).normalize(), 0.0),
+            (ARETE, Vec3::new(0.003, 1.0, 0.0).normalize(), 0.0),
+        ] {
+            let i = impact(DALLE, point, normal, bas, bas);
+            assert!(plat.sweep_buried([1, 0, 0], &i), "{i:?}");
+        }
+        // Sans voisine, le même bout est le flanc d'une marche.
+        let seule = poses(&[([1, 0, 0], sol())]);
+        let i = impact(
+            DALLE,
+            Vec3::new(0.0, 0.9999, 8.0),
+            Vec3::NEG_X,
+            -1.0e-4,
+            -1.0e-4,
+        );
+        assert!(!seule.sweep_buried([1, 0, 0], &i));
+    }
+
+    #[test]
+    fn un_corps_qui_arrive_sur_la_jointure_par_le_dessus_y_est_arrete() {
+        let plat = poses(&[([0, 0, 0], sol()), ([1, 0, 0], sol())]);
+        // Il part de plus haut que la portée du balayage : aucune des deux dalles ne renvoie l'impact.
+        let droit = Vec3::new(-0.003, 1.0, 0.0).normalize();
+        assert!(!plat.sweep_buried([1, 0, 0], &impact(DALLE, ARETE, droit, 0.5, 0.0)));
+        let bout = Vec3::new(16.0, 1.0, 8.0);
+        assert!(!plat.sweep_buried([0, 0, 0], &impact(DALLE, bout, droit, 0.5, 0.0)));
+        // Penchée, une seule des deux l'écarte.
+        let penche = Vec3::new(-0.6, 0.8, 0.0);
+        assert!(plat.sweep_buried([1, 0, 0], &impact(DALLE, ARETE, penche, 0.5, 0.0)));
+        assert!(!plat.sweep_buried([0, 0, 0], &impact(DALLE, bout, penche, 0.5, 0.0)));
+        // Il s'enfonce dans le sol d'ici la fin du pas.
+        assert!(!plat.sweep_buried([1, 0, 0], &impact(DALLE, ARETE, penche, 0.0, -0.1)));
+        assert!(!plat.sweep_buried([1, 0, 0], &impact(DALLE, ARETE, Vec3::NEG_X, -0.05, -0.1)));
+    }
+
+    #[test]
+    fn un_mur_dont_le_sol_enfouit_le_bas_arrete_le_corps() {
+        let mur = [0.0, 0.0, 0.0, 1.0, 3.0, 16.0];
+        let solids = poses(&[([0, 0, 0], sol()), ([1, 0, 0], vec![mur])]);
+        // Le point rendu est sur la part enfouie de la face ; le corps en atteint la part libre.
+        let i = impact(mur, Vec3::new(0.0, 0.9, 8.0), Vec3::NEG_X, -1.0e-4, -1.0e-4);
+        assert!(!solids.sweep_buried([1, 0, 0], &i));
+        // Un sol aussi haut que le corps enfouit tout ce qu'il peut atteindre, en une boîte ou en plusieurs.
+        for haut in [
+            vec![[0.0, 0.0, 0.0, 16.0, 3.0, 16.0]],
+            vec![
+                DALLE,
+                [0.0, 1.0, 0.0, 16.0, 3.0, 8.0],
+                [0.0, 1.0, 8.0, 16.0, 3.0, 16.0],
+            ],
+        ] {
+            let solids = poses(&[([0, 0, 0], haut), ([1, 0, 0], vec![mur])]);
+            assert!(solids.sweep_buried([1, 0, 0], &i));
+        }
+        // Une fente au milieu, et la face se voit par elle.
+        let fendu = vec![
+            DALLE,
+            [0.0, 1.0, 0.0, 16.0, 3.0, 7.9],
+            [0.0, 1.0, 8.1, 16.0, 3.0, 16.0],
+        ];
+        let solids = poses(&[([0, 0, 0], fendu), ([1, 0, 0], vec![mur])]);
+        assert!(!solids.sweep_buried([1, 0, 0], &i));
+    }
+
+    #[test]
+    fn le_pied_d_un_mur_porte_un_corps_qui_y_glisse() {
+        // Le mur de gauche enfouit le bout de la dalle de droite, et la dépasse : l'arête est un creux.
+        let mur = vec![[0.0, 0.0, 0.0, 16.0, 16.0, 16.0]];
+        let solids = poses(&[([0, 0, 0], mur), ([1, 0, 0], sol())]);
+        let penche = Vec3::new(-0.05, 1.0, 0.0).normalize();
+        assert!(!solids.sweep_buried([1, 0, 0], &impact(DALLE, ARETE, penche, 0.0, 0.0)));
     }
 }

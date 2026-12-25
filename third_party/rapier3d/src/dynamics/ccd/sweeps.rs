@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-152, ADR-202, 2026-12-25): a solid impact is submitted to
+// `PhysicsHooks::axion_keep_sweep_hit`, convex piece by convex piece (P8). See third_party/rapier3d/AXION.md.
 //! Sweep machinery of the continuous-collision pass: fast-collider descriptions,
 //! per-pair time-of-impact casts (proxy sweeps + nonlinear fallback),
 //! and the per-body continuous solve.
@@ -9,12 +11,12 @@ use crate::math::{Pose, Real, Vector};
 use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
 use crate::parry::partitioning::Bvh;
-use crate::pipeline::{ActiveHooks, PairFilterContext, PhysicsHooks};
+use crate::pipeline::{ActiveHooks, AxionSweepHit, PairFilterContext, PhysicsHooks};
 #[cfg(feature = "dim2")]
 use parry::query::sweep_toi::CORE_FRACTION;
 use parry::query::sweep_toi::{
-    Sweep, SweepCompositeFastShape, SweepToiStatus, ToiProxy, sweep_time_of_impact,
-    sweep_time_of_impact_composite,
+    SimplexCache, Sweep, SweepCompositeFastShape, SweepToiStatus, ToiProxy, proxy_distance,
+    sweep_time_of_impact, sweep_time_of_impact_composite,
 };
 use parry::query::{NonlinearRigidMotion, QueryDispatcher};
 use parry::shape::{Shape, TypedShape};
@@ -442,6 +444,21 @@ fn cast_sub_shape(
     None
 }
 
+/// AXION (P8): the motion of the fast collider in the nonlinear casts, shared by the two of them.
+fn nonlinear_motion(fast: &FastColliderInfo) -> Option<NonlinearRigidMotion> {
+    let rb1 = fast.body;
+    let parent1 = fast.collider.parent.as_ref()?;
+    Some(
+        NonlinearRigidMotion::new(
+            rb1.pos.position,
+            rb1.mprops.local_mprops.local_com,
+            rb1.ccd_vels.linvel,
+            rb1.ccd_vels.angvel,
+        )
+        .prepend(parent1.pos_wrt_parent),
+    )
+}
+
 /// Nonlinear shape-cast fallback for pairs the proxy sweep can't handle (cylinder, cone or
 /// custom fast shapes; cylinder, cone, voxels or custom targets). Motion is derived from
 /// the solved effective velocities, like rapier's historical CCD.
@@ -458,15 +475,7 @@ fn fallback_nonlinear_fraction(
         return None;
     }
 
-    let rb1 = fast.body;
-    let parent1 = fast.collider.parent.as_ref()?;
-    let motion1 = NonlinearRigidMotion::new(
-        rb1.pos.position,
-        rb1.mprops.local_mprops.local_com,
-        rb1.ccd_vels.linvel,
-        rb1.ccd_vels.angvel,
-    )
-    .prepend(parent1.pos_wrt_parent);
+    let motion1 = nonlinear_motion(fast)?;
     let motion2 = NonlinearRigidMotion::constant_position(*target_pose);
 
     let hit = dispatcher
@@ -488,6 +497,209 @@ fn fallback_nonlinear_fraction(
         (0.0 < fraction && fraction < max_fraction).then_some(fraction)
     }
 }
+
+// ---- AXION (P8, ADR-202) ----
+
+/// Casts the fast collider against one target whose surface the user's hook judges, and returns the
+/// earliest impact the hook keeps.
+///
+/// `plain` is what [`cast_collider_pair`] found. As long as the hook keeps every impact, that value is
+/// returned untouched. Otherwise the pair is cast again convex piece by convex piece — a compound target
+/// is several solids, and a refused impact with one of them says nothing of the others.
+#[allow(clippy::too_many_arguments)]
+fn judged_fraction(
+    dispatcher: &dyn QueryDispatcher,
+    hooks: &dyn PhysicsHooks,
+    bodies: &RigidBodySet,
+    fast: &FastColliderInfo,
+    swept: &SweptPoses,
+    ch2: ColliderHandle,
+    co2: &Collider,
+    rb2: Option<&RigidBody>,
+    plain: Real,
+    max_fraction: Real,
+    dt: Real,
+    linear_slop: Real,
+) -> Option<Real> {
+    let target_pose = target_collider_pose(co2, rb2);
+    let whole = [(Pose::IDENTITY, co2.shape.clone())];
+    let (pieces, compound) = match co2.shape.as_typed_shape() {
+        TypedShape::Compound(compound) => (compound.shapes(), true),
+        _ => (&whole[..], false),
+    };
+    let shape = fast.collider.shape.as_ref();
+    let start = shape.compute_aabb(&swept.start);
+    let swept_aabb = start.merged(&shape.compute_aabb(&swept.end));
+
+    let target_moving = rb2.filter(|rb2| !rb2.is_fixed());
+
+    let mut refused = false;
+    let mut best = max_fraction;
+    for (piece_pose, piece) in pieces {
+        let pose = target_pose * *piece_pose;
+        // The children of a compound are culled as `sweep_time_of_impact_composite` does; a lone shape has
+        // already been selected, with looser bounds.
+        if compound && !piece.compute_aabb(&pose).intersects(&swept_aabb) {
+            continue;
+        }
+        // `slide`: how the point of the moving piece at the impact travels over the whole step.
+        let keep = |point: Vector, normal: Vector, slide: Vector, start, ahead, reach| {
+            let drift = target_moving.map_or(Vector::ZERO, |rb2| {
+                let before = rb2.pos.position * rb2.pos.next_position.inverse_transform_point(point);
+                point - before
+            });
+            hooks.axion_keep_sweep_hit(&AxionSweepHit {
+                bodies,
+                target: ch2,
+                target_moves: target_moving.is_some(),
+                closing: (drift - slide).dot(normal),
+                target_shape: piece.as_ref(),
+                target_pose: pose,
+                point,
+                normal,
+                start,
+                ahead,
+                reach,
+            })
+        };
+        let subs: &[FastSubShape] = match &fast.kind {
+            FastShapeKind::Convex(sub) => core::slice::from_ref(sub),
+            FastShapeKind::Compound(children) => children,
+            FastShapeKind::Nonlinear => &[],
+        };
+        let Some(target_proxy) = ToiProxy::from_shape(piece.as_ref()).filter(|_| !subs.is_empty())
+        else {
+            // A fast shape, or a target, without a point-cloud proxy.
+            if let Some((fraction, point, normal)) =
+                nonlinear_impact(dispatcher, fast, piece.as_ref(), &pose, best, dt)
+            {
+                let ahead = shape
+                    .compute_aabb(&swept.at(fraction))
+                    .merged(&shape.compute_aabb(&swept.end));
+                let on_fast = swept.at(fraction).inverse_transform_point(point);
+                let slide =
+                    swept.end.transform_point(on_fast) - swept.start.transform_point(on_fast);
+                if keep(point, normal, slide, start, ahead, 1.25 * linear_slop) {
+                    best = fraction;
+                } else {
+                    refused = true;
+                }
+            }
+            continue;
+        };
+        for sub in subs {
+            let cast = |proxy: &ToiProxy, max: Real| {
+                let still = Sweep::constant(&pose, Vector::ZERO);
+                sweep_time_of_impact(&target_proxy, &still, proxy, &sub.sweep, max, linear_slop)
+                    .fraction
+            };
+            let fraction = cast(&sub.proxy, best);
+            if fraction == 0.0 && compound {
+                // Already in contact: what `sweep_time_of_impact_composite` does of the children of a
+                // compound, a cast of a ball at the core of the piece. Such an impact always stands.
+                let radius = (0.75 * sub.min_extent).max(4.0 * linear_slop) + linear_slop;
+                let core = cast(&ToiProxy::point(sub.local_centroid, radius), best);
+                if 0.0 < core && core < best {
+                    best = core;
+                }
+            }
+            if !(0.0 < fraction && fraction < best) {
+                continue;
+            }
+            let at_impact = sub.sweep.transform_at(fraction);
+            let gap = proxy_distance(
+                &pose.inv_mul(&at_impact),
+                &target_proxy,
+                &sub.proxy,
+                false,
+                &mut SimplexCache::default(),
+            );
+            let ahead = sub
+                .proxy
+                .compute_aabb(&at_impact)
+                .merged(&sub.proxy.compute_aabb(&sub.sweep.final_transform()));
+            // The separation at which the sweep takes a pair for touching, tolerance included.
+            let radii = target_proxy.radius + sub.proxy.radius;
+            let reach = linear_slop.max(radii - linear_slop) + 0.25 * linear_slop - radii;
+            let normal = pose.rotation * gap.normal;
+            let point = pose.transform_point(gap.point_a) + normal * target_proxy.radius;
+            let on_fast = at_impact.inverse_transform_point(point);
+            let slide = sub.sweep.final_transform().transform_point(on_fast)
+                - sub.sweep.transform_at(0.0).transform_point(on_fast);
+            // Overlapped cores have no closest points to judge: the impact stands.
+            if gap.distance <= 0.0
+                || keep(
+                    point,
+                    normal,
+                    slide,
+                    sub.proxy.compute_aabb(&sub.sweep.transform_at(0.0)),
+                    ahead,
+                    reach,
+                )
+            {
+                best = fraction;
+            } else {
+                refused = true;
+            }
+        }
+    }
+
+    if refused {
+        (best < max_fraction).then_some(best)
+    } else {
+        Some(plain)
+    }
+}
+
+/// The poses of the fast collider over the step.
+struct SweptPoses {
+    start: Pose,
+    end: Pose,
+    local_com: Vector,
+}
+
+impl SweptPoses {
+    fn at(&self, fraction: Real) -> Pose {
+        Sweep::from_poses(&self.start, &self.end, self.local_com).transform_at(fraction)
+    }
+}
+
+/// [`fallback_nonlinear_fraction`] against one convex piece, with the world-space point of the impact on
+/// that piece and its outward normal.
+fn nonlinear_impact(
+    dispatcher: &dyn QueryDispatcher,
+    fast: &FastColliderInfo,
+    piece: &dyn Shape,
+    pose: &Pose,
+    max_fraction: Real,
+    dt: Real,
+) -> Option<(Real, Vector, Vector)> {
+    if dt == 0.0 {
+        return None;
+    }
+    let motion1 = nonlinear_motion(fast)?;
+    let hit = dispatcher
+        .cast_shapes_nonlinear(
+            &motion1,
+            fast.collider.shape.as_ref(),
+            &NonlinearRigidMotion::constant_position(*pose),
+            piece,
+            0.0,
+            dt,
+            false,
+        )
+        .ok()??;
+    let fraction = hit.time_of_impact / dt;
+    (0.0 < fraction && fraction < max_fraction).then(|| {
+        (
+            fraction,
+            pose.transform_point(hit.witness2),
+            pose.rotation * hit.normal2,
+        )
+    })
+}
+
+// ---- end AXION ----
 
 /// How the per-body sweep treats *pseudo* pairs (a sensor collider, or mismatched solver
 /// groups): the continuous pass records them for intersection-event emission; the substep
@@ -538,6 +750,12 @@ pub(super) fn sweep_fast_body(
             // Never-swept shape (mesh, heightfield, polyline, voxels): no CCD.
             continue;
         };
+        // AXION (P8).
+        let swept_poses = SweptPoses {
+            start,
+            end,
+            local_com,
+        };
 
         // Swept box: union of the collider's AABBs at the start and end poses.
         let start_aabb = co1.shape.compute_aabb(&start);
@@ -572,7 +790,7 @@ pub(super) fn sweep_fast_body(
                 return;
             }
 
-            if let Some(hit_fraction) = cast_collider_pair(
+            let cast = cast_collider_pair(
                 dispatcher,
                 &fast,
                 co2,
@@ -581,7 +799,33 @@ pub(super) fn sweep_fast_body(
                 dt,
                 linear_slop,
                 is_pseudo,
-            ) {
+            );
+            // AXION (P8, ADR-202): the hook that removes solver contacts judges the impacts too, and those
+            // with a target that moves, which the sweep holds still at its end-of-step pose.
+            let judged = !is_pseudo
+                && (!is_fixed_target(rb2)
+                    || co2
+                        .flags
+                        .active_hooks
+                        .contains(ActiveHooks::MODIFY_SOLVER_CONTACTS));
+            let cast = match cast {
+                Some(plain) if judged => judged_fraction(
+                    dispatcher,
+                    hooks,
+                    bodies,
+                    &fast,
+                    &swept_poses,
+                    ch2,
+                    co2,
+                    rb2,
+                    plain,
+                    fraction,
+                    dt,
+                    linear_slop,
+                ),
+                cast => cast,
+            };
+            if let Some(hit_fraction) = cast {
                 if is_pseudo {
                     pseudo_hits.push(PseudoHit {
                         ch1: *ch1,
@@ -633,6 +877,12 @@ impl PhysicsHooks for HookProbe {
         self.0.store(true, core::sync::atomic::Ordering::Relaxed);
         // Irrelevant: reaching this discards the whole pass in favour of the serial redo.
         Some(crate::geometry::SolverFlags::COMPUTE_IMPULSES)
+    }
+
+    // AXION (P8): same reason.
+    fn axion_keep_sweep_hit(&self, _: &AxionSweepHit) -> bool {
+        self.0.store(true, core::sync::atomic::Ordering::Relaxed);
+        true
     }
 }
 

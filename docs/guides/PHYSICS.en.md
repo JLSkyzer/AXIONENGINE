@@ -84,7 +84,9 @@ creation waits its turn. The `axion.world.tiles_pending` gauge reports the lengt
 
 Two neighbouring tiles, or two colliders of the same tile (two materials side by side), touch through a face that the
 ground hides. It is not a surface: a body resting, rolling or sliding over the seam only gets the contact from the top,
-never a side contact on the hidden face, whatever order the tiles arrived in (R-645, ADR-202). A body straddling two
+never a side contact on the hidden face, whatever order the tiles arrived in (R-645, ADR-202). Continuous
+detection follows the same rule: at high speed, a body resting on the ground loses no part of a step when it moves from one
+tile to the next; a real wall flush with a section still stops it. A body straddling two
 tiles touches both, and the solver resolves those two contacts in the order of their pairs: from one placement order to
 another, its final pose may differ by less than a millimetre.
 
@@ -96,7 +98,8 @@ native body, but not its state: the next body resumes from its poses, velocities
 spectators, players included — are represented by proxies (a capsule for a living creature, a box
 otherwise), recomputed every tick (R-614, ADR-123). An impact against an assembly pushes the entity,
 except players (`physics.entity_push`), and hurts a living entity like a fall at the same speed
-(`physics.entity_damage`).
+(`physics.entity_damage`). An entity the vehicle carries along — a player standing on the roof — is not an
+obstacle: even at high speed it costs the vehicle no part of a step (ADR-202 D5).
 
 **What an entity weighs** (ADR-210): an assembly is only deflected in proportion to the masses.
 

@@ -3,12 +3,13 @@
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use rapier3d::dynamics::RigidBodyAdditionalMassProps;
 use rapier3d::geometry::{Contact, ContactManifold};
+use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::parry::mass_properties::MassProperties;
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::{
-    ActiveCollisionTypes, ActiveEvents, ActiveHooks, CoefficientCombineRule, Collider,
-    ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, CollisionEventFlags,
+    ActiveCollisionTypes, ActiveEvents, ActiveHooks, AxionSweepHit, CoefficientCombineRule,
+    Collider, ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, CollisionEventFlags,
     ContactModificationContext, ContactPair, EventHandler, PairFilterContext, PhysicsHooks,
     PhysicsWorld as RapierWorld, Pose as RapierPose, QueryFilter as RapierQueryFilter,
     QueryFilterFlags, Ray, Real, RigidBody, RigidBodyBuilder, RigidBodyHandle, RigidBodySet,
@@ -229,6 +230,43 @@ struct ContactHooks<'a> {
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
+    /// La collision continue juge ses impacts comme les contacts (ADR-202 D4) : une boîte d'une tuile n'arrête pas un
+    /// corps par une face qu'une autre boîte du monde cache. Seules les tuiles en boîtes sont jugées ; tout autre
+    /// collider fixe garde ses impacts.
+    ///
+    /// Une cible qui se déplace n'arrête que ce qui s'en rapproche (ADR-202 D5) : le balayage la tient pour immobile à sa
+    /// pose de fin de pas, et prendrait pour un choc le joueur ou la charge que le véhicule emporte. Un rapprochement d'au
+    /// plus [`solids::PROBE`] en un pas ne traverse rien : le solveur de contacts le tient.
+    fn axion_keep_sweep_hit(&self, hit: &AxionSweepHit) -> bool {
+        if hit.target_moves {
+            return hit.closing > solids::PROBE;
+        }
+        let Some((section, body)) = self.solids.section_of(hit.target) else {
+            return true;
+        };
+        let (Some(origin), Some(cuboid)) = (
+            hit.bodies.get(body).map(|b| b.position().translation),
+            hit.target_shape.as_cuboid(),
+        ) else {
+            return true;
+        };
+        // Une tuile n'est jamais tournée : la boîte reste alignée sur les axes, à l'origine de sa section près.
+        let centre = hit.target_pose.translation - origin;
+        let corners = |min: Vec3, max: Vec3| [min.x, min.y, min.z, max.x, max.y, max.z];
+        let bounds = |b: &Aabb| corners(b.mins - origin, b.maxs - origin);
+        !self.solids.sweep_buried(
+            section,
+            &solids::SweepImpact {
+                carrier: corners(centre - cuboid.half_extents, centre + cuboid.half_extents),
+                point: hit.point - origin,
+                normal: hit.normal,
+                start: bounds(&hit.start),
+                ahead: bounds(&hit.ahead),
+                reach: hit.reach,
+            },
+        )
+    }
+
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
         let mark = |handle| {
             context

@@ -1,9 +1,15 @@
+// Modified for AXION ENGINE (ADR-152, ADR-202, 2026-12-25): `PhysicsHooks::axion_keep_sweep_hit` and
+// `AxionSweepHit` (P8). See third_party/rapier3d/AXION.md.
 #[cfg(feature = "alloc")]
 use crate::dynamics::{RigidBodyHandle, RigidBodySet};
 #[cfg(feature = "alloc")]
 use crate::geometry::{ColliderHandle, ColliderSet, ContactManifold, SolverContacts, SolverFlags};
 #[cfg(feature = "alloc")]
-use crate::math::{Real, Vector};
+use crate::math::{Pose, Real, Vector};
+#[cfg(feature = "alloc")]
+use crate::parry::bounding_volume::Aabb;
+#[cfg(feature = "alloc")]
+use crate::parry::shape::Shape;
 #[cfg(feature = "alloc")]
 use na::ComplexField;
 
@@ -22,6 +28,37 @@ pub struct PairFilterContext<'a> {
     pub rigid_body1: Option<RigidBodyHandle>,
     /// The handle of the first body involved in the potential collision.
     pub rigid_body2: Option<RigidBodyHandle>,
+}
+
+/// AXION (P8, ADR-202): an impact the continuous-collision sweep is about to stop a body at, given to
+/// [`PhysicsHooks::axion_keep_sweep_hit`]. All in world space.
+#[cfg(feature = "alloc")]
+pub struct AxionSweepHit<'a> {
+    /// The set of rigid-bodies.
+    pub bodies: &'a RigidBodySet,
+    /// The collider that is hit.
+    pub target: ColliderHandle,
+    /// The convex piece of `target` that is hit: its shape, or one child of its compound.
+    pub target_shape: &'a dyn Shape,
+    /// The pose of `target_shape`.
+    pub target_pose: Pose,
+    /// Does the body of `target` move by itself (dynamic or kinematic)? The sweep holds it still, at its pose at
+    /// the end of the step.
+    pub target_moves: bool,
+    /// By how much the two pieces close in on each other along `normal` over the whole step, at the point of the
+    /// impact, the motion of `target` included.
+    pub closing: Real,
+    /// The closest point of `target_shape` to the moving piece, at the impact.
+    pub point: Vector,
+    /// The unit direction from `target_shape` to the moving piece, at the impact.
+    pub normal: Vector,
+    /// The bounds of the moving piece at the start of the sweep.
+    pub start: Aabb,
+    /// The bounds of the moving piece from the impact to the end of the sweep.
+    pub ahead: Aabb,
+    /// How far from a surface a piece may start for the sweep to consider it already in contact with
+    /// that surface, measured from `start`: such a pair never stops it.
+    pub reach: Real,
 }
 
 /// Context given to custom contact modifiers to modify the contacts seen by the constraints solver.
@@ -254,6 +291,16 @@ pub trait PhysicsHooks: crate::utils::MaybeSync {
     ///
     /// The world-space contact normal can be modified in `context.normal`.
     fn modify_solver_contacts(&self, _context: &mut ContactModificationContext) {}
+
+    /// AXION (P8, ADR-202): is the impact found by the continuous-collision sweep one with a real surface?
+    ///
+    /// Called only if the collider that is hit has the `ActiveHooks::MODIFY_SOLVER_CONTACTS` flag — what
+    /// removes contacts from the solver has to remove the matching impacts too — or if its body moves. If this returns `false`,
+    /// that convex piece of the target does not stop the moving piece during this step; every other
+    /// piece still does.
+    fn axion_keep_sweep_hit(&self, _hit: &AxionSweepHit) -> bool {
+        true
+    }
 }
 
 #[cfg(feature = "alloc")]

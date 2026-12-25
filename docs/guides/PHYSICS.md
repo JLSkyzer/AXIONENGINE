@@ -86,7 +86,9 @@ création attend son tour. La jauge `axion.world.tiles_pending` dit la longueur 
 
 Deux tuiles voisines, ou deux colliders d'une même tuile (deux matériaux côte à côte), se touchent par une face que le
 sol cache. Ce n'est pas une surface : un corps posé, roulant ou glissant sur la jointure ne reçoit que le contact du
-dessus, jamais un contact de côté sur la face cachée, quel que soit l'ordre d'arrivée des tuiles (R-645, ADR-202). Un
+dessus, jamais un contact de côté sur la face cachée, quel que soit l'ordre d'arrivée des tuiles (R-645, ADR-202). La
+détection continue suit la même règle : à grande vitesse, un corps posé au sol ne perd aucune part de pas en passant d'une
+tuile à la suivante ; un vrai mur au ras d'une section l'arrête toujours. Un
 corps à cheval sur deux tuiles touche les deux, et le solveur résout ces deux contacts dans l'ordre de leurs paires :
 d'un ordre de pose à l'autre, sa pose finale peut différer de moins d'un millimètre.
 
@@ -98,7 +100,8 @@ Les **entités vanilla** proches d'une assembly — celles que Minecraft tient p
 poussables, vivantes et non spectatrices, joueurs compris — y sont représentées par des proxies
 (capsule pour un être vivant, boîte sinon), recalculés à chaque tick (R-614, ADR-123). Un choc contre
 une assembly pousse l'entité, joueurs exceptés (`physics.entity_push`), et blesse une entité vivante
-comme une chute de même vitesse (`physics.entity_damage`).
+comme une chute de même vitesse (`physics.entity_damage`). Une entité que le véhicule emporte — un joueur debout sur le toit —
+n'est pas un obstacle : même à grande vitesse, elle ne lui prend aucune part de pas (ADR-202 D5).
 
 **Ce que pèse une entité** (ADR-210) : l'assembly n'est déviée qu'à proportion des masses.
 

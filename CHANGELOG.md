@@ -124,6 +124,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Collision continue : un engin rapide ne perd plus une part de son pas en passant d'une section de 16 blocs à la suivante
+  (ADR-202 D4, amendement A371, R-645, T-1208). Rapier l'arrêtait sur la face enfouie de la tuile suivante : à 43 m/s l'avion d'exemple
+  avançait de 0,94 m au lieu de 2,16 en un tick. Un mur, un sol mince et une chute sur la jointure arrêtent toujours.
+- Collision continue : un joueur debout sur un véhicule rapide ne le freine plus par à-coups (ADR-202 D5, amendement A371, R-614,
+  T-1209). Le véhicule prenait son propre passager pour un obstacle immobile et perdait un sixième de tick à chaque fois.
 - Chenilles : un engin dont la bande a un collider (`ground_contact: false`, la recette des exemples) monte enfin les marches
   (ADR-217, amendement A370, R-638, T-1207). Le bout de la bande heurtait la marche avant sa rampe : une hauteur de 0,25 bloc
   suffisait à l'arrêter, à pleins gaz ; il monte 1 bloc depuis, sur le banc natif. Un mur l'arrête toujours, au châssis.

@@ -4955,13 +4955,11 @@ les commits cités sont ceux de `master`.
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
     sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche
     (T-1207) ; juge des essais à deux processus précisé (T-415, T-1104). Reste ouvert, dit et mesuré :
-    · [ ] **collision continue aux limites de section de 16 blocs** : au-delà de 10 m/s environ, un corps posé au sol perd une partie d'un
-      pas à une limite de section (à 25 m/s, 0,069 au lieu de 0,271 bloc aux cinq limites sur cinq ; à 43 m/s, sept sur neuf ; à 10 m/s,
-      aucune ; sur un sol d'un seul corps, aucune), vitesse intacte. Le balayage de Rapier voit les faces enfouies que les
-      contacts écartent (ADR-202, précision du 2026-12-25 : tableau et piste P8, un impact soumis à `solids`). Noyau
-      déterministe et Rapier embarqué : non corrigé dans la recette. Il tient rouges deux essais à deux processus : T-416 de
-      l'avion (`--longue 1360`, 156 et 161 % de D5) et `PASSAGER` (1,95 à 2,06 m/s pour 1,5). Reproduction au natif :
-      `local/sondes/sonde_ccd_jointures.rs`, non versionnée
+    · [x] **collision continue aux limites de section de 16 blocs** : corrigé le 2026-12-25 (A371, ADR-202 D4, T-1208 ; Rapier embarqué, P8).
+      T-416 de l'avion vert, 6 sur 6. `PASSAGER` avait une autre cause, le proxy du passager pris pour un obstacle immobile :
+      corrigé aussi (ADR-202 D5, T-1209), 3 sur 3, 0,47 m/s pour 1,5
+    · [ ] une coque aux coins vifs qui tombe à 60 m/s ou plus perce parfois un sol d'un bloc, jointure ou non (6 cas sur 4 032, avec ou sans
+      ADR-202 D4 ; vu en écrivant T-1208), non instruit
     · [ ] un véhicule garé avec un passager debout dérive de 0,13 m en 92 ticks (vu à l'essai `PASSAGER`), non instruit
     · [ ] le tick natif à vide dépasse son budget au journal des clients (p95 vers 80 µs pour 50), et la préparation du rendu le sien
       en filmant un avion (2,0 à 3,0 ms pour 2, la distance des assemblies ramenée de 128 à 64 blocs) : relevés sur le mini PC

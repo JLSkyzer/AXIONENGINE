@@ -1,5 +1,5 @@
 // Modified for AXION ENGINE (ADR-152, ADR-207, 2026-12-13): declares and exports `axion_translate`
-// (P6). See third_party/rapier3d/AXION.md.
+// (P6), and `AxionSweepHit` (P8, ADR-202, 2026-12-25). See third_party/rapier3d/AXION.md.
 //! Structure for combining the various physics components to perform an actual simulation.
 
 #[cfg(feature = "alloc")]
@@ -13,6 +13,9 @@ pub use event_handler::EventHandler;
 pub use physics_hooks::ActiveHooks;
 #[cfg(feature = "alloc")]
 pub use physics_hooks::{ContactModificationContext, PairFilterContext, PhysicsHooks};
+// AXION (P8, ADR-202): what the continuous-collision sweep asks before stopping a body.
+#[cfg(feature = "alloc")]
+pub use physics_hooks::AxionSweepHit;
 #[cfg(feature = "alloc")]
 pub use physics_pipeline::{PhysicsPipeline, Quarantine};
 #[cfg(feature = "alloc")]
