@@ -8962,6 +8962,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A366 | 2026-12-25 | ADR-225 D2, défaut ouvert d'ADR-168 (choix recommandés, sous l'autonomie donnée par Killian) | 21.7 et 21.8 : R-1682 précisée, le seuil de téléportation suit la vitesse ; 21.11 : T-1197, T-416 précisé | aucune clé nouvelle : `net.snap_threshold` devient le plancher, sa description est complétée ; ni protocole ni format ; rien ne change jusqu'à 20 m/s |
 | A367 | 2026-12-25 | ADR-212, précision : un véhicule rapide disparaissait de son client en vol (choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649, T-486 étendu, T-1198 à T-1200 | ni ABI, ni protocole, ni format, ni schéma, ni clé de configuration ; défaut corrigé et reproduit : hors de la zone où les entités tournent, le conducteur n'était plus emmené, et rien ne repartait |
 | A368 | 2026-12-25 | ADR-226 : un monde qui se ferme rend ses assemblies | 22.4 : « dimension déchargée » précisée ; 23.2 : R-2411, T-1201 à T-1203 | ni ABI, ni protocole, ni schéma, ni format de sauvegarde, ni clé de configuration ; défaut corrigé : un monde fermé en cours de partie où un véhicule avait roulé n'était jamais ramassé (registre des corps du pont, `WeakHashMap` de l'index et des portages dont la valeur tient la clé) ; le client n'est pas jugé |
+| A369 | 2026-12-25 | Killian, 2026-12-24 (`CLAUDE.md` du projet, commits `9e1f4441` et `eebe7e53`), consigné par ADR-227 D5 | 2 (boucle de travail obligatoire) : 2.2 et 2.4 précisées (build et tests sans jeu à chaque chantier), 2.6 ajoutée (le jeu se lance une seule fois par jalon, en recette unique, corrections en une vague) | ni code, ni ABI, ni protocole, ni schéma, ni format de sauvegarde, ni clé de configuration ; aucune règle affaiblie : aucun test n'est désactivé, la Definition of Done exige toujours ses essais en jeu |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -9706,10 +9707,16 @@ READ SPEC -> INSPECT REPOSITORY -> PLAN -> IMPLEMENT -> BUILD -> TEST -> FIX
 ```text
 2.1  Avant d'écrire du code : lire la fiche du composant (PARTIE 5) et la partie
      dédiée s'il en a une.
-2.2  Après chaque implémentation : builder ET exécuter les tests immédiatement.
+2.2  Après chaque implémentation : builder ET exécuter immédiatement les tests sans le jeu
+     (formatage, lint, tests natifs et unitaires, build) ; le jeu ne se lance pas à chaque chantier (2.6).
 2.3  Un travail n'est pas terminé tant que sa Definition of Done n'est pas cochée.
-2.4  Ne jamais empiler plusieurs composants non testés.
+2.4  Ne jamais empiler plusieurs composants dont le build ou les tests sans jeu ne sont pas verts.
 2.5  Chaque jalon se termine par un JAR installable et jouable.
+2.6  Le jeu se lance une seule fois par jalon, à sa fin : recette unique (clients à deux processus, GameTests
+     complets, films), images, valeurs et journaux critiqués, corrections en une vague, rejeu jusqu'à ce que ce
+     soit propre. Pendant un chantier, le jeu ne se lance que pour reproduire un défaut ou prouver un correctif
+     précis. Aucun test n'est désactivé ni aucun invariant affaibli : la Definition of Done d'un jalon exige
+     toujours ses essais en jeu (amendement A369).
 ```
 
 ## 3. Interdictions absolues

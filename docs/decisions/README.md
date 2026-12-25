@@ -18,6 +18,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-227](ADR-227.md) | Clôture de M5b — dossier de décision | 2026-12-25 | proposé |
 | [ADR-221](ADR-221.md) | L'espace avant la 1.0 : l'Espace passe en M13, la Release en M14 | 2026-12-17 | accepté |
 | [ADR-196](ADR-196.md) | La 1.0 avant l'espace : la Release passe en M13, l'espace en M14 | 2026-12-08 | accepté |
 | [ADR-146](ADR-146.md) | La Definition of Done de M3 se prononce sur un périmètre borné, composant par composant | 2026-10-17 | accepté |

@@ -25,10 +25,10 @@ voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
-séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé mais son ADR reste « proposé » ; les
+séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé, son ADR accepté le 2026-12-24 (ADR-206) ; les
 chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails), 12 (marcheurs) et les commandes (ADR-223) ont rendu leur lot,
 corrigés le 2026-12-25 par ADR-225 (chenille chargée, seuil de téléportation), ADR-212/R-649 (véhicule rapide qui garde son
-conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (clôture, grille D7) non clos,
+conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (assiette vue) clos (A275) ; dossier de décision de la clôture du jalon : ADR-227 (proposé),
 chantier 9 livré avec un reste nommé — voir la section M5b. **Prochaine étape : la recette de M5b en une seule passe**
 (clients à deux processus, GameTests complets, films), puis la clôture, que Killian prononce (rien sur M6 avant).
 Valeurs du jour (2026-12-25, `1ecadc0e`) : ABI 76, protocole `AXION-39`, schéma de definition 18, `DEFN` 14, bloc d'état
@@ -4624,7 +4624,7 @@ les commits cités sont ceux de `master`.
       CAP-79 à CAP-83 confirmées en M5b, chargement de la trajectoire (CAP-35) avancé. Un ADR de frontière par chantier,
       accepté avant son code :
   - [ ] 0. objet et onglet créatif des véhicules (CAP-111, amendement A98) : après la tranche 3 d'ADR-204, avant le reste
-    · codé (`94042d73`, plafond `1ff57792`) ; case ouverte : ADR-206 est toujours « proposé », à ratifier
+    · codé (`94042d73`, plafond `1ff57792`) ; ADR-206 accepté le 2026-12-24 (00703169, choix recommandés)
     · [ADR-206](../docs/decisions/ADR-206.md) « proposé » (amendement A104), codé le 2026-12-13 : objet `axion:vehicle`,
       onglet, schéma 13 (`item`), `AxionApi.vehicleItem` ; vérifié (unitaires, GameTests, film client en solo), à ratifier par Killian ; questions dans `local/`. Non essayé : client d'un serveur dédié.
       Constaté en route et corrigé le 2026-12-13 (A105, R-2132, T-409) : `limits.max_assemblies_per_dimension` vaut

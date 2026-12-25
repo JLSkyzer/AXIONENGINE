@@ -63,11 +63,15 @@ En pratique :
 
 1. Lire la fiche du composant en PARTIE 5 **avant** d'écrire une ligne de code,
    et la partie dédiée s'il en a une.
-2. Après chaque implémentation, builder **et** exécuter les tests immédiatement.
+2. Après chaque implémentation, builder **et** exécuter les tests **sans le jeu** immédiatement (formatage, lint,
+   tests natifs et unitaires, build).
 3. Ne jamais empiler plusieurs composants non testés.
 4. Un travail n'est pas terminé tant que sa Definition of Done n'est pas cochée
    (`sed -n '7320,7366p' ...`).
 5. Chaque jalon se termine par un JAR installable et jouable.
+6. Le jeu se lance **une seule fois par jalon**, à sa fin : recette unique (clients à deux processus, GameTests
+   complets, films), corrections en une vague (CDC 2.6, amendement A369, ADR-227 D5). Pendant un chantier, on ne
+   lance le jeu que pour reproduire un défaut ou prouver un correctif précis.
 
 L'état d'avancement vit dans [`tasks/todo.md`](../tasks/todo.md), les pièges déjà
 rencontrés dans [`tasks/lessons.md`](../tasks/lessons.md).

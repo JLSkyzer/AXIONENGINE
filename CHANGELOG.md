@@ -115,6 +115,13 @@ Definition of Done (PARTIE 37.3).
   `balance.max_torque`). Formats : ABI 68, `DEFN` 12, `SIM_OUT` 19, bloc d'état natif 13, opcode `SET_LEG_COMMAND` (91),
   protocole `AXION-36` (le message des pattes porte la phase et l'allure).
 
+### Modifie
+
+- Méthode à deux niveaux (CDC 2.2, 2.4 et 2.6, amendement A369, ADR-227 D5 ; décision de Killian du 2026-12-24) : à
+  chaque chantier, build et tests sans le jeu ; le jeu se lance une seule fois par jalon, à sa fin, en recette unique,
+  corrections en une vague. Aucune règle n'est affaiblie. Dossier de décision de la clôture de M5b : ADR-227 (proposé,
+  rien n'est prononcé).
+
 ### Corrige
 
 - Vol rapide : un véhicule qui devance la zone où les entités tournent ne perd plus son conducteur et ne disparaît plus de son
