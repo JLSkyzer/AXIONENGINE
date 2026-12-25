@@ -26,8 +26,8 @@ import org.slf4j.LoggerFactory;
  * vrai {@code ServerPlayer} que Minecraft suit, et autour duquel il charge et génère sa distance d'affichage. Chaque vol
  * part sur une bande de terrain jamais générée, à 300 blocs, au-dessus de tout relief de l'Overworld.
  *
- * <p>Le joueur simulé n'a pas de client : la mesure le replace sur le véhicule à chaque tick, et Minecraft déplace avec
- * lui sa distance d'affichage, ce que le tick de passager d'un vrai client ferait.
+ * <p>Le joueur simulé n'a pas de client : la mesure fait à chaque tick ce que le serveur fait du paquet de regard d'un client
+ * passager, relire la place du joueur pour ses chunks. Elle ne le replace pas : c'est au véhicule de l'emmener (R-649).
  *
  * <p>Deux cas : « bas », l'estimation du sol coupée, où tout le couloir se charge comme pour un vol au ras du relief ; et
  * « haut », l'estimation rétablie, où le couloir est au-dessus du sol estimé et rien ne se charge (ADR-212 D6). Un tick
@@ -43,8 +43,14 @@ public final class MesureVol {
     private static final boolean ACTIVE = System.getenv("AXION_MESURE_VOL") != null;
 
     private static final String VEHICULE = "axion:test/vehicule";
-    private static final double[] VITESSES = {20, 40, 60, 80, 100, 120, 160};
-    private static final String[] CAS = {"bas", "haut"};
+    /** Les vitesses des vols, en m/s ; {@code AXION_MESURE_VOL_VITESSES=80,100} n'en joue que certaines. */
+    private static final double[] VITESSES = System.getenv("AXION_MESURE_VOL_VITESSES") == null
+            ? new double[] {20, 40, 60, 80, 100, 120, 160}
+            : java.util.Arrays.stream(System.getenv("AXION_MESURE_VOL_VITESSES").split(","))
+                    .mapToDouble(Double::parseDouble).toArray();
+    /** Les cas joués ; {@code AXION_MESURE_VOL_CAS=haut} n'en joue qu'un. */
+    private static final String[] CAS = System.getenv("AXION_MESURE_VOL_CAS") == null
+            ? new String[] {"bas", "haut"} : System.getenv("AXION_MESURE_VOL_CAS").split(",");
     private static final double HAUTEUR = 300.0;
     private static final double CROISIERE_S = 30.0;
     private static final double DEPART_X = 100_008.0;
@@ -58,7 +64,12 @@ public final class MesureVol {
     private static AxionEntity vehicule;
     private static long arretsAvant;
     private static int ticksArretes;
-    /** Vrai si la garde a arrêté le véhicule au tick qui s'achève : sa vitesse ne lui est pas imposée au suivant. */
+    /** Les ticks où Minecraft ne ferait pas le tick du véhicule : son chunk est complet, ses voisins non (R-649). */
+    private static int ticksSansTour;
+    private static double ecartMax;
+    /** Les ticks où le monde ne suit plus l'engin (chunk pas complet) : il n'a plus de corps et son client le perd. */
+    private static int ticksSansSuivi;
+    /** Vrai si la garde a arrêté ou tenu le véhicule au tick qui s'achève : sa vitesse ne lui est pas imposée au suivant. */
     private static boolean arreteAuDernierTick;
     private static double premierArret = -1;
     private static int tenuesMax;
@@ -111,6 +122,9 @@ public final class MesureVol {
                     vehicule.sit(pilote.joueur(), 0);
                     arretsAvant = arrets();
                     ticksArretes = 0;
+                    ticksSansTour = 0;
+                    ecartMax = 0;
+                    ticksSansSuivi = 0;
                     premierArret = -1;
                     tenuesMax = 0;
                     demandees = compteur("chunks_requested");
@@ -158,11 +172,13 @@ public final class MesureVol {
     }
 
     private static void voler() {
-        // Le joueur simulé n'a pas de client qui fasse son tick de passager : il suit le véhicule ici, et Minecraft
-        // déplace sa distance d'affichage avec lui, comme pour un joueur à bord.
+        // Ce que le serveur fait du paquet de regard d'un client passager : relire la place du joueur, sans le bouger.
         net.minecraft.server.level.ServerPlayer joueur = pilote.joueur();
-        joueur.setPos(vehicule.getX(), vehicule.getY() + 1.0, vehicule.getZ());
-        ((ServerLevel) vehicule.level()).getChunkSource().move(joueur);
+        ServerLevel monde = (ServerLevel) vehicule.level();
+        monde.getChunkSource().move(joueur);
+        ticksSansTour += monde.isPositionEntityTicking(vehicule.blockPosition()) ? 0 : 1;
+        ticksSansSuivi += monde.getEntity(vehicule.getId()) == vehicule ? 0 : 1;
+        ecartMax = Math.max(ecartMax, joueur.position().distanceTo(vehicule.position()));
         double vitesse = VITESSES[essai % VITESSES.length];
         String cas = CAS[essai / VITESSES.length];
         long arrets = arrets();
@@ -183,9 +199,9 @@ public final class MesureVol {
         if (t >= CROISIERE_S) {
             List<Double> durees = DUREES_TICK.stream().sorted().toList();
             noter(String.format(Locale.ROOT, "{\"cas\":\"%s\",\"vitesse\":%.0f,\"distance\":%.0f,\"ticks\":%d,"
-                    + "\"ticks_arretes\":%d,\"premier_arret_a\":%.0f,\"tenues_max\":%d,\"demandees\":%d,"
+                    + "\"ticks_sans_tour\":%d,\"ticks_sans_suivi\":%d,\"ecart_joueur_max\":%.1f,\"ticks_arretes\":%d,\"premier_arret_a\":%.0f,\"tenues_max\":%d,\"demandees\":%d,"
                     + "\"distance_affichage\":%d,\"tick_p50_ms\":%.1f,\"tick_p95_ms\":%.1f,\"tick_max_ms\":%.1f}",
-                    cas, vitesse, vehicule.getX() - DEPART_X, durees.size(), ticksArretes, premierArret, tenuesMax,
+                    cas, vitesse, vehicule.getX() - DEPART_X, durees.size(), ticksSansTour, ticksSansSuivi, ecartMax, ticksArretes, premierArret, tenuesMax,
                     compteur("chunks_requested") - demandees,
                     vehicule.getServer().getPlayerList().getViewDistance(), durees.get(durees.size() / 2),
                     durees.get(durees.size() * 95 / 100), durees.get(durees.size() - 1)));
@@ -210,7 +226,7 @@ public final class MesureVol {
     }
 
     private static long arrets() {
-        return compteur("unready_stops");
+        return compteur("unready_stops") + compteur("follow_hold_ticks");
     }
 
     private static long compteur(String nom) {

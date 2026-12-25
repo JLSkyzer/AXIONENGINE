@@ -48,6 +48,11 @@ ticks, its velocities are set to zero, its ensemble with it, with no impact and 
 ahead is not loaded yet", and the `axion.world.trajectory.unready_stops` metric counts it. The client predicting the
 vehicle does not know what the server has ready: the stop reaches it as a correction.
 
+**A vehicle Minecraft does not track** (R-649). A full chunk whose neighbours are not full does not tick its entities: the
+vehicle moves through it, and AXION places its passengers itself. A chunk that is not full, or whose entities are not loaded,
+tracks no entity at all: a driven vehicle is held just before it, then gets its velocities back when the chunk is ready, or
+moves off on the pedal if R-648 was stopping it. See [FLIGHT.en.md](FLIGHT.en.md).
+
 **A pilotless craft** — autonomous vehicle, missile — has its trajectory loaded if its mod asks for it
 (`Assembly.requestTrajectoryLoading(ticks)`, see [API.en.md](API.en.md)), under the same limits; the administrator
 refuses it to mods with `world.trajectory.allow_api = false`.

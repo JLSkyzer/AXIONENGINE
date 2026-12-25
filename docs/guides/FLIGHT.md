@@ -3,7 +3,7 @@
 Un véhicule qui vole — ou qui roule — vite traverse en quelques secondes des chunks que personne n'a encore chargés, ou
 même générés. Ce guide dit ce qu'AXION fait du terrain devant lui, ce qu'un administrateur règle, et la vitesse qu'on
 peut recommander, **mesurée** et dite avec ses conditions. Le détail des règles est dans [PHYSICS.md](PHYSICS.md)
-(R-640, R-646 à R-648) et dans [ADR-212](../decisions/ADR-212.md).
+(R-640, R-646 à R-649) et dans [ADR-212](../decisions/ADR-212.md).
 
 ## Ce qui se passe devant le véhicule
 
@@ -19,6 +19,10 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
   s'arrête juste avant, sans choc ni dégât, et son pilote lit « Le terrain devant n'est pas encore chargé ». Il repart
   dès que le chunk est là — à condition que son pilote garde la pédale : l'arrêt met sa vitesse à zéro et AXION ne la
   lui rend pas ; un engin lancé d'un seul coup, sans conducteur qui accélère, reste à l'arrêt.
+- **Il ne disparaît pas.** Là où le terrain est chargé sans que ses entités tournent, AXION emmène lui-même les passagers
+  (R-649). Et devant un chunk où Minecraft ne suivrait pas encore le véhicule, même très haut où rien ne l'arrêterait, il
+  attend, avec le même message, puis reprend sa vitesse. Pendant l'attente, il ne recule ni ne tourne. Les métriques
+  `axion.entity.carried_without_tick` et `axion.world.trajectory.follow_hold_ticks` comptent les deux cas.
 
 ## Régler un serveur
 
@@ -47,6 +51,23 @@ ou par son mod (`PhysicsService.setDimensionTerrain`, ou `{"schema": 3, "terrain
 
 ## La vitesse maximale recommandée
 
+**Mesure du 2026-12-25**, avec R-649, un vol par case : serveur dédié sur un NucBox M7 Ultra seul, Overworld neuf, distance
+d'affichage 10, sans mod d'optimisation ; le véhicule d'essai (388 kg) est tenu à sa vitesse 30 s, à 300 blocs, et c'est lui qui emmène
+son joueur, sans client. « Bas » et « haut » ont le sens donné plus bas.
+
+| Vitesse | Bas : part de distance | Bas : ticks d'attente | Haut : part de distance | Haut : ticks d'attente |
+|---|---|---|---|---|
+| 40 m/s (144 km/h) | 99 % | 4 sur 600 | 96 % | 21 sur 600 |
+| 100 m/s (360 km/h) | 66 % | 202 sur 600 | 61 % | 234 sur 600 |
+| 160 m/s (576 km/h) | 34 % | 391 sur 600 | 36 % | 384 sur 600 |
+
+Sur cette machine, 40 m/s passe presque sans attente ; à 100 m/s le véhicule attend la génération plus d'un tiers du temps. Les
+vitesses entre 40 et 100 m/s n'y ont pas été volées.
+
+**La mesure suivante, plus ancienne, est optimiste** : elle replaçait elle-même le joueur sur le véhicule à chaque tick, ce qui cachait
+qu'un véhicule rapide perdait son conducteur, et elle comptait la distance faite dans des chunks où Minecraft ne suivait pas le
+véhicule. Elle n'a pas été refaite sur sa machine.
+
 Mesurée le 2026-12-17 par `MesureVol` (contenu de développement, `AXION_MESURE_VOL`) : serveur dédié de
 développement, Overworld neuf (`normal`), Ryzen 7 5800X (8 cœurs, 16 fils), sans mod d'optimisation, distance
 d'affichage 10 ; le véhicule d'essai (un buggy de 388 kg), simulé par la physique, tenu à vitesse constante pendant 30 s
@@ -70,7 +91,7 @@ que son couloir soit chargé. En haut, aucun arrêt de la garde : la perte vient
 s'allongent (95ᵉ centile de 47 à 109 ms de 100 à 160 m/s) pendant que Minecraft génère la distance d'affichage du
 joueur ; la cause précise n'est pas établie.
 
-**Recommandation, pour ce cas mesuré : 80 m/s (288 km/h)** en terrain neuf, sans mod d'optimisation, distance
+**Recommandation tirée de cette mesure ancienne, à confirmer : 80 m/s (288 km/h)** en terrain neuf, sans mod d'optimisation, distance
 d'affichage 10 ; jusqu'à 120 m/s (432 km/h), le vol perd quelques pour cent de sa distance en arrêts brefs ; à 160 m/s
 (576 km/h), un dixième à un tiers. En terrain déjà généré : non mesuré en vol (la seule mesure est la latence, 1,2 à 1,4 s
 pour 192 colonnes déjà générées demandées d'un coup, ADR-212, tranche 1).

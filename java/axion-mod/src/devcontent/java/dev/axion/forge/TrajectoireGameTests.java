@@ -343,7 +343,7 @@ public final class TrajectoireGameTests {
      * rende : la génération des chunks et leur lumière n'avancent plus. Rien n'est attendu par le temps : la tâche
      * attend un verrou, que l'essai ouvre quand sa condition est remplie (et que la fin du lot ouvre en dernier recours).
      */
-    private static final class FilsOccupes {
+    static final class FilsOccupes {
 
         private static java.util.concurrent.CountDownLatch rendre = new java.util.concurrent.CountDownLatch(0);
         private static java.util.concurrent.CountDownLatch pris = new java.util.concurrent.CountDownLatch(0);

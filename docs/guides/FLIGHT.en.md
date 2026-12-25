@@ -3,7 +3,7 @@
 A vehicle that flies — or drives — fast crosses in a few seconds chunks that nobody has loaded yet, or even generated.
 This guide says what AXION does with the terrain ahead of it, what an administrator sets, and the speed that can be
 recommended, **measured** and stated with its conditions. The detail of the rules is in [PHYSICS.en.md](PHYSICS.en.md)
-(R-640, R-646 to R-648) and in [ADR-212](../decisions/ADR-212.md).
+(R-640, R-646 to R-649) and in [ADR-212](../decisions/ADR-212.md).
 
 ## What happens ahead of the vehicle
 
@@ -18,6 +18,10 @@ recommended, **measured** and stated with its conditions. The detail of the rule
   it, with no impact and no damage, and its pilot reads "The terrain ahead is not loaded yet". It moves on as soon as
   the chunk is there — provided its pilot keeps the pedal down: the stop sets its speed to zero and AXION does not
   give it back; a craft launched in one go, with no driver accelerating, stays stopped.
+- **It does not vanish.** Where the terrain is loaded but its entities do not tick, AXION carries the passengers itself
+  (R-649). And ahead of a chunk where Minecraft would not track the vehicle yet, even high up where nothing would stop it,
+  it waits, with the same message, then gets its speed back. While waiting it neither reverses nor turns. The
+  `axion.entity.carried_without_tick` and `axion.world.trajectory.follow_hold_ticks` metrics count the two cases.
 
 ## Setting up a server
 
@@ -46,6 +50,23 @@ or by its mod (`PhysicsService.setDimensionTerrain`, or `{"schema": 3, "terrain"
 
 ## The recommended top speed
 
+**Measurement of 2026-12-25**, with R-649, one flight per cell: dedicated server alone on a NucBox M7 Ultra, fresh Overworld, view
+distance 10, no optimisation mod; the test vehicle (388 kg) is held at its speed for 30 s, at 300 blocks, and carries its player
+itself, with no client. "Low" and "high" have the meaning given below.
+
+| Speed | Low: distance share | Low: ticks waiting | High: distance share | High: ticks waiting |
+|---|---|---|---|---|
+| 40 m/s (144 km/h) | 99% | 4 of 600 | 96% | 21 of 600 |
+| 100 m/s (360 km/h) | 66% | 202 of 600 | 61% | 234 of 600 |
+| 160 m/s (576 km/h) | 34% | 391 of 600 | 36% | 384 of 600 |
+
+On that machine, 40 m/s goes through with hardly any waiting; at 100 m/s the vehicle waits for generation more than a third of
+the time. Speeds between 40 and 100 m/s were not flown on it.
+
+**The following, older measurement is optimistic**: it put the player back on the vehicle itself every tick, which hid that a fast
+vehicle lost its driver, and it counted the distance covered in chunks where Minecraft was not tracking the vehicle. It has not
+been redone on its machine.
+
 Measured on 2026-12-17 by `MesureVol` (development content, `AXION_MESURE_VOL`): development dedicated server, fresh
 Overworld (`normal`), Ryzen 7 5800X (8 cores, 16 threads), no optimisation mod, view distance 10; the test vehicle (a
 388 kg buggy), simulated by physics, held at constant speed for 30 s over a never-generated strip, at 300 blocks, a
@@ -69,7 +90,7 @@ corridor is loaded. High up, the guard never stops it: the loss comes from the s
 (95th percentile from 47 to 109 ms between 100 and 160 m/s) while Minecraft generates the player's view distance; the
 precise cause is not established.
 
-**Recommendation, for this measured case: 80 m/s (288 km/h)** over fresh terrain, without optimisation mods, view
+**Recommendation drawn from this older measurement, to be confirmed: 80 m/s (288 km/h)** over fresh terrain, without optimisation mods, view
 distance 10; up to 120 m/s (432 km/h), the flight loses a few percent of its distance in short stops; at 160 m/s
 (576 km/h), a tenth to a third. Over already generated terrain: not measured in flight (the only measurement is the
 latency, 1.2 to 1.4 s for 192 already generated columns requested at once, ADR-212, slice 1).

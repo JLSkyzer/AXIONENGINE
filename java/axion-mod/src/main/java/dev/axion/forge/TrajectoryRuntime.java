@@ -75,6 +75,23 @@ public final class TrajectoryRuntime {
     /** Les voies du monde que le natif tient, par dimension puis identifiant : de quoi suivre un véhicule sur rails. */
     private final java.util.function.BiFunction<Long, Integer, dev.axion.world.RailBlockPaths.Path> railPaths;
 
+    /**
+     * Les véhicules tenus devant un chunk où le monde ne les suivrait pas encore (R-649), avec les vitesses qu'ils avaient, eux
+     * et leur ensemble. Des identifiants, non des entités : un monde fermé ne se retient pas.
+     */
+    private final Map<UUID, Hold> kept = new HashMap<>();
+
+    /** Les vitesses d'une assembly au moment où elle a été tenue. */
+    private record Kept(UUID assembly, Vec3 linear, Vec3 angular) {}
+
+    /**
+     * Un véhicule tenu et son ensemble.
+     *
+     * @param group leurs vitesses, le véhicule d'abord
+     * @param giveBack vrai si elles leur sont rendues ; faux quand R-648 l'arrêtait aussi, qui ne les rend pas
+     */
+    private record Hold(List<Kept> group, boolean giveBack) {}
+
     /** Une ligne de journal par assembly arrêtée, au plus une fois par minute (ADR-212 D8). */
     private static final long JOURNAL_TICKS = 1200;
 
@@ -205,7 +222,11 @@ public final class TrajectoryRuntime {
         List<UUID> owners = new ArrayList<>();
         assemblies.forEachBody((assembly, speed) -> {
             if (!assembly.isRemoved() && eligible(assembly)) {
-                courses.add(onTrack(course(assembly), assembly));
+                Hold hold = kept.get(assembly.getUUID());
+                // Tenu (R-649), il demande la course qu'il reprendra, non celle de son arrêt.
+                Kept own = hold == null ? null : hold.group().get(0);
+                courses.add(onTrack(own == null ? course(assembly) : course(assembly, own.linear(), own.angular().y),
+                        assembly));
                 owners.add(assembly.getUUID());
             }
         });
@@ -313,18 +334,111 @@ public final class TrajectoryRuntime {
                         net.minecraft.network.chat.Component.translatable("axion.trajectory.terrain_not_ready"), true);
             }
         });
-        float[] zero = {0f, 0f, 0f};
         for (AxionEntity assembly : stopped) {
-            assembly.imposeVelocity(zero, zero);
+            assembly.imposeVelocity(ZERO, ZERO);
         }
+        holdWhereFollowed(stopped, now);
         journaled.values().removeIf(said -> now - said >= JOURNAL_TICKS);
     }
 
     /**
-     * La course d'un véhicule : sa pose, ses vitesses du dernier pas, et ce que son ensemble occupe, en largeur et en
+     * Tient un véhicule piloté, et son ensemble, tant que le chunk où sa place va entrer ne peut pas suivre une entité
+     * (R-649) : Minecraft le cacherait, son corps serait retiré, sa trajectoire ne serait plus demandée, et le chunk, faute de
+     * ticket, se déchargerait en l'emportant et en faisant descendre son joueur. Ses vitesses lui sont rendues quand le chunk
+     * est prêt, sauf si R-648 l'arrêtait aussi devant une section pleine : il est alors tenu de même, sans quoi son conducteur, qui
+     * garde la pédale, y entrerait par à-coups, mais il repart de l'arrêt, comme R-648 le veut.
+     */
+    private void holdWhereFollowed(java.util.Set<AxionEntity> stopped, long now) {
+        java.util.Set<UUID> alive = new java.util.HashSet<>();
+        java.util.Set<UUID> inHold = new java.util.HashSet<>();
+        assemblies.forEachBody((assembly, speed) -> {
+            if (assembly.isRemoved() || !(assembly.level() instanceof ServerLevel level)) {
+                return;
+            }
+            UUID id = assembly.getUUID();
+            Hold before = kept.get(id);
+            if (before == null && (inHold.contains(id) || !eligible(assembly))) {
+                return;
+            }
+            alive.add(id);
+            Hold hold = before != null ? before : new Hold(velocities(assembly, level), !stopped.contains(assembly));
+            boolean blocked = eligible(assembly) && hold.group().stream().anyMatch(member ->
+                    level.getEntity(member.assembly()) instanceof AxionEntity entity
+                            && dev.axion.world.TerrainGuard.leavesFollowed(entity.getX(), entity.getZ(),
+                                    member.linear().x, member.linear().z, (x, z) -> follows(level, x, z)));
+            if (!blocked) {
+                if (before != null) {
+                    kept.remove(id);
+                    if (before.giveBack()) {
+                        impose(level, before.group(), true);
+                    }
+                }
+                return;
+            }
+            kept.put(id, hold);
+            hold.group().forEach(member -> inHold.add(member.assembly()));
+            impose(level, hold.group(), false);
+            TrajectoryMetrics.GLOBAL.followHold();
+            net.minecraft.server.level.ServerPlayer driver = assembly.driverPlayer();
+            if (driver != null) {
+                driver.displayClientMessage(
+                        net.minecraft.network.chat.Component.translatable("axion.trajectory.terrain_not_ready"), true);
+            }
+            if (before == null && journaled.putIfAbsent(id, now) == null) {
+                LOGGER.info("R-649 : l'assembly {} est tenue en ({}, {}) de {} : le chunk devant elle ne suit pas encore"
+                        + " d'entité ; elle allait à {} m/s", id, assembly.getBlockX(), assembly.getBlockZ(),
+                        level.dimension().location(),
+                        String.format(java.util.Locale.ROOT, "%.1f", hold.group().get(0).linear().length()));
+            }
+        });
+        kept.keySet().retainAll(alive);
+    }
+
+    /** {@return vrai si le monde suit une entité dans ce chunk : il est complet et ses entités sont chargées} */
+    private static boolean follows(ServerLevel level, int x, int z) {
+        return level.getChunkSource().getChunkNow(x, z) != null && level.areEntitiesLoaded(ChunkPos.asLong(x, z));
+    }
+
+    /** {@return les vitesses d'un véhicule, le premier, puis de chaque autre membre de son ensemble} */
+    private static List<Kept> velocities(AxionEntity vehicle, ServerLevel level) {
+        List<Kept> out = new ArrayList<>();
+        out.add(new Kept(vehicle.getUUID(), vehicle.currentVelocity(false), vehicle.currentVelocity(true)));
+        AttachmentRuntime attachments = AttachmentRuntime.current();
+        if (attachments != null) {
+            for (UUID member : attachments.ensemble(vehicle)) {
+                if (!member.equals(vehicle.getUUID()) && level.getEntity(member) instanceof AxionEntity other) {
+                    out.add(new Kept(member, other.currentVelocity(false), other.currentVelocity(true)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Impose à un groupe ses vitesses gardées, ou l'arrêt. */
+    private static void impose(ServerLevel level, List<Kept> group, boolean back) {
+        for (Kept member : group) {
+            if (level.getEntity(member.assembly()) instanceof AxionEntity entity) {
+                entity.imposeVelocity(back ? floats(member.linear()) : ZERO, back ? floats(member.angular()) : ZERO);
+            }
+        }
+    }
+
+    private static final float[] ZERO = {0f, 0f, 0f};
+
+    private static float[] floats(Vec3 v) {
+        return new float[] {(float) v.x, (float) v.y, (float) v.z};
+    }
+
+    /** La course d'un véhicule à ses vitesses du dernier pas. */
+    static Course course(AxionEntity vehicle) {
+        return course(vehicle, vehicle.currentVelocity(false), vehicle.currentVelocity(true).y);
+    }
+
+    /**
+     * La course d'un véhicule : sa pose, les vitesses données, et ce que son ensemble occupe, en largeur et en
      * hauteur.
      */
-    static Course course(AxionEntity vehicle) {
+    private static Course course(AxionEntity vehicle, Vec3 velocity, double yawRate) {
         ServerLevel level = (ServerLevel) vehicle.level();
         double x = vehicle.getX();
         double z = vehicle.getZ();
@@ -343,13 +457,12 @@ public final class TrajectoryRuntime {
                 }
             }
         }
-        Vec3 velocity = vehicle.currentVelocity(false);
         boolean aboard = false;
         for (Entity passenger : vehicle.getIndirectPassengers()) {
             aboard |= passenger instanceof net.minecraft.world.entity.player.Player;
         }
         return new Course(DimensionId.of(level.dimension().location().toString()), x, y, z, velocity.x, velocity.y,
-                velocity.z, vehicle.currentVelocity(true).y, reach, halfHeight, aboard);
+                velocity.z, yawRate, reach, halfHeight, aboard);
     }
 
     /**

@@ -51,6 +51,11 @@ deux ticks, ses vitesses sont mises à zéro, son ensemble avec lui, sans choc n
 devant n'est pas encore chargé », et la métrique `axion.world.trajectory.unready_stops` le compte. Le client qui
 prédit le véhicule ne sait pas ce que le serveur a prêt : l'arrêt lui arrive comme une correction.
 
+**Le véhicule que Minecraft ne suit pas** (R-649). Un chunk complet dont les voisins ne le sont pas ne fait pas tourner ses
+entités : le véhicule y avance, et AXION y pose lui-même ses passagers. Un chunk pas complet, ou dont les entités ne sont pas
+chargées, ne suit pas d'entité du tout : un véhicule piloté est tenu juste avant, puis reprend ses vitesses quand le chunk est
+prêt, ou repart à la pédale si R-648 l'arrêtait. Voir [FLIGHT.md](FLIGHT.md).
+
 **Un engin sans pilote** — véhicule autonome, missile — fait charger sa trajectoire si son mod le demande
 (`Assembly.requestTrajectoryLoading(ticks)`, voir [API.md](API.md)), sous les mêmes bornes ; l'administrateur le
 refuse aux mods avec `world.trajectory.allow_api = false`.

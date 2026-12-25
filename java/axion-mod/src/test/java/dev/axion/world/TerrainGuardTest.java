@@ -55,6 +55,27 @@ class TerrainGuardTest {
         assertEquals(new SectionKey(0L, 0, 0, 0), TerrainGuard.blocking(0L, haut, 0, -40, 0, sol));
     }
 
+    /** R-649 : c'est la place de l'entité qui se range dans un chunk ; seul un chunk où elle entrerait compte. */
+    @Test
+    void ilNEntrePasDansUnChunkQuiNeSuitPasDEntite() {
+        TerrainGuard.Followed avantLeDeux = (x, z) -> x < 2;
+        // Place en x = 27 à 40 m/s : 27 + 4 + 1 = 32, le bord du chunk 2, est atteint ; à x = 26, non.
+        assertEquals(true, TerrainGuard.leavesFollowed(27, 8, 40, 0, avantLeDeux));
+        assertEquals(false, TerrainGuard.leavesFollowed(26, 8, 40, 0, avantLeDeux));
+        assertEquals(false, TerrainGuard.leavesFollowed(27, 8, -40, 0, avantLeDeux), "il s'éloigne");
+        assertEquals(false, TerrainGuard.leavesFollowed(27, 8, 0.2, 0, avantLeDeux), "sous le seuil de vitesse");
+        assertEquals(false, TerrainGuard.leavesFollowed(33, 8, 10, 0, avantLeDeux), "il y est déjà");
+        assertEquals(false, TerrainGuard.leavesFollowed(27, 8, Double.NaN, 0, avantLeDeux));
+    }
+
+    /** R-649 : à grande vitesse, un chunk traversé en entier dans l'avance compte autant que celui de l'arrivée. */
+    @Test
+    void unChunkTraverseEnUnTickCompteAussi() {
+        TerrainGuard.Followed saufLeUn = (x, z) -> x != 1;
+        assertEquals(true, TerrainGuard.leavesFollowed(15, 8, 300, 0, saufLeUn));
+        assertEquals(true, TerrainGuard.leavesFollowed(8, 15, 0, 300, (x, z) -> z != 1));
+    }
+
     @Test
     void uneVitesseNonFinieNeBloqueRien() {
         assertNull(TerrainGuard.blocking(0L, BOITE, Double.NaN, 0, 0, MUR));

@@ -117,6 +117,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Vol rapide : un véhicule qui devance la zone où les entités tournent ne perd plus son conducteur et ne disparaît plus de son
+  client (ADR-212, amendement A367, R-649). AXION emmène lui-même les passagers là où Minecraft ne fait plus le tick du
+  véhicule, et tient le véhicule avant un chunk qui ne le suivrait pas, puis lui rend sa vitesse. Métriques
+  `axion.entity.carried_without_tick` et `axion.world.trajectory.follow_hold_ticks`.
 - Chenilles : un engin garé que sa charge assoit sur une rampe ne part plus tout seul (ADR-225, amendement A365, R-1103) ; sous
   3 t reculées de 1,2 bloc, l'engin d'essai avançait de 3,59 m en 5 s sur sol plat. Une surface moins raide que le tracé porte la
   rampe selon sa propre normale ; les marches et escaliers franchis avant le sont encore.

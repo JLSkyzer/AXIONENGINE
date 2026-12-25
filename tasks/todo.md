@@ -4808,12 +4808,11 @@ les commits cités sont ceux de `master`.
     · [x] manette analogique et trim au clavier ; cause du roulis de l'avion de 20 t prouvée (la loi du pilote d'essai et son
       retard), l'avion se pilote (ADR-223)
     · [x] film de l'avion de 20 t au manche simulé : décollage, virage, pose, freinage (ADR-223)
-    · [ ] **défaut ouvert : un avion à 100 m/s disparaît de son client en vol**, trois vols filmés sur cinq en monde solo
-      (pose figée, puis entité retirée). Relevé au serveur sur un vol réussi : la zone où les entités tournent n'a plus que
-      2 à 4 chunks d'avance vers z = −1 284, là où un autre vol s'est figé (z = −1 240). Hypothèse, non prouvée : à zéro,
-      l'avion ne tourne plus et n'emmène plus son joueur. À faire : reproduire en GameTest (véhicule piloté sur un chunk de
-      niveau 33), puis juger un ticket à entités pour les colonnes les plus proches (R-646, ADR-212). Sonde : `[sonde]` de
-      `local/outillage-films/air/FilmDeLAeronef.java`
+    · [x] un avion à 100 m/s disparaissait de son client en vol : cause prouvée et corrigée le 2026-12-25 (R-649, A367, précision
+      d'ADR-212, T-1198 à T-1200)
+    · [ ] à rejouer : l'avion de 20 t en client réel (film), que la correction n'a pas revu
+    · [ ] dix avions à la fois secoués au sol, un renversé : a priori sans lien avec R-649 (chunks forcés) ; hypothèse non
+      prouvée : `world.tiles_per_tick` (8) partagé par tous les corps, dépassé par dix avions rapides
     · [ ] non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4)
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert

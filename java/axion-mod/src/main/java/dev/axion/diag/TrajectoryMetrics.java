@@ -33,6 +33,7 @@ public final class TrajectoryMetrics {
     private final JavaMetrics.Metric latencyMax;
     private final JavaMetrics.Metric voided;
     private final JavaMetrics.Metric stops;
+    private final JavaMetrics.Metric followHolds;
 
     /**
      * Déclare les métriques.
@@ -51,6 +52,7 @@ public final class TrajectoryMetrics {
         latencyMax = metrics.gauge(PREFIX + "latency_ticks_max", "ticks");
         voided = metrics.gauge(PREFIX + "chunks_void", "count");
         stops = metrics.counter(PREFIX + "unready_stops", "count");
+        followHolds = metrics.counter(PREFIX + "follow_hold_ticks", "ticks");
     }
 
     /**
@@ -74,6 +76,11 @@ public final class TrajectoryMetrics {
                 latencyMax.set(ticks);
             }
         }
+    }
+
+    /** Un véhicule a été tenu un tick devant un chunk où le monde ne le suivrait pas encore (R-649). */
+    public void followHold() {
+        followHolds.increment();
     }
 
     /** Une assembly s'est arrêtée devant une section non prête, au lieu de la heurter (ADR-212 Q2, R-648). */

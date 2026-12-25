@@ -41,7 +41,64 @@ public final class TerrainGuard {
         boolean unready(int sectionX, int sectionY, int sectionZ);
     }
 
+    /** Un chunk où le monde ne suivrait pas une entité : pas complet, ou ses entités pas encore chargées. */
+    @FunctionalInterface
+    public interface Followed {
+
+        /**
+         * {@return vrai si le monde suit une entité placée dans ce chunk}
+         *
+         * @param chunkX le chunk
+         * @param chunkZ le chunk
+         */
+        boolean follows(int chunkX, int chunkZ);
+    }
+
+    /** Le pas, en blocs, auquel la course d'une entité est regardée. */
+    private static final double FOLLOW_STEP = 1.0;
+
+    /** Les points de course regardés au plus : une vitesse démesurée ne parcourt pas le monde. */
+    private static final int MAX_FOLLOW_STEPS = 1024;
+
     private TerrainGuard() {}
+
+    /**
+     * {@return vrai si la place d'une entité entre, d'ici {@link #LOOKAHEAD_SECONDS} plus {@link #MARGIN_BLOCKS}, dans un
+     * chunk où le monde ne la suivrait pas (R-649)} C'est la place de l'entité que Minecraft range, non son emprise. Le chunk
+     * où elle est déjà ne compte pas : la tenir ne l'en sortirait pas.
+     *
+     * @param x sa place, en blocs
+     * @param z sa place, en blocs
+     * @param vx sa vitesse, en m/s
+     * @param vz sa vitesse, en m/s
+     * @param followed les chunks où le monde suit une entité
+     */
+    public static boolean leavesFollowed(double x, double z, double vx, double vz, Followed followed) {
+        double speed = Math.hypot(vx, vz);
+        if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(speed) || speed < MIN_SPEED) {
+            return false;
+        }
+        int hereX = WorldTileGeometry.sectionOfWorld(x);
+        int hereZ = WorldTileGeometry.sectionOfWorld(z);
+        int lastX = hereX;
+        int lastZ = hereZ;
+        double reach = speed * LOOKAHEAD_SECONDS + MARGIN_BLOCKS;
+        int steps = (int) Math.min(MAX_FOLLOW_STEPS, Math.ceil(reach / FOLLOW_STEP));
+        for (int i = 1; i <= steps; i++) {
+            double along = Math.min(reach, i * FOLLOW_STEP) / speed;
+            int chunkX = WorldTileGeometry.sectionOfWorld(x + vx * along);
+            int chunkZ = WorldTileGeometry.sectionOfWorld(z + vz * along);
+            if (chunkX == lastX && chunkZ == lastZ) {
+                continue;
+            }
+            lastX = chunkX;
+            lastZ = chunkZ;
+            if ((chunkX != hereX || chunkZ != hereZ) && !followed.follows(chunkX, chunkZ)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * {@return la section non prête que l'assembly atteindrait d'ici {@link #LOOKAHEAD_SECONDS}, ou {@code null}}

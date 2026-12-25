@@ -1716,6 +1716,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             // posées.
             entity.updateNetState(v, state.angularVelocity(), (state.flags() & BodyStateFlags.SLEEPING) != 0,
                     (state.flags() & BodyStateFlags.SUSPENDED) != 0);
+            // R-649 : hors de la zone où ses entités tournent, elle emmène elle-même ses passagers.
+            entity.carryPassengersWithoutTick();
         }
         // R-500 : la durée de l'application des états, côté entité.
         EntityMetrics.GLOBAL.applied(System.nanoTime() - start);

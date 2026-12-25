@@ -33,6 +33,7 @@ public final class EntityMetrics {
     private final JavaMetrics.Metric applyNanos;
     private final JavaMetrics.Metric rebound;
     private final JavaMetrics.Metric rebindNanos;
+    private final JavaMetrics.Metric carriedWithoutTick;
 
     /**
      * Déclare les métriques de l'entité.
@@ -48,6 +49,7 @@ public final class EntityMetrics {
         applyNanos = metrics.gauge(PREFIX + "apply_states_ns", "ns");
         rebound = metrics.counter(PREFIX + "rebound", "count");
         rebindNanos = metrics.gauge(PREFIX + "rebind_ns", "ns");
+        carriedWithoutTick = metrics.counter(PREFIX + "carried_without_tick", "count");
     }
 
     /**
@@ -65,6 +67,11 @@ public final class EntityMetrics {
     /** Une assembly sort d'un monde (serveur). */
     public void left() {
         left.increment();
+    }
+
+    /** Une assembly dont Minecraft n'a pas fait le tick a emmené elle-même ses passagers (R-649). */
+    public void carriedWithoutTick() {
+        carriedWithoutTick.increment();
     }
 
     /** {@code /axion spawn} refuse une apparition. */

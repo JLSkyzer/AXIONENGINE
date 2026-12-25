@@ -10,6 +10,7 @@ import dev.axion.asset.DefinitionCompiler;
 import dev.axion.camera.ViewRig;
 import dev.axion.definition.Definition;
 import dev.axion.definition.Seating;
+import dev.axion.diag.EntityMetrics;
 import dev.axion.render.InstanceView;
 import dev.axion.seat.GearRange;
 import dev.axion.seat.SeatEjection;
@@ -7192,6 +7193,24 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             if (passenger instanceof ServerPlayer player) {
                 player.serverLevel().getChunkSource().move(player);
             }
+        }
+    }
+
+    /** Le compte de ticks de l'entité à la dernière pose reçue du natif ; {@code -1} avant la première. */
+    private int ticksAtLastPose = -1;
+
+    /**
+     * Une pose du natif vient d'être appliquée (serveur) : si Minecraft n'a pas fait le tick de cette entité depuis la
+     * précédente, ses passagers sont posés ici (R-649, ADR-212). Le corps avance dans tout chunk complet, mais Minecraft ne
+     * fait le tick d'une entité que là où les chunks autour sont complets aussi, et lui seul emmène les passagers : sans ce
+     * repli, un joueur resterait au bord de la zone qui tourne, qui se tient autour de lui et n'avancerait donc plus.
+     */
+    void carryPassengersWithoutTick() {
+        boolean ticked = tickCount != ticksAtLastPose;
+        ticksAtLastPose = tickCount;
+        if (!ticked && isVehicle()) {
+            bringPassengers();
+            EntityMetrics.GLOBAL.carriedWithoutTick();
         }
     }
 
