@@ -217,6 +217,9 @@ opt-level = 3
 
 [profile.dev]
 opt-level = 1
+# ADR-224 : seuls les numeros de ligne (traces de panique lisibles). Les symboles complets pesaient 6,6 Go de .pdb sur 11,0 Go de `target`.
+# mesure : target 4,4 Go, build a froid -17 %, rebuild apres edition -46 %, memes 2 182 tests aux memes resultats. Ne change pas le code genere (C-16).
+debug = "line-tables-only"
 
 # ADR-152 : Rapier 0.35.3 tel que publie sur crates.io, avec les correctifs
 # d'AXION (moteurs et friction resolus avec les axes bloques, impulsion

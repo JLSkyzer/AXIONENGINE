@@ -116,6 +116,20 @@ Régénèrent ce qui dérive de la source unique de configuration :
 `CONFIGURATION.md`, les fichiers TOML de référence et la classe Java
 `ConfigSchema`. Des tests échouent si l'un d'eux a divergé (R-430, T-005).
 
+**Le disque (ADR-224).** Un `target` neuf de `cargo test --workspace --all-features` pèse 4,4 Go avec le profil `dev` du
+dépôt (`debug = "line-tables-only"`, 11,0 Go avec les symboles complets) et se construit en 156 s sur le mini PC. Les
+dossiers `target` des copies de travail finies et des projets Rust inactifs depuis 3 jours sont supprimés chaque jour par
+`tools/maintenance/menage-target.ps1`, une fois sa tâche planifiée créée par Killian (PC fixe et mini PC, ADR-224 D2) ; il ne touche ni un
+build en cours, ni `.cargo` ou `.gradle`, ni un dossier sans `Cargo.toml`. Pour voir ce qu'il ferait :
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\maintenance\menage-target.ps1 -DryRun
+```
+
+Une copie de travail qu'on retire se débarrasse de son `target` avec elle ; ne pas en supprimer un à la main sous un build
+qu'on n'a pas lancé. `tools/maintenance/mesure-build-rust.ps1` mesure une variante de build (profil, éditeur de liens) à
+froid : par le lanceur, `-Sensible` sans `-Build`, **un appel par variante**.
+
 ---
 
 ## 4. Ce qui est interdit

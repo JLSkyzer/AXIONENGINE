@@ -12,3 +12,4 @@
 | `gametest/` | les structures des GameTests |
 | `ffi/` | la vérification des exports de la bibliothèque native |
 | `deps/` | la génération du fichier `NOTICE` |
+| `maintenance/` | le ménage quotidien des dossiers `target` de Cargo (`menage-target.ps1`, ADR-224) et la mesure d'une variante de build Rust (`mesure-build-rust.ps1`) |

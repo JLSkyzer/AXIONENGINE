@@ -192,6 +192,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-224](ADR-224.md) | Le disque et le temps du build Rust : ménage quotidien des `target`, symboles réduits en `dev` | 2026-12-25 | proposé |
 | [ADR-223](ADR-223.md) | Piloter finement : la compensation, le périphérique analogique, les touches qui manquaient | 2026-12-24 | accepté |
 | [ADR-222](ADR-222.md) | L'habitacle : debout dans un véhicule fermé, on n'en sort que par une porte ouverte (CAP-118) | 2026-12-18 | proposé |
 | [ADR-207](ADR-207.md) | L'origine flottante par grappe, et l'échelle des distances par dimension (CAP-82, CAP-113) | 2026-12-13 | accepté le 2026-12-13 sur l' |

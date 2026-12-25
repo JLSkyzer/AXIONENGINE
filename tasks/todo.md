@@ -5015,6 +5015,9 @@ ses critères vérifiés **mécaniquement**.
       ticks la première colonne neuve d'un véhicule rapide (mesuré, non corrigé : hors périmètre) ; (3) au premier rouge de T-465
       ou de T-1106 à la CI, lire la ligne « T-465 : véhicule arrêté à x = » du journal de `test-gametest`.
 
+- [x] **Le disque et le build Rust** (ADR-224, 2026-12-25). Un `target` neuf pesait 11,0 Go (6,6 Go de `.pdb`, 2,3 Go d'incrémental) et se construisait en 188 s ; `[profile.dev] debug = "line-tables-only"` le ramène à 4,4 Go et 156 s (rebuild après édition 35 → 19 s), mêmes 2 182 tests aux mêmes résultats. `tools/maintenance/menage-target.ps1` (essai à blanc, journal, protections) est livré, essayé sur un arbre factice et à blanc sur les deux machines.
+      Ouvert, pas traité : (1) la tâche planifiée quotidienne, sur le PC fixe et sur le mini PC, et la règle qui l'annonce dans les instructions globales : à Killian ; (2) sccache non installé donc non mesuré (téléchargement : accord de Killian) ; (3) `debug = 0`, `[profile.dev.package."*"] debug = 0` et `CARGO_INCREMENTAL=0` non appliqués (voir ADR-224, D3 et D4) ; (4) le `target` de 21,9 Go du clone principal du mini PC est dans un projet actif : le ménage le garde, c'est à la session qui y travaille de décider.
+
 À traiter le moment venu, pas oubliés :
 
 - [x] **Les roues des buggys d'exemple tournaient à l'envers à l'image** (relevé le 2026-12-11, par lecture ; corrigé

@@ -10,6 +10,7 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Le disque et le temps du build Rust (ADR-224) : `tools/maintenance/menage-target.ps1` supprime chaque jour (tâche planifiée à créer) les dossiers `target` de Cargo des copies de travail finies et des projets Rust inactifs depuis 3 jours, sans jamais toucher à un build en cours (processus, verrous du lanceur, ancienneté), à un cache partagé ni à un dossier qui n'est pas un `target` de Cargo ; `-DryRun` liste sans supprimer, un journal garde ce qui a été libéré. `[profile.dev] debug = "line-tables-only"` : le `target` d'une copie neuve passe de 11,0 à 4,4 Go, le build à froid de 188 à 156 s, le rebuild après édition de 35 à 19 s, avec les mêmes 2 182 tests aux mêmes résultats (empreinte identique) ; `mesure-build-rust.ps1` rejoue la mesure d'une variante.
 - Piloter finement (ADR-223, amendements A360 à A364, schéma 18) : un axe de siège `trim` déplace le neutre d'une commande —
   il s'ajoute à l'entrée, reste, se remet à zéro par `reset`, s'affiche quand il bouge — ; le client lit la manette ou le
   manche du joueur (section `[input]` d'`axion-client.toml` : source de chaque contrôle, zone morte, courbe, boutons), et
