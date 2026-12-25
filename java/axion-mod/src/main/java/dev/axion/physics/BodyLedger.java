@@ -6,6 +6,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 /**
  * Quelles assemblies ont un corps natif, et lesquelles l'attendent de nouveau (C-40 ↔ C-50).
@@ -131,6 +132,28 @@ public final class BodyLedger<E> {
      */
     public void forEachBody(BiConsumer<Integer, E> visitor) {
         bodies.keySet().stream().sorted().forEach(index -> visitor.accept(index, bodies.get(index)));
+    }
+
+    /**
+     * {@return les assemblies dotées d'un corps que ce critère désigne, par index de handle croissant} Un monde qui se ferme
+     * les désigne par son monde : l'appelant rend leur corps au natif, puis les oublie ({@link #forget}).
+     *
+     * @param owned vrai pour l'entité à désigner
+     */
+    public List<E> bodiesWhere(Predicate<E> owned) {
+        return bodies.entrySet().stream().filter(entry -> owned.test(entry.getValue()))
+                .sorted(Map.Entry.comparingByKey()).map(Map.Entry::getValue).toList();
+    }
+
+    /**
+     * Oublie, corps ou mises de côté, les assemblies que ce critère désigne : leur monde se ferme, aucune ne reviendra
+     * ({@link #attach} et {@link #detach} rendent le corps ; ceci ne retient plus l'entité).
+     *
+     * @param owned vrai pour l'entité à oublier
+     */
+    public void forget(Predicate<E> owned) {
+        bodies.values().removeIf(owned);
+        aside.values().removeIf(owned);
     }
 
     /** {@return le nombre d'assemblies mises de côté, en attente d'un retour ou d'un retrait} */

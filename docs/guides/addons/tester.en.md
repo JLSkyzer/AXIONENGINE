@@ -191,3 +191,22 @@ And a GameTest can require that your mod broke nothing:
 ```java
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddonGameTests.java:health"
 ```
+
+## 5. Does your mod open and close worlds mid-game?
+
+An ephemeral dimension is created after startup and closed before the server stops. AXION then hands back its assemblies'
+bodies, empties its registries and no longer keeps the world alive: it is collected like a world with no vehicle
+([ADR-226](../../decisions/ADR-226.md), R-2411). To check it on your side:
+
+- Close the world in the order of `MinecraftServer.stopServer`: `level.save(null, true, false)`, `LevelEvent.Unload`,
+  `level.close()`, removal from `server.forgeGetWorldMap()` **followed by `server.markWorldsDirty()`** — without that call,
+  Forge keeps the closed world in the array it walks every tick, and a new world does not tick in it.
+- Keep a `WeakReference<ServerLevel>` and no strong reference, then call `System.gc()` every tick for up to 20 s. A world
+  with no vehicle goes in a few hundred milliseconds; otherwise something is holding it.
+- If you drive a `FakePlayer`, give back what it leaves: `getAdvancements().stopListening()` (vanilla's advancement
+  triggers are static) and the listener of `FakePlayer$FakePlayerNetHandler.DUMMY_CONNECTION` (static as well). A real
+  player does it by disconnecting.
+- Do not keep an `Assembly` past `removed(…, UNLOADED)`: your reference keeps its world.
+- To find **who** holds it: the repository's `FuiteDeMondeGameTests` and `ChaineDeReferences` (development content) show a
+  reference chain inside a GameTest, and `java tools/diag/TasDeFuite.java <heap.hprof> net.minecraft.server.level.ServerLevel`
+  reads a heap copy (`jcmd <pid> GC.heap_dump`) and gives the path from the garbage collector's root.

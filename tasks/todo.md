@@ -5019,6 +5019,14 @@ ses critères vérifiés **mécaniquement**.
 
 - [x] **Le disque et le build Rust** (ADR-224, 2026-12-25). Un `target` neuf pesait 11,0 Go (6,6 Go de `.pdb`, 2,3 Go d'incrémental) et se construisait en 188 s ; `[profile.dev] debug = "line-tables-only"` le ramène à 4,4 Go et 156 s (rebuild après édition 35 → 19 s), mêmes 2 182 tests aux mêmes résultats. `tools/maintenance/menage-target.ps1` (essai à blanc, journal, protections) est livré, essayé sur un arbre factice et à blanc sur les deux machines.
       Ouvert, pas traité : (1) la tâche planifiée quotidienne, sur le PC fixe et sur le mini PC, et la règle qui l'annonce dans les instructions globales : à Killian ; (2) sccache non installé donc non mesuré (téléchargement : accord de Killian) ; (3) `debug = 0`, `[profile.dev.package."*"] debug = 0` et `CARGO_INCREMENTAL=0` non appliqués (voir ADR-224, D3 et D4) ; (4) le `target` de 21,9 Go du clone principal du mini PC est dans un projet actif : le ménage le garde, c'est à la session qui y travaille de décider.
+- [x] **Un monde fermé en cours de partie n'était jamais ramassé dès qu'un engin y avait roulé** (signalé le 2026-12-24 par
+      un mod de dimensions éphémères ; corrigé le 2026-12-25, ADR-226, amendement A368, R-2411, T-1201 à T-1203). Le registre
+      des corps du pont, l'index des assemblies, la file de création et les portages gardaient l'entité, donc le monde, que
+      `EntityLeaveLevelEvent` ne retirait pas à la fermeture. `LevelEvent.Unload` les vide. Douze essais d'engin rouges
+      (plus de 20 s), tous verts ensuite en ~140 ms ; le témoin sans engin est ramassé en ~130 ms. Ouvert, pas traité :
+      (1) le client (`ClientLevel`, caches de rendu, de prédiction, de proxies) n'est pas jugé ; (2) un seul joueur par
+      engin, un seul monde ; (3) la CI jouera `axion_fuite` avec le passage complet, à surveiller à son premier rouge ;
+      (4) `tools/diag/TasDeFuite.java` lit une copie du tas : le premier réflexe à la prochaine fuite sans chemin.
 
 À traiter le moment venu, pas oubliés :
 

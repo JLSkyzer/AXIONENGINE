@@ -311,7 +311,15 @@ minecraft {
             // partent d'un monde neuf (R-2190) et ne laissent rien dans celui de développement.
             workingDirectory rootProject.file('.runs/gametest')
             // ADR-166 D3 : les GameTests de l'addon temoin, ecrits avec le kit de l'API, tournent avec ceux d'AXION.
-            property 'forge.enabledGameTestNamespaces', "${mod_id},example_addon"
+            // -PessaiEspaces=axion_fuite : un passage ciblé, qui ne lance que les tests de ces espaces (ADR-226, R-2411) ;
+            // le passage complet, sans elle, lance aussi ceux de la fuite de monde fermé.
+            property 'forge.enabledGameTestNamespaces',
+                    project.findProperty('essaiEspaces') ?: "${mod_id},example_addon,axion_fuite"
+            // -PessaiTas=true : si le parcours des références ne voit rien qui retienne un monde fermé, l'essai copie le tas
+            // dans .runs/gametest/fuite-tas.hprof, que tools/diag/TasDeFuite.java lit hors ligne (ADR-226).
+            property 'axion.fuite.tas', project.findProperty('essaiTas') ?: 'false'
+            // Seuls les essais d'`axion_fuite` jugent les corps natifs (jauge de tout le jeu) : un passage complet les fait bouger pour d'autres essais.
+            property 'axion.fuite.natif', project.findProperty('essaiEspaces') == 'axion_fuite' ? 'true' : 'false'
             // Le gouverneur de la simulation juge le temps mural du pas (budgets.sim_ns_per_tick) : sur une machine
             // chargée, il descendait à SAFE en cours de passage, et des dizaines d'essais voyaient leurs assemblies
             // naître figées. Aucun GameTest n'éprouve ce budget — le gouverneur se prouve au natif, sur des durées

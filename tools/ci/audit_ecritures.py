@@ -47,6 +47,9 @@ AXION_PERMIS = [re.compile(motif) for motif in (
 MINECRAFT = [re.compile(motif) for motif in (
     r"world/(DIM-?1/)?(region|entities|poi)/r\.-?\d+\.-?\d+\.mca",
     r"world/(DIM-?1/)?data/(?!axion)[^/]+\.dat",
+    # Les mondes que les essais de fuite ouvrent après le démarrage (ADR-226) : dimensions/<espace>/<nom>/…, écrites par Minecraft.
+    r"world/dimensions/[^/]+/[^/]+/(region|entities|poi)/r\.-?\d+\.-?\d+\.mca",
+    r"world/dimensions/[^/]+/[^/]+/data/(?!axion)[^/]+\.dat",
     r"world/(level\.dat|level\.dat_old|session\.lock)",
     r"world/(playerdata|stats|advancements)/[^/]+",
     r"world/serverconfig/(?!axion)[^/]+",

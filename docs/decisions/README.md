@@ -149,6 +149,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-226](ADR-226.md) | Un monde qui se ferme rend ses assemblies : plus rien d'AXION ne le retient | 2026-12-25 | accepté |
 | [ADR-190](ADR-190.md) | Les derniers manques de l'API d'addon en M5 : sources, canaux, données envoyées aux clients, sections de pièce, nodes (CAP-11) | 2026-12-03 | accepté |
 | [ADR-187](ADR-187.md) | Écouter la vie d'une assembly : apparition, retrait, chocs, commandes du conducteur (CAP-11) | 2026-11-27 | accepté |
 | [ADR-166](ADR-166.md) | La version d'API qu'un addon exige, le kit de GameTest et le validateur hors jeu | 2026-11-12 | accepté |

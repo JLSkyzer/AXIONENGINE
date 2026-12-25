@@ -121,6 +121,11 @@ registrar.registerDriverInputListener(new DriverInputListener() {
 - An assembly the server merely stops tracking has not left: no `removed`, and no `added` when it is tracked again.
 - On `UNLOADED` by its chunk, its data is already written to disk and its simulation body is released: read it, but
   write its data when it changes, not there.
+- **A world that closes mid-game is not kept alive** (ADR-226, R-2411). A mod of ephemeral dimensions closes a world in the
+  order of a server stop (`LevelEvent.Unload`, then `close`): AXION then returns its bodies to the native side and forgets
+  its assemblies — ledger, creation queues, indexes, carry links, attachments — so nothing of AXION holds the `ServerLevel`
+  and the garbage collector takes it. Your listener has its share: do not keep a world's `Assembly` objects past their
+  `removed(…, UNLOADED)`, which is said for each of them at that moment; a kept `Assembly` keeps its world.
 - An assembly that changes world is told `LEFT_DIMENSION`, then `CREATED` in the other: its UUID recognises it.
 
 ## Content events

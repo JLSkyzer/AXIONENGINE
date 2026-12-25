@@ -154,4 +154,26 @@ class BodyLedgerTest {
         assertFalse(ledger.hasBody(7));
         assertEquals(0, ledger.aside());
     }
+
+    @Test
+    @DisplayName("Un monde qui se ferme : ses corps se désignent, puis le registre ne retient plus aucune de ses assemblies")
+    void unMondeQuiSeFermeNeLaisseRienDansLeRegistre() {
+        Entity ici = new Entity("ici");
+        Entity cache = new Entity("cachée ici");
+        Entity ailleurs = new Entity("ailleurs");
+        ledger.attach(10, ici);
+        ledger.attach(20, cache);
+        ledger.attach(30, ailleurs);
+        ledger.detach(20, cache, false);
+        java.util.function.Predicate<Entity> dICi = entity -> entity != ailleurs;
+
+        assertEquals(List.of(ici), ledger.bodiesWhere(dICi), "seule celle qui a un corps se rend au natif");
+        ledger.detach(10, ici, true);
+        ledger.forget(dICi);
+
+        assertFalse(ledger.hasBody(10));
+        assertEquals(0, ledger.aside(), "celle mise de côté n'attend plus un retour que son monde ne rendra pas");
+        assertSame(ailleurs, ledger.entity(30), "un autre monde n'est pas touché");
+        assertEquals(1, ledger.bodies());
+    }
 }

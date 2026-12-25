@@ -528,12 +528,37 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
 
     /**
      * Un monde qui se ferme en cours de partie — une dimension qu'un mod décharge — ne retire pas ses entités : ses
-     * assemblies sont dites déchargées aux mods (R-1777). À l'arrêt du serveur, elles le sont avant que ce pont ferme.
+     * assemblies sont dites déchargées aux mods (R-1777), puis ce pont les lâche (R-2411). À l'arrêt du serveur, elles
+     * sont dites avant que ce pont ferme.
      */
     @SubscribeEvent
     public void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
             AssemblyEvents.closed(level);
+            levelClosed(level);
+        }
+    }
+
+    /**
+     * Lâche tout ce qui tient les assemblies d'un monde qui se ferme (R-2411) : leur corps natif est rendu — l'état de
+     * chacune est déjà dans le NBT que la sauvegarde du monde a écrit, un monde rouvert les relit —, leurs attaches
+     * suspendues, et ni le registre, ni les files, ni les attaches à rétablir ne retiennent plus l'entité, donc le monde.
+     * Sans quoi un monde fermé n'est jamais ramassé : le registre des corps, clé de ce pont jusqu'à l'arrêt du serveur,
+     * garde ses entités, qui gardent leur monde.
+     */
+    private void levelClosed(net.minecraft.server.level.ServerLevel level) {
+        AuthoritativeThread.require();
+        Predicate<AxionEntity> owned = assembly -> assembly.level() == level;
+        for (AxionEntity assembly : ledger.bodiesWhere(owned)) {
+            releaseBody(assembly, true, false);
+        }
+        ledger.forget(owned);
+        loading.forget(owned);
+        awaiting.removeIf(owned);
+        settlingSensors.removeIf(owned);
+        AttachmentRuntime attachments = AttachmentRuntime.current();
+        if (attachments != null) {
+            attachments.levelClosed(level);
         }
     }
 

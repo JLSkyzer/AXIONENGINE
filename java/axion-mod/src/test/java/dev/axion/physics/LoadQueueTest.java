@@ -206,4 +206,19 @@ class LoadQueueTest {
         file.offer("a");
         assertEquals(1, file.size(), "sortie de la file, elle peut y revenir");
     }
+
+    @Test
+    @DisplayName("Un monde qui se ferme retire ses assemblies de la file, et elles y rentrent si elles reviennent")
+    void unMondeQuiSeFermeQuitteLaFile() {
+        LoadQueue<String> file = file(new Horloge(), "ici-1", "autre", "ici-2");
+
+        file.forget(element -> element.startsWith("ici"));
+
+        assertEquals(1, file.size());
+        List<String> crees = new ArrayList<>();
+        file.drain(Long.MAX_VALUE, 0, element -> crees.add(element));
+        assertEquals(List.of("autre"), crees);
+        file.offer("ici-1");
+        assertEquals(1, file.size(), "oubliée, elle peut revenir");
+    }
 }

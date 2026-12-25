@@ -124,6 +124,11 @@ registrar.registerDriverInputListener(new DriverInputListener() {
   nouveau.
 - À `UNLOADED` par son chunk, ses données sont déjà écrites sur le disque et son corps de simulation est rendu : lis-la,
   mais écris ses données quand elles changent, pas là.
+- **Un monde qui se ferme en cours de partie ne reste pas retenu** (ADR-226, R-2411). Un mod de dimensions éphémères ferme un
+  monde dans l'ordre de l'arrêt du serveur (`LevelEvent.Unload`, puis `close`) : AXION rend alors ses corps au natif et oublie
+  ses assemblies — registre, files de création, index, portages, liens —, de sorte que rien d'AXION ne garde le `ServerLevel`
+  et que le ramasse-miettes le prend. Ton écouteur y a sa part : ne garde pas les `Assembly` d'un monde au-delà de leur
+  `removed(…, UNLOADED)`, qui est dit pour chacune à cet instant ; une `Assembly` gardée garde son monde.
 - Une assembly qui change de monde est dite `LEFT_DIMENSION`, puis `CREATED` dans l'autre : son UUID la reconnaît.
 
 ## Les événements de contenu

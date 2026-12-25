@@ -127,6 +127,11 @@ Definition of Done (PARTIE 37.3).
 - Réseau : au-delà de 40 m/s, un seul tick de décalage ne téléporte plus le véhicule à l'écran (ADR-225, amendement A366,
   R-1682). `net.snap_threshold` vaut tel quel jusqu'à 20 m/s, puis croît avec la vitesse, huit fois au plus ; le réglage reste le
   plancher et garde son sens.
+- Un monde fermé en cours de partie (dimension éphémère d'un mod, fermée sans arrêter le serveur) est de nouveau ramassé
+  par le ramasse-miettes quand un engin AXION y a roulé : avant, le registre des corps, l'index des assemblies, les files de
+  chargement et les supports de transport gardaient ses entités, donc le monde, jusqu'à l'arrêt du serveur (ADR-226,
+  amendement A368, R-2411). `LevelEvent.Unload` rend les corps, vide ces registres et détache les attaches du monde ; un
+  monde rouvert relit ses engins comme avant.
 - Prédiction : un client figé quelques secondes à son chargement ne perd plus la prédiction cinq secondes de plus (ADR-168,
   amendement A352, R-1683). Les corrections envoyées pendant qu'il n'envoyait aucune entrée ne comptent plus dans
   `net.prediction_max_corrections`. L'essai à deux processus juge un hélicoptère le long de son rotor et au même pas que

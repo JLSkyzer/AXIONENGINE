@@ -248,6 +248,22 @@ public final class CarrySupports {
     }
 
     /**
+     * Un monde se ferme : les entités qu'il portait, et celles de ses assemblies, ne reposent plus sur rien. Sans cela, ces
+     * registres — à clé faible, mais dont la valeur tient l'assembly, donc le monde, donc la clé — retiennent le monde fermé
+     * tant qu'une entité y repose. Aucun écouteur n'en est prévenu : ils le sont de la sortie des assemblies (R-1777).
+     *
+     * @param level le monde qui se ferme
+     */
+    static void closed(net.minecraft.world.level.Level level) {
+        for (Map<Entity, Support> side : java.util.List.of(CLIENT, SERVER)) {
+            synchronized (side) {
+                side.entrySet().removeIf(entry -> entry.getKey().level() == level
+                        || entry.getValue().assembly.level() == level);
+            }
+        }
+    }
+
+    /**
      * Le client oublie le support de son joueur : autre chose que le portage l'a déplacé (ADR-216, précision du 2026-12-23).
      *
      * @param player le joueur local

@@ -193,3 +193,22 @@ Et un GameTest peut exiger que ton mod n'ait rien cassé :
 ```java
 --8<-- "java/addon-temoin/src/main/java/com/example/addon/ExampleAddonGameTests.java:health"
 ```
+
+## 5. Ton mod ouvre-t-il et ferme-t-il des mondes en cours de partie ?
+
+Une dimension éphémère se crée après le démarrage et se ferme avant l'arrêt du serveur. AXION rend alors les corps de ses
+assemblies, vide ses registres et ne retient plus le monde : il se ramasse comme un monde sans véhicule
+([ADR-226](../../decisions/ADR-226.md), R-2411). Pour le vérifier chez toi :
+
+- Ferme le monde dans l'ordre de `MinecraftServer.stopServer` : `level.save(null, true, false)`, `LevelEvent.Unload`,
+  `level.close()`, retrait de `server.forgeGetWorldMap()` **suivi de `server.markWorldsDirty()`** — sans cet appel, Forge
+  garde le monde fermé dans le tableau qu'il parcourt à chaque tick, et un monde neuf n'y tourne pas.
+- Garde une `WeakReference<ServerLevel>`, aucune référence forte, puis appelle `System.gc()` à chaque tick jusqu'à 20 s.
+  Un monde sans véhicule part en quelques centaines de millisecondes ; sinon, quelque chose le retient.
+- Si tu pilotes un `FakePlayer`, rends ce qu'il laisse : `getAdvancements().stopListening()` (les déclencheurs de succès de
+  vanilla sont statiques), et l'écouteur de `FakePlayer$FakePlayerNetHandler.DUMMY_CONNECTION` (statique, lui aussi). Un vrai
+  joueur le fait en se déconnectant.
+- Ne garde pas une `Assembly` au-delà de `removed(…, UNLOADED)` : ta référence garde son monde.
+- Pour savoir **qui** retient : `FuiteDeMondeGameTests` et `ChaineDeReferences` du dépôt (contenu de développement) montrent
+  une chaîne de références dans un GameTest, et `java tools/diag/TasDeFuite.java <tas.hprof> net.minecraft.server.level.ServerLevel`
+  lit une copie du tas (`jcmd <pid> GC.heap_dump`) et donne le chemin depuis la racine du ramasse-miettes.

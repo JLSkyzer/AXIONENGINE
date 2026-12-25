@@ -53,6 +53,16 @@ public final class LoadQueue<T> {
         this.clock = clock;
     }
 
+    /**
+     * Retire de la file ce que ce critère désigne : un monde qui se ferme n'attend plus de création.
+     *
+     * @param owned vrai pour ce qu'il faut oublier
+     */
+    public void forget(Predicate<T> owned) {
+        waiting.removeIf(owned);
+        queued.removeIf(owned);
+    }
+
     /** Met en file ; sans effet pour ce qui y est déjà. */
     public void offer(T item) {
         if (queued.add(item)) {

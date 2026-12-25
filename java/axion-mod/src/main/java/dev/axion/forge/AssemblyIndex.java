@@ -16,6 +16,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -72,6 +73,26 @@ public final class AssemblyIndex {
                     ASIDE.computeIfAbsent(event.getLevel(), ignored -> new HashSet<>()).add(assembly);
                 }
             }
+        }
+    }
+
+    /**
+     * Un monde se ferme : ses assemblies ne sont plus à indexer, et le registre ne le tient plus. Une {@code WeakHashMap}
+     * ne libère pas une clé que sa propre valeur retient : chaque assembly tient son monde, qui était la clé.
+     *
+     * @param event la fermeture d'un monde, du serveur ou du client
+     */
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof Level level) {
+            synchronized (BY_LEVEL) {
+                Set<AxionEntity> here = BY_LEVEL.remove(level);
+                if (here != null) {
+                    TOTAL.addAndGet(-here.size());
+                }
+                ASIDE.remove(level);
+            }
+            CarrySupports.closed(level);
         }
     }
 

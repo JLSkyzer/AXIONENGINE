@@ -1163,6 +1163,22 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
         return reason != null && !reason.shouldDestroy();
     }
 
+    /**
+     * Un monde se ferme : ses assemblies ont rendu leur corps (leurs attaches sont suspendues, gardées par leur NBT), et
+     * aucune n'attend plus d'être rétablie ici — ce monde-là ne les rendra pas, un monde rouvert relit les siennes.
+     *
+     * @param level le monde qui se ferme
+     */
+    void levelClosed(net.minecraft.world.level.Level level) {
+        AuthoritativeThread.require();
+        for (Live attached : List.copyOf(live.values())) {
+            if (attached.a.level() == level || (attached.b != null && attached.b.level() == level)) {
+                drop(attached.id, SUSPENDED, true);
+            }
+        }
+        restoring.removeIf(assembly -> assembly.level() == level);
+    }
+
     /** Oublie tout : le serveur s'arrête. */
     public void clear() {
         live.clear();

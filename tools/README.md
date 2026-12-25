@@ -13,3 +13,4 @@
 | `ffi/` | la vérification des exports de la bibliothèque native |
 | `deps/` | la génération du fichier `NOTICE` |
 | `maintenance/` | le ménage quotidien des dossiers `target` de Cargo (`menage-target.ps1`, ADR-224) et la mesure d'une variante de build Rust (`mesure-build-rust.ps1`) |
+| `diag/` | `TasDeFuite.java` : qui retient un objet dans une copie du tas HPROF, chemin depuis la racine du ramasse-miettes (ADR-226) |
