@@ -4958,6 +4958,8 @@ les commits cités sont ceux de `master`.
     · [x] **collision continue aux limites de section de 16 blocs** : corrigé le 2026-12-25 (A371, ADR-202 D4, T-1208 ; Rapier embarqué, P8).
       T-416 de l'avion vert, 6 sur 6. `PASSAGER` avait une autre cause, le proxy du passager pris pour un obstacle immobile :
       corrigé aussi (ADR-202 D5, T-1209), 3 sur 3, 0,47 m/s pour 1,5
+    · [x] `adr214_lAvionDecolleVireEtSePoseAuClavier` rouge à la CI de `f1418c48` (−3,53 m/s au posé pour −3) : pilote d'essai qui
+      battait, rouge aussi avant ce commit dès que le départ se décale (10 vols sur 18) ; corrigé, 0 sur 16 (A372, T-1210, ADR-214)
     · [ ] une coque aux coins vifs qui tombe à 60 m/s ou plus perce parfois un sol d'un bloc, jointure ou non (6 cas sur 4 032, avec ou sans
       ADR-202 D4 ; vu en écrivant T-1208), non instruit
     · [ ] un véhicule garé avec un passager debout dérive de 0,13 m en 92 ticks (vu à l'essai `PASSAGER`), non instruit

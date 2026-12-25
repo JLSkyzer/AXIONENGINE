@@ -124,6 +124,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Essais : le pilote qui juge le vol de l'avion d'exemple ne bat plus autour de son assiette, et le vol se juge de trois départs
+  (ADR-214, amendement A372, T-1210). Il se posait bien ou mal selon l'instant où le sol arrivait. Le juge ne change pas.
 - Collision continue : un engin rapide ne perd plus une part de son pas en passant d'une section de 16 blocs à la suivante
   (ADR-202 D4, amendement A371, R-645, T-1208). Rapier l'arrêtait sur la face enfouie de la tuile suivante : à 43 m/s l'avion d'exemple
   avançait de 0,94 m au lieu de 2,16 en un tick. Un mur, un sol mince et une chute sur la jointure arrêtent toujours.

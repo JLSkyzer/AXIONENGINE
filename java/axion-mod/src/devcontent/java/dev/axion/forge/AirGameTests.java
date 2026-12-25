@@ -6,12 +6,16 @@ import dev.axion.api.physics.DimensionEnvironment.Vector;
 import dev.axion.api.physics.EnvironmentZone;
 import dev.axion.api.physics.EnvironmentZones;
 import dev.axion.seat.VehicleInput;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.IntStream;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestGenerator;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.TestFunction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.phys.Vec3;
@@ -116,20 +120,39 @@ public final class AirGameTests {
      */
     @GameTest(template = "test/plancher", batch = "adr214_vol", timeoutTicks = 3000)
     public static void adr214_lAvionDecolleVireEtSePoseAuClavier(GameTestHelper helper) {
+        voler(helper, VOL_Z);
+    }
+
+    /** Les départs de T-1210, en blocs à reculons du départ d'{@code adr214_vol} : deux autres places dans une section. */
+    private static final int[] DEPARTS = {4, 8};
+
+    /**
+     * T-1210 : le même vol, jugé de même, d'un départ décalé de quelques blocs. Les limites de section tombent ailleurs,
+     * le vol en est changé, et le posé ne doit pas en dépendre : un pilote qui bat autour de son assiette se pose
+     * bien ou mal selon l'instant de son battement où le sol arrive.
+     */
+    @GameTestGenerator
+    public static Collection<TestFunction> t1210_lAvionSePoseDOuQuIlParte() {
+        return IntStream.of(DEPARTS).mapToObj(blocs -> new TestFunction("t1210_vol_" + blocs,
+                "t1210_lAvionSePoseDOuQuIlParte_" + blocs, "axion:test/plancher", 3000, 0L, true,
+                helper -> voler(helper, VOL_Z + blocs))).toList();
+    }
+
+    private static void voler(GameTestHelper helper, double departZ) {
         ServerLevel level = helper.getLevel();
         // R-612 : sans observateur, le corps dort ; le couloir de vol en est semé, le nez vers −Z.
         for (int z = 1; z >= -20; z--) {
             for (int x = -2; x <= 6; x++) {
-                ObservateursDeTest.declarer(level, new Vec3(VOL_X + 128.0 * x, SOL_PLAT + 16.0, VOL_Z + 128.0 * z));
+                ObservateursDeTest.declarer(level, new Vec3(VOL_X + 128.0 * x, SOL_PLAT + 16.0, departZ + 128.0 * z));
             }
         }
         Set<Long> chunks = new HashSet<>();
-        charger(level, chunks, new Vec3(VOL_X, SOL_PLAT, VOL_Z), Vec3.ZERO);
+        charger(level, chunks, new Vec3(VOL_X, SOL_PLAT, departZ), Vec3.ZERO);
         ServerPlayer joueur = SiegesGameTests.joueur(helper, "pilote_de_l_air");
         AxionEntity[] avion = new AxionEntity[1];
         Assembly[] api = new Assembly[1];
         Pilote pilote = new Pilote();
-        Releve releve = new Releve();
+        Releve releve = new Releve(departZ);
         boolean[] assis = {false};
         helper.onEachTick(() -> {
             if (avion[0] == null || !assis[0] || pilote.phase == Pilote.Phase.FINI) {
@@ -145,7 +168,7 @@ public final class AirGameTests {
         helper.startSequence()
                 .thenExecute(() -> {
                     avion[0] = AssembliesDeTest.poser(level, "axion:example/plane",
-                            new Vec3(VOL_X, SOL_PLAT + 0.05, VOL_Z), new float[] {0f, 0f, 0f, 1f});
+                            new Vec3(VOL_X, SOL_PLAT + 0.05, departZ), new float[] {0f, 0f, 0f, 1f});
                     api[0] = AxionApi.get().assemblies().byEntity(avion[0]).orElseThrow();
                 })
                 .thenWaitUntil(() -> helper.assertTrue(avion[0].hasPhysicalBounds() && avion[0].seatingKnown(),
@@ -378,6 +401,13 @@ public final class AirGameTests {
         /** La vitesse à laquelle le pilote tire sur le manche, en m/s. */
         static final double ROTATION = 28.0;
 
+        /**
+         * L'écart d'assiette, en degrés, qu'il laisse sans corriger. Une touche tenue quatre ticks, sa plus petite
+         * pression, déplace l'assiette d'environ 4,4°, dont les deux tiers après l'avoir lâchée : corriger un écart plus
+         * petit le dépasse à chaque fois, et l'avion bat de ±5° jusqu'au sol (ADR-214, T-1210).
+         */
+        static final double MARGE_ASSIETTE = 4.0;
+
         /** La hauteur qu'il vise, en blocs : il rend la main avant, selon sa vitesse de montée. */
         static final double PALIER_A = 28.0;
 
@@ -498,7 +528,7 @@ public final class AirGameTests {
             int roulis = 0;
             int lacet = 0;
             if (tientLeManche) {
-                tangage = touche(tangageVoulu - (e.tangage() + 0.35 * vitesseTangage), 1.5);
+                tangage = touche(tangageVoulu - (e.tangage() + 0.35 * vitesseTangage), MARGE_ASSIETTE);
             }
             if (phase != Phase.SOL && phase != Phase.ROULAGE && phase != Phase.FINI) {
                 roulis = touche(roulisVoulu - (e.roulis() + 0.3 * vitesseRoulis), 3.0);
@@ -521,6 +551,7 @@ public final class AirGameTests {
     /** Ce que le vol a fait, pour le juger et le journaliser. */
     private static final class Releve {
 
+        private final double departZ;
         private int ticks;
         private double altitudeMax;
         private double roulisMax;
@@ -538,6 +569,10 @@ public final class AirGameTests {
         private Etat dernier;
         private String refus;
         private double zDecollage = Double.NaN;
+
+        Releve(double departZ) {
+            this.departZ = departZ;
+        }
 
         void tick(Assembly api, Pilote pilote, Etat e, VehicleInput entree, Vec3 position, String refuse) {
             ticks++;
@@ -578,7 +613,7 @@ public final class AirGameTests {
                         api.source("surface.aile_g.lift") + api.source("surface.aile_d.lift"),
                         stalle ? 1 : 0, Math.toDegrees(api.source("surface.profondeur.deflection")),
                         Math.toDegrees(api.source("surface.aile_g.deflection")), entree.throttle(), entree.pitch(),
-                        entree.roll(), position.x - VOL_X, position.z - VOL_Z));
+                        entree.roll(), position.x - VOL_X, position.z - departZ));
             }
         }
 
@@ -586,7 +621,7 @@ public final class AirGameTests {
             return String.format(Locale.ROOT, "%d ticks, altitude max %.1f, vitesse max %.1f, roulis max %.1f,"
                             + " décrochage le plus long %d ticks, roulage %.0f blocs, posé %s, après le posé tangage"
                             + " max %.1f roulis max %.1f, glissade %.0f blocs, à la fin %s, refus %s",
-                    ticks, altitudeMax, vitesseMax, roulisMax, decrochageMax, VOL_Z - zDecollage,
+                    ticks, altitudeMax, vitesseMax, roulisMax, decrochageMax, departZ - zDecollage,
                     pose ? auPose : "non", tangageApresPose, roulisApresPose, pose ? zPose - zFin : 0.0, dernier,
                     refus);
         }
