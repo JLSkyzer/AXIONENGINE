@@ -203,9 +203,12 @@ public final class SurfacesMobilesGameTests {
                 + AxionEntities.carry() + ", gouverneur " + AxionEntities.degradationLevel();
     }
 
-    /** Pose un cochon immobile — sa vitesse de marche à zéro — au-dessus de la bande, puis le fait tomber dessus. */
+    /** Pose un cochon immobile — sa vitesse de marche à zéro, sans but — au-dessus de la bande, puis le fait tomber dessus. */
     static void poserCochon(GameTestHelper helper, Pig cochon, Vec3 relative) {
         cochon.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+        // Une promenade tirée au sort, même à vitesse nulle, le fait sauter vers une cible plus haute : vu le 2026-12-25, il
+        // quittait la plateforme en descente (t1034), une fois sur quelques dizaines, et sa retombée le blessait.
+        cochon.goalSelector.removeAllGoals(goal -> true);
         cochon.setSilent(true);
         cochon.setPersistenceRequired();
         helper.getLevel().addFreshEntity(cochon);

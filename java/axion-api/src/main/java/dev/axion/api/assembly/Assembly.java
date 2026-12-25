@@ -669,7 +669,10 @@ public interface Assembly {
      * l'orientation données au prochain pas physique, et tous ses corps, comme les assemblies que des attaches lui
      * relient, la suivent d'un même mouvement rigide. Les vitesses tournent avec elle, ou s'annulent avec {@code reset}.
      * Un ancrage à un bloc est défait, cause {@code teleported} ; une entité posée dessus, qui n'est pas assise, reste où
-     * elle est. Le chunk d'arrivée est chargé. L'échelle de la transformation est ignorée.
+     * elle est : elle n'est plus portée. Un mod qui veut l'emmener la téléporte aussi, à la même place sur le corps ; elle est
+     * portée de nouveau dès qu'elle y retombe, à son tick suivant ({@link #carried}). Une vitesse imposée au même tick que
+     * {@code reset} est effacée : la donner au tick suivant. Le chunk d'arrivée est chargé. L'échelle de la transformation est
+     * ignorée.
      *
      * <p>Thread : autoritatif uniquement (R-1755), au serveur.
      *
@@ -793,6 +796,11 @@ public interface Assembly {
     /**
      * {@return les entités que cette assembly porte au serveur (ADR-178, CAP-14)} Celles posées sur un de ses corps ; une
      * copie, dans un ordre quelconque. Les passagers assis n'y sont pas : ils sont des passagers.
+     *
+     * <p>Une entité y reste tant que sa place sur le corps ne change pas, <b>quelle que soit la vitesse du corps</b> : en chute
+     * libre comme lancé vers le haut ou de côté (R-716). Elle en sort quand elle saute ou est projetée, quitte le bord, se pose sur
+     * un bloc ou une autre assembly, s'assoit, quand la face sous elle penche de plus de 45°, quand l'assembly est reliée à une
+     * autre compilation de sa definition ou quitte le monde, et quand l'une ou l'autre est téléportée ({@link #teleport}).
      *
      * <p>Thread : autoritatif uniquement (R-1755).
      */

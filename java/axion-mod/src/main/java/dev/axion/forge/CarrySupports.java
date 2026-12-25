@@ -53,6 +53,8 @@ public final class CarrySupports {
         private dev.axion.physics.SurfaceCarry.Drive drive = dev.axion.physics.SurfaceCarry.Drive.NONE;
         /** La vitesse que le portage lui a donnée sur la surface au dernier tick, au monde, en blocs par seconde. */
         private double[] driven = new double[3];
+        /** Les poses sur lesquelles l'entité se tient avant le pas de la simulation, celles dont il l'emmène ; {@code null} hors de là. */
+        private double[] stoodOn;
 
         private Support(AxionEntity assembly, int body) {
             this.assembly = assembly;
@@ -129,6 +131,23 @@ public final class CarrySupports {
         public void drove(dev.axion.physics.SurfaceCarry.Drive what, double[] velocity) {
             drive = what;
             driven = velocity.clone();
+        }
+
+        /**
+         * Retient les poses sur lesquelles l'entité se tient au moment où la simulation va faire son pas ({@link
+         * ServerCarry#followStep}).
+         *
+         * @param poses la pose de chaque corps, à la queue leu leu ; {@code null} : ce pas ne l'emmène pas
+         */
+        void standOn(double[] poses) {
+            stoodOn = poses;
+        }
+
+        /** {@return les poses que {@link #standOn} a retenues, et les oublie : un pas n'emmène l'entité qu'une fois} */
+        double[] takeStoodOn() {
+            double[] taken = stoodOn;
+            stoodOn = null;
+            return taken;
         }
 
         /** {@return la place de l'entité dans le corps à la fin du dernier tick, {@code null} avant la première} */

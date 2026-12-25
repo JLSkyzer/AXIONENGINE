@@ -4960,6 +4960,12 @@ les commits cités sont ceux de `master`.
       corrigé aussi (ADR-202 D5, T-1209), 3 sur 3, 0,47 m/s pour 1,5
     · [x] `adr214_lAvionDecolleVireEtSePoseAuClavier` rouge à la CI de `f1418c48` (−3,53 m/s au posé pour −3) : pilote d'essai qui
       battait, rouge aussi avant ce commit dès que le départ se décale (10 vols sur 18) ; corrigé, 0 sur 16 (A372, T-1210, ADR-214)
+    · [x] une entité portée lâchée par un corps rapide ou en chute libre (rapport d'un utilisateur de l'API) : corrigé le 2026-12-25 (A373,
+      ADR-178, T-1211). Non joués : `portage.py` à deux processus, qui dessine les portés chez un autre client
+    · [ ] deux restes vus en chemin : `teleport(reset = true)` efface une vitesse imposée au même tick (documenté, pas changé) ; une
+      retombée de 1,7 bloc sur une assembly blesse, `EntityImpacts.fallDamage` comptant 9,81 m/s² quand le jeu fait tomber à 32
+    · [ ] `adr183_leConducteurSuitSonVehiculeAuLoin` rouge par intermittence (« suivie à l'arrivée : UNLOADED_TO_CHUNK ») : 2 passes ciblées
+      sur 3 à `0b67990c` comme avec A373 ; déjà vu le 2026-12-16 (ADR-207, pièce 4d-3), non instruit
     · [ ] une coque aux coins vifs qui tombe à 60 m/s ou plus perce parfois un sol d'un bloc, jointure ou non (6 cas sur 4 032, avec ou sans
       ADR-202 D4 ; vu en écrivant T-1208), non instruit
     · [ ] un véhicule garé avec un passager debout dérive de 0,13 m en 92 ticks (vu à l'essai `PASSAGER`), non instruit

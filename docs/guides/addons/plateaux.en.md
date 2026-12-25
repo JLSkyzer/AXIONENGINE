@@ -11,6 +11,9 @@ the collision reads its colliders.
   itself.
 - **The support** is born when a fall is stopped by a walkable surface (less than 45°), and dies when you jump, leave the edge or land on
   a block. You rest on one assembly at a time.
+- **The speed of the body drops no one**: in free fall, launched upwards or sideways, what it carries keeps its place. There is no speed
+  limit to set (tested up to 80 m/s).
+- **A block stops what a body carries**: a mob whose head meets a beam stays in front of it, and the vehicle drives on without it.
 - **Carrying**: the player stays at their place on the body that holds them, and turns with it. Leaving it in the air (jump, edge), they
   keep the horizontal speed the platform gave them. The server carries them at the pose their client draws, so as neither to send them
   back nor to count them as "flying".
@@ -167,6 +170,20 @@ registrar.registerCarryListener(new CarryListener() {
     public void carried(Assembly assembly, Entity entity) { /* ... */ }
 });
 ```
+
+An entity stays in `carried()` as long as its place on the body does not change, whatever the speed of the body. It leaves when it jumps or
+is knocked up, walks off the edge, lands elsewhere, sits down, when the face under it tilts past 45°, when the assembly is
+reloaded with another definition or leaves the world — and when **either of them is teleported**: `Assembly.teleport` leaves behind
+whatever is not seated. To take the entity along, a mod teleports it too, to the same place:
+
+```java
+Vec3 place = entity.position().subtract(assembly.entity().position());
+assembly.teleport(new Transform(arrival, rotation, new Vec3(1, 1, 1)), true); // the same rotation as before
+entity.teleportTo(arrival.x + place.x, arrival.y + place.y, arrival.z + place.z);
+```
+
+It is carried again from its next tick on; the listener receives `dropped`, then `carried`. To launch the assembly as well, call
+`setLinearVelocity` on the **next** tick: `reset = true` wipes a velocity set on the same tick.
 
 ## Seeing what happens
 

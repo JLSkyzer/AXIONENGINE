@@ -37,11 +37,13 @@ import org.slf4j.LoggerFactory;
  * sien ; sa collision se juge contre l'assembly à la même pose ; et il n'est pas compté comme volant. Sans support, rien ne change :
  * la détection de vol de vanilla reste entière.
  *
- * <p><b>Les autres entités</b>, que le serveur déplace lui-même : leur support vient de leur collision (D2), et leur déplacement
- * suit la pose du tick, au plus {@code physics.carry_max_entities} par assembly.
+ * <p><b>Les autres entités</b>, que le serveur déplace lui-même : leur support vient de leur collision (D2), et le pas de la
+ * simulation les emmène aussitôt fait ({@link #followStep}), au plus {@code physics.carry_max_entities} par assembly. Au tick
+ * suivant, leur propre mouvement part donc de leur place sur le corps, contre la pose où il est : ce qui rend le support est ce
+ * qu'elles font <b>sur</b> le corps, jamais la vitesse du corps (T-1211).
  *
- * <p>Dans les deux cas, la place de l'entité dans le corps se retient : la physique voit une entité portée <b>là où elle est sur
- * son support aujourd'hui</b> ({@link EntityPresenceBridge#candidateOf}), d'où l'ordre : avant le pas de la simulation.
+ * <p>Dans les deux cas, la place de l'entité dans le corps se retient avant le pas de la simulation : la physique voit une
+ * entité portée <b>là où elle est sur son support aujourd'hui</b> ({@link EntityPresenceBridge#candidateOf}).
  *
  * <p><b>Les surfaces mobiles</b> (ADR-216 D7, R-639) : posée sur une face qu'une surface entraîne, l'entité avance en plus de
  * {@code vitesse × 1/20 s}, par un déplacement que les blocs et les assemblies arrêtent ; un joueur, de même, au retard où il est
@@ -136,6 +138,7 @@ public final class ServerCarry {
                 continue;
             }
             support.drove(support.drive().withheld(SurfaceCarry.Reason.GOVERNOR), new double[3]);
+            support.standOn(null);
             held++;
         }
         if (held > 0 && !cut) {
@@ -269,7 +272,10 @@ public final class ServerCarry {
         player.connection.aboveGroundTickCount = 0;
     }
 
-    /** Les entités que le serveur déplace lui-même : portées à la pose du tick, dans la limite par assembly. */
+    /**
+     * Les entités que le serveur déplace lui-même, dans la limite par assembly : leur tick est fait, contre la pose où le corps
+     * est encore. Le pas de la surface mobile sous elles, leur place, et la pose dont {@link #followStep} les emmènera.
+     */
     private static void carryOthers(ServerLevel level, Map<AxionEntity, List<AssemblyState.CarriedEntity>> riders) {
         long cap = AxionEntities.carryMaxEntities();
         Map<AxionEntity, Integer> carried = new HashMap<>();
@@ -284,32 +290,58 @@ public final class ServerCarry {
                 continue;
             }
             double[] now = support.assembly().carryPoses(0);
+            support.standOn(null);
             if (carried.merge(support.assembly(), 1, Integer::sum) > cap) {
                 // Au-delà de la limite, ni portée ni entraînée : le diagnostic le dit.
                 support.drove(support.assembly().surfaceDrive(now, support.body(), support.collider(), support.normal())
                         .withheld(SurfaceCarry.Reason.OVER_CAP), new double[3]);
                 continue;
             }
-            double[] before = support.assembly().carryPoses(1);
-            if (before == null || now == null) {
+            if (now == null) {
                 continue;
             }
-            double[] local = BodyFrame.toLocal(before, support.body(), entity.getX(), entity.getY(), entity.getZ());
-            double[] world = BodyFrame.toWorld(now, support.body(), local);
-            entity.setPos(world[0], world[1], world[2]);
             drive(entity, support, now);
             keep(entity, support.assembly(), now, support.body());
             surface(entity, support, now);
             note(riders, entity);
+            support.standOn(now);
         }
     }
 
     /**
-     * Ressort une entité que le portage a laissée dans son corps porteur (ADR-216, précision du 2026-12-23). Sur un corps qui
-     * descend, sa propre chute l'a déjà posée sur la pose de ce tick, et le portage la descend encore d'autant : tant que le
-     * corps continue, il la rejoint au tick suivant ; quand il s'arrête, elle restait enfoncée d'un tick de descente pour de
-     * bon — 5,6 cm sur une plateforme à un bloc par seconde. Sa place retenue par {@link #keep}, elle, est posée sur le corps :
-     * l'entité y remonte, à la verticale. Un joueur se place chez son client, qui le porte avant de le faire tomber.
+     * Le pas de la simulation est fait et les corps sont à leur pose neuve : chaque entité portée, hors joueurs, suit le sien
+     * d'autant, à la même place (ADR-178, précision du 2026-12-25). Avant son propre tick, comme un client porte son joueur (D3) :
+     * portée après, elle avait un tick de retard sur son corps, sa chute se jugeait contre un corps qui n'était plus sous elle, et
+     * la vitesse du corps décidait du support.
+     *
+     * <p>Les blocs arrêtent ce pas comme la poussée (R-711) : le corps ne met personne dans un mur. Même un corps au repos y
+     * glissait son porté de quelques milliardièmes de bloc par tick, et au-delà de 1e-7 Minecraft ne voit plus le mur : la
+     * bande d'un tapis l'y menait à travers.
+     */
+    static void followStep() {
+        for (Map.Entry<Entity, CarrySupports.Support> entry : CarrySupports.serverEntries()) {
+            Entity entity = entry.getKey();
+            CarrySupports.Support support = entry.getValue();
+            double[] before = support.takeStoodOn();
+            if (before == null || entity.isRemoved() || entity.isPassenger() || !support.current()) {
+                continue;
+            }
+            double[] now = support.assembly().collisionPoses();
+            if (now == null || java.util.Arrays.equals(before, now)) {
+                continue;
+            }
+            double[] world = BodyFrame.toWorld(now, support.body(),
+                    BodyFrame.toLocal(before, support.body(), entity.getX(), entity.getY(), entity.getZ()));
+            Vec3 step = new Vec3(world[0] - entity.getX(), world[1] - entity.getY(), world[2] - entity.getZ());
+            entity.setPos(entity.position().add(
+                    Entity.collideBoundingBox(entity, step, entity.getBoundingBox(), entity.level(), List.of())));
+        }
+    }
+
+    /**
+     * Ressort une entité qui est dans son corps porteur (ADR-216, précision du 2026-12-23) : sa place est fixe dans le repère du
+     * corps, sa boîte reste droite, et un corps qui penche y enfonce son coin. Sa place retenue par {@link #keep}, elle, est posée
+     * sur le corps : l'entité y remonte, à la verticale. Un joueur se place chez son client.
      */
     private static void surface(Entity entity, CarrySupports.Support support, double[] poses) {
         double[] place = support.local();

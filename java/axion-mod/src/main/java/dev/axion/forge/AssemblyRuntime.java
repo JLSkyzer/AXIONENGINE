@@ -1142,8 +1142,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     /**
-     * Envoie les téléportations (ADR-183 D2) aux corps qui existent ; une assembly sans corps a déjà sa pose. Chaque
-     * membre de l'ensemble déplacé laisse ce qu'il portait : le natif change sa pose à ce pas.
+     * Envoie les téléportations (ADR-183 D2) aux corps qui existent ; une assembly sans corps a déjà sa pose. Chaque membre de
+     * l'ensemble a laissé ce qu'il portait en arrivant ({@code AxionEntity.arrive}) ; ce qui s'est posé sur lui depuis, à
+     * l'arrivée, y reste.
      */
     private void moves(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
@@ -1152,10 +1153,6 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 return;
             }
             stream.moveAssembly(index, GENERATION, move.position(), move.rotation(), move.reset());
-            assembly.releaseCarried();
-            for (AxionEntity member : ensembleMembers(assembly)) {
-                member.releaseCarried();
-            }
         });
     }
 
@@ -1746,6 +1743,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         }
         // R-500 : la durée de l'application des états, côté entité.
         EntityMetrics.GLOBAL.applied(System.nanoTime() - start);
+        // Les corps sont à leur pose neuve : ce qu'ils portent les y suit, avant que les événements du tick ne le touchent.
+        ServerCarry.followStep();
     }
 
     /**

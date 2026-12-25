@@ -154,7 +154,7 @@ public final class CollisionGameTests {
                 })
                 .thenIdle(2)
                 .thenExecute(() -> {
-                    double[] local = BodyFrame.toLocal(assembly.carryPoses(0), CarrySupports.of(cochon).body(),
+                    double[] local = BodyFrame.toLocal(assembly.collisionPoses(), CarrySupports.of(cochon).body(),
                             cochon.getX(), cochon.getY(), cochon.getZ());
                     System.arraycopy(local, 0, place, 0, 3);
                     depart[0] = assembly.carryPoses(0)[1];
@@ -175,7 +175,7 @@ public final class CollisionGameTests {
                 .thenExecute(() -> {
                     CarrySupports.Support support = CarrySupports.of(cochon);
                     helper.assertTrue(support != null && support.assembly() == assembly, "le cochon est resté porté");
-                    double[] local = BodyFrame.toLocal(assembly.carryPoses(0), support.body(), cochon.getX(),
+                    double[] local = BodyFrame.toLocal(assembly.collisionPoses(), support.body(), cochon.getX(),
                             cochon.getY(), cochon.getZ());
                     double derive = Math.sqrt(Math.pow(local[0] - place[0], 2) + Math.pow(local[1] - place[1], 2)
                             + Math.pow(local[2] - place[2], 2));

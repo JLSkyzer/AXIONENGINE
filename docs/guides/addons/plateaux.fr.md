@@ -11,6 +11,9 @@ se tient debout sur un plateau qui roule, un ascenseur monte ceux qu'il porte, u
   penche dans un virage ne se vide pas.
 - **Le support** naît quand une chute est arrêtée par une surface qu'on marche (à moins de 45°), meurt quand on saute, quand on quitte le
   bord ou qu'on se pose sur un bloc. On ne repose que sur une assembly à la fois.
+- **La vitesse du corps ne fait lâcher personne** : en chute libre, lancé vers le haut ou de côté, ce qu'il porte garde sa place. Il
+  n'y a pas de vitesse limite à régler (éprouvé jusqu'à 80 m/s).
+- **Un bloc arrête ce qu'un corps emporte** : un mob dont la tête heurte une poutre reste devant, et le véhicule file sans lui.
 - **Le transport** : le joueur reste à sa place sur le corps qui le porte, et tourne avec lui. Quand il le quitte en l'air (saut, bord),
   il garde la vitesse horizontale que le plateau lui donnait. Le serveur le porte à la pose que son client dessine, pour ne ni le renvoyer
   en arrière ni le compter « en train de voler ».
@@ -167,6 +170,20 @@ registrar.registerCarryListener(new CarryListener() {
     public void carried(Assembly assembly, Entity entity) { /* ... */ }
 });
 ```
+
+Une entité reste dans `carried()` tant que sa place sur le corps ne change pas, quelle que soit la vitesse du corps. Elle en sort quand elle
+saute ou est projetée, quitte le bord, se pose ailleurs, s'assoit, quand la face sous elle penche de plus de 45°, quand
+l'assembly est rechargée avec une autre definition ou quitte le monde — et quand **l'une ou l'autre est téléportée** :
+`Assembly.teleport` laisse sur place ce qui n'est pas assis. Pour l'emmener, un mod téléporte aussi l'entité, à la même place :
+
+```java
+Vec3 place = entity.position().subtract(assembly.entity().position());
+assembly.teleport(new Transform(arrivee, rotation, new Vec3(1, 1, 1)), true); // la même rotation qu'avant
+entity.teleportTo(arrivee.x + place.x, arrivee.y + place.y, arrivee.z + place.z);
+```
+
+Elle est portée de nouveau dès son tick suivant ; l'écouteur reçoit `dropped`, puis `carried`. Pour lancer aussi l'assembly, appeler
+`setLinearVelocity` au tick **suivant** : `reset = true` efface une vitesse imposée au même tick.
 
 ## Voir ce qui se passe
 
