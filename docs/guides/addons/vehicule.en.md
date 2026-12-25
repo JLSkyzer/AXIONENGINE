@@ -358,8 +358,9 @@ Each track names its nodes — sprocket, idler, road wheels — and the engine d
 - **The band** is driven by the powertrain like a driven wheel (sprocket radius, band `inertia` in kg·m²); `brakes` —
   pedal and handbrake — hold the sprockets. `"driven": false` leaves a track free.
 - **Contact**: one ray under each road wheel, with that wheel's suspension (like a wheel), and `samples_per_gap` rays
-  between two road wheels (0 to 4); two rays on the sprocket and idler ramps, outwards, which climb a step. Colliders
-  under a road wheel are removed: its rays stand in for them. A track sits on a single body.
+  between two road wheels (0 to 4); two rays on the sprocket and idler ramps, outwards, which climb a step. A floor or a slope
+  carries them along its own surface: a parked vehicle whose load sits it on a ramp stays put
+  ([ADR-225](../../decisions/ADR-225.md)). Colliders under a road wheel are removed: its rays stand in for them. A track sits on a single body.
 - **Steering**: `differential` turns by driving one side faster than the other; with `pivot`, `steer` alone spins the
   vehicle on the spot when stopped, bands in opposite directions (`pivot_speed` m/s apart). `clutch_brake` declutches
   and brakes the inner side: the vehicle turns around the stopped track, without pivoting. With no engine running,

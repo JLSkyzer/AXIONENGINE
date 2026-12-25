@@ -209,6 +209,30 @@ class InterpolationTest {
     }
 
     @Test
+    @DisplayName("ADR-168 D5 : le seuil de téléportation vaut net.snap_threshold jusqu'à 20 m/s, puis croît avec la vitesse, borné")
+    void leSeuilDeTeleportationSuitLaVitesse() {
+        assertEquals(2.0, Interpolation.snapDistance(2.0, 0), 1e-9);
+        assertEquals(2.0, Interpolation.snapDistance(2.0, 20), 1e-9, "le réglage est le plancher");
+        assertEquals(4.0, Interpolation.snapDistance(2.0, 40), 1e-9, "deux ticks de chemin à 40 m/s");
+        assertEquals(16.0, Interpolation.snapDistance(2.0, 160), 1e-9);
+        assertEquals(16.0, Interpolation.snapDistance(2.0, 5000), 1e-9, "borné");
+        assertEquals(0.0, Interpolation.snapDistance(0.0, 100), 1e-9, "à 0, tout écart téléporte");
+    }
+
+    @Test
+    @DisplayName("ADR-168 D5 : un véhicule arrêté par le snapshot se téléporte au seuil du réglage, si vite qu'il ait été")
+    void unArretNElargitPasLeSeuil() {
+        Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);
+        interpolation.push(0, etat(-60, 60), 0, 0);
+        interpolation.push(20, etat(0, 60), 0, 0);
+        interpolation.sample(1100, 1100);
+        // Extrapolé à 6 blocs ; le serveur le dit arrêté à 3 : la vitesse n'explique plus l'écart.
+        interpolation.push(22, etat(3, 0), 1100, 1100);
+        assertEquals(3.0, interpolation.sample(1100, 1100).x(), 2e-3);
+        assertEquals(1, interpolation.snaps());
+    }
+
+    @Test
     @DisplayName("21.7 : l'orientation se corrige elle aussi en 200 ms, sans saut")
     void laRotationSeCorrigeSansSaut() {
         Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);

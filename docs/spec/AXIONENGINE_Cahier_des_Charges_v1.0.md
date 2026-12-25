@@ -3423,7 +3423,10 @@ Pour chaque roue, à chaque sous-pas :
   le différentiel, la pédale et le frein à main mènent comme une roue motrice. Elle touche le sol par des échantillons :
   un rayon sous chaque galet et de 0 à 4 entre deux voisins (centre, rayon et suspension interpolés), chacun avec sa
   suspension, à l'équilibre de R-1060 ; deux échantillons de rampe au barbotin et au tendeur, selon la normale sortante
-  du tracé, qui ne comptent pas dans le partage de la masse. La force longitudinale de la bande se répartit au prorata
+  du tracé, qui ne comptent pas dans le partage de la masse. Une surface moins raide que le tracé en ce point porte une rampe
+  selon **sa propre normale** (charge du ressort divisée par le cosinus avec le rayon, `max_force` au plus), jamais selon le
+  rayon : un engin garé que sa charge pose sur une rampe ne bouge pas ; une surface plus raide, la face d'une marche, la porte
+  selon le tracé (ADR-225 D1, amendement A365). La force longitudinale de la bande se répartit au prorata
   des charges le long du tracé en chaque point ; la force latérale se calcule à chaque échantillon. La direction
   `differential` transfère entre les côtés un couple de somme nulle, borné par `max_torque`, vers l'écart de vitesse
   `steer × (|v| + pivot_speed)` (pivot à l'arrêt) ; `clutch_brake` coupe et freine le côté intérieur ; sans moteur qui
@@ -3856,6 +3859,10 @@ T-1186 échantillons d'une chenille sur une arête (A363) : ce que retirer les �
        portée et à la hauteur tenue (`tracks.rs`)
 T-1187 sources du rotor (A364) : collectif appliqué et inclinaisons du disque, inverse et bornes compris ; refus d'un
        cyclique qui se lirait lui-même (`ThrusterSourcesTest`, `RotorsTest`)
+T-1194 engin chenillé garé, chargé sur sa rampe avant ou arrière (A365) : moins de 1 cm en 5 s au plat, sur ±1°, et frein serré
+       sur ±15° (`tracks.rs`)
+T-1195 franchissement gardé (A365) : marches de 0,5 à 1,1 bloc et escaliers, à vide et sous 3 t (`tracks.rs`)
+T-1196 pente de 10° gravie, chargé derrière (A365) ; la même pose au bit près, rejoué (`tracks.rs`)
 T-1188 compensation et manche au serveur (A360, A362), en jeu : ajoutée une seule fois, entrée reçue, muette et siège quitté
        (`SeatAxesGameTests`)
 T-1035 FM-22 et les proxies (A290) : un joueur porté qui marche à contre-sens de son support, au pas de celui-ci, ne fait
@@ -5806,14 +5813,14 @@ seq          varint
 - position par Hermite (position + vitesse), rotation par slerp
 - tampon vide -> extrapolation bornée à extrapolation_max_ms (250 ms) puis figement
 - retour de snapshot -> correction douce sur 200 ms, ou téléportation si l'écart
-  dépasse net.snap_threshold (2 blocs)
+  dépasse net.snap_threshold (2 blocs) x borne(vitesse / 20 m/s ; 1 ; 8)   (ADR-225 D2)
 ```
 
 ## 21.8 Prédiction et réconciliation
 
 - R-1680 : la prédiction porte sur le **véhicule piloté et l'ensemble qui lui est attaché** ; les autres assemblies proches sont extrapolées au temps prédit, et leurs contacts sont corrigés par le serveur (amendement A5, CAP-37).
 - R-1681 : le client prédit le mouvement, **jamais la déformation plastique** (INV-17). Un choc pendant la prédiction produit chez le client une déformation **élastique** provisoire ; le plastique n'apparaît qu'à la réception de l'impact autoritatif. L'écart est imperceptible (une frame ou deux) et cette règle supprime toute possibilité de dommage fantôme.
-- R-1682 : réconciliation : historique de 64 entrées, rejeu depuis l'état serveur ; si le rejeu dépasse son budget (`net.prediction_replay_budget_ns`), le client accepte l'état serveur sans rejeu. La reprise se lisse à l'écran en 200 ms, ou se téléporte au-delà de `net.snap_threshold` (ADR-168 D5).
+- R-1682 : réconciliation : historique de 64 entrées, rejeu depuis l'état serveur ; si le rejeu dépasse son budget (`net.prediction_replay_budget_ns`), le client accepte l'état serveur sans rejeu. La reprise se lisse à l'écran en 200 ms, ou se téléporte au-delà de l'écart de 21.7 : `net.snap_threshold` jusqu'à 20 m/s, puis en proportion de la vitesse de l'état rejoint, huit fois au plus (ADR-168 D5, ADR-225 D2, amendement A366).
 - R-1683 : la prédiction est désactivable et automatiquement désactivée au-delà de `net.prediction_max_ping` (400 ms) ou si la part des 100 dernières corrections qui l'ont démentie (rejouées, ou acceptées sans rejeu) dépasse `net.prediction_max_corrections`. Une correction qui n'acquitte aucune entrée neuve ne compte pas dans cette part (amendement A352). Coupée par sa latence, elle se rétablit sous `net.prediction_reenable_ratio` × `net.prediction_max_ping` ; coupée par son taux, elle se retente 100 corrections plus tard (ADR-168 D8, amendements A18 et A19). Elle est aussi coupée tant que le véhicule, ou un membre de son ensemble, touche à l'état du serveur une section que R-640 rend pleine faute de chunk chez le client, ou en toucherait une d'ici le présent du client (sa vitesse × la latence) ; elle s'ouvre au tick où le chunk est là, et le pas où le véhicule naît au monde prédit porte toutes les tuiles qu'il occupe, au-delà de `world.tiles_per_tick` s'il le faut (amendement A320). Elle ne s'ouvre pas non plus tant que la definition d'une assembly à `net.prediction_proxy_radius` n'est pas compilée chez le client (amendement A295).
 - R-1684 : le serveur applique une entrée par tick et par siège, dans l'ordre des séquences ; la file d'un client qui la règle (octet de cadence) ne rattrape qu'au-delà de 10 entrées, celle d'un autre au-delà de 2 ; immobile, une file rattrape aussi les entrées égales à celle qu'elle applique (ADR-168 D3, précision 6e).
 - R-1685 : **la prédiction s'échauffe à la connexion** (ADR-195, amendement A49, CAP-53). À la première connexion à un serveur distant, un fil de fond de basse priorité initialise les classes du chemin de la prédiction, désignées par référence dans le code, et répète à blanc sa logique pure sur des données inventées. Il ne touche ni le contexte natif (R-450), ni le niveau, ni un objet vivant de Minecraft. Une faute se journalise une fois et ne change rien d'autre. Rien ne part sur une connexion en mémoire, qui n'a pas de monde prédit. Aucune option.
@@ -5884,6 +5891,8 @@ T-1192 appui d'un client calé (A352), à deux processus : client figé 1,5 s ou
        réussit quand l'appui attend, échoue à tick fixe (`prediction.py --calage`, `--ecran`, `--appui-fixe`)
 T-1193 charge portée prédite (A352), à deux processus : charge posée avant la montée puis changée en conduite ; le monde prédit
        pèse la masse annoncée à chaque pas et suit le serveur, vide ou chargé (`prediction.py --charge`, verdict CHARGE)
+T-1197 seuil de téléportation et vitesse (A366) : un tick de décalage se lisse de 10 à 150 m/s sans que l'image recule, vingt se
+       téléportent, un véhicule arrêté garde le seuil du réglage (`PredictedTrackTest`, `InterpolationTest`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -5897,6 +5906,8 @@ T-1193 charge portée prédite (A352), à deux processus : charge posée avant l
   doit porter le poids avant de le lever —, il a répondu si son propulseur est prédit allumé au tick qui suit l'appui, si
   l'engin prédit se dégage (5 mm le long de la poussée) au même pas que celui du serveur pour la même entrée, à un pas
   près, et si le joueur le voit avant que le serveur ne le dise.
+- T-416 (amendement A366) : ce que D5 permet d'une image à l'autre se calcule du seuil de 21.7 à la vitesse horizontale du
+  véhicule, au plus sa vitesse ; inchangé jusqu'à 20 m/s.
 - L'appui de T-415 (amendement A352) attend un client prêt : aucun écran ouvert, la prédiction tenue et aucun arrêt de 250 ms
   entre deux ticks, quarante ticks de suite ; un client jamais prêt en une minute fait échouer la passe en disant pourquoi.
 
@@ -8937,6 +8948,8 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A362 | 2026-12-24 | ADR-223 D2 | 12.8 : R-1129, la manette ou le manche du joueur, T-1181 à T-1183, T-1188 ; A.3 : section `[input]` d'`axion-client.toml` | aucun protocole : l'entrée portait déjà des nombres continus ; ni Minecraft 1.20.1 ni Forge 47 n'appellent GLFW pour une manette |
 | A363 | 2026-12-24 | ADR-223 D4, point ouvert d'ADR-217 | 12.3 : R-1103, aucun palier du gouverneur sur `samples_per_gap`, T-1186 | le moteur ne change pas : le palier aurait changé la conduite selon la charge du serveur, mesuré |
 | A364 | 2026-12-24 | ADR-223 D5, point laissé par ADR-214 tranche 4 | A.4 et 10.6 (R-1006) : `thruster.<n>.collective`, `.tilt_pitch`, `.tilt_roll`, T-1187 ; 23.4 : R-1783 | ni ABI ni protocole ; `thruster.<n>.rpm` n'est pas livrée : aucun rapport du natif ne porte le régime d'un arbre |
+| A365 | 2026-12-25 | ADR-225 D1, défaut ouvert d'ADR-217 (choix recommandés, sous l'autonomie donnée par Killian) | 12.3 : R-1103 précisée, l'appui d'une rampe de chenille ; 12.9 : T-1194 à T-1196 | ni ABI, ni `DEFN`, ni bloc d'état, ni schéma ; défaut corrigé : un engin chargé sur une rampe avançait seul (3,59 m en 5 s sous 3 t) ; aucun vecteur d'or changé, T-343 et T-344 à seuils inchangés |
+| A366 | 2026-12-25 | ADR-225 D2, défaut ouvert d'ADR-168 (choix recommandés, sous l'autonomie donnée par Killian) | 21.7 et 21.8 : R-1682 précisée, le seuil de téléportation suit la vitesse ; 21.11 : T-1197, T-416 précisé | aucune clé nouvelle : `net.snap_threshold` devient le plancher, sa description est complétée ; ni protocole ni format ; rien ne change jusqu'à 20 m/s |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

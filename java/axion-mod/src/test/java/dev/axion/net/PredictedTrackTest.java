@@ -2,6 +2,7 @@ package dev.axion.net;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,43 @@ class PredictedTrackTest {
         piste.replay(2, a(12), 1000);
         piste.replay(3, a(13), 1000);
         assertEquals(13.0, piste.sample(1.0, 1000).x(), 1e-3);
+    }
+
+    @Test
+    @DisplayName("D5 : un décalage d'un tick se lisse à toute vitesse, sans que l'image recule ; vingt ticks se téléportent")
+    void unTickDeDecalageSeLisseATouteVitesse() {
+        for (double vitesse : new double[] {10, 39, 41, 60, 100, 150}) {
+            double pas = vitesse * ServerClock.TICK_MILLIS / 1000.0;
+            PredictedTrack piste = new PredictedTrack(new Interpolation(250, 2.0));
+            for (int seq = 1; seq <= 5; seq++) {
+                piste.advance(seq, file(seq * pas, vitesse), 1000);
+            }
+            double avant = piste.sample(1.0, 1000).x();
+            // La cadence a tenu une entrée : le rejeu rend chaque tick un pas plus tôt.
+            piste.replay(4, file(3 * pas, vitesse), 1000);
+            piste.replay(5, file(4 * pas, vitesse), 1000);
+            assertEquals(0, piste.snaps(), vitesse + " m/s : lissé, pas téléporté");
+            assertEquals(avant, piste.sample(1.0, 1000).x(), 1e-2, vitesse + " m/s : rien ne saute");
+            double image = avant;
+            for (int seq = 6; seq <= 10; seq++) {
+                double maintenant = 1000 + (seq - 5) * ServerClock.TICK_MILLIS;
+                piste.advance(seq, file((seq - 1) * pas, vitesse), maintenant);
+                double x = piste.sample(1.0, maintenant).x();
+                assertTrue(x > image, vitesse + " m/s : l'image avance toujours");
+                image = x;
+            }
+            assertEquals(9 * pas, image, 1e-2, vitesse + " m/s : la pose rejouée, à 200 ms");
+
+            piste.replay(9, file(29 * pas, vitesse), 2000);
+            piste.replay(10, file(30 * pas, vitesse), 2000);
+            assertEquals(1, piste.snaps(), vitesse + " m/s : vingt ticks d'écart se téléportent encore");
+        }
+    }
+
+    /** Un véhicule à {@code x}, qui file à {@code vitesse} m/s le long de X. */
+    private static AssemblyState file(double x, double vitesse) {
+        return AssemblyState.of(new double[] {x, 64, 0}, IDENTITE, new float[] {(float) vitesse, 0f, 0f}, new float[3],
+                null, null, false);
     }
 
     @Test

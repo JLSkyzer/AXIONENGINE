@@ -2655,8 +2655,8 @@ public final class EssaiPrediction {
         /**
          * {@return le verdict de T-416, « réconciliation : correction douce » (ADR-168 D5, 6e)} Des corrections ont été
          * rejouées, aucune n'a été téléportée, et aucune image n'a dessiné le véhicule plus loin de son trajet que D5 ne
-         * le permet : un écart de {@code net.snap_threshold} au plus, résorbé en {@link Interpolation#CORRECTION_MILLIS},
-         * déplace l'image d'au plus {@code net.snap_threshold} × sa durée / 200 ms au-delà du trajet que sa vitesse
+         * le permet : un écart de {@link Interpolation#snapDistance} au plus, résorbé en {@link Interpolation#CORRECTION_MILLIS},
+         * déplace l'image d'au plus cet écart × sa durée / 200 ms au-delà du trajet que sa vitesse
          * explique (la médiane, composante par composante, des vitesses de treize images autour).
          */
         /**
@@ -2873,7 +2873,11 @@ public final class EssaiPrediction {
                 double[] vz = autour.stream().mapToDouble(p -> p[1] / p[2]).sorted().toArray();
                 double[] p = paires.get(k);
                 double ecart = Math.hypot(p[0] - vx[vx.length / 2] * p[2], p[1] - vz[vz.length / 2] * p[2]);
-                double permis = seuil * p[3] / Interpolation.CORRECTION_MILLIS + 0.01;
+                // Le seuil que le moteur applique à cette allure ; la seule vitesse horizontale, au plus celle du véhicule :
+                // le juge n'est jamais plus large que D5.
+                double allure = Math.hypot(vx[vx.length / 2], vz[vz.length / 2])
+                        * 1000.0 / dev.axion.net.ServerClock.TICK_MILLIS;
+                double permis = Interpolation.snapDistance(seuil, allure) * p[3] / Interpolation.CORRECTION_MILLIS + 0.01;
                 if (ecart / permis > pire) {
                     pire = ecart / permis;
                     pireCm = ecart * 100;

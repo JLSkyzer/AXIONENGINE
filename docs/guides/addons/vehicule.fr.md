@@ -360,7 +360,8 @@ elles. Chacune nomme ses nodes — barbotin, tendeur, galets — et le moteur fa
   en kg·m²) ; `brakes` — pédale et frein à main — tient les barbotins. `"driven": false` laisse une chenille libre.
 - **Le contact** : un rayon sous chaque galet, avec la suspension du galet (comme une roue), et `samples_per_gap`
   rayons entre deux galets (0 à 4) ; deux rayons sur les rampes du barbotin et du tendeur, vers l'extérieur, qui font
-  monter une marche. Les colliders sous un galet sont retirés : ses rayons en tiennent lieu. Une chenille tient sur un
+  monter une marche. Un sol ou une pente les porte selon sa propre surface : un engin garé que sa charge assoit sur une
+  rampe reste où il est ([ADR-225](../../decisions/ADR-225.md)). Les colliders sous un galet sont retirés : ses rayons en tiennent lieu. Une chenille tient sur un
   seul corps.
 - **La direction** : `differential` fait tourner en poussant un côté plus vite que l'autre ; avec `pivot`, `steer` seul
   fait tourner l'engin sur place à l'arrêt, les bandes en sens opposés (écart `pivot_speed` en m/s). `clutch_brake`

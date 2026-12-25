@@ -4861,10 +4861,13 @@ les commits cités sont ceux de `master`.
     · [x] T-415 de `axion:example/helicopter` à deux processus : le critère mesurait à l'horizontale une poussée verticale, et
       l'engin ne quitte pas le sol au premier pas, au serveur non plus ; critère le long du propulseur et au pas du serveur,
       dix passes sur dix (ADR-168, précision du 2026-12-24, A352)
-    · [ ] un engin de plus de 40 m/s se téléporte à l'écran sur un seul tick de décalage : `net.snap_threshold` (2 blocs, D5)
+    · [x] (A366, ADR-225 D2, T-1197) un engin de plus de 40 m/s se téléporte à l'écran sur un seul tick de décalage : `net.snap_threshold` (2 blocs, D5)
       est fixe, l'écart d'un tick croît avec la vitesse. Vu une fois sur dix en fin de vol de l'hélicoptère (T-416)
     · [x] prédiction avec charge portée : `prediction.py --charge`, verdict `CHARGE` (A352)
-    · [ ] un engin chenillé chargé à l'arrière avance seul sur sol plat, sans commande, dès que sa rampe arrière touche
+    · [ ] éprouver ADR-225 D2 en jeu au-delà de 40 m/s : le banc de l'hélicoptère plafonne à 21,6 m/s
+    · [ ] `DEPART` de l'hélicoptère à 5,21 cm pour 5 admis, une passe sur cinq ; le tombereau prédit repart de sa pose de
+      naissance avant l'appui (1,9 cm) : causes non étudiées (ADR-225)
+    · [x] (A365, ADR-225 D1, T-1194 à T-1196) un engin chenillé chargé à l'arrière avance seul sur sol plat, sans commande, dès que sa rampe arrière touche
       (0,85 m/s à 3 t, natif) : la rampe pousse selon la normale de son tracé ; chiffres et piste en fin d'ADR-217
     · [x] ADR-223 (A361, A363) : touches par défaut des commandes 9 à 16 ; pas de palier du gouverneur sur
       `samples_per_gap`, chiffré (T-1186 : il changerait le braquage et la hauteur)

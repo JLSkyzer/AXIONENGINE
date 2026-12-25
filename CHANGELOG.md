@@ -117,6 +117,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Chenilles : un engin garé que sa charge assoit sur une rampe ne part plus tout seul (ADR-225, amendement A365, R-1103) ; sous
+  3 t reculées de 1,2 bloc, l'engin d'essai avançait de 3,59 m en 5 s sur sol plat. Une surface moins raide que le tracé porte la
+  rampe selon sa propre normale ; les marches et escaliers franchis avant le sont encore.
+- Réseau : au-delà de 40 m/s, un seul tick de décalage ne téléporte plus le véhicule à l'écran (ADR-225, amendement A366,
+  R-1682). `net.snap_threshold` vaut tel quel jusqu'à 20 m/s, puis croît avec la vitesse, huit fois au plus ; le réglage reste le
+  plancher et garde son sens.
 - Prédiction : un client figé quelques secondes à son chargement ne perd plus la prédiction cinq secondes de plus (ADR-168,
   amendement A352, R-1683). Les corrections envoyées pendant qu'il n'envoyait aucune entrée ne comptent plus dans
   `net.prediction_max_corrections`. L'essai à deux processus juge un hélicoptère le long de son rotor et au même pas que

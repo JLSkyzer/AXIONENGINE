@@ -936,7 +936,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.FLOAT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Écart, en mètres, au-delà duquel le client repositionne brutalement plutôt qu'interpoler."),
+                    "Écart, en mètres, au-delà duquel le client repositionne brutalement plutôt qu'interpoler, jusqu'à 20 m/s ; au-delà, il croît avec la vitesse de l'assembly, huit fois au plus."),
             new Option(
                     "net.connection_read_rescue",
                     Kind.BOOLEAN,

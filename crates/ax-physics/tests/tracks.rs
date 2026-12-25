@@ -929,13 +929,8 @@ fn adr217_d8_un_ballast_enfonce_la_chenille_et_garde_la_raideur_du_vide() {
     );
 }
 
-#[test]
-fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_roulement() {
-    // A307 : la dalle ne déclare aucun frottement de roulement (matériau par défaut), elle penche d'un demi-degré, le
-    // conducteur est assis, les gaz à zéro, la boîte automatique au point mort. Sans résistance au roulement, la bande
-    // libre n'oppose rien à la pente (0,085 m/s² : un mètre en cinq secondes) : le tombereau garé glissait sur un sol
-    // qui n'était pas de niveau. La chenille a son propre frottement de roulement (`TRACK_ROLLING_FRICTION`, de
-    // l'ordre de 1,7° de pente tenue) : le même engin reste là où il est.
+/// Un engin à boîte automatique, au point mort sans gaz.
+fn engin_automatique() -> VehicleDesc {
     let mut desc = engin();
     desc.transmission.kind = transmission_kind::AUTOMATIC;
     desc.transmission.final_drive = 5.5;
@@ -954,6 +949,17 @@ fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_ro
         [2800.0, 420.0],
     ];
     desc.gears = vec![-5.0, 0.0, 6.0, 4.5];
+    desc
+}
+
+#[test]
+fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_roulement() {
+    // A307 : la dalle ne déclare aucun frottement de roulement (matériau par défaut), elle penche d'un demi-degré, le
+    // conducteur est assis, les gaz à zéro, la boîte automatique au point mort. Sans résistance au roulement, la bande
+    // libre n'oppose rien à la pente (0,085 m/s² : un mètre en cinq secondes) : le tombereau garé glissait sur un sol
+    // qui n'était pas de niveau. La chenille a son propre frottement de roulement (`TRACK_ROLLING_FRICTION`, de
+    // l'ordre de 1,7° de pente tenue) : le même engin reste là où il est.
+    let desc = engin_automatique();
     let pente = Quat::from_rotation_x(0.5_f32.to_radians());
     let mut world = monde();
     dalle(&mut world, Vec3::ZERO, [200.0, 200.0], pente, 0.8);
@@ -1054,4 +1060,193 @@ fn adr223_d4_retirer_des_echantillons_change_ce_que_la_bande_porte() {
         arete[1].0 - arete[0].0 > 0.01,
         "l'arête ne porte l'engin que si un échantillon la voit : {arete:?}"
     );
+}
+
+/// Pose `masse` kg sur le châssis, `recul` blocs derrière son centre (devant si négatif).
+fn charger(world: &mut PhysicsWorld, v: BodyId, masse: f32, recul: f32) {
+    let charge = BodyLoad {
+        mass: masse,
+        center: Vec3::new(0.0, 0.0, recul),
+        rotation: Quat::IDENTITY,
+        size: Vec3::new(0.8, 0.4, 0.8),
+    };
+    assert!(world.set_body_loads(v, &[charge]));
+}
+
+/// Un engin au point mort, sans commande, tenu éveillé, sous une charge, sur un sol incliné de `pente` degrés : son
+/// chemin en cinq secondes, une fois tassé, et la charge de ses échantillons de rampe.
+fn gare(masse: f32, recul: f32, pente: f32) -> (Vec3, f32) {
+    let sol = Quat::from_rotation_x(pente.to_radians());
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [200.0, 200.0], sol, 0.8);
+    let v = poser(
+        &mut world,
+        sol * Vec3::new(0.0, HAUTEUR, 0.0),
+        sol,
+        engin_automatique(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    charger(&mut world, v, masse, recul);
+    conduire(&mut world, 0.0, 0.0);
+    // Sans effet sur son mouvement : seulement éveillé. Le sommeil cachait la dérive au serveur.
+    assert_eq!(world.set_track_torques(ENGIN, &[1.0e-3, 1.0e-3]), Some(()));
+    avancer(&mut world, 3.0);
+    let avant = world.pose(v).expect("pose").translation;
+    avancer(&mut world, 5.0);
+    let chemin = world.pose(v).expect("pose").translation - avant;
+    let rampes = world
+        .vehicle_tracks(ENGIN)
+        .expect("chenilles")
+        .iter()
+        .flat_map(|e| e.loads[e.ground_samples..].to_vec())
+        .sum();
+    (chemin, rampes)
+}
+
+#[test]
+fn adr225_d1_charge_sur_sa_rampe_il_reste_ou_il_est_gare() {
+    // T-1194. Avant : 3,59 m en cinq secondes sous 3 t reculées de 1,2 bloc, autant vers l'arrière chargé à l'avant.
+    for (masse, recul) in [
+        (3000.0, 0.0),
+        (2000.0, 1.2),
+        (3000.0, 1.2),
+        (5000.0, 1.6),
+        (3000.0, -1.2),
+        (5000.0, -1.6),
+    ] {
+        for pente in [0.0, 1.0, -1.0] {
+            let (chemin, rampes) = gare(masse, recul, pente);
+            println!(
+                "T-1194 : {masse} kg à {recul}, pente {pente}° : {chemin:?}, rampes {rampes} N"
+            );
+            assert_eq!(
+                rampes > 0.0,
+                recul != 0.0,
+                "seule une charge décentrée pose une rampe : {rampes} N"
+            );
+            assert!(
+                chemin.length() < 0.01,
+                "{masse} kg à {recul}, pente {pente}° : il a bougé de {chemin:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn adr225_d1_frein_serre_en_pente_charge_sur_sa_rampe_il_tient() {
+    for pente in [15.0f32, -15.0] {
+        let sol = Quat::from_rotation_x(pente.to_radians());
+        let mut world = monde();
+        dalle(&mut world, Vec3::ZERO, [20.0, 20.0], sol, 0.9);
+        let v = poser(
+            &mut world,
+            sol * Vec3::new(0.0, HAUTEUR, 0.0),
+            sol,
+            engin(),
+            TrackSteeringMode::Differential,
+            true,
+        );
+        charger(&mut world, v, 3000.0, 1.2);
+        avancer(&mut world, 3.0);
+        let a = world.pose(v).expect("pose").translation;
+        avancer(&mut world, 5.0);
+        let b = world.pose(v).expect("pose").translation;
+        assert!((a - b).length() < 0.01, "pente {pente}° : {a:?} -> {b:?}");
+    }
+}
+
+/// Dix secondes plein gaz vers `marches` marches de `hauteur` et de `giron`, sous une charge : la position finale.
+fn gravir(marches: u32, hauteur: f32, giron: f32, masse: f32, recul: f32) -> Vec3 {
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [20.0, 200.0], Quat::IDENTITY, 0.9);
+    for rang in 0..marches {
+        let dessus = hauteur * (rang + 1) as f32;
+        let bord = 5.0 + rang as f32 * giron;
+        world
+            .add_assembly(
+                BodyKind::Static,
+                Vec3::new(0.0, dessus * 0.5, -(bord + 100.0)),
+                Quat::IDENTITY,
+                &[collider([20.0, dessus * 0.5, 100.0], 1000.0, 0.9)],
+            )
+            .expect("marche");
+    }
+    let v = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR, 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    if masse > 0.0 {
+        charger(&mut world, v, masse, recul);
+    }
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 1.0);
+    conduire(&mut world, 1.0, 0.0);
+    for _ in 0..600 {
+        world.advance(TICK);
+        if world.pose(v).expect("pose").translation.z < -(14.0 + marches as f32 * giron) {
+            break;
+        }
+    }
+    world.pose(v).expect("pose").translation
+}
+
+#[test]
+fn adr225_d1_il_monte_encore_tout_ce_qu_il_montait() {
+    // T-1195 : chaque cas était franchi par la loi d'avant (relevé du 2026-12-25) ; le premier est un bloc entier.
+    for (marches, hauteur, giron, masse, recul) in [
+        (1, 1.0, 1.0, 0.0, 0.0),
+        (1, 1.1, 1.0, 0.0, 0.0),
+        (1, 0.7, 1.0, 3000.0, 0.0),
+        (1, 0.8, 1.0, 3000.0, 1.2),
+        (1, 0.5, 1.0, 3000.0, -1.2),
+        (8, 0.25, 0.5, 0.0, 0.0),
+        (8, 0.5, 1.0, 0.0, 0.0),
+        (8, 0.25, 0.5, 3000.0, 0.0),
+        (8, 0.25, 0.5, 3000.0, 1.2),
+    ] {
+        let p = gravir(marches, hauteur, giron, masse, recul);
+        println!("T-1195 : {marches} marche(s) de {hauteur} au pas de {giron}, {masse} kg à {recul} : {p:?}");
+        assert!(
+            p.z < -(12.0 + marches as f32 * giron) && p.y > marches as f32 * hauteur + 0.5,
+            "{marches} marche(s) de {hauteur} au pas de {giron}, {masse} kg à {recul} : arrêté à {p:?}"
+        );
+    }
+}
+
+#[test]
+fn adr225_d1_charge_sur_sa_rampe_il_gravit_une_pente_et_se_rejoue_au_bit_pres() {
+    let jouer = || {
+        // Une pente de 10° dont l'avant (-Z) monte : 12 kN à vaincre pour 7 t, 19 au plus aux barbotins.
+        let sol = Quat::from_rotation_x(10f32.to_radians());
+        let mut world = monde();
+        dalle(&mut world, Vec3::ZERO, [200.0, 200.0], sol, 0.9);
+        let v = poser(
+            &mut world,
+            sol * Vec3::new(0.0, HAUTEUR, 0.0),
+            sol,
+            engin(),
+            TrackSteeringMode::Differential,
+            true,
+        );
+        charger(&mut world, v, 3000.0, 1.2);
+        conduire(&mut world, 1.0, 0.0);
+        avancer(&mut world, 4.0);
+        world.pose(v).expect("pose")
+    };
+    let (une, deux) = (jouer(), jouer());
+    assert!(
+        une.translation.y > HAUTEUR + 0.7,
+        "il monte : {:?}",
+        une.translation
+    );
+    let bits = |p: &ax_physics::Pose| {
+        let (t, r) = (p.translation, p.rotation);
+        [t.x, t.y, t.z, r.x, r.y, r.z, r.w].map(f32::to_bits)
+    };
+    assert_eq!(bits(&une), bits(&deux), "le même pas, au bit près");
 }

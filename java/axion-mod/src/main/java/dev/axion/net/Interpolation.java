@@ -17,8 +17,9 @@ import java.util.List;
  *   <li>Au-delà du dernier : extrapolation par les vitesses, bornée à {@code net.extrapolation_max_ms},
  *       puis figement.</li>
  *   <li>Au retour d'un snapshot : l'écart entre ce qui était affiché et ce qui doit l'être se résorbe en
- *       {@link #CORRECTION_MILLIS} — ou d'un coup au-delà de {@code net.snap_threshold}. En interpolation,
- *       un snapshot nouveau ne change pas ce qui s'affiche : seule la sortie d'une extrapolation corrige.</li>
+ *       {@link #CORRECTION_MILLIS} — ou d'un coup au-delà de {@code net.snap_threshold}, que la vitesse de
+ *       l'assembly élargit ({@link #snapDistance}). En interpolation, un snapshot nouveau ne change pas ce qui
+ *       s'affiche : seule la sortie d'une extrapolation corrige.</li>
  *   <li>Les corps autres que le corps racine (ADR-151 D9), en poses relatives à lui, s'interpolent au même
  *       temps de rendu : position linéaire et rotation par slerp, aucune vitesse relative n'étant
  *       transmise ; au-delà du dernier snapshot, ils sont tenus.</li>
@@ -38,6 +39,16 @@ public final class Interpolation {
 
     /** La part de la distance que ses vitesses expliquent, comptée large, avant de parler de téléportation. */
     private static final double TELEPORT_REACH = 1.5;
+
+    /**
+     * La vitesse jusqu'où {@code net.snap_threshold} vaut tel quel, en m/s (21.7, ADR-168 D5) : à cette vitesse, ses
+     * 2 blocs par défaut font 100 ms de chemin, deux ticks. Au-delà, le seuil croît avec la vitesse et garde cette durée :
+     * un décalage d'un tick, que la cadence des entrées peut faire, se lisse à toute allure.
+     */
+    static final double SNAP_REFERENCE_SPEED = 20.0;
+
+    /** Ce que la vitesse multiplie le seuil au plus : 16 blocs pour le défaut, atteints à 160 m/s. */
+    static final double SNAP_MAX_FACTOR = 8.0;
 
     /** Durée de la correction douce au retour d'un snapshot, en millisecondes (21.7). */
     public static final double CORRECTION_MILLIS = 200.0;
@@ -326,7 +337,7 @@ public final class Interpolation {
 
     /**
      * @param extrapolationMaxMillis {@code net.extrapolation_max_ms}
-     * @param snapThreshold {@code net.snap_threshold}, en blocs
+     * @param snapThreshold {@code net.snap_threshold}, en blocs, à vitesse ordinaire ({@link #snapDistance})
      */
     public Interpolation(double extrapolationMaxMillis, double snapThreshold) {
         this.extrapolationMaxMillis = extrapolationMaxMillis;
@@ -383,7 +394,7 @@ public final class Interpolation {
         if (shown == null) {
             return;
         }
-        correctFrom(shown, compute(renderMillis), nowMillis);
+        correctFrom(shown, compute(renderMillis), renderMillis, nowMillis);
     }
 
     /**
@@ -408,7 +419,7 @@ public final class Interpolation {
                 samples.removeFirst();
             }
             if (shown != null && changed(before, compute(renderMillis))) {
-                correctFrom(shown, compute(renderMillis), nowMillis);
+                correctFrom(shown, compute(renderMillis), renderMillis, nowMillis);
             }
             return;
         }
@@ -430,7 +441,7 @@ public final class Interpolation {
         samples.addAll(kept);
         Pose after = compute(renderMillis);
         if (changed(before, after)) {
-            correctFrom(shown, after, nowMillis);
+            correctFrom(shown, after, renderMillis, nowMillis);
         }
     }
 
@@ -448,7 +459,7 @@ public final class Interpolation {
         if (shown == null || raw == null) {
             return;
         }
-        correctFrom(shown, raw, nowMillis);
+        correctFrom(shown, raw, renderMillis, nowMillis);
     }
 
     private Sample sample(double millis, AssemblyState state, float distanceScale) {
@@ -473,15 +484,43 @@ public final class Interpolation {
         return Math.sqrt(dx * dx + dy * dy + dz * dz) > EPSILON || 1.0 - Math.abs(turn[3]) > EPSILON;
     }
 
+    /**
+     * {@return l'écart au-delà duquel une correction téléporte au lieu de se lisser, en blocs (21.7, ADR-168 D5)} Le seuil
+     * de la configuration jusqu'à {@link #SNAP_REFERENCE_SPEED}, puis proportionnel à la vitesse, au plus
+     * {@link #SNAP_MAX_FACTOR} fois. Un même décalage dans le temps fait un écart proportionnel à la vitesse : un seuil fixe
+     * de 2 blocs téléportait pour un seul tick à 40 m/s.
+     *
+     * @param threshold {@code net.snap_threshold}, en blocs ; à 0, tout écart téléporte, à toute vitesse
+     * @param speed la vitesse du chemin affiché, en blocs par seconde
+     */
+    public static double snapDistance(double threshold, double speed) {
+        return threshold * Math.min(SNAP_MAX_FACTOR, Math.max(1.0, speed / SNAP_REFERENCE_SPEED));
+    }
+
+    /**
+     * {@return la vitesse du chemin à un temps de rendu, en blocs par seconde : celle de l'état vers lequel la pose va, ou
+     * du dernier reçu} Un véhicule arrêté par ce que le client vient d'apprendre n'a pas de vitesse qui explique l'écart.
+     */
+    private double pathSpeed(double renderMillis) {
+        Sample toward = samples.peekLast();
+        for (Sample sample : samples) {
+            if (sample.millis() >= renderMillis) {
+                toward = sample;
+                break;
+            }
+        }
+        return toward == null ? 0.0 : speed(toward.velocity()) / toward.scale();
+    }
+
     /** L'écart entre la pose affichée et celle du tampon : une correction douce, ou rien au-delà du seuil. */
-    private void correctFrom(Pose shown, Pose raw, double nowMillis) {
+    private void correctFrom(Pose shown, Pose raw, double renderMillis, double nowMillis) {
         double dx = shown.x() - raw.x();
         double dy = shown.y() - raw.y();
         double dz = shown.z() - raw.z();
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         float[] rotationError = Quaternions.multiply(shown.rotation(), Quaternions.conjugate(raw.rotation()));
         boolean rotated = 1.0 - Math.abs(rotationError[3]) > EPSILON;
-        if (distance > snapThreshold) {
+        if (distance > snapDistance(snapThreshold, pathSpeed(renderMillis))) {
             errorPosition = null;
             errorRotation = null;
             snaps++;

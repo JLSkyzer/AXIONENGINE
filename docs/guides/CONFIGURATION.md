@@ -182,7 +182,7 @@ alors ignorée (R-1830).
 | `sync_radius` | flottant | `96.0` | `0.0..` | non | non | Rayon de synchronisation autour d'un joueur, en blocs. |
 | `interpolation_delay_ms` | entier | `100` | `0..65535` | non | non | Retard d'interpolation appliqué côté client, en millisecondes. |
 | `extrapolation_max_ms` | entier | `250` | `0..` | non | non | Durée maximale d'extrapolation en l'absence de snapshot, en millisecondes. |
-| `snap_threshold` | flottant | `2.0` | `0.0..` | non | non | Écart, en mètres, au-delà duquel le client repositionne brutalement plutôt qu'interpoler. |
+| `snap_threshold` | flottant | `2.0` | `0.0..` | non | non | Écart, en mètres, au-delà duquel le client repositionne brutalement plutôt qu'interpoler, jusqu'à 20 m/s ; au-delà, il croît avec la vitesse de l'assembly, huit fois au plus. |
 | `connection_read_rescue` | booléen | `true` | `true \| false` | non | non | Rattrape la course de connexion de Forge 47 : une lecture du client restée coupée à la connexion se redemande. |
 | `prediction` | booléen | `true` | `true \| false` | non | non | Active la prédiction côté client pour l'assembly pilotée par le joueur. |
 | `prediction_max_ping` | entier | `400` | `0..` | non | non | Latence maximale, en millisecondes, au-delà de laquelle la prédiction est désactivée. |

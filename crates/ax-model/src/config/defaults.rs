@@ -412,8 +412,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Interpolation delay applied on the client, in milliseconds."),
     ip("net.extrapolation_max_ms", 250, "Durée maximale d'extrapolation en l'absence de snapshot, en millisecondes.")
         .en("Maximum extrapolation time when no snapshot arrives, in milliseconds."),
-    fp("net.snap_threshold", 2.0, "Écart, en mètres, au-delà duquel le client repositionne brutalement plutôt qu'interpoler.")
-        .en("Gap, in metres, beyond which the client snaps to position instead of interpolating."),
+    fp("net.snap_threshold", 2.0, "Écart, en mètres, au-delà duquel le client repositionne brutalement plutôt qu'interpoler, jusqu'à 20 m/s ; au-delà, il croît avec la vitesse de l'assembly, huit fois au plus.")
+        .en("Gap, in metres, beyond which the client snaps to position instead of interpolating, up to 20 m/s; above that, it grows with the assembly's speed, eight times at most."),
     // ADR-169 : le rattrapage de la course de connexion de Forge 47 — une lecture du client restée désinscrite à la
     // connexion se redemande. Un autre mod qui la corrige ne le gêne pas ; coupé, la connexion bloquée expire en 30 s.
     b("net.connection_read_rescue", true, "Rattrape la course de connexion de Forge 47 : une lecture du client restée coupée à la connexion se redemande.")

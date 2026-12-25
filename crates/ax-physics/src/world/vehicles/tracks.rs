@@ -8,7 +8,8 @@
 //!   celle d'une roue ; un échantillon intermédiaire prend le centre, le rayon et la suspension interpolés de ses deux
 //!   voisins (D2) ;
 //! - **sur les rampes** du barbotin et du tendeur, des rayons lancés selon la normale sortante du tracé, à faible
-//!   débattement : c'est par eux que la chenille monte une marche.
+//!   débattement : c'est par eux que la chenille monte une marche. Une surface moins raide que le tracé en ce point — un
+//!   sol, une pente — les porte selon sa propre normale, jamais selon le rayon ([`ramp_support`]).
 //!
 //! Chaque échantillon porte sa charge. La force longitudinale de la bande — celle que le pneu donne au glissement de la
 //! bande contre le sol, moyenné par la charge — se répartit sur les échantillons au prorata de leur charge, le long de la
@@ -43,6 +44,9 @@ pub const MAX_SAMPLES_PER_GAP: u8 = 4;
 const RAMP_ANGLES: [f32; 2] = [std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_3];
 /// Ce qu'un échantillon de rampe comprime au plus, en blocs, au-delà du rayon de sa roue : le faible débattement de D2.
 const RAMP_TRAVEL: f32 = 0.1;
+/// Le cosinus entre un rayon de rampe et la normale touchée, au moins, quand il divise une charge : celui du rayon le plus
+/// incliné (60°) sur un sol parallèle au corps. En deçà, le rayon rase la surface et la division s'emballerait.
+const RAMP_MIN_COSINE: f32 = 0.5;
 /// Le frottement de roulement qu'une chenille garde sur tout sol, quel que soit le matériau qui le porte (A307) : la
 /// résistance de la bande qui plie à chaque maillon, de ses axes et de ses galets, qu'aucun matériau de sol ne dit. Sans
 /// elle, une bande libre sur un sol qui n'en déclare pas ne perd rien : l'engin lancé par le tassement de sa pose, ou par
@@ -850,8 +854,10 @@ impl PhysicsWorld {
                         let tangent = (forward - normal * forward.dot(normal)).normalize_or_zero();
                         (normal, tangent)
                     }
-                    // La rampe porte selon la normale de son tracé, et la bande y tire le long du tracé.
-                    SampleKind::Ramp => (-direction, axle.cross(direction)),
+                    SampleKind::Ramp => {
+                        let normal = ramp_support(direction, hit.normal, up);
+                        (normal, axle.cross(-normal).normalize_or_zero())
+                    }
                 };
                 let compression = match sample.kind {
                     SampleKind::Ground => suspension::compression(
@@ -873,7 +879,14 @@ impl PhysicsWorld {
                     |at: Vec3| ground.map_or(Vec3::ZERO, |(_, g)| g.velocity_at_point(at));
                 let approach = (body.velocity_at_point(point) - ground_at(point)).dot(direction);
                 let rate = suspension::compression_rate(&sample.suspension, approach);
-                let load = suspension::force(&sample.suspension, mass_ref, compression, rate);
+                let spring = suspension::force(&sample.suspension, mass_ref, compression, rate);
+                let load = match sample.kind {
+                    SampleKind::Ground => spring,
+                    // Le ressort est le long du rayon, l'appui le long de la normale : le travail virtuel divise par leur
+                    // cosinus, 1 quand la rampe porte selon son tracé.
+                    SampleKind::Ramp => (spring / normal.dot(-direction).max(RAMP_MIN_COSINE))
+                        .min(sample.suspension.max_force),
+                };
                 let relative = body.velocity_at_point(point) - ground_at(point)
                     + gravity * body.gravity_scale() * dt;
                 let right = tangent.cross(normal).normalize_or_zero();
@@ -1071,6 +1084,21 @@ impl PhysicsWorld {
                 }
             }
         }
+    }
+}
+
+/// La direction dans laquelle un sol porte un échantillon de rampe (ADR-225 D1).
+///
+/// La compression d'un rayon incliné ne dépend que de la distance du corps à la surface, le long de la normale de celle-ci :
+/// la force qui dérive de ce ressort est selon cette normale. Une force selon le rayon garderait une part le long de la
+/// surface, que rien n'équilibre : l'engin garé, chargé sur sa rampe, avançait seul. Une surface plus raide que le tracé en
+/// ce point est un obstacle, que la bande aborde par son arête : la rampe y porte selon son tracé, et le monte. Les deux
+/// directions sont la même quand la surface a l'inclinaison du tracé.
+fn ramp_support(direction: Vec3, surface: Vec3, up: Vec3) -> Vec3 {
+    if surface.dot(up) > -direction.dot(up) {
+        surface
+    } else {
+        -direction
     }
 }
 

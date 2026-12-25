@@ -120,7 +120,9 @@ client compares it with what it predicted, and replays its inputs from that stat
 correction also carries the state of what is attached to the vehicle, a trailer towed on a rope for instance, which the
 client predicts along with it: the trailer responds at once, and is drawn at the same instant as the car
 ([ADR-171](../decisions/ADR-171.md)). The catch-up is
-smoothed on screen over 200 ms instead of jumping. The client only sends its inputs, never a state: it cannot impose
+smoothed on screen over 200 ms instead of jumping; beyond a certain gap it happens at once: `net.snap_threshold` (2 blocks)
+up to 20 m/s, then in proportion to the speed — 4 blocks at 40 m/s, 16 at most by default — so that a one- or two-tick offset
+is smoothed at any speed ([ADR-225](../decisions/ADR-225.md)). The same rule applies to other players' vehicles. The client only sends its inputs, never a state: it cannot impose
 anything on the server (INV-02).
 
 Prediction does not run:

@@ -182,7 +182,7 @@ ignored (R-1830).
 | `sync_radius` | float | `96.0` | `0.0..` | no | no | Synchronisation radius around a player, in blocks. |
 | `interpolation_delay_ms` | integer | `100` | `0..65535` | no | no | Interpolation delay applied on the client, in milliseconds. |
 | `extrapolation_max_ms` | integer | `250` | `0..` | no | no | Maximum extrapolation time when no snapshot arrives, in milliseconds. |
-| `snap_threshold` | float | `2.0` | `0.0..` | no | no | Gap, in metres, beyond which the client snaps to position instead of interpolating. |
+| `snap_threshold` | float | `2.0` | `0.0..` | no | no | Gap, in metres, beyond which the client snaps to position instead of interpolating, up to 20 m/s; above that, it grows with the assembly's speed, eight times at most. |
 | `connection_read_rescue` | boolean | `true` | `true \| false` | no | no | Recovers from the Forge 47 connection race: a client read left disabled while connecting is requested again. |
 | `prediction` | boolean | `true` | `true \| false` | no | no | Enables client-side prediction for the assembly the player drives. |
 | `prediction_max_ping` | integer | `400` | `0..` | no | no | Maximum latency, in milliseconds, beyond which prediction is disabled. |

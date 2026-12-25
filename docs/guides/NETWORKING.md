@@ -121,7 +121,10 @@ simule ce véhicule dans un monde à lui, pendant que le serveur, seul juge, sim
 fait foi (`S2C_Correction`) ; le client le compare à ce qu'il avait prédit, et rejoue ses entrées depuis cet état
 quand ils diffèrent. La correction porte aussi l'état de ce qui est attaché au véhicule, une remorque tirée à la corde
 par exemple, que le client prédit avec lui : la remorque répond tout de suite, et se dessine au même instant que la
-voiture ([ADR-171](../decisions/ADR-171.md)). La reprise se lisse à l'écran en 200 ms, au lieu de sauter. Le client n'envoie que ses entrées,
+voiture ([ADR-171](../decisions/ADR-171.md)). La reprise se lisse à l'écran en 200 ms, au lieu de sauter ;
+au-delà d'un écart, elle se fait d'un coup : `net.snap_threshold` (2 blocs) jusqu'à 20 m/s, puis en proportion de la vitesse —
+4 blocs à 40 m/s, 16 au plus par défaut — pour qu'un décalage d'un ou deux ticks se lisse à toute allure
+([ADR-225](../decisions/ADR-225.md)). La même règle vaut pour les véhicules des autres joueurs. Le client n'envoie que ses entrées,
 jamais un état : il ne peut rien imposer au serveur (INV-02).
 
 La prédiction ne tourne pas :
