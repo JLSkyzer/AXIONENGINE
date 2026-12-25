@@ -92,14 +92,12 @@ public final class EcouteursGameTests {
                 journal.add("joué " + node + " " + action);
             }
         };
-        List<ListenerEntry<SeatListener>> sieges0 = ContentListeners.seats();
-        List<ListenerEntry<InteractionListener>> interactions0 = ContentListeners.interactions();
         // Le cassé d'abord : son exception ne refuse rien, le suivant juge encore. Ceux des mods restent publiés ; les
         // écouteurs d'essai ne jugent que leur assembly, les GameTests tournant ensemble.
-        List<ListenerEntry<SeatListener>> avecSieges = new ArrayList<>(sieges0);
+        List<ListenerEntry<SeatListener>> avecSieges = new ArrayList<>(ContentListeners.seats());
         avecSieges.add(new ListenerEntry<>("essai", casse));
         avecSieges.add(new ListenerEntry<>("essai", sieges));
-        List<ListenerEntry<InteractionListener>> avecInteractions = new ArrayList<>(interactions0);
+        List<ListenerEntry<InteractionListener>> avecInteractions = new ArrayList<>(ContentListeners.interactions());
         avecInteractions.add(new ListenerEntry<>("essai", interactions));
         ContentListeners.publish(avecSieges, avecInteractions);
         ContentListeners.limit(3);
@@ -133,7 +131,8 @@ public final class EcouteursGameTests {
                         helper.assertTrue(journal.get(journal.size() - 1).startsWith("descendu conducteur"),
                                 "journal : " + journal);
                     } finally {
-                        ContentListeners.publish(sieges0, interactions0);
+                        ContentListeners.publish(EcouteursDeTest.sans(ContentListeners.seats(), casse, sieges),
+                                EcouteursDeTest.sans(ContentListeners.interactions(), interactions));
                         ContentListeners.limit(20);
                     }
                 })

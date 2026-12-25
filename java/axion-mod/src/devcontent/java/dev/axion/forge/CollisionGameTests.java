@@ -136,16 +136,15 @@ public final class CollisionGameTests {
                 }
             }
         };
-        List<ListenerEntry<CarryListener>> avant = ContentListeners.carriers();
-        // Ceux des mods restent publiés ; l'écouteur d'essai ne suit que son assembly, les GameTests tournant ensemble.
-        List<ListenerEntry<CarryListener>> avec = new ArrayList<>(avant);
-        avec.add(new ListenerEntry<>("essai", ecouteur));
         double[] place = new double[3];
         double[] depart = new double[1];
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds()
                         && assembly.carryPoses(0) != null, "l'assembly est simulée"))
                 .thenExecute(() -> {
+                    // Ceux des mods et des essais voisins restent publiés ; celui-ci ne suit que son assembly.
+                    List<ListenerEntry<CarryListener>> avec = new ArrayList<>(ContentListeners.carriers());
+                    avec.add(new ListenerEntry<>("essai", ecouteur));
                     ContentListeners.publishCarry(avec);
                     cochon.setNoAi(true);
                     helper.getLevel().addFreshEntity(cochon);
@@ -184,7 +183,7 @@ public final class CollisionGameTests {
                     // Il quitte le plateau : un pas dans le vide, loin de lui.
                     cochon.moveTo(assembly.getX(), assembly.getY() + 4.0, assembly.getZ() + 4.0, 0f, 0f);
                     cochon.move(MoverType.SELF, new Vec3(0.0, -0.1, 0.0));
-                    ContentListeners.publishCarry(avant);
+                    ContentListeners.publishCarry(EcouteursDeTest.sans(ContentListeners.carriers(), ecouteur));
                     helper.assertTrue(journal.equals(List.of("monte", "descend")), "les écouteurs : " + journal);
                 })
                 .thenIdle(2)

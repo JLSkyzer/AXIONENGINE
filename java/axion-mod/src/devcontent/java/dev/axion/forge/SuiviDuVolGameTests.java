@@ -255,6 +255,41 @@ public final class SuiviDuVolGameTests {
     }
 
     /**
+     * T-1205 : un véhicule hors de la zone qui tourne emmène aussi un joueur factice (le pilote automatique d'un mod, un
+     * {@code FakePlayer} de Forge). Les chunks ne suivent pas ce joueur : le leur faire relire levait une exception qui
+     * coupait, pour tout le serveur, l'application des poses de ce tick.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void t1205_UnJoueurFacticeEstEmmeneSansChunksASuivre(GameTestHelper helper) {
+        Vec3 depart = new Vec3(4.0, 2.05, 4.0);
+        ObservateursDeTest.declarer(helper, depart);
+        AxionEntity vehicule = AssembliesDeTest.poser(helper, "axion:test/vehicule", depart, new float[] {0f, 0f, 0f, 1f});
+        net.minecraft.server.level.ServerPlayer factice = net.minecraftforge.common.util.FakePlayerFactory.get(
+                helper.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes(
+                        "axion-factice".getBytes(java.nio.charset.StandardCharsets.UTF_8)), "factice"));
+        factice.stopRiding();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(vehicule.simulated(), "le véhicule est simulé"))
+                .thenExecute(() -> {
+                    helper.assertTrue(vehicule.sit(factice, 0), "le joueur factice est au volant");
+                    factice.setPos(vehicule.position().add(64.0, 0.0, 0.0));
+                    // Sa dernière section connue est là où aucun joueur n'est suivi, comme pour un joueur factice neuf.
+                    net.minecraft.core.SectionPos ailleurs = net.minecraft.core.SectionPos.of(4000, 0, 4000);
+                    factice.setLastSectionPos(ailleurs);
+                    // Deux poses du natif sans tick de l'entité entre elles : la seconde pose les passagers elle-même.
+                    vehicule.carryPassengersWithoutTick();
+                    vehicule.carryPassengersWithoutTick();
+                    double ecart = factice.position().distanceTo(vehicule.position());
+                    helper.assertTrue(ecart < 3.0, "emmené à son siège : à " + ecart + " blocs");
+                    helper.assertTrue(factice.getLastSectionPos().equals(ailleurs),
+                            "les chunks ne se mettent pas à le suivre : " + factice.getLastSectionPos());
+                    factice.stopRiding();
+                    vehicule.discard();
+                })
+                .thenSucceed();
+    }
+
+    /**
      * La pédale tenue : la vitesse voulue à chaque tick, sauf celui où une garde vient de l'arrêter — une pédale est une force, elle
      * ne remplace pas une vitesse imposée dans le même pas.
      */

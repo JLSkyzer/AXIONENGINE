@@ -50,7 +50,6 @@ public final class SortieDesAssembliesGameTests {
         private final List<Vu> vus = new ArrayList<>();
         /** Ce qu'une sortie a pu lire de son assembly. */
         private final List<String> lu = new ArrayList<>();
-        private List<ListenerEntry<AssemblyListener>> avant;
 
         @Override
         public void added(Assembly assembly, Cause cause) {
@@ -64,14 +63,13 @@ public final class SortieDesAssembliesGameTests {
         }
 
         void ecouter() {
-            avant = ContentListeners.assemblyListeners();
-            List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(avant);
+            List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(ContentListeners.assemblyListeners());
             avec.add(new ListenerEntry<>("essai", this));
             ContentListeners.publishAssembly(avec);
         }
 
         void finir() {
-            ContentListeners.publishAssembly(avant);
+            ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), this));
         }
 
         /** {@return ce qui a été dit de cette entité} */

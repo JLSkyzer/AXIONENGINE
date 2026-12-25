@@ -7190,7 +7190,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             if (seat != null) {
                 seat.positionRider(passenger);
             }
-            if (passenger instanceof ServerPlayer player) {
+            // Un joueur factice (FakePlayer d'un mod) n'est pas un joueur de ce monde : les chunks ne le suivent pas, et le
+            // leur faire relire lève une exception ou l'inscrit pour toujours comme observateur (T-1205).
+            if (passenger instanceof ServerPlayer player && player.serverLevel().players().contains(player)) {
                 player.serverLevel().getChunkSource().move(player);
             }
         }

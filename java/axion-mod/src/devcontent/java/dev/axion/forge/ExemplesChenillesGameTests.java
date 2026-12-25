@@ -3,11 +3,13 @@ package dev.axion.forge;
 import dev.axion.api.AxionApi;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.vehicle.DriverInput;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -340,6 +342,58 @@ public final class ExemplesChenillesGameTests {
                             + (depart[1] - engin.position().z) + " blocs");
                     helper.assertTrue(tire > 1.5, "le maillon le suit : " + tire + " blocs");
                     engin.drive(DriverInput.NONE);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1207 (A370, R-638) : les deux exemples montent une dalle d'un demi-bloc. Le bout du collider de leur bande les
+     * arrêtait devant elle, à vide comme chargés et à tous les gaz. Le tombereau est plein (3 000 kg), à pleins gaz ; la
+     * pelleteuse a la flèche levée, à 0,6.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900, batch = "adr217_exemples")
+    public static void t1207_lesDeuxExemplesMontentUneDalle(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 8; z++) {
+                helper.setBlock(new BlockPos(x, (int) DESSUS_DALLE, z), Blocks.STONE_SLAB);
+            }
+        }
+        AxionEntity benne = AssembliesDeTest.poser(helper, "axion:example/crawler_dumper",
+                new Vec3(4.0, DESSUS_DALLE + 0.3, 12.5), IDENTITE);
+        AxionEntity pelle = AssembliesDeTest.poser(helper, "axion:example/crawler_excavator",
+                new Vec3(12.0, DESSUS_DALLE + 0.3, 12.5), IDENTITE);
+        double bord = helper.absoluteVec(new Vec3(8.0, DESSUS_DALLE, 8.0)).z;
+        double sol = helper.absoluteVec(new Vec3(8.0, DESSUS_DALLE, 8.0)).y;
+        AxionEntity[] engins = {benne, pelle};
+        double[] gaz = {1.0, 0.6};
+        boolean[] monte = new boolean[2];
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (AxionEntity engin : engins) {
+                        helper.assertTrue(engin.hasPhysicalBounds() && engin.netState() != null, "simulé");
+                    }
+                })
+                .thenExecute(() -> {
+                    poserVariable(benne, "chargement", 1.0);
+                    poserVariable(pelle, "fleche", 0.45);
+                })
+                .thenIdle(80)
+                .thenExecute(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        engins[i].drive(conduite(gaz[i], 0.0));
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        if (!monte[i] && engins[i].getZ() < bord - 2.5 && engins[i].getY() > sol + 0.35) {
+                            monte[i] = true;
+                            engins[i].drive(new DriverInput(0, 0, 0, 0, 0.6, 1));
+                        }
+                    }
+                    helper.assertTrue(monte[0] && monte[1], String.format(java.util.Locale.ROOT,
+                            "la dalle commence à z = %.1f : tombereau à %.2f, %.2f au-dessus du sol ; pelleteuse à %.2f, %.2f",
+                            bord, benne.getZ(), benne.getY() - sol, pelle.getZ(), pelle.getY() - sol));
                 })
                 .thenSucceed();
     }

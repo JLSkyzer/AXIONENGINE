@@ -173,8 +173,7 @@ public final class EchelleDInstanceGameTests {
                 }
             }
         };
-        List<ListenerEntry<AssemblyListener>> avant = ContentListeners.assemblyListeners();
-        List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(avant);
+        List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(ContentListeners.assemblyListeners());
         avec.add(new ListenerEntry<>("essai", ecoute));
         ContentListeners.publishAssembly(avec);
         AxionEntity assembly;
@@ -182,7 +181,7 @@ public final class EchelleDInstanceGameTests {
             assembly = AssembliesDeTest.poser(
                     helper, "axion:test/echelle/cube_entier", new Vec3(4.5, DESSUS_DALLE + 0.1, 4.5), DROIT);
         } catch (RuntimeException refus) {
-            ContentListeners.publishAssembly(avant);
+            ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
             throw refus;
         }
         soi[0] = assembly.getUUID();
@@ -212,7 +211,7 @@ public final class EchelleDInstanceGameTests {
                         helper.assertTrue(info.stream().anyMatch(ligne -> ligne.contains("variantes d'échelle tenues : "
                                 + "axion:test/echelle/cube_entier#scale=0.5")), "defs info : " + info);
                     } finally {
-                        ContentListeners.publishAssembly(avant);
+                        ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
                         assembly.discard();
                     }
                 })

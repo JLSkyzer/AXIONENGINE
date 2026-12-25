@@ -317,8 +317,11 @@ public final class FilmDesMarcheurs {
         int appuis = 0;
         for (LegsMessage.Leg patte : marcheur.legStates()) {
             int i = patte.index();
-            boolean appui = patte.flags() == (LegReport.STANCE | LegReport.ON_GROUND);
+            int pose = LegReport.STANCE | LegReport.ON_GROUND;
+            // Au repos le rapport porte un drapeau de plus : le pied posé se lit à ses deux drapeaux, pas à l'égalité.
+            boolean appui = (patte.flags() & pose) == pose;
             if (etape.couche()) {
+                appuis += appui ? 1 : 0;
                 releve.enAppui[i] = false;
                 continue;
             }

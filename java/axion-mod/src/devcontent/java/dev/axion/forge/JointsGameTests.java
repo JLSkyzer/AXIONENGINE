@@ -548,6 +548,7 @@ public final class JointsGameTests {
     public static void adr188_uneRevisionGardeSesCouplages(GameTestHelper helper) {
         dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
         helper.assertTrue(runtime != null && runtime.outcome() != null, "AXION n'est pas chargé");
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
         dev.axion.asset.AssetSource courantes = dev.axion.content.RegisteredContent.source(
                 dev.axion.api.content.ContentKind.DEFINITION);
         dev.axion.asset.AssetSource revisee = new dev.axion.asset.AssetSource() {

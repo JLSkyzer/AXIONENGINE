@@ -40,6 +40,10 @@ ELOIGNE (le serveur dit `/axion dimension` dans son journal : au moins deux grap
 Avec --echelle FACTEUR, il change l'échelle du véhicule en pleine conduite (ADR-189) : T-415, T-416 et le verdict ECHELLE
 — le client voit le facteur, dessine la taille nouvelle, rouvre son monde prédit sur la variante — valent tous les trois.
 
+Avec --distances FACTEUR (ADR-207 D5), le serveur donne au véhicule cette échelle des distances, entière à 4 blocs de tout :
+un engin qui vole (`AXION_ESSAI_VEHICULE=axion:example/helicopter --siege pilote`) la prend en montant. Le verdict DISTANCES
+dit que l'échelle a été atteinte et que la position prédite reste celle du serveur au même pas.
+
 Avec --observateur en plus de --recharge (CAP-33), un second client regarde le conducteur en spectateur et juge ce qu'il
 voit de la reliure (verdict RELIURE_VUE, `RegardDeReliure`).
 
@@ -202,7 +206,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           levier: bool = False, souris: bool = False, moto: bool = False, eau: str = "",
           bras: bool = False, siege: str = "", marcheur: str = "",
           rails: bool = False, passe: int = 0, charge: int = 0,
-          appui_fixe: bool = False, calage: int = 0, ecran: int = 0) -> dict[str, str]:
+          appui_fixe: bool = False, calage: int = 0, ecran: int = 0,
+          distances: float = 0.0) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -227,6 +232,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     vehicule = pose.rsplit("/", 1)[-1]
     nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (f"-charge{charge}" if charge else "") + ("-appuifixe" if appui_fixe else "") + (
         f"-calage{calage}" if calage else "") + (f"-ecran{ecran}" if ecran else "") + (
+        f"-distances{distances:g}" if distances else "") + (
         {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager]) + (f"-p{passe}" if passe else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
@@ -302,6 +308,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_ECHELLE", None)
     if echelle:
         environnement["AXION_ESSAI_ECHELLE"] = str(echelle)
+    environnement.pop("AXION_ESSAI_DISTANCES", None)
+    if distances:
+        environnement["AXION_ESSAI_DISTANCES"] = str(distances)
     if film:
         # Le serveur d'un essai filmé met le temps au clair ; le client filme (Tournage, tools/film/encoder.py).
         environnement["AXION_ESSAI_FILM"] = "1"
@@ -351,6 +360,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiGel", "-PessaiProlonger=3"] if gel else []) + (
                             ["-PessaiTp", "-PessaiProlonger=3"] if tp else []) + (
                             [f"-PessaiEchelle={echelle}", "-PessaiProlonger=3"] if echelle else []) + (
+                            [f"-PessaiDistances={distances}", "-PessaiProlonger=3"] if distances else []) + (
                             ["-PessaiBasculer=contact", "-PessaiBasculeTick=20"] if energie else []) + (
                             ["-PessaiProlonger=6"] if longue else [])
             client = subprocess.run(commande, cwd=RACINE, env=environnement_client, stdin=subprocess.DEVNULL,
@@ -385,6 +395,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else VERDICTS + ("RAILS",) if rails
                 else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
                 else VERDICTS + ("CHARGE",) if charge
+                else VERDICTS + ("DISTANCES",) if distances
                 else VERDICTS + ("MARCHE",) if marcheur else VERDICTS)
     for test in attendus:
         ligne = next((l for l in lignes if l.startswith(test + " : ")), None)
@@ -434,6 +445,8 @@ def main() -> int:
                         help="véhicule à deux disques couplés (CAP-34) ; T-415, T-416 et le verdict COUPLAGE")
     parser.add_argument("--echelle", type=float, metavar="FACTEUR",
                         help="changer l'échelle du véhicule en pleine conduite (ADR-189) ; seul le verdict ECHELLE compte")
+    parser.add_argument("--distances", type=float, default=0.0, metavar="FACTEUR",
+                        help="donner au véhicule cette échelle des distances (ADR-207 D5) ; un engin qui vole")
     parser.add_argument("--passager", action="store_const", const="1", default="", dest="passager",
                         help="un joueur simulé debout sur le toit pendant la conduite (CAP-14) ; verdict PASSAGER en plus")
     parser.add_argument("--passager-temoin", action="store_const", const="temoin", dest="passager",
@@ -506,7 +519,7 @@ def main() -> int:
                              arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
                              arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
                              arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
-                             arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran)
+                             arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}", flush=True)
             bilan.setdefault("passe menée au bout", []).append(False)

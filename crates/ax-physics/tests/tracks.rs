@@ -10,8 +10,8 @@ use ax_model::dm::vehicle::{
 };
 use ax_physics::{
     BodyCollider, BodyId, BodyKind, BodyLoad, CollisionGroups, ContactMaterial, Handle,
-    PhysicsConfig, PhysicsWorld, RoadWheel, Roller, Shape, TrackError, TrackSpec, TrackSteering,
-    TrackSteeringMode,
+    MovingSurfaceSpec, PhysicsConfig, PhysicsWorld, RoadWheel, Roller, Shape, TrackError,
+    TrackSpec, TrackSteering, TrackSteeringMode,
 };
 
 const TICK: f32 = 1.0 / 60.0;
@@ -506,6 +506,92 @@ fn adr217_d2_les_rampes_montent_une_marche_que_le_temoin_ne_monte_pas() {
         "les rampes la franchissent : {avec:?}"
     );
     assert!(sans.z > -6.0, "le témoin sans rampe bute : {sans:?}");
+}
+
+/// Le même engin, avec la bande d'un contenu : une boîte par chenille, aussi longue que son tracé, surface mobile
+/// `ground_free` (ADR-217 D5). Devant lui, à 5 blocs, un obstacle de `hauteur` ; rend sa position après dix secondes
+/// plein gaz.
+fn franchir_avec_ses_bandes(hauteur: f32) -> Vec3 {
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [20.0, 200.0], Quat::IDENTITY, 0.9);
+    world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(0.0, hauteur * 0.5, -105.0),
+            Quat::IDENTITY,
+            &[collider([20.0, hauteur * 0.5, 100.0], 1000.0, 0.9)],
+        )
+        .expect("obstacle");
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let bande = |x: f32| BodyCollider {
+        translation: Vec3::new(x, -0.3, 0.0),
+        ..collider([0.2, 0.4, 2.7], 1.0, 0.5)
+    };
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, HAUTEUR, 0.0),
+            Quat::IDENTITY,
+            &[collider(DEMI, MASSE / volume, 0.5), bande(-1.0), bande(1.0)],
+        )
+        .expect("châssis");
+    world.attach_vehicle(
+        ENGIN,
+        &[chassis],
+        engin(),
+        &[],
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    world
+        .attach_tracks(
+            ENGIN,
+            vec![chenille(-1.0, true), chenille(1.0, true)],
+            direction(TrackSteeringMode::Differential),
+        )
+        .expect("chenilles");
+    let surface = |rang: usize| MovingSurfaceSpec {
+        body: 0,
+        colliders: vec![rang],
+        rotation: Quat::IDENTITY,
+        velocity: Vec3::new(0.0, 0.0, -40.0),
+        max_angle: 0.5,
+        ground_free: true,
+    };
+    world
+        .attach_moving_surfaces(ENGIN, &[chassis], &[surface(1), surface(2)])
+        .expect("bandes");
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 1.0);
+    conduire(&mut world, 1.0, 0.0);
+    let mut nez = 0.0f32;
+    for _ in 0..600 {
+        world.advance(TICK);
+        nez = nez.min(world.pose(chassis).expect("pose").translation.z);
+    }
+    let p = world.pose(chassis).expect("pose").translation;
+    Vec3::new(p.x, p.y, nez)
+}
+
+#[test]
+fn t1207_la_face_avant_d_une_bande_ne_bute_pas_a_la_marche_que_sa_rampe_monte() {
+    for hauteur in [0.25, 0.5, 0.7, 1.0] {
+        let p = franchir_avec_ses_bandes(hauteur);
+        println!("T-1207 : marche de {hauteur}, bandes au contenu : {p:?}");
+        assert!(
+            p.z < -12.0 && p.y > hauteur + 0.5,
+            "une marche de {hauteur} arrête l'engin dont les bandes ont un collider : {p:?}"
+        );
+    }
+}
+
+#[test]
+fn t1207_un_mur_arrete_toujours_l_engin_a_ses_bandes() {
+    // Le mur est à 5 blocs ; le châssis s'étend à 2,2 devant son centre, la bande à 2,7.
+    let p = franchir_avec_ses_bandes(6.0);
+    println!("T-1207 : mur, bandes au contenu : {p:?}");
+    assert!(p.z > -2.85, "l'engin entre dans le mur : {p:?}");
 }
 
 #[test]

@@ -2535,3 +2535,49 @@ fn t1174_une_patte_nouvelle_garde_son_repos_et_un_etat_refuse_ne_change_rien() {
     avancer(&mut apres, 2.0);
     assert!(!apres.vehicle_legs(ASSEMBLY).expect("marcheur").fallen);
 }
+
+/// T-1204 — le bloc sous un pied au repos est cassé : le pied ne porte plus sur un appui fantôme. Sous deux pieds, un sol
+/// d'un demi-bloc plus bas les reprend ; sans aucun sol dessous, le marcheur tombe. Un pied posé ne relisait son sol qu'à
+/// sa levée, que l'arrêt ne fait jamais venir.
+#[test]
+fn t1204_le_sol_casse_sous_un_marcheur_au_repos_ne_le_porte_plus() {
+    for (dessous, attendu) in [
+        (Some(-0.5), "un sol plus bas le reprend"),
+        (None, "il tombe"),
+    ] {
+        let mut world = monde();
+        let sol = world
+            .add_assembly(
+                BodyKind::Static,
+                Vec3::new(0.0, -0.1, 0.0),
+                Quat::IDENTITY,
+                &[collider([10.0, 0.1, 10.0], 1000.0, 0.8)],
+            )
+            .expect("dalle");
+        if let Some(y) = dessous {
+            dalle(&mut world, -20.0, 20.0, y, 0.8);
+        }
+        let mut m = Marcheur::quadrupede(pattes(false));
+        m.balance = Some(equilibre());
+        let corps = m.poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+        avancer(&mut world, 2.0);
+        assert!(tous_au_sol(&world, ASSEMBLY));
+        assert!((la_hauteur(&world, corps) - HAUTEUR).abs() < 0.02);
+
+        assert!(world.remove_body(sol));
+        // Ce que fait la simulation quand une tuile change (ADR-159 D3).
+        world.wake_vehicles_near(Vec3::splat(-16.0), Vec3::splat(16.0));
+        avancer(&mut world, 2.0);
+        let y = la_hauteur(&world, corps);
+        match dessous {
+            Some(sol) => {
+                assert!((y - HAUTEUR - sol).abs() < 0.05, "{attendu} : {y}");
+                assert!(tous_au_sol(&world, ASSEMBLY));
+            }
+            None => {
+                assert!(y < HAUTEUR - 2.0, "{attendu} : {y}");
+                assert!(aucun_au_sol(&world, ASSEMBLY));
+            }
+        }
+    }
+}

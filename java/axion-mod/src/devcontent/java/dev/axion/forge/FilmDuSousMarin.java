@@ -440,7 +440,7 @@ public final class FilmDuSousMarin {
             case PLONGE -> "Les ballasts se remplissent, l'avant plus que l'arrière : il plonge, le nez en bas";
             case AVANCE -> "Ballasts équilibrés, il tient entre deux eaux ; le moteur électrique mène l'hélice";
             case BARRES -> "Les barres de plongée portent dans l'eau : cabrer, il lève le nez ; piquer, il le baisse";
-            case GOUVERNAIL -> "Le gouvernail porte dans l'eau, avec le propulseur de lacet : à gauche, puis à droite, il vire";
+            case GOUVERNAIL -> "Gouvernail et propulseur de lacet : il vire à gauche, puis à droite";
             case REMONTE -> "Les ballasts se vident : il remonte ; sous l'eau, le pilote n'a jamais manqué d'air";
         };
     }

@@ -71,10 +71,19 @@ public final class FilmDesExemplesRails {
 
     private static final double TRAIN_ACCELERE = 1.0;
     private static final double TRAIN_FREINE = 8.0;
-    private static final double TRAIN_FIN = 17.0;
-    private static final double GRAND_HUIT = 18.0;
-    private static final double LACHER = 21.0;
+    /** Le frein relâché à l'arrêt, puis repris : tenu à l'arrêt, il passe l'inverseur. */
+    private static final double TRAIN_INVERSE = 14.0;
+    /** En marche arrière les pédales s'échangent : l'accélérateur arrête la rame. */
+    private static final double TRAIN_ARRETE = 19.0;
+    private static final double TRAIN_FIN = 21.0;
+    private static final double GRAND_HUIT = 22.0;
+    private static final double LACHER = 25.0;
     private static final double DUREE_MAX = 170.0;
+
+    private static double zArret = Double.NaN;
+    private static boolean inverse;
+    private static boolean rearrete;
+    private static double recul;
 
     private enum Phase { TITRE, CREATION, MONDE, DECOR, POSE, PRET, TOURNAGE, FIN }
 
@@ -457,6 +466,21 @@ public final class FilmDesExemplesRails {
             freine = true;
             entree = new VehicleInput(0f, 1f, 0f, 0f, 0f, (byte) 0, 0);
         }
+        if (freine && Double.isNaN(zArret) && loco != null && Math.abs(loco.speed()) < 0.3) {
+            zArret = zLocomotive;
+            entree = new VehicleInput(0f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        }
+        if (!inverse && secondes >= TRAIN_INVERSE && !Double.isNaN(zArret)) {
+            inverse = true;
+            entree = new VehicleInput(0f, 0.6f, 0f, 0f, 0f, (byte) 0, 0);
+        }
+        if (inverse && !Double.isNaN(zLocomotive)) {
+            recul = Math.max(recul, zLocomotive - zArret);
+        }
+        if (inverse && !rearrete && secondes >= TRAIN_ARRETE) {
+            rearrete = true;
+            entree = new VehicleInput(0.6f, 0f, 0f, 0f, 0f, (byte) 0, 0);
+        }
         if (secondes >= GRAND_HUIT && !posteAuServeur && !grandHuitPose) {
             posteAuServeur = true;
             auServeur(minecraft, () -> {
@@ -550,6 +574,9 @@ public final class FilmDesExemplesRails {
         if (secondes < TRAIN_FREINE) {
             return "Le conducteur accélère : les bogies moteurs poussent, la voiture suit";
         }
+        if (inverse && secondes < GRAND_HUIT) {
+            return "Le frein tenu à l'arrêt passe l'inverseur : la rame recule, sa voiture devant";
+        }
         if (secondes < GRAND_HUIT) {
             return "Il freine : la rame s'arrête, l'attelage garde ses quatre blocs";
         }
@@ -575,6 +602,9 @@ public final class FilmDesExemplesRails {
         }
         if (vitesseMaxTrain < 6.0) {
             faute.append(String.format(Locale.ROOT, "vitesse maximale de la rame %.2f m/s ; ", vitesseMaxTrain));
+        }
+        if (!(recul > 2.0)) {
+            faute.append(String.format(Locale.ROOT, "l'inverseur n'a pas fait reculer la rame : %.2f bloc ; ", recul));
         }
         if (ecartMaxAttelage > 0.15) {
             faute.append(String.format(Locale.ROOT, "l'attelage a bougé de %.3f bloc ; ", ecartMaxAttelage));

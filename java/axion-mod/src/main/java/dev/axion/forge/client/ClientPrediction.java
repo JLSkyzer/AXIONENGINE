@@ -144,10 +144,10 @@ public final class ClientPrediction {
     private static dev.axion.entity.PredictedControl control;
     /** Le bloc d'état de la fin du tick précédent : celui du dernier pas, ou celui du serveur juste restauré. */
     private static byte[] stateBefore;
-    /** Les corps de chaque pas prédit, par séquence : où sont posées, avant un pas, les entités portées (R-717). */
-    private static final java.util.TreeMap<Long, java.util.List<BodyState>> bodiesAfter = new java.util.TreeMap<>();
     /** Le nombre de pas gardés : plus que ce qu'une correction fait rejouer. */
     private static final int BODIES_KEPT = 128;
+    /** Les corps de chaque pas prédit, par séquence : où sont posées, avant un pas, les entités portées (R-717). */
+    private static final dev.axion.physics.BodyTrail trail = new dev.axion.physics.BodyTrail(BODIES_KEPT);
     /**
      * L'entrée de chaque pas prédit, par séquence : les sources d'un pas lisent l'état du début du tick, donc l'entrée
      * du pas d'avant (ADR-173 D1, {@link dev.axion.entity.PredictedControl#sourceInput}).
@@ -370,10 +370,7 @@ public final class ClientPrediction {
             while (appliedInputs.size() > BODIES_KEPT) {
                 appliedInputs.pollFirstEntry();
             }
-            bodiesAfter.put(sequence, lastStep.result().bodies());
-            while (bodiesAfter.size() > BODIES_KEPT) {
-                bodiesAfter.pollFirstEntry();
-            }
+            trail.stepped(sequence, PredictedWorld.GENERATION, lastStep.result().bodies());
             for (BodyState state : lastStep.result().bodies()) {
                 if (state.handleIndex() == world.handle() && state.handleGeneration() == PredictedWorld.GENERATION
                         && state.node() == rootNode) {
@@ -460,6 +457,8 @@ public final class ClientPrediction {
                     world.restore(member.entity(), member.state());
                 }
             }
+            // Ce que l'ensemble porte repart, lui aussi, des poses du serveur (T-1206).
+            trail.restore(sequence);
             // Le premier pas rejoué voit l'état du serveur ; le natif reprend aussi ses couples de roue.
             stateBefore = state.clone();
             resultBefore = null;
@@ -544,6 +543,7 @@ public final class ClientPrediction {
         long bytes = 0;
         for (CorrectionMessage.State state : correction.states()) {
             serverEnsemble.add(new EnsembleState.Member(state.entity(), state.bytes()));
+            hear(correction, state);
             bytes += state.bytes().length;
         }
         ensembleCorrections++;
@@ -1214,7 +1214,7 @@ public final class ClientPrediction {
         builds.built(assembly.getId(), definition);
         lastStep = null;
         lastRoot = null;
-        bodiesAfter.clear();
+        trail.clear();
         appliedInputs.clear();
         irreconcilable = false;
         track = new PredictedTrack(Interpolation.of(runtime.outcome().config()));
@@ -1298,7 +1298,7 @@ public final class ClientPrediction {
         irreconcilable = false;
         lastStep = null;
         lastRoot = null;
-        bodiesAfter.clear();
+        trail.clear();
         appliedInputs.clear();
         if (loop != null) {
             loop.reset();
@@ -1869,26 +1869,23 @@ public final class ClientPrediction {
 
     /**
      * Les poses d'un corps d'une assembly prédite avant un pas : après le pas d'avant, et après celui d'avant lui, comme
-     * le serveur lit ses deux derniers ticks. Une correction restaure l'état du serveur sans refaire cette suite : au
-     * rejeu, les poses sont celles qui avaient été prédites. {@code null} si elles ne sont pas gardées.
+     * le serveur lit ses deux derniers ticks ; après une correction, celles du serveur ({@link dev.axion.physics.BodyTrail}).
+     * {@code null} si elles ne sont pas gardées.
      */
     private static double[][] bodiesBefore(long sequence, AxionEntity assembly, int node) {
-        int handle = assembly == vehicle ? world.handle() : assembly.getId();
-        double[] now = bodyAfter(sequence - 1, handle, node);
-        double[] before = bodyAfter(sequence - 2, handle, node);
-        return now == null || before == null ? null : new double[][] {now, before};
+        return trail.before(sequence, assembly == vehicle ? world.handle() : assembly.getId(), node);
     }
 
-    private static double[] bodyAfter(long sequence, int handle, int node) {
-        for (BodyState state : bodiesAfter.getOrDefault(sequence, java.util.List.of())) {
-            if (state.handleIndex() == handle && state.handleGeneration() == PredictedWorld.GENERATION
-                    && state.node() == node) {
-                double[] p = state.position();
-                float[] q = state.rotation();
-                return new double[] {p[0], p[1], p[2], q[0], q[1], q[2], q[3]};
-            }
+    /** Garde les poses que le serveur dit du véhicule ou d'un membre après cette entrée, rejouée ou non. */
+    private static void hear(CorrectionMessage correction, CorrectionMessage.State state) {
+        Member member = members.get(state.entity());
+        AxionEntity entity = state.entity() == vehicle.getId() ? vehicle : member == null ? null : member.entity();
+        DefinitionCompiler.Summary summary = entity == null ? null
+                : RuntimeAccess.get().compiledDefinition(entity.definitionId().toString()).orElse(null);
+        if (summary != null) {
+            trail.heard(correction.serverTick(), correction.appliedSequence(),
+                    entity == vehicle ? world.handle() : state.entity(), summary.roots(), state.bytes());
         }
-        return null;
     }
 
     /** {@return la position prédite du véhicule, celle de son entité avant le premier pas} */

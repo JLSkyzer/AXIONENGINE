@@ -20,7 +20,7 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
   dès que le chunk est là — à condition que son pilote garde la pédale : l'arrêt met sa vitesse à zéro et AXION ne la
   lui rend pas ; un engin lancé d'un seul coup, sans conducteur qui accélère, reste à l'arrêt.
 - **Il ne disparaît pas.** Là où le terrain est chargé sans que ses entités tournent, AXION emmène lui-même les passagers
-  (R-649). Et devant un chunk où Minecraft ne suivrait pas encore le véhicule, même très haut où rien ne l'arrêterait, il
+  (R-649), un `FakePlayer` de mod compris : il suit son siège, sans que les chunks se mettent à le suivre. Et devant un chunk où Minecraft ne suivrait pas encore le véhicule, même très haut où rien ne l'arrêterait, il
   attend, avec le même message, puis reprend sa vitesse. Pendant l'attente, il ne recule ni ne tourne. Les métriques
   `axion.entity.carried_without_tick` et `axion.world.trajectory.follow_hold_ticks` comptent les deux cas.
 

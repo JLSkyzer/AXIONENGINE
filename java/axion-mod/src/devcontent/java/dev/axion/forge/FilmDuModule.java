@@ -373,7 +373,7 @@ public final class FilmDuModule {
 
     private static String legende(double secondes) {
         if (secondes < LANCEMENT) {
-            return "Un module de voie AXION : des voies tracées par les nodes du modèle, un aiguillage, des sections";
+            return "Un module de voie : des voies tracées par le modèle, un aiguillage, des sections";
         }
         if (secondes < 3.5) {
             return "var.depart met le lanceur en marche ; var.aiguille envoie le wagonnet à gauche";

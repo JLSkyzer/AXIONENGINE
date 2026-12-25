@@ -146,6 +146,37 @@ public final class AssemblyStateView {
     }
 
     /**
+     * Un corps d'un bloc.
+     *
+     * @param pose sa position monde puis son orientation {@code (x, y, z, w)}, sept valeurs
+     * @param linear sa vitesse monde, en m/s
+     * @param angular sa vitesse de rotation monde, en rad/s
+     */
+    public record Body(double[] pose, float[] linear, float[] angular) {}
+
+    /**
+     * {@return les corps d'un bloc, au rang de la definition ; aucun s'il est tronqué}
+     *
+     * @param state le bloc
+     */
+    public static java.util.List<Body> bodyStates(byte[] state) {
+        int bodies = bodies(state);
+        if (bodies <= 0) {
+            return java.util.List.of();
+        }
+        ByteBuffer b = ByteBuffer.wrap(state).order(ByteOrder.LITTLE_ENDIAN);
+        java.util.List<Body> list = new java.util.ArrayList<>(bodies);
+        for (int i = 0; i < bodies; i++) {
+            int at = HEADER_BYTES + i * BODY_BYTES;
+            list.add(new Body(new double[] {b.getDouble(at), b.getDouble(at + 8), b.getDouble(at + 16), b.getFloat(at + 24),
+                b.getFloat(at + 28), b.getFloat(at + 32), b.getFloat(at + 36)},
+                    new float[] {b.getFloat(at + 40), b.getFloat(at + 44), b.getFloat(at + 48)},
+                    new float[] {b.getFloat(at + 52), b.getFloat(at + 56), b.getFloat(at + 60)}));
+        }
+        return list;
+    }
+
+    /**
      * {@return le véhicule d'un bloc, {@code null} si l'assembly n'en est pas un, ou si le bloc est tronqué}
      *
      * @param state le bloc

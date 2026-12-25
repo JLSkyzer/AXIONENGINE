@@ -210,7 +210,8 @@ const PAIR_ASSEMBLY_SHIFT: u32 = 64;
 ///   [`PhysicsWorld::attach_moving_surfaces`]. Jamais contre le proxy d'une entité (ADR-216 D7) : son entraînement est
 ///   le portage Java, qui donne la vitesse de la bande au proxy.
 /// - Les colliders de bande d'une chenille (ADR-217 D5), surface `ground_free` : leurs points de contact avec le monde par
-///   le bas du corps sont retirés, le sol étant tenu par les échantillons. Posé par
+///   le bas du corps et par les bouts avant et arrière sont retirés, le sol et les marches étant tenus par les
+///   échantillons et les rampes. Posé par
 ///   [`PhysicsWorld::attach_moving_surfaces`].
 struct ContactHooks<'a> {
     cells: &'a HashMap<ColliderHandle, CellMaterials>,

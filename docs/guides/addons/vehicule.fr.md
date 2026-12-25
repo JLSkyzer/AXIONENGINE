@@ -361,7 +361,9 @@ elles. Chacune nomme ses nodes — barbotin, tendeur, galets — et le moteur fa
 - **Le contact** : un rayon sous chaque galet, avec la suspension du galet (comme une roue), et `samples_per_gap`
   rayons entre deux galets (0 à 4) ; deux rayons sur les rampes du barbotin et du tendeur, vers l'extérieur, qui font
   monter une marche. Un sol ou une pente les porte selon sa propre surface : un engin garé que sa charge assoit sur une
-  rampe reste où il est ([ADR-225](../../decisions/ADR-225.md)). Les colliders sous un galet sont retirés : ses rayons en tiennent lieu. Une chenille tient sur un
+  rampe reste où il est ([ADR-225](../../decisions/ADR-225.md)). Le collider de la bande (`ground_contact: false`) ne touche
+  le terrain ni par le dessous ni par ses deux bouts : la rampe y monte la marche ; un mur, lui, arrête le châssis. Gardez
+  donc le dessous de l'avant du châssis plus haut, ou plus en retrait, que ses tendeurs. Les colliders sous un galet sont retirés : ses rayons en tiennent lieu. Une chenille tient sur un
   seul corps.
 - **La direction** : `differential` fait tourner en poussant un côté plus vite que l'autre ; avec `pivot`, `steer` seul
   fait tourner l'engin sur place à l'arrêt, les bandes en sens opposés (écart `pivot_speed` en m/s). `clutch_brake`
@@ -830,6 +832,9 @@ mesurés sur le quadrupède d'exemple) : il lève et fait un pas vers le sol plu
 (tous les autres, s'il y en a moins de quatre) ; en attendant, il reste où il est, la patte tendue, jusqu'à 1,25 fois sa
 portée. Au plat aussi, un pied que l'inclinaison du départ ou un virage éloigne un peu trop attend sa levée ainsi, sans
 bouger (T-1130, T-1170). Au-delà, le corps s'en va vraiment (il culbute, il est emporté) : le pied se reprend sous la hanche.
+
+**Son sol cassé.** Un pied posé relit le bloc qui le porte, même au repos : si ce bloc est cassé, le pied ne porte plus au
+pas suivant, et le marcheur descend sur ce qu'il trouve en dessous, ou tombe (T-1204).
 
 **Ses jambes touchent.** Un collider porté par le node où commence un segment, ou par un enfant de ce node hors de la
 chaîne, suit la jambe : modelez-le le long de l'axe Y du segment. Il ne pèse rien de plus, et le pied ne porte que par

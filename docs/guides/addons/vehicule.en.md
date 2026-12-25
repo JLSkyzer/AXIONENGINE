@@ -360,7 +360,9 @@ Each track names its nodes — sprocket, idler, road wheels — and the engine d
 - **Contact**: one ray under each road wheel, with that wheel's suspension (like a wheel), and `samples_per_gap` rays
   between two road wheels (0 to 4); two rays on the sprocket and idler ramps, outwards, which climb a step. A floor or a slope
   carries them along its own surface: a parked vehicle whose load sits it on a ramp stays put
-  ([ADR-225](../../decisions/ADR-225.md)). Colliders under a road wheel are removed: its rays stand in for them. A track sits on a single body.
+  ([ADR-225](../../decisions/ADR-225.md)). The band's collider (`ground_contact: false`) touches the terrain neither from
+  below nor at its two ends: the ramp climbs the step there; a wall is stopped by the chassis. So keep the underside of the
+  chassis' front higher than its idlers, or further back. Colliders under a road wheel are removed: its rays stand in for them. A track sits on a single body.
 - **Steering**: `differential` turns by driving one side faster than the other; with `pivot`, `steer` alone spins the
   vehicle on the spot when stopped, bands in opposite directions (`pivot_speed` m/s apart). `clutch_brake` declutches
   and brakes the inner side: the vehicle turns around the stopped track, without pivoting. With no engine running,
@@ -823,6 +825,9 @@ step. It only does so if three other feet carry (all the others, if there are fe
 it is, the leg stretched, up to 1.25 times its reach. On the flat too, a foot that the tilt of a start or a turn takes a
 little too far waits for its lift that way, without moving (T-1130, T-1170). Beyond that the body is really leaving (it
 tumbles, it is carried away): the foot is taken back under the hip.
+
+**Its ground broken.** A planted foot reads again the block that carries it, even at rest: if that block is broken, the foot
+stops carrying at the next step, and the walker comes down on whatever is below, or falls (T-1204).
 
 **Its legs collide.** A collider carried by the node where a segment starts, or by a child of that node outside the
 chain, follows the leg: model it along the segment's Y axis. It adds no mass, and the foot carries only through the

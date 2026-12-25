@@ -557,4 +557,28 @@ public final class MarcheursGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * T-1204, en jeu : les blocs cassés sous un marcheur au repos ne le portent plus. Aucun de ses pieds ne se lève, donc
+     * aucun ne relisait son sol : il restait debout en l'air.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void t1204_LeSolCasseSousUnMarcheurAuReposNeLePortePlus(GameTestHelper helper) {
+        Marcheur marcheur = new Marcheur(helper, "axion:example/quadruped", 4, new Vec3(4.0, DESSUS_DALLE + 0.02, 4.0));
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    marcheur.assertPiedsAuSol();
+                    for (int x = 0; x < 8; x++) {
+                        for (int z = 0; z < 8; z++) {
+                            helper.setBlock(x, (int) DESSUS_DALLE - 1, z, net.minecraft.world.level.block.Blocks.AIR);
+                        }
+                    }
+                })
+                .thenIdle(40)
+                .thenExecute(() -> helper.assertTrue(marcheur.hauteur() < -0.5,
+                        "son sol cassé, il descend : à " + marcheur.hauteur() + " de l'ancienne dalle"))
+                .thenSucceed();
+    }
 }

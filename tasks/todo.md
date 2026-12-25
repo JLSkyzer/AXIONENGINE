@@ -29,8 +29,8 @@ séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé,
 chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails), 12 (marcheurs) et les commandes (ADR-223) ont rendu leur lot,
 corrigés le 2026-12-25 par ADR-225 (chenille chargée, seuil de téléportation), ADR-212/R-649 (véhicule rapide qui garde son
 conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (assiette vue) clos (A275) ; dossier de décision de la clôture du jalon : ADR-227 (proposé),
-chantier 9 livré avec un reste nommé — voir la section M5b. **Prochaine étape : la recette de M5b en une seule passe**
-(clients à deux processus, GameTests complets, films), puis la clôture, que Killian prononce (rien sur M6 avant).
+chantier 9 livré avec un reste nommé — voir la section M5b. La recette de M5b est jouée (A370, restes nommés en fin de
+section M5b). **Prochaine étape : la clôture, que Killian prononce** (rien sur M6 avant).
 Valeurs du jour (2026-12-25, `1ecadc0e`) : ABI 76, protocole `AXION-39`, schéma de definition 18, `DEFN` 14, bloc d'état
 natif 15, schéma NBT 9, `SIM_OUT` 23.
 
@@ -4942,7 +4942,7 @@ les commits cités sont ceux de `master`.
       marche sauvegardée par nom et reprise, `rename.legs` et `rename.gaits` ; le pied qui sautait au départ (0,47 à 0,63 m, puis
       0) ; la cible du pas et le matériau du sol dans `LegsView` et `LegListener` ; la direction rampée (0,1496 contre 0,150 :
       quantification à 1/127, absente du monde prédit). CAP-64 tenue
-    · [ ] à essayer : casser le bloc sous un marcheur au repos (il semble rester porté jusqu'à son prochain pas, vu à la lecture) ;
+    · [x] casser le bloc sous un marcheur au repos : il restait bien porté ; corrigé et essayé (A370, T-1204) ;
       l'affaissement sous une charge portée est voulu (ADR-219, tranche 10)
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
@@ -4951,6 +4951,21 @@ les commits cités sont ceux de `master`.
       terrain devant un engin rapide et coûts non mesurés
   - [ ] à répartir à l'ouverture de leur chantier : CAP-100 (roues escamotables) et CAP-102 (réservoir largable), A96 —
     aucun ADR ne les prend, rien de livré (CAP-101 est tenue avec le chantier 4)
+  - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
+    toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
+    sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche
+    (T-1207) ; juge des essais à deux processus précisé (T-415, T-1104). Reste ouvert, dit et mesuré :
+    · [ ] **collision continue aux limites de section de 16 blocs** : au-delà de 10 m/s environ, un corps posé au sol perd une partie d'un
+      pas à une limite de section (à 25 m/s, 0,069 au lieu de 0,271 bloc aux cinq limites sur cinq ; à 43 m/s, sept sur neuf ; à 10 m/s,
+      aucune ; sur un sol d'un seul corps, aucune), vitesse intacte. Le balayage de Rapier voit les faces enfouies que les
+      contacts écartent (ADR-202, précision du 2026-12-25 : tableau et piste P8, un impact soumis à `solids`). Noyau
+      déterministe et Rapier embarqué : non corrigé dans la recette. Il tient rouges deux essais à deux processus : T-416 de
+      l'avion (`--longue 1360`, 156 et 161 % de D5) et `PASSAGER` (1,95 à 2,06 m/s pour 1,5). Reproduction au natif :
+      `local/sondes/sonde_ccd_jointures.rs`, non versionnée
+    · [ ] un véhicule garé avec un passager debout dérive de 0,13 m en 92 ticks (vu à l'essai `PASSAGER`), non instruit
+    · [ ] le tick natif à vide dépasse son budget au journal des clients (p95 vers 80 µs pour 50), et la préparation du rendu le sien
+      en filmant un avion (2,0 à 3,0 ms pour 2, la distance des assemblies ramenée de 128 à 64 blocs) : relevés sur le mini PC
+      partagé, à mesurer sur une machine au repos (M12)
 - À corriger par le premier chantier, relevé par l'audit : sans roue, `powertrain`, `steering`, `brakes` et `aero` sont
   acceptés puis ignorés sans un mot ; les sources `body.*` et `joint.*` sont acceptées par le schéma et ne sont pas
   produites (`Assembly.source` lève) ; l'origine flottante de R-462 n'est jamais rebasée.

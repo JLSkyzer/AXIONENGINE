@@ -124,6 +124,16 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Chenilles : un engin dont la bande a un collider (`ground_contact: false`, la recette des exemples) monte enfin les marches
+  (ADR-217, amendement A370, R-638, T-1207). Le bout de la bande heurtait la marche avant sa rampe : une hauteur de 0,25 bloc
+  suffisait à l'arrêter, à pleins gaz ; il monte 1 bloc depuis, sur le banc natif. Un mur l'arrête toujours, au châssis.
+- Prédiction : un véhicule arrêté avec un passager dessus ne tressaute plus chez son conducteur (ADR-178, amendement A370, R-717,
+  T-1206). Après une correction, le passager était posé où le véhicule avait été prédit et le poussait : 24 à 28 mm par tick, 2 depuis.
+- Marcheurs : un marcheur au repos dont on casse le sol ne reste plus debout en l'air (ADR-219, amendement A370, R-1131). Un pied
+  posé sur le terrain ne relisait son sol qu'en faisant un pas ; il le relit désormais à chaque pas fixe.
+- Un `FakePlayer` de mod assis dans un véhicule hors de la zone où les entités tournent ne coupe plus l'application des poses de
+  tous les véhicules du serveur pendant ce tick (ADR-212, amendement A370, R-649) : `ChunkMap.move` levait une exception pour ce
+  joueur que les chunks ne suivent pas.
 - Vol rapide : un véhicule qui devance la zone où les entités tournent ne perd plus son conducteur et ne disparaît plus de son
   client (ADR-212, amendement A367, R-649). AXION emmène lui-même les passagers là où Minecraft ne fait plus le tick du
   véhicule, et tient le véhicule avant un chunk qui ne le suivrait pas, puis lui rend sa vitesse. Métriques

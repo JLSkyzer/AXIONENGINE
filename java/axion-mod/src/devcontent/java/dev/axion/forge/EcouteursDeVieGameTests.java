@@ -63,8 +63,7 @@ public final class EcouteursDeVieGameTests {
                 vus.add(new Object[] {assembly.entity(), "retirée " + cause});
             }
         };
-        List<ListenerEntry<AssemblyListener>> avant = ContentListeners.assemblyListeners();
-        List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(avant);
+        List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(ContentListeners.assemblyListeners());
         avec.add(new ListenerEntry<>("essai", ecoute));
         ContentListeners.publishAssembly(avec);
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
@@ -72,7 +71,7 @@ public final class EcouteursDeVieGameTests {
         try {
             assembly = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 1.0, 4.5), DROIT);
         } catch (RuntimeException refus) {
-            ContentListeners.publishAssembly(avant);
+            ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
             throw refus;
         }
         helper.startSequence()
@@ -82,7 +81,7 @@ public final class EcouteursDeVieGameTests {
                         helper.assertTrue(dits.equals(List.of("ajoutée CREATED")), "à l'apparition : " + dits);
                         assembly.discard();
                     } catch (RuntimeException faute) {
-                        ContentListeners.publishAssembly(avant);
+                        ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
                         throw faute;
                     }
                 })
@@ -101,7 +100,7 @@ public final class EcouteursDeVieGameTests {
                         helper.assertTrue(AssemblyEvents.removalCause(Entity.RemovalReason.CHANGED_DIMENSION)
                                 == AssemblyListener.Cause.LEFT_DIMENSION, "elle change de monde");
                     } finally {
-                        ContentListeners.publishAssembly(avant);
+                        ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
                     }
                 })
                 .thenSucceed();
@@ -342,8 +341,7 @@ public final class EcouteursDeVieGameTests {
                 throw new IllegalStateException("écouteur en panne");
             }
         };
-        List<ListenerEntry<DriverInputListener>> avant = ContentListeners.driverInputListeners();
-        List<ListenerEntry<DriverInputListener>> avec = new ArrayList<>(avant);
+        List<ListenerEntry<DriverInputListener>> avec = new ArrayList<>(ContentListeners.driverInputListeners());
         avec.add(new ListenerEntry<>("essai", casse));
         avec.add(new ListenerEntry<>("essai", ecoute));
         ContentListeners.publishDriverInputs(avec);
@@ -371,7 +369,8 @@ public final class EcouteursDeVieGameTests {
                         helper.assertTrue(pannes[0] >= 1 && pannes[0] <= 4, "l'écouteur en panne a été appelé : "
                                 + pannes[0]);
                     } finally {
-                        ContentListeners.publishDriverInputs(avant);
+                        ContentListeners.publishDriverInputs(
+                                EcouteursDeTest.sans(ContentListeners.driverInputListeners(), casse, ecoute));
                         conducteur.stopRiding();
                         assembly.discard();
                     }

@@ -188,6 +188,16 @@ public final class EssaiPrediction {
      */
     private static final double ECHELLE = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_ECHELLE", "0"));
     private static final double ECHELLE_CLIENT = Double.parseDouble(System.getProperty("axion.essai.echelle", "0"));
+
+    /**
+     * ADR-207 D5 : sous {@code AXION_ESSAI_DISTANCES=<facteur>}, le serveur donne au véhicule cette échelle des distances,
+     * entière dès {@link #DISTANCES_LOIN} blocs de tout ; le client, sous {@code -Daxion.essai.distances=<facteur>}, juge que
+     * son monde prédit la suit (verdict {@code DISTANCES}). Un engin qui quitte le sol y est nécessaire.
+     */
+    private static final double DISTANCES = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_DISTANCES", "0"));
+    private static final double DISTANCES_CLIENT = Double.parseDouble(System.getProperty("axion.essai.distances", "0"));
+    private static final double DISTANCES_PRES = 1.0;
+    private static final double DISTANCES_LOIN = 4.0;
     /** Ticks de conduite avant le gel ou la téléportation, et durée du gel. */
     private static final int AVANT_LE_GEL = 40;
     private static final int GELE = 60;
@@ -600,7 +610,8 @@ public final class EssaiPrediction {
                             new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || !PASSAGER.isEmpty()
                                     ? 14.0 : 8.5),
                             SOL_Y + (EAU ? 0.5 : 1.0),
-                            SOL_LONGUEUR - 12.0 - OBSTACLE),
+                            // Sur la piste longue, derrière le départ : un engin large le prenait dans son aile en roulant.
+                            LONGUE > 0 ? SOL_LONGUEUR - 4.0 : SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[essai] ÉCHEC : obstacle non posé — {}", refus.getMessage());
@@ -649,6 +660,11 @@ public final class EssaiPrediction {
             if (!assis && vehicule.hasPhysicalBounds() && vehicule.reseat(conducteur, SIEGE)) {
                 assis = true;
                 LOGGER.info("[essai] {} est au volant", conducteur.getGameProfile().getName());
+                if (DISTANCES > 0) {
+                    ForgeAxionApi.view(vehicule).setDistanceScale(new dev.axion.api.physics.DistanceScale(DISTANCES,
+                            dev.axion.api.physics.DistanceScale.Axes.ALL, DISTANCES_PRES, DISTANCES_LOIN), "axion:essai");
+                    LOGGER.info("[essai] serveur : échelle des distances {} posée au véhicule", DISTANCES);
+                }
                 if ("1".equals(PASSAGER)) {
                     poserLePassager(monde);
                 }
@@ -828,6 +844,8 @@ public final class EssaiPrediction {
         private static int pasSansProxy;
         private static double ecartProxyMax;
         private static double ecartProxySomme;
+        /** La plus grande vitesse de rotation du véhicule prédit à ces pas, en rad/s. */
+        private static double tourneMax;
         private static double vitesseProxyMax;
         private static double passagerDernierEcart = Double.NaN;
         /**
@@ -866,6 +884,9 @@ public final class EssaiPrediction {
         private static int reponsePredite = -1;
         /** Vrai quand une source de la definition commande la marche : la réponse a le tick des sources de plus. */
         private static boolean commandeParSource;
+
+        /** Vrai si l'arbre du groupe motopropulseur entraîne le premier propulseur ({@code drive: shaft}). */
+        private static boolean pousseParArbre;
         /** T-415 : le déplacement horizontal au tick qui suit l'appui, en mètres ; négatif tant qu'il n'est pas lu. */
         private static double premierPas = -1;
         /** Le niveau prédit du premier propulseur au tick qui suit l'appui ; NaN sans propulseur. */
@@ -1439,6 +1460,10 @@ public final class EssaiPrediction {
             if (TP_CLIENT) {
                 suivreLaTeleportation(minecraft, assembly);
             }
+            if (DISTANCES_CLIENT > 0) {
+                distancesMax = Math.max(distancesMax, assembly.distanceScale());
+                ticksALEchelle += assembly.distanceScale() > 0.9 * DISTANCES_CLIENT ? 1 : 0;
+            }
             if (ECHELLE_CLIENT > 0) {
                 suivreLEchelle(assembly);
             }
@@ -1956,6 +1981,7 @@ public final class EssaiPrediction {
                 sansRoue = assembly.wheelNodes().isEmpty() && assembly.trackNames().isEmpty()
                         && !assembly.legSpec().declared();
                 commandeParSource = assembly.legSpec().declared() && assembly.legSpec().linked();
+                pousseParArbre = sansRoue && premierPropulseurParArbre(assembly);
             }
             // Le bruit au repos des vingt ticks qui précèdent l'appui : ce que le seuil doit dépasser.
             if (tick > ATTENTE - 20 && tick <= ATTENTE && racine != null) {
@@ -1991,6 +2017,8 @@ public final class EssaiPrediction {
             if (tick < ATTENTE && ClientPrediction.predicting() && !Double.isNaN(predite[0])) {
                 ticksDepart++;
                 pireDepart = Math.max(pireDepart, Math.sqrt(assembly.distanceToSqr(predite[0], predite[1], predite[2])));
+                poseDepart = poseDepart == null ? assembly.position() : poseDepart;
+                mouvementDepart = Math.max(mouvementDepart, poseDepart.distanceTo(assembly.position()));
             }
             if (RAILS_CLIENT && racine != null) {
                 departX = Double.isNaN(departX) ? predite[0] : departX;
@@ -2013,6 +2041,15 @@ public final class EssaiPrediction {
         private static double[] serveurAppui;
         /** Les pas prédits en direct depuis l'appui : rang depuis l'appui, x, y, z, tick du client où la pose se lit. */
         private static final List<double[]> pasPredits = new ArrayList<>();
+
+        /** {@return vrai si le premier propulseur est une hélice menée par l'arbre} */
+        private static boolean premierPropulseurParArbre(AxionEntity assembly) {
+            dev.axion.definition.Definition definition = assembly.readDefinition();
+            List<com.google.gson.JsonObject> propulseurs = definition == null ? List.of()
+                    : dev.axion.definition.Thrusters.declared(definition.root());
+            return !propulseurs.isEmpty() && propulseurs.get(0).get("drive") != null
+                    && "shaft".equals(propulseurs.get(0).get("drive").getAsString());
+        }
 
         /** {@return l'axe du premier propulseur, tourné par son node au monde ; l'avant du modèle sans propulseur} */
         private static double[] axeDeLaPoussee(AxionEntity assembly) {
@@ -2041,13 +2078,23 @@ public final class EssaiPrediction {
         /** Ce que T-415 lit d'un engin que sa poussée ne libère pas au pas de l'appui ({@link ReponsePredite#aReponduRetenu}). */
         private record Retenu(boolean serveurRetenu, int predit, int serveur, int avance) {}
 
+        /** {@return le plus grand écart de position au serveur, aux mêmes pas, de l'appui à {@code pas} pas après, en mètres} */
+        private static double ecartDesPremiersPas(int pas) {
+            double[] ecarts = acquittements.stream()
+                    .filter(a -> a[1] >= sequenceAppui && a[1] <= sequenceAppui + pas)
+                    .mapToDouble(a -> Math.sqrt(Math.pow(a[2] - a[5], 2) + Math.pow(a[3] - a[6], 2)
+                            + Math.pow(a[4] - a[7], 2))).toArray();
+            return ecarts.length <= pas ? Double.POSITIVE_INFINITY : Arrays.stream(ecarts).max().orElseThrow();
+        }
+
         private static Retenu retenu() {
             if (serveurAppui == null || poseAppui == null) {
                 return new Retenu(false, -1, -1, 0);
             }
             List<double[]> auServeur = acquittements.stream().filter(a -> a[1] >= sequenceAppui)
                     .map(a -> new double[] {a[1] - sequenceAppui, a[5], a[6], a[7], a[0]}).toList();
-            boolean immobile = auServeur.stream().anyMatch(a -> a[0] >= 1 && ReponsePredite.selonLAxe(serveurAppui,
+            // Le pas de l'appui même, de rang 0 : celui que le monde prédit montre au tick suivant.
+            boolean immobile = auServeur.stream().anyMatch(a -> a[0] == 0 && ReponsePredite.selonLAxe(serveurAppui,
                     new double[] {a[1], a[2], a[3]}, axeAppui) < ReponsePredite.SEUIL_POUSSEE_M);
             int predit = ReponsePredite.pasDegage(poseAppui, pasPredits, axeAppui);
             int serveur = ReponsePredite.pasDegage(serveurAppui, auServeur, axeAppui);
@@ -2177,6 +2224,9 @@ public final class EssaiPrediction {
             }
             if (TP_CLIENT) {
                 rapport.add(teleportation());
+            }
+            if (DISTANCES_CLIENT > 0) {
+                rapport.add(distances());
             }
             if (ECHELLE_CLIENT > 0) {
                 rapport.add(echelle());
@@ -2351,6 +2401,28 @@ public final class EssaiPrediction {
         private static double tailleApres;
         /** Le tick où le client voit le facteur demandé, et celui où son monde prédit s'ouvre sur la variante ; -1 avant. */
         private static int tickEchelle = -1;
+
+        /** L'échelle effective des distances la plus grande que le serveur a dite, et les ticks passés à l'échelle voulue. */
+        private static double distancesMax;
+        private static int ticksALEchelle;
+
+        /** L'écart de position accepté au p90 des acquittements, en mètres, quand le déplacement se divise. */
+        private static final double ECART_DISTANCES_M = 0.05;
+
+        /**
+         * {@return le verdict de l'échelle des distances (ADR-207 D5) : l'engin l'a atteinte, la prédiction a tenu jusqu'au
+         * bout, et sa position au même pas est celle du serveur}
+         */
+        private static String distances() {
+            double[] positions = ecarts.stream().mapToDouble(e -> e[0]).sorted().toArray();
+            int n = positions.length;
+            double p90 = n == 0 ? Double.NaN : positions[Math.min(n - 1, n * 9 / 10)];
+            boolean reussi = ticksALEchelle >= 20 && ClientPrediction.predicting() && n >= 10 && p90 <= ECART_DISTANCES_M;
+            return String.format(Locale.ROOT, "DISTANCES : %s — échelle %.1f demandée, %.2f au plus, %d tick(s) à l'échelle ;"
+                    + " prédiction tenue à la fin : %b ; écart de position au même pas p90 %.4f m, max %.4f m sur %d"
+                    + " (p90 admis %.2f)", reussi ? "réussi" : "ÉCHOUÉ", DISTANCES_CLIENT, distancesMax, ticksALEchelle,
+                    ClientPrediction.predicting(), p90, n == 0 ? Double.NaN : positions[n - 1], n, ECART_DISTANCES_M);
+        }
         private static int tickVariante = -1;
         private static String varianteOuverte = "";
         private static boolean predisaitAvantEchelle;
@@ -2617,8 +2689,11 @@ public final class EssaiPrediction {
          * serveur, et la prédiction tient de l'appui jusqu'à une seconde après.
          */
         private static String t415(Prediction boucle) {
-            int ticksMax = commandeParSource ? ReponsePredite.TICKS_MAX_PAR_SOURCE : ReponsePredite.TICKS_MAX;
-            boolean immediate = reponsePredite >= 0 && reponsePredite <= ticksMax;
+            int ticksMax = commandeParSource ? ReponsePredite.TICKS_MAX_PAR_SOURCE
+                    : pousseParArbre ? ReponsePredite.TICKS_MAX_PAR_ARBRE : ReponsePredite.TICKS_MAX;
+            double ecartAuServeur = pousseParArbre ? ecartDesPremiersPas(ticksMax) : 0.0;
+            boolean immediate = reponsePredite >= 0 && reponsePredite <= ticksMax
+                    && ecartAuServeur <= ReponsePredite.SEUIL_POUSSEE_M;
             Retenu retenu = sansRoue && !RAILS_CLIENT && !immediate ? retenu() : null;
             boolean reussi = poseAppui != null && predictionTenueApresAppui && (immediate || retenu != null
                     && ReponsePredite.aReponduRetenu(niveauPremierPas, retenu.serveurRetenu(), retenu.predit(),
@@ -2634,6 +2709,11 @@ public final class EssaiPrediction {
             if (commandeParSource) {
                 detail += String.format(Locale.ROOT, " ; commande lue à une source : %d tick(s) au plus, les sources lisent"
                         + " l'état du début du tick comme au serveur", ticksMax);
+            }
+            if (pousseParArbre) {
+                detail += String.format(Locale.ROOT, " ; hélice menée par un arbre, que le moteur lance au pas de l'appui : %d"
+                        + " tick(s) au plus, et le serveur aux mêmes pas (écart %.4f mm, %.2f admis)", ticksMax,
+                        ecartAuServeur * 1000, ReponsePredite.SEUIL_POUSSEE_M * 1000);
             }
             if (!Float.isNaN(niveauPremierPas)) {
                 detail += String.format(Locale.ROOT, " ; premier propulseur prédit au niveau %.3f au tick suivant",
@@ -2661,7 +2741,9 @@ public final class EssaiPrediction {
          */
         /**
          * CAP-14 : à chaque tick au-dessus du sol, la vitesse que le monde prédit donne au proxy du passager, face à celle
-         * du point du véhicule où il se tient, {@code v + ω × r} de l'état prédit. Un proxy posé à la vitesse de son seul
+         * du point du véhicule où il se tient, {@code v + ω × r} de l'état prédit, {@code r} allant à ses pieds : c'est là que
+         * sa boîte s'appuie (précision d'ADR-178 du 2026-12-13). Le centre de la boîte, 0,9 m plus haut, va plus vite dès que
+         * le véhicule roule sur lui-même, et ne dit rien du proxy. Un proxy posé à la vitesse de son seul
          * mouvement propre, nulle debout, freine le véhicule prédit ; le serveur, lui, lui donne la vitesse du point
          * d'appui (R-717). Hors du sol le véhicule culbute, et l'écart d'un tick entre les deux relevés n'est plus petit.
          */
@@ -2692,7 +2774,7 @@ public final class EssaiPrediction {
             }
             float[] v = proxy.velocity();
             double[] c = proxy.center();
-            double[] r = {c[0] - p[0], c[1] - p[1], c[2] - p[2]};
+            double[] r = {c[0] - p[0], c[1] - proxy.halfExtents()[1] - p[1], c[2] - p[2]};
             double[] point = {vl[0] + w[1] * r[2] - w[2] * r[1], vl[1] + w[2] * r[0] - w[0] * r[2],
                     vl[2] + w[0] * r[1] - w[1] * r[0]};
             double vitesse = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -2701,11 +2783,13 @@ public final class EssaiPrediction {
             vitesseProxyMax = Math.max(vitesseProxyMax, vitesse);
             ecartProxyMax = Math.max(ecartProxyMax, ecart);
             ecartProxySomme += ecart;
+            tourneMax = Math.max(tourneMax, Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
             if (ecart > ECART_PROXY_MAX) {
                 // Le pas fautif au journal : la vitesse du proxy et celle du point, la place du proxy face au véhicule.
                 LOGGER.info(String.format(Locale.ROOT, "[essai] passager : écart %.2f m/s ; proxy v=(%.2f, %.2f, %.2f),"
-                        + " point v=(%.2f, %.2f, %.2f), à (%.2f, %.2f, %.2f) du corps", ecart, v[0], v[1], v[2], point[0],
-                        point[1], point[2], r[0], r[1], r[2]));
+                        + " point v=(%.2f, %.2f, %.2f), à (%.2f, %.2f, %.2f) du corps, qui va à (%.2f, %.2f, %.2f) et tourne à"
+                        + " (%.2f, %.2f, %.2f) rad/s", ecart, v[0], v[1], v[2], point[0], point[1], point[2], r[0], r[1], r[2],
+                        vl[0], vl[1], vl[2], w[0], w[1], w[2]));
             }
         }
 
@@ -2715,9 +2799,9 @@ public final class EssaiPrediction {
                     && passagerDernierEcart < 3.0;
             return String.format(Locale.ROOT, "PASSAGER : %s — %d pas à plus de %.0f m/s, %d sans proxy du passager, écart"
                     + " de vitesse du proxy au point d'appui %.2f m/s au pire, %.2f en moyenne (proxy à %.2f m/s au plus),"
-                    + " passager à %.2f m du véhicule à la fin", reussi ? "réussi" : "échec", pasDuPassager, VITESSE_JUGEE,
+                    + " véhicule tournant à %.2f rad/s au plus, passager à %.2f m de lui à la fin", reussi ? "réussi" : "échec", pasDuPassager, VITESSE_JUGEE,
                     pasSansProxy, ecartProxyMax, poses == 0 ? 0.0 : ecartProxySomme / poses, vitesseProxyMax,
-                    passagerDernierEcart);
+                    tourneMax, passagerDernierEcart);
         }
 
         /** L'écart de vitesse accepté au p90 des acquittements, en m/s, quand un contrôleur pousse le véhicule prédit. */
@@ -2835,12 +2919,35 @@ public final class EssaiPrediction {
         private static int ticksDepart;
         private static double pireDepart;
 
+        /** La première place du véhicule du serveur avant l'appui, et le plus loin qu'il s'en est écarté de lui-même. */
+        private static Vec3 poseDepart;
+        private static double mouvementDepart;
+
+        /** Les acquittements d'avant l'appui qu'il faut pour juger au même pas. */
+        private static final int ACQUITTEMENTS_DEPART = 10;
+
         /**
          * {@return le verdict DEPART (T-1104)} Tant que le conducteur n'a rien demandé, le véhicule du serveur est posé : le
          * monde prédit, qui naît de son état, y reste avec lui. Un monde prédit né dans une section pleine posée faute d'un
          * chunk (R-640) l'en expulsait : 0,7 m plus haut et 1,2 m plus loin avant l'arrivée du chunk.
+         *
+         * <p>Un engin que l'eau balance n'est pas posé : le monde prédit, en avance de l'aller-retour, y est ailleurs que le
+         * dernier état reçu sans se tromper. Quand le serveur le déplace de plus que l'écart admis, il se juge donc au même
+         * pas, au p90 des acquittements d'avant l'appui, au même seuil ; un monde prédit expulsé s'y voit aussi.
          */
         private static String depart() {
+            if (mouvementDepart > ECART_DEPART_M) {
+                double[] auPas = acquittements.stream().filter(a -> sequenceAppui < 0 || a[1] < sequenceAppui)
+                        .mapToDouble(a -> Math.sqrt(Math.pow(a[2] - a[5], 2) + Math.pow(a[3] - a[6], 2)
+                                + Math.pow(a[4] - a[7], 2))).sorted().toArray();
+                int n = auPas.length;
+                double p90 = n == 0 ? Double.NaN : auPas[Math.min(n - 1, n * 9 / 10)];
+                boolean suivi = ticksDepart > 0 && n >= ACQUITTEMENTS_DEPART && p90 <= ECART_DEPART_M;
+                return String.format(Locale.ROOT, "DEPART : %s — %d tick(s) prédit(s) avant l'appui, engin que le serveur balance"
+                        + " de %.3f m, jugé au même pas : écart p90 %.4f m, max %.4f m sur %d acquittements (%.2f admis au p90,"
+                        + " %d au moins)", suivi ? "réussi" : "ÉCHOUÉ", ticksDepart, mouvementDepart, p90,
+                        n == 0 ? Double.NaN : auPas[n - 1], n, ECART_DEPART_M, ACQUITTEMENTS_DEPART);
+            }
             boolean reussi = ticksDepart > 0 && pireDepart <= ECART_DEPART_M;
             return String.format(Locale.ROOT, "DEPART : %s — %d tick(s) prédit(s) avant l'appui, pire écart de position au"
                     + " serveur %.4f m (%.2f admis)", reussi ? "réussi" : "ÉCHOUÉ", ticksDepart, pireDepart,

@@ -16,6 +16,28 @@ final class EcouteursDeTest {
     private EcouteursDeTest() {}
 
     /**
+     * {@return la liste donnée sans les écouteurs nommés} Un essai qui finit publie cela, de la liste du moment : la liste
+     * lue à son départ effacerait les écouteurs que ses voisins ont ajoutés depuis.
+     *
+     * @param <L> la sorte d'écouteur
+     * @param duMoment la liste publiée à cet instant
+     * @param miens les écouteurs de l'essai qui finit
+     */
+    @SafeVarargs
+    static <L> List<ListenerEntry<L>> sans(List<ListenerEntry<L>> duMoment, L... miens) {
+        List<ListenerEntry<L>> restants = new ArrayList<>(duMoment);
+        restants.removeIf(entree -> {
+            for (L mien : miens) {
+                if (entree.listener() == mien) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        return restants;
+    }
+
+    /**
      * Ajoute un écouteur à ceux que la liste tient à cet instant.
      *
      * @param ecoute l'écouteur

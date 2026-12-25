@@ -56,23 +56,30 @@ public final class LargageGameTests {
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionEntity porteur = AssembliesDeTest.poser(helper, MAILLON, new Vec3(8.0, DESSUS_DALLE + 6.0, 8.0), DROIT);
         AxionEntity[] charge = new AxionEntity[1];
-        helper.runAfterDelay(20, () -> vue(porteur).setAngularVelocity(new Vec3(0, 1, 0)));
-        helper.runAfterDelay(24, () -> {
-            Vec3 point = vue(porteur).transform().position();
-            Assembly lancee = AxionApi.get().assemblies().spawn(helper.getLevel(), maillon(),
-                    point.add(0, 0, 3), new Quaternionf(), Launch.from(vue(porteur), new Vec3(0, 0, 3)));
-            charge[0] = (AxionEntity) lancee.entity();
-        });
-        helper.runAfterDelay(26, () -> helper.succeedWhen(() -> {
-            helper.assertTrue(charge[0] != null && charge[0].simulated(), "la charge a son corps");
-            Vec3 v = vue(charge[0]).linearVelocity();
-            double horizontale = Math.hypot(v.x, v.z);
-            helper.assertTrue(horizontale > 2.5 && horizontale < 3.5,
-                    "la charge garde ω × r = 3 m/s au point : " + v + " (porteur " + vue(porteur).linearVelocity()
-                            + ", ω " + vue(porteur).angularVelocity() + ")");
-            helper.assertTrue(vue(charge[0]).angularVelocity().y > 0.5,
-                    "elle tourne avec lui : " + vue(charge[0]).angularVelocity());
-        }));
+        // Des conditions, pas des ticks : à un tick fixe, un serveur chargé n'avait pas encore rendu la rotation du porteur,
+        // et la charge partait à la vitesse nulle qu'il disait (recette de M5b, un passage de 393 essais).
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(porteur.simulated(), "le porteur a son corps"))
+                .thenExecute(() -> vue(porteur).setAngularVelocity(new Vec3(0, 1, 0)))
+                .thenWaitUntil(() -> helper.assertTrue(vue(porteur).angularVelocity().y > 0.9,
+                        "le porteur tourne : " + vue(porteur).angularVelocity()))
+                .thenExecute(() -> {
+                    Vec3 point = vue(porteur).transform().position();
+                    Assembly lancee = AxionApi.get().assemblies().spawn(helper.getLevel(), maillon(),
+                            point.add(0, 0, 3), new Quaternionf(), Launch.from(vue(porteur), new Vec3(0, 0, 3)));
+                    charge[0] = (AxionEntity) lancee.entity();
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(charge[0] != null && charge[0].simulated(), "la charge a son corps");
+                    Vec3 v = vue(charge[0]).linearVelocity();
+                    double horizontale = Math.hypot(v.x, v.z);
+                    helper.assertTrue(horizontale > 2.5 && horizontale < 3.5,
+                            "la charge garde ω × r = 3 m/s au point : " + v + " (porteur " + vue(porteur).linearVelocity()
+                                    + ", ω " + vue(porteur).angularVelocity() + ")");
+                    helper.assertTrue(vue(charge[0]).angularVelocity().y > 0.5,
+                            "elle tourne avec lui : " + vue(charge[0]).angularVelocity());
+                })
+                .thenSucceed();
     }
 
     /** Un lancer dans la boîte du porteur, collision écartée : les deux restent l'un dans l'autre, sans s'éjecter. */

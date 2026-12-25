@@ -9,9 +9,11 @@
 //! surface, projetée sur le plan de contact, dans `SolverContact::tangent_velocity` — la vitesse tangentielle relative
 //! que le frottement doit tenir. Les impulsions vont aux deux corps : un convoyeur libre et léger recule sous sa charge.
 //! Une surface qui se déclare `ground_free` (ADR-217 D5, la bande d'une chenille) ne tient pas son corps au sol : le
-//! crochet retire les points de contact de ses colliders avec le **monde** — un corps fixe ou aucun — dont la normale
-//! sortante est à moins de 60° du bas du corps. Le sol est tenu par les échantillons de la chenille, et un collider qui le
-//! tiendrait aussi le porterait deux fois ; les flancs, le dessus et un engin couché ou retourné heurtent toujours.
+//! crochet retire les points de contact de ses colliders avec le **monde** — un corps fixe ou aucun — par le bas du corps
+//! (normale sortante à moins de 60°) et par ses bouts, devant et derrière (à moins de 60° de l'axe du corps, jamais le
+//! dessus). Le sol est tenu par les échantillons sous les galets, la marche par ceux des rampes, et un collider qui les
+//! tiendrait aussi porterait l'engin deux fois, ou l'arrêterait devant la marche que sa rampe monte ; les flancs, le
+//! dessus et un engin couché ou retourné heurtent toujours.
 //! Un rayon de roue qui touche une face entraînante y ajoute la vitesse de la surface à celle du corps touché. Le proxy
 //! d'une entité n'est pas entraîné par le solveur : c'est le portage Java qui l'entraîne (ADR-216 D7).
 //!
@@ -44,13 +46,13 @@ pub struct MovingSurfaceSpec {
     pub velocity: Vec3,
     /// Angle maximal entre la normale d'une face entraînante et le +Y du node, en radians, dans ]0 ; π/2].
     pub max_angle: f32,
-    /// Les colliders ne tiennent pas le corps au sol : leurs contacts avec le monde, par le bas du corps, sont retirés
-    /// (ADR-217 D5).
+    /// Les colliders ne tiennent pas le corps au sol : leurs contacts avec le monde, par le bas et par les bouts du
+    /// corps, sont retirés (ADR-217 D5).
     pub ground_free: bool,
 }
 
-/// Le cosinus de l'angle, au bas du corps, en deçà duquel une normale sortante d'un collider `ground_free` est un
-/// contact de sol que les échantillons tiennent déjà : 60° (ADR-217 D5).
+/// Le cosinus de l'angle, au bas du corps ou à son axe avant-arrière, en deçà duquel une normale sortante d'un collider
+/// `ground_free` est un contact que les échantillons des galets et des rampes tiennent déjà : 60° (ADR-217 D5).
 const GROUND_FREE_COS: f32 = 0.5;
 
 /// Pourquoi des surfaces ne se posent pas.
@@ -200,7 +202,12 @@ pub(super) fn drive_contacts(
     }
 }
 
-/// ADR-217 D5 : retire les points de contact d'un collider `ground_free` avec le monde, par le bas de son corps.
+/// ADR-217 D5 : retire les points de contact d'un collider `ground_free` avec le monde, par le bas et par les bouts de son
+/// corps.
+///
+/// Les bouts sont ceux du tracé : la bande y tourne autour du barbotin et du tendeur, dont les échantillons de rampe
+/// abordent l'obstacle et le montent. La face avant du collider, elle, arrêtait l'engin devant la marche, quelle que soit
+/// la force de son moteur (T-1207). Un mur reste tenu par les rampes, puis par le châssis.
 ///
 /// « Le monde » est un collider sans corps ou d'un corps fixe : terrain, tuiles, sols. Un autre corps — une caisse sur le
 /// dessus de la bande, un engin que l'on chevauche — garde son contact. La normale sortante du collider se juge dans le
@@ -234,8 +241,10 @@ pub(super) fn drop_ground_contacts(
     let Some(body) = context.bodies.get(hook.body) else {
         return;
     };
-    let down = body.position().rotation * -Vec3::Y;
-    if outward.dot(down) >= GROUND_FREE_COS {
+    let rotation = body.position().rotation;
+    let down = outward.dot(rotation * -Vec3::Y);
+    let along = outward.dot(rotation * Vec3::Z).abs();
+    if down >= GROUND_FREE_COS || (along >= GROUND_FREE_COS && down > -GROUND_FREE_COS) {
         context.solver_contacts.clear();
     }
 }

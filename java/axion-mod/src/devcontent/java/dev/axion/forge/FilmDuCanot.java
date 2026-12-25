@@ -338,7 +338,7 @@ public final class FilmDuCanot {
 
     private static String legende() {
         return switch (etape) {
-            case POSE -> "Le canot d'exemple : quatre flotteurs, une hélice sous la coque qui ne pousse que dans l'eau";
+            case POSE -> "Le canot d'exemple : quatre flotteurs, une hélice qui ne pousse que dans l'eau";
             case POUSSE -> "Plein gaz : l'hélice pousse ; l'intérieur de la coque est un masque d'eau, il reste sec";
             case VIRE -> "Il vire par son hélice orientable : poussée et moteur tournent avec la direction";
             case FREINE -> "Au frein, l'hélice pousse en arrière : il s'arrête";

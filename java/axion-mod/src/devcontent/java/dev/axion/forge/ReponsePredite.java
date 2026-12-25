@@ -20,6 +20,13 @@ public final class ReponsePredite {
      */
     public static final int TICKS_MAX_PAR_SOURCE = TICKS_MAX + 1;
 
+    /**
+     * La réponse attendue d'une hélice menée par un arbre ({@code drive: shaft}) : au pas de l'appui, le moteur lance l'arbre ;
+     * l'hélice ne pousse qu'au pas suivant, de la vitesse que l'arbre a prise. Le serveur fait de même, et l'essai le vérifie
+     * aux mêmes pas (le sous-marin d'exemple, relevé le 2026-12-25).
+     */
+    public static final int TICKS_MAX_PAR_ARBRE = TICKS_MAX + 1;
+
     /** Le déplacement horizontal qui compte, en blocs : au-dessus du bruit au repos, sous la réponse d'un tick. */
     public static final double SEUIL_M = 0.00025;
 

@@ -1167,6 +1167,24 @@ impl PhysicsWorld {
                     None => walker.ground[leg] = None,
                 }
             }
+            // Un pied posé sur le terrain relit son sol : un bloc cassé sous lui ne le porte plus (T-1204). Sans cela, un
+            // marcheur au repos, dont aucun pied ne se lève, restait debout sur un appui disparu. Un corps mobile se
+            // suit ci-dessus ; un pied repris d'une sauvegarde cherche le sien plus bas (D8).
+            let planted = walker.feet[leg];
+            if planted.stance
+                && planted.on_ground
+                && walker.ground[leg].is_none()
+                && walker.relink[leg] == 0
+                && pipeline
+                    .cast_ray(
+                        &Ray::new(planted.foot + up * RELINK_BAND, -up),
+                        2.0 * RELINK_BAND,
+                        true,
+                    )
+                    .is_none()
+            {
+                walker.feet[leg].on_ground = false;
+            }
             if let Some(frame) = walker.target_ground[leg] {
                 match self.inner.bodies.get(frame) {
                     Some(ground) => {

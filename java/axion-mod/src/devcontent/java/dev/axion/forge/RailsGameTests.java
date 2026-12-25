@@ -321,8 +321,7 @@ public final class RailsGameTests {
                 }
             }
         };
-        List<ListenerEntry<RailListener>> avant = ContentListeners.railListeners();
-        List<ListenerEntry<RailListener>> avec = new ArrayList<>(avant);
+        List<ListenerEntry<RailListener>> avec = new ArrayList<>(ContentListeners.railListeners());
         avec.add(new ListenerEntry<>("essai", ecouteur));
         ContentListeners.publishRails(avec);
         helper.startSequence()
@@ -333,7 +332,7 @@ public final class RailsGameTests {
                 })
                 .thenIdle(120)
                 .thenExecute(() -> {
-                    ContentListeners.publishRails(avant);
+                    ContentListeners.publishRails(EcouteursDeTest.sans(ContentListeners.railListeners(), ecouteur));
                     helper.assertTrue(!journal.isEmpty() && journal.get(0).startsWith("pose "), "posé d'abord : " + journal);
                     int lanceur = journal.indexOf("entre boost");
                     int sortie = journal.indexOf("sort boost");
