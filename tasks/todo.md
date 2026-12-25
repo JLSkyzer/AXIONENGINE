@@ -26,11 +26,13 @@ voir la section M4.
 voir la section M5.
 **Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
 séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé mais son ADR reste « proposé » ; les
-chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails) et 12 (marcheurs) ont rendu leur lot le 2026-12-23 avec un reste
-ouvert nommé dans leur section ; chantier 4 (clôture, grille D7) non clos, chantier 9 livré avec un reste nommé — voir la
-section M5b (relevé du 2026-12-23 sur `8f9a50ca`, CI verte).
-Valeurs du jour : ABI 74, protocole `AXION-36`, schéma de definition 18, `DEFN` 14, bloc d'état natif 15, schéma NBT 8,
-`SIM_OUT` 22.
+chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails), 12 (marcheurs) et les commandes (ADR-223) ont rendu leur lot,
+corrigés le 2026-12-25 par ADR-225 (chenille chargée, seuil de téléportation), ADR-212/R-649 (véhicule rapide qui garde son
+conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (clôture, grille D7) non clos,
+chantier 9 livré avec un reste nommé — voir la section M5b. **Prochaine étape : la recette de M5b en une seule passe**
+(clients à deux processus, GameTests complets, films), puis la clôture, que Killian prononce (rien sur M6 avant).
+Valeurs du jour (2026-12-25, `1ecadc0e`) : ABI 76, protocole `AXION-39`, schéma de definition 18, `DEFN` 14, bloc d'état
+natif 15, schéma NBT 9, `SIM_OUT` 23.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
