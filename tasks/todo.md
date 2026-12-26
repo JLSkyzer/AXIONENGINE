@@ -4961,7 +4961,15 @@ les commits cités sont ceux de `master`.
       motrice rangée qui tourne à vide, un exemple jouable ; coût non mesuré ; pas de film
     · [x] CAP-102 (ADR-229, A380, R-1079, T-1220 à T-1223, ABI 78, opcode 136) : `energy.stores[].feed { socket, rate }`,
       versement au natif et au monde prédit, robinet `energy.<réserve>.feed`
-    · [ ] à voir à la recette de M5b : larguer un réservoir en vol, film ; une session à deux joueurs réels
+    · recette jouée le 2026-12-26 sur `74260e14` (mini PC, copie `recette`, rapport en `local/recette-m5b-2026-12-26/`) : build 9 min,
+      JUnit 2 479 verts, GameTests 418/418, prédiction à deux processus : train, citerne, moto, remorque, téléportation, rails 3/3,
+      balayage du 25/12 vert ; film du train qui rentre regardé (aucune roue ne traverse la carrosserie ; roues rangées visibles à côté de la caisse)
+    · [ ] à instruire (aucun n'est dû au chantier 13) : T-415 de la citerne rouge 3 passes sur 14 (prédiction coupée un instant à 401 ms
+      pour un plafond de 400, cause racine non prouvée) ; `--luge --forces` bimodal, rouge 3 sur 4 déjà avant le chantier (p90 0,17 à 0,27 m/s
+      pour 0,05) ; GEL rouge 1 sur 4, vert au rejeu
+    · [ ] non joué faute de moyen (à bâtir, pas à mesurer à l'œil) : CAP-107 (aucun contenu au-dessus de 100 m/s, pas d'interrupteur de
+      vitesse dans `EssaiPrediction`, aucun banc pour la composition des bornes de `SpeedLimits`) ; film du largage d'un réservoir en vol
+      (aucune scène de capture) ; une session à deux joueurs réels, restée à Killian
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
     sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche
