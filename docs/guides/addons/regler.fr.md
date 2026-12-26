@@ -442,7 +442,9 @@ assembly.teleport(new Transform(new Vec3(120.5, 70, -40.5), new Quaternionf(), n
 ```
 
 Les ancres aux blocs sont défaites (cause `teleported` pour les écouteurs d'attaches), et ce qui était posé dessus sans
-être assis reste sur place. Ses passagers assis partent avec elle. Le chunk d'arrivée se charge. Les autres joueurs la voient disparaître et réapparaître, sans
+être assis reste sur place. Ses passagers assis partent avec elle. Le chunk d'arrivée se charge, et tant qu'un joueur est à bord elle le tient à chaque
+tick (un ticket de chunks de rayon 2, `axion_conducteur`, qui expire trois ticks après son départ) : son conducteur ne perd pas
+son véhicule, même si le chargement tarde derrière une téléportation que d'autres joueurs encombrent. Les autres joueurs la voient disparaître et réapparaître, sans
 glissade ; une position hors du monde de Minecraft est refusée.
 
 Un administrateur la **fige** : `/axion freeze <cible> [on|off]` ; ton mod : `assembly.setFrozen(true)`. Figée, rien ne

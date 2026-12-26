@@ -125,6 +125,10 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Téléportation : un véhicule téléporté au loin avec son conducteur ne se décharge plus sous lui (ADR-183, amendement A379, R-646,
+  T-1218). Le ticket de téléportation de Minecraft expire à cinq ticks, et le ticket de chunks du joueur arrive parfois plus tard
+  (de 12 à plus de 40 ticks quand plusieurs joueurs arrivent ensemble) : le chunk se déchargeait, l'assembly avec lui, et le conducteur
+  descendait. Une assembly qui porte un joueur renouvelle désormais un ticket sur son chunk à chaque tick. Ni ABI, ni protocole, ni API.
 
 - Un engin sans joueur dont le mod fait charger la trajectoire avance loin de tout joueur (CAP-97, ADR-212, amendement A378, R-612, R-646,
   T-1214 à T-1217) : il s'endormait à 128 blocs du dernier joueur, et, très haut au-dessus du sol, restait arrêté devant le premier chunk absent.

@@ -209,6 +209,134 @@ public final class TeleportationGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * T-1218 (ADR-183, précision du 2026-12-26) : tant qu'un joueur est à bord, le chunk de l'assembly est tenu, et il ne
+     * l'est plus une fois le joueur descendu. Le ticket de téléportation de Minecraft, seul à tenir le chunk d'arrivée
+     * avant celui du joueur, expire à cinq ticks : l'essai attend le double.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr183_unConducteurTientLeChunkDeSonVehicule(GameTestHelper helper) {
+        AxionEntity assembly = AssembliesDeTest.poser(helper, "axion:test/vehicule",
+                new Vec3(8.0, DESSUS_DALLE + 0.1, 8.0), DROIT);
+        dev.axion.forge.net.JoueurSimule[] conducteur = new dev.axion.forge.net.JoueurSimule[1];
+        helper.onEachTick(() -> {
+            if (conducteur[0] != null && conducteur[0].connecte()) {
+                conducteur[0].tick();
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "simulée"))
+                .thenExecute(() -> {
+                    conducteur[0] = dev.axion.forge.net.JoueurSimule.rejoindre(helper.getLevel(), "conducteur_tient",
+                            helper.absoluteVec(new Vec3(5.0, DESSUS_DALLE, 8.0)));
+                    helper.assertTrue(assembly.reseat(conducteur[0].joueur(), "conducteur"), "assis au volant");
+                })
+                .thenIdle(10)
+                .thenExecute(() -> ForgeAxionApi.view(assembly).teleport(new dev.axion.api.assembly.Transform(
+                        assembly.position().add(1000.0, 1.0, 0.0), assembly.orientation(), new Vec3(1, 1, 1)), true))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(DriverChunkHold.held(helper.getLevel()).contains(assembly.chunkPosition()),
+                                "le chunk du véhicule est tenu : " + DriverChunkHold.held(helper.getLevel()) + " pour "
+                                        + assembly.chunkPosition());
+                        helper.assertTrue(!assembly.isRemoved(), "suivie à l'arrivée : " + assembly.getRemovalReason());
+                        conducteur[0].quitter();
+                    } catch (RuntimeException refus) {
+                        conducteur[0].quitter();
+                        assembly.discard();
+                        throw refus;
+                    }
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    try {
+                        // D'autres essais du lot ont leurs conducteurs : seul le chunk de ce véhicule se juge.
+                        helper.assertTrue(!DriverChunkHold.held(helper.getLevel()).contains(assembly.chunkPosition()),
+                                "plus de joueur à bord : son chunk n'est plus tenu, et pourtant " + assembly.chunkPosition()
+                                        + " dans " + DriverChunkHold.held(helper.getLevel()));
+                    } finally {
+                        assembly.discard();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1218 : huit véhicules et leurs conducteurs sont téléportés au même tick, chacun à son chunk d'arrivée. Minecraft
+     * ne donne le ticket de chunks d'un joueur qu'au compte-gouttes — quatre demandes en vol pour tout le serveur, chacune
+     * libérée quand son chunk tourne — : les derniers n'avaient que le ticket de téléportation, expiré à cinq ticks, et
+     * l'assembly se déchargeait sous son conducteur (1 véhicule sur 12 au GameTest d'un seul véhicule, simultanés).
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void adr183_huitConducteursTeleportesEnsembleLesSuiventTous(GameTestHelper helper) {
+        conducteursAuLoin(helper, 8, 48.0);
+    }
+
+    /**
+     * Des véhicules posés côte à côte, chacun son conducteur, téléportés ensemble au loin : chacun reste suivi, son
+     * conducteur à son siège. Aussi appelé par les mesures de diagnostic.
+     *
+     * @param helper l'essai, dont le gabarit porte au plus huit véhicules
+     * @param nombre le nombre de véhicules, de 1 à 8
+     * @param ecart l'écart entre deux arrivées, en blocs, vers l'est
+     */
+    static void conducteursAuLoin(GameTestHelper helper, int nombre, double ecart) {
+        AxionEntity[] assemblies = new AxionEntity[nombre];
+        dev.axion.forge.net.JoueurSimule[] conducteurs = new dev.axion.forge.net.JoueurSimule[nombre];
+        for (int i = 0; i < nombre; i++) {
+            assemblies[i] = AssembliesDeTest.poser(helper, "axion:test/vehicule",
+                    new Vec3(4.0 + 8.0 * (i % 2), DESSUS_DALLE + 0.1, 2.5 + 3.5 * (i / 2)), DROIT);
+        }
+        helper.onEachTick(() -> {
+            for (dev.axion.forge.net.JoueurSimule conducteur : conducteurs) {
+                if (conducteur != null && conducteur.connecte()) {
+                    conducteur.tick();
+                }
+            }
+        });
+        int jeton = (int) (helper.getLevel().getGameTime() & 0xFFF);
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (AxionEntity assembly : assemblies) {
+                        helper.assertTrue(assembly.hasPhysicalBounds(), "simulée");
+                    }
+                })
+                .thenExecute(() -> {
+                    for (int i = 0; i < nombre; i++) {
+                        conducteurs[i] = dev.axion.forge.net.JoueurSimule.rejoindre(helper.getLevel(),
+                                "cl" + i + "_" + jeton, assemblies[i].position().add(-2.0, 0.0, 0.0));
+                        helper.assertTrue(assemblies[i].reseat(conducteurs[i].joueur(), "conducteur"),
+                                "assis au volant : " + i);
+                    }
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    for (int i = 0; i < nombre; i++) {
+                        ForgeAxionApi.view(assemblies[i]).teleport(new dev.axion.api.assembly.Transform(
+                                assemblies[i].position().add(1000.0 + i * ecart, 1.0, 0.0), assemblies[i].orientation(),
+                                new Vec3(1, 1, 1)), true);
+                    }
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    try {
+                        for (int i = 0; i < nombre; i++) {
+                            helper.assertTrue(!assemblies[i].isRemoved(),
+                                    "suivie à l'arrivée, véhicule " + i + " : " + assemblies[i].getRemovalReason());
+                            helper.assertTrue(conducteurs[i].joueur().getVehicle() == assemblies[i],
+                                    "le conducteur " + i + " reste assis : " + conducteurs[i].joueur().getVehicle());
+                        }
+                    } finally {
+                        for (int i = 0; i < nombre; i++) {
+                            conducteurs[i].quitter();
+                            assemblies[i].discard();
+                        }
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** La téléportation de Minecraft, que {@code /tp} et d'autres mods appellent, emmène l'assembly elle aussi. */
     @GameTest(template = "test/plancher_16", timeoutTicks = 200)
     public static void adr183_leTpDeMinecraftEmmeneLAssembly(GameTestHelper helper) {
