@@ -4946,8 +4946,10 @@ les commits cités sont ceux de `master`.
   - [ ] hors des chantiers numérotés : CAP-107 (vitesse maximale réglable, A97) et CAP-114 (ADR-220 D2)
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)
-    · [ ] non joués en jeu : la prédiction au-delà de 300 m/s et la remorque prédite au-delà de sa borne ; chargement du
-      terrain devant un engin rapide et coûts non mesurés
+    · [x] compte exact (A381, T-1224) : contacts, précision et prédiction à 1 000 m/s remorque comprise, au natif ; une caisse sur
+      un coin traverse une dalle dès 1 700 m/s
+    · [ ] à mesurer à la recette de M5b : un avion conduit à 350 m/s, 300 blocs au-dessus d'un terrain déjà généré, à deux
+      processus ; le terrain devant un engin au-delà de 160 m/s ; le coût de la composition des bornes
   - [ ] **chantier 13 ouvert le 2026-12-26 sur décision de Killian (ADR-227 Q1, A374)** : CAP-100 (roues escamotables), CAP-102
     (réservoir largable) et clôture de CAP-107 ; A96 — aucun ADR ne les prenait, rien de livré (CAP-101 est tenue avec le
     chantier 4). CAP-116 (courants) et CAP-121 (registre de périphériques d'axe) : M12. Un lot de défauts précède la recette
