@@ -195,9 +195,9 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
 | [ADR-225](ADR-225.md) | Une rampe de chenille porte selon la surface qu'elle touche ; le seuil de téléportation suit la vitesse | 2026-12-25 | accepté |
-| [ADR-224](ADR-224.md) | Le disque et le temps du build Rust : ménage quotidien des `target`, symboles réduits en `dev` | 2026-12-25 | proposé |
+| [ADR-224](ADR-224.md) | Le disque et le temps du build Rust : ménage quotidien des `target`, symboles réduits en `dev` | 2026-12-25 | accepté par Killian le 2026-12-26 |
 | [ADR-223](ADR-223.md) | Piloter finement : la compensation, le périphérique analogique, les touches qui manquaient | 2026-12-24 | accepté |
-| [ADR-222](ADR-222.md) | L'habitacle : debout dans un véhicule fermé, on n'en sort que par une porte ouverte (CAP-118) | 2026-12-18 | proposé |
+| [ADR-222](ADR-222.md) | L'habitacle : debout dans un véhicule fermé, on n'en sort que par une porte ouverte (CAP-118) | 2026-12-18 | accepté par Killian le 2026-12-26 |
 | [ADR-207](ADR-207.md) | L'origine flottante par grappe, et l'échelle des distances par dimension (CAP-82, CAP-113) | 2026-12-13 | accepté le 2026-12-13 sur l' |
 | [ADR-206](ADR-206.md) | L'objet des véhicules et leur onglet créatif (CAP-111) | 2026-12-13 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |
 | [ADR-205](ADR-205.md) | Un jalon M9b pour les effets spéciaux, créables par d'autres avec un repli obligatoire | 2026-12-13 | accepté |

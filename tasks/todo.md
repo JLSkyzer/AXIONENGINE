@@ -4949,8 +4949,10 @@ les commits cités sont ceux de `master`.
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)
     · [ ] non joués en jeu : la prédiction au-delà de 300 m/s et la remorque prédite au-delà de sa borne ; chargement du
       terrain devant un engin rapide et coûts non mesurés
-  - [ ] à répartir à l'ouverture de leur chantier : CAP-100 (roues escamotables) et CAP-102 (réservoir largable), A96 —
-    aucun ADR ne les prend, rien de livré (CAP-101 est tenue avec le chantier 4)
+  - [ ] **chantier 13 ouvert le 2026-12-26 sur décision de Killian (ADR-227 Q1, A374)** : CAP-100 (roues escamotables), CAP-102
+    (réservoir largable) et clôture de CAP-107 ; A96 — aucun ADR ne les prenait, rien de livré (CAP-101 est tenue avec le
+    chantier 4). CAP-116 (courants) et CAP-121 (registre de périphériques d'axe) : M12. Un lot de défauts précède la recette
+    finale (freinage penché du deux-roues, objet sur rail montant, inverseur au transfert, observateur d'`adr188`, CAP-97)
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
     sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche
