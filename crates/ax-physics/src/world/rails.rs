@@ -355,6 +355,14 @@ struct DriveState {
     manned: bool,
 }
 
+/// Ce que les bogies d'assemblies qui changent de monde emportent (ADR-207 D1).
+pub(super) struct LeavingBogies {
+    /// Chaque bogie : son assembly, son rang, sa description et son état.
+    bogies: Vec<(Handle, u16, BogieSpec, BogieState)>,
+    /// La traction de leurs assemblies, par clé de handle : l'inverseur ne vit nulle part ailleurs au natif (D6).
+    drives: Vec<(u64, DriveState)>,
+}
+
 /// La vitesse, en m/s, sous laquelle une rame sans conducteur est à l'arrêt et que sa force de tenue la retient : celle
 /// de la boîte d'une voiture (`NEAR_STOP`).
 const PARKED_SPEED: f32 = ax_vehicle::transmission::NEAR_STOP;
@@ -1728,11 +1736,8 @@ impl PhysicsWorld {
     }
 
     /// Les bogies des assemblies `keys` quittent ce monde (ADR-207 D1) : leurs joints partent, ils seront reçus par
-    /// [`Self::adopt_rail_bogies`] dans le monde d'arrivée.
-    pub(super) fn take_rail_bogies(
-        &mut self,
-        keys: &BTreeSet<u64>,
-    ) -> Vec<(Handle, u16, BogieSpec, BogieState)> {
+    /// [`Self::adopt_rail_bogies`] dans le monde d'arrivée, et la traction de chaque assembly, inverseur compris, avec eux.
+    pub(super) fn take_rail_bogies(&mut self, keys: &BTreeSet<u64>) -> LeavingBogies {
         let ids: Vec<u32> = self
             .rails
             .bogies
@@ -1747,17 +1752,24 @@ impl PhysicsWorld {
                 taken.push((bogie.assembly, bogie.index, bogie.spec, bogie.state));
             }
         }
-        taken
+        LeavingBogies {
+            bogies: taken,
+            drives: keys
+                .iter()
+                .filter_map(|key| self.rails.drives.remove_entry(key))
+                .collect(),
+        }
     }
 
     /// Reçoit des bogies d'un autre monde, leurs corps devenus `to_body` : déraillés, ils le restent ; les autres
     /// cherchent leur voie, que le pilote a posée dans chaque grappe de la dimension.
     pub(super) fn adopt_rail_bogies(
         &mut self,
-        bogies: Vec<(Handle, u16, BogieSpec, BogieState)>,
+        leaving: LeavingBogies,
         to_body: &dyn Fn(BodyId) -> Option<BodyId>,
     ) {
-        for (assembly, index, mut spec, state) in bogies {
+        self.rails.drives.extend(leaving.drives);
+        for (assembly, index, mut spec, state) in leaving.bogies {
             let Some(body) = to_body(spec.body) else {
                 continue;
             };

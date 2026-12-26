@@ -13,7 +13,8 @@
 //!   seuil et déclaration de CCD, masse d'origine (ADR-167 D6), fenêtre FM-22, amortissement et sa sauvegarde ;
 //! - par collider : son matériau de contact (ADR-149), son capteur déclaré (ADR-174 D5) ;
 //! - par assembly : ses membres, son gel et ses cibles (ADR-183), son pilote (ADR-192), ce que `SAFE` tient, ses joints
-//!   restaurés à rapporter, ses emplacements de capteurs, son véhicule (ADR-159) ;
+//!   restaurés à rapporter, ses emplacements de capteurs, son véhicule (ADR-159), ses bogies et la traction de sa rame,
+//!   inverseur compris (ADR-218) ;
 //! - par joint : son entrée (rang, seuils, rapport), ses couplages (ADR-188) et ses attaches (ADR-171) avec le corps fixe
 //!   d'un ancrage au monde.
 //!

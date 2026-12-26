@@ -2443,3 +2443,31 @@ fn t1162_l_inverseur_de_la_traction_se_dit_et_se_reprend() {
     assert!(!simple.set_rail_reverse(ASSEMBLY, true));
     assert!(!simple.rail_reverse(ASSEMBLY));
 }
+
+/// T-1213 (ADR-207 D1, ADR-218 D6) : une rame en marche arrière qui passe d'une grappe à l'autre de sa dimension garde son
+/// inverseur. Avant, la traction restait dans le monde de départ : la rame arrivait en marche avant, et le frein qui la
+/// faisait reculer l'arrêtait.
+#[test]
+fn t1213_l_inverseur_suit_la_rame_dans_un_autre_monde() {
+    let (mut depart, _) = wagon_moteur_en(TRACTION, 100.0, 0.0);
+    rouler(&mut depart, 5.0, &entree(0.0, 1.0, 0.0), true);
+    let avant = vitesse_du_bogie(&depart);
+    assert!((avant + 3.0).abs() < 0.05, "elle recule : {avant}");
+
+    let mut arrivee = monde();
+    let (origine, voie, genres) = droite_du_monde(DVec3::ZERO, 400, &[0; 100]);
+    arrivee
+        .set_world_rail_track(Voie(1), origine, voie, genres)
+        .unwrap();
+    depart
+        .transfer_assemblies(&mut arrivee, &[ASSEMBLY])
+        .expect("même origine");
+    assert!(arrivee.rail_reverse(ASSEMBLY), "l'inverseur l'a suivie");
+    assert!(!depart.rail_reverse(ASSEMBLY), "il n'en reste rien");
+
+    // Le frein est toujours son accélérateur : elle continue de reculer, sans ralentir.
+    rouler(&mut arrivee, 0.2, &entree(0.0, 1.0, 0.0), true);
+    let apres = vitesse_du_bogie(&arrivee);
+    eprintln!("rame transférée en marche arrière : {avant:.3} puis {apres:.3} m/s");
+    assert!((apres + 3.0).abs() < 0.1, "elle recule encore : {apres}");
+}

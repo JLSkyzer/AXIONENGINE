@@ -224,6 +224,12 @@ public final class ExemplesRailsGameTests {
                     tenue[0] = null;
                     conducteur.stopRiding();
                     helper.assertTrue(bogie(locomotive, 0).reverse(), "toujours en marche arrière avant la sauvegarde");
+                    // Le changement de dimension de Minecraft recopie l'entité (T-1213) : la copie porte l'inverseur aussi.
+                    ServerLevel nether = helper.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+                    AxionEntity copie = AxionEntities.ASSEMBLY.get().create(nether);
+                    copie.restoreFrom(locomotive);
+                    helper.assertTrue(copie.saveWithoutId(new net.minecraft.nbt.CompoundTag())
+                            .getCompound(AssemblyTags.BOGIES).size() == 2, "la copie de l'autre monde a perdu l'inverseur");
                     net.minecraft.nbt.CompoundTag gardee = decharger(helper, locomotive);
                     helper.assertTrue(gardee.getCompound(AssemblyTags.BOGIES).size() == 2,
                             "axion:bogies : " + gardee.get(AssemblyTags.BOGIES));

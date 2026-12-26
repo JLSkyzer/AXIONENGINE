@@ -4900,7 +4900,7 @@ les commits cités sont ceux de `master`.
       court ne soulève plus d'essieu (T-1161) ; `migrations[].rename.bogies` ; l'inverseur de la traction se sauve
       (`axion:bogies`, `SET_RAIL_REVERSE`, T-1162, T-1164)
     · [x] l'objet d'un véhicule sur un rail montant : corrigé le 2026-12-26 (A376, T-1212)
-    · [ ] ouvert : l'inverseur se perd au transfert de dimension (`take_rail_bogies`) ; essais joués sur le mini
+    · [x] l'inverseur se perdait au transfert entre grappes (`take_rail_bogies`) : corrigé le 2026-12-26 (A377, T-1213) ; essais joués sur le mini
       PC après le dernier rebase : fmt, clippy, `cargo test --workspace`, `gradlew build` verts, et les 33 GameTests des
       deux classes de rails (T-1163, T-1164, T-521, T-522 compris) ; pas de passe complète de GameTests (CI GitHub)
   - [x] 12. marcheurs (CAP-64)

@@ -126,6 +126,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Une rame en marche arrière garde son inverseur quand sa simulation change de grappe (ADR-218, amendement A377, T-1213) : elle repartait en
+  marche avant.
 - L'objet d'un véhicule à bogies s'utilise sur un rail qui monte (ADR-218, amendement A376, T-1212) : il se pose cabré, sur sa voie, au lieu
   d'être refusé faute de place.
 - Freinage en virage (ADR-215, amendement A375, R-1076, T-386) : le cercle de friction d'un pneu comptait la force latérale
