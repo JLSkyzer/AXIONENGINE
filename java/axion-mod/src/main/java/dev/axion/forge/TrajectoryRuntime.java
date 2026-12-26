@@ -289,6 +289,25 @@ public final class TrajectoryRuntime {
     }
 
     /**
+     * {@return les places, dans un monde, des assemblies dont un mod a demandé le chargement de la trajectoire et que le
+     * serveur l'accorde (CAP-97)} Un engin sans pilote est son propre observateur (R-612) : sans cela, il s'endormait en
+     * vol au-delà du rayon de simulation du dernier joueur, sa route chargée devant lui.
+     *
+     * @param level le monde
+     */
+    List<double[]> selfObservers(ServerLevel level) {
+        List<double[]> out = new ArrayList<>();
+        if (grantsApi()) {
+            assemblies.forEachBody((assembly, speed) -> {
+                if (!assembly.isRemoved() && assembly.level() == level && assembly.trajectoryLeased()) {
+                    out.add(new double[] {assembly.getX(), assembly.getY(), assembly.getZ()});
+                }
+            });
+        }
+        return out;
+    }
+
+    /**
      * Le véhicule qui devance le terrain (ADR-212 Q2, R-648) : une assembly qui atteindrait d'ici deux ticks une section
      * pleine faute de chunk s'arrête avant, son ensemble avec elle, sans choc ; son conducteur en est prévenu, et le
      * journal le dit au plus une fois par minute et par assembly.
@@ -462,7 +481,7 @@ public final class TrajectoryRuntime {
             aboard |= passenger instanceof net.minecraft.world.entity.player.Player;
         }
         return new Course(DimensionId.of(level.dimension().location().toString()), x, y, z, velocity.x, velocity.y,
-                velocity.z, yawRate, reach, halfHeight, aboard);
+                velocity.z, yawRate, reach, halfHeight, aboard, null, !aboard);
     }
 
     /**
@@ -487,7 +506,7 @@ public final class TrajectoryRuntime {
                     speed * applied.horizonSeconds());
             if (route != null) {
                 return new Course(course.dimension(), course.x(), course.y(), course.z(), course.vx(), course.vy(),
-                        course.vz(), course.yawRate(), course.reach(), course.halfHeight(), course.aboard(), route);
+                        course.vz(), course.yawRate(), course.reach(), course.halfHeight(), course.aboard(), route, course.alone());
             }
         }
         return course;

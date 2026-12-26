@@ -126,6 +126,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Un engin sans joueur dont le mod fait charger la trajectoire avance loin de tout joueur (CAP-97, ADR-212, amendement A378, R-612, R-646,
+  T-1214 à T-1217) : il s'endormait à 128 blocs du dernier joueur, et, très haut au-dessus du sol, restait arrêté devant le premier chunk absent.
 - Une rame en marche arrière garde son inverseur quand sa simulation change de grappe (ADR-218, amendement A377, T-1213) : elle repartait en
   marche avant.
 - L'objet d'un véhicule à bogies s'utilise sur un rail qui monte (ADR-218, amendement A376, T-1212) : il se pose cabré, sur sa voie, au lieu

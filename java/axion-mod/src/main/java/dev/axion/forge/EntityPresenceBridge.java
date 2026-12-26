@@ -134,7 +134,10 @@ public final class EntityPresenceBridge implements SimCommandProvider {
         return stream;
     }
 
-    /** {@return les positions des joueurs non spectateurs de la dimension} */
+    /**
+     * {@return les positions des joueurs non spectateurs de la dimension, puis celles des engins sans pilote dont un mod
+     * fait charger la trajectoire (CAP-97)}
+     */
     private double[][] observersOf(ServerLevel level) {
         List<double[]> positions = new ArrayList<>();
         for (ServerPlayer player : level.players()) {
@@ -142,10 +145,14 @@ public final class EntityPresenceBridge implements SimCommandProvider {
                 positions.add(new double[] {player.getX(), player.getY(), player.getZ()});
             }
         }
+        TrajectoryRuntime trajectory = TrajectoryRuntime.current();
+        if (trajectory != null) {
+            positions.addAll(trajectory.selfObservers(level));
+        }
         if (positions.size() > SimCommandStream.MAX_OBSERVERS) {
             if (!observersTruncated) {
                 observersTruncated = true;
-                LOGGER.warn("AXION : plus de {} joueurs dans une dimension ; les premiers seuls "
+                LOGGER.warn("AXION : plus de {} joueurs et engins autonomes dans une dimension ; les premiers seuls "
                         + "gardent les corps éveillés", SimCommandStream.MAX_OBSERVERS);
             }
             positions = positions.subList(0, SimCommandStream.MAX_OBSERVERS);

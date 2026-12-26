@@ -570,7 +570,8 @@ public interface Assembly {
      * Demande au serveur de charger la trajectoire de l'assembly comme celle d'un véhicule piloté, pendant {@code ticks}
      * ticks (CAP-97, ADR-212 Q3) : un engin sans pilote — véhicule autonome, missile — fait charger devant lui les
      * chunks de sa course prédite, les plus proches d'abord, sous les mêmes bornes que les véhicules pilotés
-     * ({@code world.trajectory.*}). La demande ne survit pas à la sauvegarde ; un mod qui la veut plus longue la
+     * ({@code world.trajectory.*}). Tant que la demande court, il reste simulé même loin de tout joueur (R-612) ; finie, il
+     * s'endort au-delà de {@code physics.simulation_radius}. La demande ne survit pas à la sauvegarde ; un mod qui la veut plus longue la
      * renouvelle. Le serveur la refuse quand le chargement est coupé ({@code 0} à une borne) ou que
      * {@code world.trajectory.allow_api} vaut {@code false}.
      *

@@ -110,7 +110,8 @@ un joueur fait charger devant lui les chunks de sa course ; un engin sans pilote
 le demande : `assembly.requestTrajectoryLoading(ticks)`, de 1 à `Assembly.MAX_TRAJECTORY_LOADING_TICKS` (1 200, une
 minute), rend vrai si le serveur l'accorde. La demande se renouvelle avant sa fin, ne survit pas à la sauvegarde, et
 `cancelTrajectoryLoading()` la retire ; les chunks tenus expirent alors seuls. Le serveur la refuse quand le chargement
-est coupé (`0` à une borne `world.trajectory.*`) ou que `world.trajectory.allow_api` vaut `false`. Mêmes bornes que les
+est coupé (`0` à une borne `world.trajectory.*`) ou que `world.trajectory.allow_api` vaut `false`. Tant qu'elle court, l'engin
+reste simulé même loin de tout joueur ; finie, il s'endort au-delà de `physics.simulation_radius`. Mêmes bornes que les
 véhicules pilotés, au serveur sur le thread autoritatif :
 
 ```java

@@ -57,7 +57,8 @@ chargées, ne suit pas d'entité du tout : un véhicule piloté est tenu juste a
 prêt, ou repart à la pédale si R-648 l'arrêtait. Voir [FLIGHT.md](FLIGHT.md).
 
 **Un engin sans pilote** — véhicule autonome, missile — fait charger sa trajectoire si son mod le demande
-(`Assembly.requestTrajectoryLoading(ticks)`, voir [API.md](API.md)), sous les mêmes bornes ; l'administrateur le
+(`Assembly.requestTrajectoryLoading(ticks)`, voir [API.md](API.md)), sous les mêmes bornes, et reste simulé loin de tout
+joueur tant que la demande court ; l'administrateur le
 refuse aux mods avec `world.trajectory.allow_api = false`.
 
 **Le vol sans terrain** (R-647, ADR-212 D6). Une section non chargée est **vide**, pas pleine, dans trois cas :

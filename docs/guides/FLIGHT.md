@@ -13,7 +13,8 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
 - **Très haut, rien n'a besoin d'être là.** Au-dessus du sol que le générateur estime plus
   `world.terrain.ground_margin` blocs (96 par défaut), hors de la hauteur de construction, ou dans une dimension
   déclarée sans terrain, une section non chargée est vide : le véhicule ne bute sur rien. Sans joueur à bord, AXION ne
-  fait alors rien charger ni générer ; avec un joueur à bord, Minecraft génère de toute façon sa distance d'affichage,
+  fait alors charger que la file de chunks où l'engin passera, car Minecraft ne suit une entité que dans un chunk
+  chargé ; avec un joueur à bord, Minecraft génère de toute façon sa distance d'affichage,
   et AXION demande quand même le couloir pour qu'il soit prêt.
 - **Plus vite que la génération, il s'arrête.** Si le chunk devant lui n'est pas prêt à son arrivée, le véhicule
   s'arrête juste avant, sans choc ni dégât, et son pilote lit « Le terrain devant n'est pas encore chargé ». Il repart

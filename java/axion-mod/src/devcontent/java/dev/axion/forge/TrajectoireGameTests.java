@@ -77,6 +77,32 @@ public final class TrajectoireGameTests {
         rendreLeServeur();
     }
 
+    /** Le lot des engins autonomes, estimation du sol coupée : à part, T-465 juge que plus rien n'est tenu dans l'End. */
+    static final String AUTONOME = "cap97_autonome";
+
+    @net.minecraft.gametest.framework.BeforeBatch(batch = AUTONOME)
+    public static void avantAutonome(ServerLevel monde) {
+        preparerLeVol();
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = AUTONOME)
+    public static void apresAutonome(ServerLevel monde) {
+        rendreLeServeur();
+    }
+
+    /** Le lot de l'engin autonome très haut : l'estimation du sol reste en service. */
+    static final String AUTONOME_HAUT = "cap97_autonome_haut";
+
+    @net.minecraft.gametest.framework.BeforeBatch(batch = AUTONOME_HAUT)
+    public static void avantAutonomeHaut(ServerLevel monde) {
+        RythmeDeTest.imposer();
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = AUTONOME_HAUT)
+    public static void apresAutonomeHaut(ServerLevel monde) {
+        RythmeDeTest.rendre();
+    }
+
     @net.minecraft.gametest.framework.BeforeBatch(batch = CHUNK_EN_RETARD)
     public static void avantChunkEnRetard(ServerLevel monde) {
         preparerLeVol();
@@ -667,6 +693,109 @@ public final class TrajectoireGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(TrajectoryRuntime.current().report(engin[0].getUUID()) == null,
                         "la demande retirée, rien"))
                 .thenExecute(() -> {
+                    engin[0].discard();
+                    end.setChunkForced(base.x, base.z, false);
+                })
+                .thenSucceed();
+    }
+
+    /** La route d'un engin autonome, en blocs : bien au-delà du rayon de simulation d'un observateur resté au départ. */
+    private static final double ROUTE_AUTONOME = 400.0;
+
+    /**
+     * T-1215 (CAP-97, R-612) : un engin sans joueur, dont un mod fait charger la trajectoire, vole 400 blocs de terrain jamais
+     * généré ; aucun joueur dans le monde, un observateur resté au départ. Lancé une fois, il garde son élan : il est son
+     * propre observateur. Avant, son corps s'endormait à 128 blocs du départ, sa route chargée devant lui.
+     */
+    @GameTest(template = "test/plancher", batch = AUTONOME, timeoutTicks = 1200)
+    public static void t1215UnEnginAutonomeQuitteLaZoneDesJoueurs(GameTestHelper helper) {
+        volAutonome(helper, 12_008, HAUTEUR);
+    }
+
+    /**
+     * T-1216 (CAP-97, R-649) : le même vol au-dessus du sol estimé, où une section sans chunk est vide (R-647). Avant, aucune
+     * colonne n'était demandée, et R-649 tenait l'engin sans fin devant un chunk que rien ne chargerait.
+     */
+    @GameTest(template = "test/plancher", batch = AUTONOME_HAUT, timeoutTicks = 1200)
+    public static void t1216UnEnginAutonomeVoleTresHautSansJoueur(GameTestHelper helper) {
+        volAutonome(helper, 16_008, HAUTEUR);
+    }
+
+    /**
+     * T-1217 (CAP-97) : un véhicule qui <em>roule</em> sans joueur, conduit une seule fois par un mod
+     * ({@code VehicleControl.drive}), quitte la zone des joueurs et continue, sur 400 blocs de sol neuf.
+     */
+    @GameTest(template = "test/plancher", batch = AUTONOME, timeoutTicks = 1200)
+    public static void t1217UnVehiculeAutonomeRouleSansJoueur(GameTestHelper helper) {
+        ServerLevel monde = helper.getLevel().getServer().getLevel(Level.OVERWORLD);
+        Vec3 depart = new Vec3(DEPART_X, -59.7, 20_008);
+        ChunkPos base = new ChunkPos(net.minecraft.core.BlockPos.containing(depart));
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                monde.setChunkForced(base.x + dx, base.z + dz, true);
+            }
+        }
+        ObservateursDeTest.declarer(monde, depart);
+        AxionEntity[] engin = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(monde.getChunkSource().getChunkNow(base.x, base.z) != null
+                        && monde.isPositionEntityTicking(base.getWorldPosition()), "le départ est chargé"))
+                .thenExecute(() -> engin[0] = AssembliesDeTest.poser(monde, "axion:example/buggy", depart,
+                        new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(engin[0].hasPhysicalBounds(), "l'engin est simulé"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(engin[0]);
+                    helper.assertTrue(vue.requestTrajectoryLoading(1200), "accordé");
+                    vue.variables().set("contact", 1);
+                    vue.vehicle().orElseThrow().drive(new dev.axion.api.vehicle.DriverInput(0.6, 0, 0, 0, 0, 1));
+                })
+                .thenWaitUntil(() -> helper.assertTrue(depart.z - engin[0].getZ() >= ROUTE_AUTONOME, "à "
+                        + (depart.z - engin[0].getZ()) + " blocs du départ, " + engin[0].position() + ", "
+                        + engin[0].currentVelocity(false) + ", colonnes : "
+                        + TrajectoryRuntime.current().report(engin[0].getUUID())))
+                .thenExecute(() -> {
+                    engin[0].discard();
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            monde.setChunkForced(base.x + dx, base.z + dz, false);
+                        }
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static void volAutonome(GameTestHelper helper, int departZ, double hauteur) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        ChunkPos base = new ChunkPos(DEPART_X >> 4, departZ >> 4);
+        end.setChunkForced(base.x, base.z, true);
+        ObservateursDeTest.declarer(end, new Vec3(DEPART_X, hauteur, departZ));
+        AxionEntity[] engin = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(end.getChunkSource().getChunkNow(base.x, base.z) != null
+                        && end.isPositionEntityTicking(base.getWorldPosition()), "le départ est chargé"))
+                .thenExecute(() -> engin[0] = AssembliesDeTest.poser(end, VEHICULE,
+                        new Vec3(DEPART_X, hauteur, departZ), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(engin[0].hasPhysicalBounds(), "l'engin est simulé"))
+                .thenExecute(() -> {
+                    helper.assertTrue(ForgeAxionApi.view(engin[0]).requestTrajectoryLoading(1200), "accordé");
+                    ForgeAxionApi.view(engin[0]).setLinearVelocity(new Vec3(VITESSE, 0, 0));
+                })
+                .thenWaitUntil(() -> {
+                    // Le mod ne tient que la hauteur ; un engin endormi ou tenu n'est pas relancé vers l'avant.
+                    Vec3 vitesse = engin[0].currentVelocity(false);
+                    if (vitesse.x > 1.0) {
+                        ForgeAxionApi.view(engin[0]).applyImpulse(new Vec3(0, MASSE * (-0.5 * vitesse.y
+                                + 0.5 * (hauteur - engin[0].getY())), 0), null);
+                    }
+                    helper.assertTrue(engin[0].getX() - DEPART_X >= ROUTE_AUTONOME, "à "
+                            + (engin[0].getX() - DEPART_X) + " blocs du départ, " + vitesse + " ; suivi par le monde : "
+                            + (end.getEntity(engin[0].getUUID()) == engin[0]) + ", retiré : "
+                            + engin[0].getRemovalReason() + ", colonnes : "
+                            + TrajectoryRuntime.current().report(engin[0].getUUID()));
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(end.players().isEmpty(), "aucun joueur dans le monde");
                     engin[0].discard();
                     end.setChunkForced(base.x, base.z, false);
                 })

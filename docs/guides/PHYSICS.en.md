@@ -54,7 +54,8 @@ tracks no entity at all: a driven vehicle is held just before it, then gets its 
 moves off on the pedal if R-648 was stopping it. See [FLIGHT.en.md](FLIGHT.en.md).
 
 **A pilotless craft** — autonomous vehicle, missile — has its trajectory loaded if its mod asks for it
-(`Assembly.requestTrajectoryLoading(ticks)`, see [API.en.md](API.en.md)), under the same limits; the administrator
+(`Assembly.requestTrajectoryLoading(ticks)`, see [API.en.md](API.en.md)), under the same limits, and stays simulated far
+from any player while the request runs; the administrator
 refuses it to mods with `world.trajectory.allow_api = false`.
 
 **Flying without terrain** (R-647, ADR-212 D6). An unloaded section is **empty**, not full, in three cases:

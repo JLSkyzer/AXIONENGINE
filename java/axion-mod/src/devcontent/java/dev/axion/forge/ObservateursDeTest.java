@@ -98,6 +98,11 @@ final class ObservateursDeTest implements SimCommandProvider {
                     tous.add(new double[] {joueur.getX(), joueur.getY(), joueur.getZ()});
                 }
             }
+            // Comme le pont de présence, que ce flux remplace : un engin autonome est son propre observateur (CAP-97).
+            TrajectoryRuntime trajectoire = TrajectoryRuntime.current();
+            if (trajectoire != null) {
+                tous.addAll(trajectoire.selfObservers(level));
+            }
             int retenus = Math.min(tous.size(), SimCommandStream.MAX_OBSERVERS);
             stream.setObservers(
                     DimensionId.of(level.dimension().location().toString()),

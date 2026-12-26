@@ -51,9 +51,12 @@ public final class TrajectoryPlanner {
      * @param route le chemin que le véhicule va suivre, quand il roule sur une voie (ADR-218 D8) : des points
      *     {@code x, y, z} à la queue leu leu, le premier à sa pose, au moins deux, sinon {@code null} ; la course suit ce
      *     chemin à sa vitesse au lieu de l'arc que la vitesse et le lacet donnent
+     * @param alone vrai si rien d'autre que ce plan ne charge les chunks où il ira (un engin sans joueur, CAP-97) :
+     *     Minecraft ne suit une entité que dans un chunk complet, et les colonnes où il sera, lui et son ensemble, se
+     *     demandent donc même au-dessus du vide (R-649) ; la marge du couloir, non
      */
     public record Course(long dimension, double x, double y, double z, double vx, double vy, double vz, double yawRate,
-            double reach, double halfHeight, boolean aboard, double[] route) {
+            double reach, double halfHeight, boolean aboard, double[] route, boolean alone) {
 
         /** Un chemin de moins de deux points, ou qui ne se range pas par triplets, n'en est pas un. */
         public Course {
@@ -61,6 +64,12 @@ public final class TrajectoryPlanner {
                 route = null;
             }
             route = route == null ? null : route.clone();
+        }
+
+        /** Une course dont Minecraft charge les chunks par ailleurs, ou qui n'en a pas besoin. */
+        public Course(long dimension, double x, double y, double z, double vx, double vy, double vz, double yawRate,
+                double reach, double halfHeight, boolean aboard, double[] route) {
+            this(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, aboard, route, false);
         }
 
         /** Une course sans chemin. */
@@ -90,12 +99,13 @@ public final class TrajectoryPlanner {
         public boolean equals(Object other) {
             return other instanceof Course c && dimension == c.dimension && x == c.x && y == c.y && z == c.z
                     && vx == c.vx && vy == c.vy && vz == c.vz && yawRate == c.yawRate && reach == c.reach
-                    && halfHeight == c.halfHeight && aboard == c.aboard && java.util.Arrays.equals(route, c.route);
+                    && halfHeight == c.halfHeight && aboard == c.aboard && alone == c.alone
+                    && java.util.Arrays.equals(route, c.route);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, aboard,
+            return java.util.Objects.hash(dimension, x, y, z, vx, vy, vz, yawRate, reach, halfHeight, aboard, alone,
                     java.util.Arrays.hashCode(route));
         }
 
@@ -103,7 +113,7 @@ public final class TrajectoryPlanner {
         public String toString() {
             return "Course[dimension=" + dimension + ", x=" + x + ", y=" + y + ", z=" + z + ", v=(" + vx + ", " + vy + ", "
                     + vz + "), yawRate=" + yawRate + ", reach=" + reach + ", halfHeight=" + halfHeight + ", aboard="
-                    + aboard + ", route=" + (route == null ? "none" : route.length / 3 + " points") + "]";
+                    + aboard + ", alone=" + alone + ", route=" + (route == null ? "none" : route.length / 3 + " points") + "]";
         }
     }
 
@@ -402,7 +412,8 @@ public final class TrajectoryPlanner {
             double minY = heightKnown ? centre - halfHeight : Double.NEGATIVE_INFINITY;
             double maxY = heightKnown ? centre + halfHeight : Double.POSITIVE_INFINITY;
             kept += add(touched, course.dimension(), course.x() + offsetX(vx, vz, yaw, time),
-                    course.z() + offsetZ(vx, vz, yaw, time), half, time, minY, maxY, terrain, most - kept, seen);
+                    course.z() + offsetZ(vx, vz, yaw, time), half, time, minY, maxY, terrain, place(course, half), most - kept,
+                    seen);
             if ((speed == 0 && vy == 0) || time >= limits.horizonSeconds()) {
                 break;
             }
@@ -484,7 +495,20 @@ public final class TrajectoryPlanner {
             double time, double half, double halfHeight, boolean heightKnown, Terrain terrain, int room, int seen) {
         double minY = heightKnown ? y - halfHeight : Double.NEGATIVE_INFINITY;
         double maxY = heightKnown ? y + halfHeight : Double.POSITIVE_INFINITY;
-        return add(touched, course.dimension(), x, z, half, time, minY, maxY, terrain, room, seen);
+        return add(touched, course.dimension(), x, z, half, time, minY, maxY, terrain, place(course, half), room, seen);
+    }
+
+    /**
+     * {@return la demi-largeur, en blocs, où sera l'engin lui-même et non la marge de son couloir ; négative pour un engin dont
+     * les chunks se chargent sans ce plan}
+     */
+    private static double place(Course course, double half) {
+        return course.alone() ? half - MARGIN_BLOCKS : -1;
+    }
+
+    /** {@return vrai si une colonne touche {@code centre ± place}, en blocs, le long d'un axe} */
+    private static boolean within(int column, double centre, double place) {
+        return column >= (int) Math.floor((centre - place) / CHUNK) && column <= (int) Math.floor((centre + place) / CHUNK);
     }
 
     private static double sq(double value) {
@@ -509,7 +533,7 @@ public final class TrajectoryPlanner {
 
     /** Pose le carré d'un point de la course ; {@return les colonnes tenables qu'il ajoute}. */
     private static int add(Map<Column, Touched> touched, long dimension, double x, double z, double half, double time,
-            double minY, double maxY, Terrain terrain, int room, int seen) {
+            double minY, double maxY, Terrain terrain, double place, int room, int seen) {
         int added = 0;
         int x1 = (int) Math.floor((x + half) / CHUNK);
         int z1 = (int) Math.floor((z + half) / CHUNK);
@@ -520,19 +544,20 @@ public final class TrajectoryPlanner {
                 }
                 Column column = new Column(dimension, cx, cz);
                 Touched known = touched.get(column);
+                boolean taken = place >= 0 && within(cx, x, place) && within(cz, z, place);
                 if (known == null) {
                     if (touched.size() >= seen) {
                         return added;
                     }
                     known = new Touched(time, minY, maxY);
-                    known.empty = terrain.voidSpan(column, minY, maxY);
+                    known.empty = !taken && terrain.voidSpan(column, minY, maxY);
                     touched.put(column, known);
                     added += known.empty ? 0 : 1;
-                } else if (known.empty && (minY < known.minY || maxY > known.maxY)) {
+                } else if (known.empty && (taken || minY < known.minY || maxY > known.maxY)) {
                     // Le couloir y passe plus bas ou plus haut qu'avant : la colonne se rejuge sur toute sa traversée.
                     known.minY = Math.min(known.minY, minY);
                     known.maxY = Math.max(known.maxY, maxY);
-                    known.empty = terrain.voidSpan(column, known.minY, known.maxY);
+                    known.empty = !taken && terrain.voidSpan(column, known.minY, known.maxY);
                     added += known.empty ? 0 : 1;
                 }
             }

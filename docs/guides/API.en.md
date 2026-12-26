@@ -108,8 +108,9 @@ has the chunks of its course loaded ahead; a pilotless craft — autonomous vehi
 `assembly.requestTrajectoryLoading(ticks)`, from 1 to `Assembly.MAX_TRAJECTORY_LOADING_TICKS` (1,200, one minute),
 returns true if the server grants it. The request is renewed before it ends, does not survive saving, and
 `cancelTrajectoryLoading()` withdraws it; the held chunks then expire on their own. The server refuses it when loading
-is turned off (`0` in a `world.trajectory.*` limit) or `world.trajectory.allow_api` is `false`. Same limits as driven
-vehicles, on the server on the authoritative thread:
+is turned off (`0` in a `world.trajectory.*` limit) or `world.trajectory.allow_api` is `false`. While it runs, the craft
+stays simulated even far from any player; once it ends, the craft sleeps beyond `physics.simulation_radius`. Same limits as
+driven vehicles, on the server on the authoritative thread:
 
 ```java
 if (!missile.requestTrajectoryLoading(200)) {

@@ -267,6 +267,24 @@ class TrajectoryPlannerTest {
         assertEquals(0, plan.voided());
     }
 
+    /**
+     * T-1214 : un engin que rien d'autre ne fait charger demande, même très haut, les colonnes où il sera, que Minecraft
+     * doit avoir pour le suivre (R-649), et elles seules : la marge du couloir reste au vide (CAP-97, CAP-112).
+     */
+    @Test
+    void unEnginSeulDemandeSaFileDeColonnesAuDessusDuVide() {
+        Course seul = new Course(MONDE, 8, 250, 8, 32, 0, 0, 0, 1.0, 1.0, false, null, true);
+        Plan plan = new TrajectoryPlanner().plan(List.of(seul), LARGE, 0, 0, AUCUN, PLAINE);
+        assertEquals(java.util.stream.IntStream.rangeClosed(0, 20).mapToObj(x -> colonne(x, 0)).toList(), plan.hold());
+        assertTrue(plan.voided() > 0, "la marge reste vide : " + plan.voided());
+        // Sur une voie, de même.
+        Course voie = new Course(MONDE, 8, 250, 8, 32, 0, 0, 0, 1.0, 1.0, false,
+                new double[] {8, 250, 8, 400, 250, 8}, true);
+        Plan surVoie = new TrajectoryPlanner().plan(List.of(voie), LARGE, 0, 0, AUCUN, PLAINE);
+        assertTrue(surVoie.hold().contains(colonne(20, 0)) && surVoie.hold().stream().allMatch(c -> c.z() == 0),
+                surVoie.hold().toString());
+    }
+
     /** T-467 : une dimension déclarée sans terrain ne fait rien charger. */
     @Test
     void sansTerrainRienNEstDemande() {

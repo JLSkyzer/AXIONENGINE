@@ -12,7 +12,8 @@ recommended, **measured** and stated with its conditions. The detail of the rule
   first, in a narrow corridor around it (its bounds plus 8 blocks).
 - **High up, nothing has to be there.** Above the ground the generator estimates plus `world.terrain.ground_margin`
   blocks (96 by default), outside the build height, or in a dimension declared without terrain, an unloaded section is
-  empty: the vehicle hits nothing. With no player on board, AXION then loads and generates nothing; with a player on
+  empty: the vehicle hits nothing. With no player on board, AXION then loads only the line of chunks the craft
+  will pass through, since Minecraft tracks an entity only in a loaded chunk; with a player on
   board, Minecraft generates their view distance anyway, and AXION still requests the corridor so that it is ready.
 - **Faster than generation, it stops.** If the chunk ahead is not ready when it arrives, the vehicle stops just before
   it, with no impact and no damage, and its pilot reads "The terrain ahead is not loaded yet". It moves on as soon as
