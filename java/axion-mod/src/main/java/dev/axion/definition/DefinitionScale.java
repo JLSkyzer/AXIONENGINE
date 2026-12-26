@@ -143,6 +143,7 @@ public final class DefinitionScale {
             "energy.fuel.capacity", "energy.fuel.unit_mass", "energy.fuel.consumption[][]",
             "energy.battery.capacity", "energy.battery.starter_draw", "energy.battery.charge_rate",
             "energy.stores[].capacity", "energy.stores[].unit_mass", "energy.stores[].max_fill_rate",
+            "energy.stores[].feed.rate",
             "tuning.modifiers.{}.values[]",
             "tuning.modifiers.{}.scale",
             "cameras[].fov", "cameras[].smoothing_ms", "cameras[].recenter_ms", "cameras[].look.yaw",

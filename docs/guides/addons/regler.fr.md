@@ -24,6 +24,7 @@ chaque changement d'AXION.
 | `steering.max_angle` | rad | le braquage maximal |
 | `aero.drag`, `aero.downforce_front`, `aero.downforce_rear` | — | la traînée et l'appui aérodynamique |
 | `motor.<nom>.torque` | N·m | le pic du couple d'un [moteur électrique](moteur.md) ; à 0, il ne donne plus rien |
+| `energy.<nom>.feed` | par seconde | le débit d'une [réserve qui se vide dans l'assembly attachée](moteur.md) ; à 0, rien ne coule |
 | `motor.<nom>.regen` | × | la récupération d'un moteur électrique qui déclare `regen` : 1 la fiche, 0 aucune, 2 le double (de 0 à 2) |
 | `coupling.<nom>.ratio` | — | le rapport d'un [couplage](../PHYSICS.md) de joints (engrenage, crémaillère), **en valeur absolue** : de 0,001 à 1000 ; le sens reste celui de la fiche |
 | `thruster.<nom>.max_thrust` | N | la poussée à pleine commande d'un [propulseur](vehicule.md#les-propulseurs), de 0 (exclu) à 10 000 000 |

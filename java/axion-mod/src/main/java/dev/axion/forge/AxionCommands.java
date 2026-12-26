@@ -804,6 +804,7 @@ final class AxionCommands {
         }
         // Un réservoir sans type et une batterie, ceux du schéma 7 : les lignes d'avant.
         boolean plain = spec.stores().stream().allMatch(store -> store.carrier() == null && store.maxFillRate() == 0f
+                && store.feed() == null
                 && (store.name().equals("fuel") || store.name().equals(dev.axion.definition.EnergySpec.BATTERY)));
         if (!plain) {
             for (int slot = 0; slot < spec.stores().size(); slot++) {
@@ -817,6 +818,17 @@ final class AxionCommands {
                 lines.add(String.format(java.util.Locale.ROOT, "  %s (%s%s%s) : %.3f / %.3f (%.1f %%)", store.name(),
                         store.carrier() == null ? "tout" : store.carrier(), role, rate, assembly.storeAmount(slot),
                         store.capacity(), 100.0 * assembly.storeAmount(slot) / store.capacity()));
+                if (store.feed() != null) {
+                    // ADR-229, CAP-102 : par où elle se vide, à quel débit, et si quelqu'un y est attaché.
+                    String socket = store.feed().socket();
+                    AttachmentRuntime attachments = AttachmentRuntime.current();
+                    boolean held = attachments != null && attachments.list(assembly).stream()
+                            .anyMatch(one -> one.socket().equals(socket) && one.other().isPresent());
+                    lines.add(String.format(java.util.Locale.ROOT, "    se verse par le socket %s : %.4f par seconde, %s",
+                            socket, dev.axion.definition.EnergyFeeds.rate(store,
+                                    AttachmentRuntime.effective(assembly.parameters())),
+                            held ? "une assembly y est attachée" : "rien n'y est attaché"));
+                }
             }
             if (spec.massDeclared()) {
                 lines.add(String.format(java.util.Locale.ROOT, "  masse des réserves : %.2f kg",

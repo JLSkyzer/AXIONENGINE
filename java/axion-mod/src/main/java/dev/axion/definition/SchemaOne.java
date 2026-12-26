@@ -496,13 +496,20 @@ final class SchemaOne {
             if (version >= 8) {
                 // ADR-182 D1 : jusqu'à 4 réserves nommées et typées ; le moteur et le démarreur nomment la leur
                 // (VehicleSpec.checkEnergy).
-                energy.opt("stores", new Arr(obj()
+                ObjBuilder store = obj()
                         .req("name", declares(NameCategory.STORE))
                         .opt("carrier", id())
                         .req("capacity", number())
                         .opt("unit_mass", number())
-                        .opt("max_fill_rate", positive())
-                        .build(), 1, EnergySpec.MAX_STORES, false));
+                        .opt("max_fill_rate", positive());
+                if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+                    // ADR-229, CAP-102 : la réserve se vide, par ce socket, dans l'assembly qui y est attachée.
+                    store.opt("feed", obj()
+                            .req("socket", refers(NameCategory.SOCKET))
+                            .req("rate", new Num(0, EnergyFeeds.MAX_RATE, true, false))
+                            .build());
+                }
+                energy.opt("stores", new Arr(store.build(), 1, EnergySpec.MAX_STORES, false));
             }
             root.opt("energy", energy.build());
             // ADR-175 D3 : la révision, ce qui mène une sauvegarde d'une révision à la suivante, et les identifiants que

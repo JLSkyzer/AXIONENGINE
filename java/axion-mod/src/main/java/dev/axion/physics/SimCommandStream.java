@@ -651,6 +651,15 @@ public final class SimCommandStream {
     /** Taille d'un rotor ({@code RotorEntry} du natif), en octets. */
     public static final int ROTOR_BYTES = 128;
 
+    /** Opcode {@code SET_ATTACHMENT_FEEDS} : ce qui coule d'une extrémité d'une attache à l'autre (ADR-229, CAP-102). */
+    public static final int OP_SET_ATTACHMENT_FEEDS = 136;
+
+    /** Taille de l'en-tête de {@code SET_ATTACHMENT_FEEDS}, en octets. */
+    public static final int SET_ATTACHMENT_FEEDS_BYTES = 40;
+
+    /** Taille d'un versement de {@code SET_ATTACHMENT_FEEDS}, en octets. */
+    public static final int ATTACHMENT_FEED_BYTES = 8;
+
     /** Opcode {@code SET_PAIR_EXCLUSION} : écarter la collision de deux assemblies jusqu'à leur dégagement (ADR-214 D10). */
     public static final int OP_SET_PAIR_EXCLUSION = 75;
 
@@ -2517,6 +2526,32 @@ public final class SimCommandStream {
     public SimCommandStream setAttachmentLength(int id, float target) {
         ByteBuffer command = beginCommand(OP_SET_ATTACHMENT_LENGTH, ATTACHMENT_ID_BYTES);
         command.putInt(id).putFloat(target);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_ATTACHMENT_FEEDS} (ADR-229, CAP-102) : ce qui coule d'une extrémité d'une attache à
+     * l'autre, à la place de ce qui coulait ; sans versement, plus rien ne coule.
+     *
+     * @param id l'identifiant de l'attache
+     * @param feeds ce qui coule
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setAttachmentFeeds(int id, dev.axion.definition.EnergyFeeds.Wire feeds) {
+        int count = feeds.flows().size();
+        ByteBuffer command = beginCommand(OP_SET_ATTACHMENT_FEEDS,
+                SET_ATTACHMENT_FEEDS_BYTES + count * ATTACHMENT_FEED_BYTES);
+        command.putInt(id).putInt(count);
+        for (java.util.List<Float> limits : java.util.List.of(feeds.limitsA(), feeds.limitsB())) {
+            for (int slot = 0; slot < dev.axion.definition.EnergySpec.MAX_STORES; slot++) {
+                command.putFloat(slot < limits.size() ? limits.get(slot) : 0f);
+            }
+        }
+        for (dev.axion.definition.EnergyFeeds.Flow flow : feeds.flows()) {
+            command.put((byte) flow.from()).put((byte) flow.store()).put((byte) flow.targets()).put((byte) 0)
+                    .putFloat(flow.rate());
+        }
         commands.add(command.array());
         return this;
     }

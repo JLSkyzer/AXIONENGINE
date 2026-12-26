@@ -131,6 +131,43 @@ n'accepte que du gazole, une remorque citerne porte de l'eau, une batterie se re
   porte. Elle doit avoir des roues (`wheels`).
 - Au schéma 7, le réservoir et la batterie se lisent comme les réserves `fuel` et `battery` : rien à changer.
 
+### Un réservoir largable, une citerne qui ravitaille
+
+Au schéma 18, une réserve peut se vider dans l'assembly attachée à un de ses sockets : un réservoir d'appoint sous une aile,
+une citerne remorquée, une station au bout d'un tuyau.
+
+```json
+"sockets": [ { "name": "arriere", "accepts": ["rigid", "magnet"] } ],
+"energy": { "stores": [
+  { "name": "appoint", "carrier": "axion:kerosene", "capacity": 60.0, "unit_mass": 0.8,
+    "feed": { "socket": "arriere", "rate": 4.0 } }
+] }
+```
+
+- **`feed.socket`** : le socket de **cette** definition par où la réserve se vide ; **`feed.rate`** : son débit, en unités par
+  seconde (plus de 0, au plus 100 000). Prends-le plus grand que ce que le porteur brûle.
+- **Le porteur ne déclare rien** : ses réserves qui acceptent le `carrier` se remplissent dans l'ordre où il les déclare. Le
+  `max_fill_rate` de la sienne borne ce qui entre. Deux réservoirs sur la même réserve se vident ensemble, à proportion de leur
+  débit.
+- **Un réservoir n'a pas besoin de roues** : `"kind": "vehicle"` suffit au schéma 12 et suivants. Il pèse ce qu'il contient, et son
+  porteur le sent par l'attache.
+- **Le robinet** : le débit est le paramètre `energy.<réserve>.feed`. Une variable le ferme par un modificateur, et l'API le
+  règle avec `Parameters.storeFeed("appoint")` :
+
+```json
+"tuning": { "modifiers": {
+  "robinet_ferme": { "parameter": "energy.appoint.feed", "operation": "multiply_total",
+                     "variable": "robinet", "values": [-1, 0] }
+} }
+```
+
+- **Larguer** : voir [Attaches](attaches.md#larguer-un-réservoir). Le réservoir garde ce qui lui reste, et le pèse.
+- **À savoir** : la jauge du porteur montre sa réserve à lui, pas celle du réservoir. Un moteur éteint par la panne sèche ne
+  repart pas seul quand le carburant revient : on le relance. Un réservoir vide reste attaché tant que personne ne le largue.
+  `max_fill_rate` borne les attaches d'un côté, tes appels à `fill` de l'autre.
+
+`/axion energy <cible>` dit par quel socket une réserve se verse, à quel débit, et si quelque chose y est attaché.
+
 ### Remplir une réserve typée
 
 Un versement d'un autre type n'entre pas. Ta pompe ou ta borne appelle l'API à chaque tick ; `max_fill_rate` borne ce

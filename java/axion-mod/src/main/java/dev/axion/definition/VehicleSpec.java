@@ -1535,6 +1535,13 @@ final class VehicleSpec {
             out.add(new Tuning.Parameter(Parameters.envelopeVolume(envelope.name()), "m³", (float) envelope.volume(),
                     new Parameters.Range(0, false, Envelopes.MAX_VOLUME, true), Tuning.unbounded()));
         }
+        // ADR-229, CAP-102 : le débit de chaque réserve qui se vide par un socket, dans [0 ; 10⁵] ; 0 ferme le robinet.
+        for (EnergySpec.Store store : EnergySpec.of(root).stores()) {
+            if (store.feed() != null) {
+                out.add(new Tuning.Parameter(Parameters.storeFeed(store.name()), "/s", store.feed().rate(),
+                        new Parameters.Range(0, true, EnergyFeeds.MAX_RATE, true), Tuning.unbounded()));
+            }
+        }
         for (String surface : Foils.names(root)) {
             out.add(new Tuning.Parameter(Parameters.surfaceLift(surface), "×", 1,
                     new Parameters.Range(0, true, Foils.MAX_SCALE, true), Tuning.unbounded()));

@@ -10,9 +10,13 @@ use super::PhysicsWorld;
 use crate::body::BodyId;
 use crate::joint::{AxisMode, BreakThresholds, JointKind, JointSpec};
 use ax_math::{Quat, Vec3};
-use ax_model::dm::attachments::{attachment_kind, attachment_report_flags, AttachmentReport};
+use ax_model::dm::attachments::{
+    attachment_kind, attachment_report_flags, AttachmentFeed, AttachmentReport,
+};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::{event_kind, PhysicsEvent, NO_MATERIAL};
+use ax_model::dm::vehicle::MAX_STORES;
+use ax_vehicle::feed::{Flow, Tank};
 use rapier3d::prelude::{RigidBodyBuilder, RopeJointBuilder, SpringCoefficients};
 
 /// La fréquence propre d'une corde (`ROPE`) tendue, en hertz (ADR-171, précision 8d) : elle s'étire comme une sangle de
@@ -96,6 +100,10 @@ pub(super) struct AttachmentEntry {
     pub(super) target: f32,
     pub(super) bounds: [f32; 2],
     pub(super) speed: f32,
+    /// Ce qui coule d'une extrémité à l'autre (ADR-229, CAP-102) ; vide sans.
+    pub(super) feeds: Vec<AttachmentFeed>,
+    /// Ce que chaque réserve de `a`, puis de `b`, accepte par seconde à travers l'attache ; 0 sans limite.
+    pub(super) feed_limits: [[f32; MAX_STORES]; 2],
 }
 
 impl PhysicsWorld {
@@ -228,6 +236,8 @@ impl PhysicsWorld {
                 target: spec.length,
                 bounds: [spec.min_length, spec.max_length],
                 speed: spec.speed,
+                feeds: Vec::new(),
+                feed_limits: [[0.0; MAX_STORES]; 2],
             },
         );
         self.push_event(attachment_event(event_kind::ATTACH, assembly, other, id, 0));
@@ -263,6 +273,106 @@ impl PhysicsWorld {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Pose ce qui coule d'une extrémité de l'attache `id` à l'autre (ADR-229, CAP-102), à la place de ce qui coulait :
+    /// une liste vide coupe tout. Rend le nombre de valeurs refusées — un versement mal formé est écarté, une limite non
+    /// finie ou négative vaut aucune — ou `None` pour une attache inconnue ou un ancrage au monde.
+    pub fn set_attachment_feeds(
+        &mut self,
+        id: u32,
+        limits: [[f32; MAX_STORES]; 2],
+        feeds: &[AttachmentFeed],
+    ) -> Option<u32> {
+        let entry = self.attachments.get_mut(&id)?;
+        entry.b?;
+        let mut refused = 0;
+        entry.feed_limits = limits.map(|side| {
+            side.map(|limit| {
+                if limit.is_finite() && limit >= 0.0 {
+                    limit
+                } else {
+                    refused += 1;
+                    0.0
+                }
+            })
+        });
+        entry.feeds = feeds
+            .iter()
+            .filter(|feed| {
+                let valid = feed.is_valid();
+                refused += u32::from(!valid);
+                valid
+            })
+            .copied()
+            .collect();
+        Some(refused)
+    }
+
+    /// Fait couler les réserves à travers les attaches (ADR-229, CAP-102), au début d'un sous-pas, avant que les moteurs
+    /// n'y puisent. Rien ne coule d'un véhicule figé ou que la dégradation endort, ni vers lui ; tant que ça coule, les
+    /// deux restent éveillés — un versement a une fin. Ordre des identifiants (R-1020).
+    pub(super) fn step_feeds(&mut self, dt: f32) {
+        if self
+            .attachments
+            .values()
+            .all(|entry| entry.feeds.is_empty())
+        {
+            return;
+        }
+        let mut ranks: Vec<usize> = Vec::new();
+        let mut tanks: Vec<Tank> = Vec::new();
+        let mut flows: Vec<Flow> = Vec::new();
+        for entry in self.attachments.values() {
+            let Some(b) = entry.b.filter(|_| !entry.feeds.is_empty()) else {
+                continue;
+            };
+            let holds = self
+                .joints
+                .get(&entry.joint)
+                .is_some_and(|joint| joint.joint.is_some());
+            let (Some(a), Some(b)) = (self.feeding_vehicle(entry.a), self.feeding_vehicle(b))
+            else {
+                continue;
+            };
+            if !holds {
+                continue;
+            }
+            let ends = [a, b].map(|vehicle| {
+                ranks
+                    .iter()
+                    .position(|known| *known == vehicle)
+                    .unwrap_or_else(|| {
+                        ranks.push(vehicle);
+                        tanks.push(self.tank(vehicle));
+                        ranks.len() - 1
+                    })
+            });
+            for (end, limits) in ends.into_iter().zip(entry.feed_limits) {
+                for (held, limit) in tanks[end].limits.iter_mut().zip(limits) {
+                    // Deux attaches vers une même réserve disent la même limite, celle de la réserve ; la plus basse vaut
+                    // pendant le tick où l'une ne l'a pas encore apprise.
+                    let limit = f64::from(limit);
+                    if limit > 0.0 && (*held == 0.0 || limit < *held) {
+                        *held = limit;
+                    }
+                }
+            }
+            flows.extend(entry.feeds.iter().map(|feed| Flow {
+                from: ends[usize::from(feed.from)],
+                store: usize::from(feed.store),
+                to: ends[1 - usize::from(feed.from)],
+                targets: feed.targets,
+                rate: f64::from(feed.rate),
+            }));
+        }
+        if flows.is_empty() {
+            return;
+        }
+        let changed = ax_vehicle::feed::step(&mut tanks, &flows, dt);
+        for ((vehicle, tank), changed) in ranks.into_iter().zip(tanks).zip(changed) {
+            self.pour(vehicle, tank.stores, changed);
         }
     }
 

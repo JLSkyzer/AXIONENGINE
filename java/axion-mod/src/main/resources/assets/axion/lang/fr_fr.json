@@ -44,6 +44,7 @@
   "axion.parameter.load.max_mass": "Masse pleine de la charge %s",
   "axion.parameter.surface.lift": "Portance de la surface %s",
   "axion.parameter.surface.drag": "Traînée de la surface %s",
+  "axion.parameter.energy.feed": "Débit de la réserve %s",
   "axion.parameter.envelope.volume": "Volume de l'enveloppe %s",
   "axion.parameter.joint.max_force": "Force maximale du joint %s",
   "axion.parameter.joint.max_speed": "Vitesse maximale du joint %s",

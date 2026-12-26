@@ -69,6 +69,9 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 78 depuis le réservoir largable (ADR-229, CAP-102) : opcode `SET_ATTACHMENT_FEEDS` (136, en-tête de 40 octets : l'attache,
+/// le nombre de versements, ce que chaque réserve de chaque extrémité accepte par seconde ; puis 8 octets par versement) ; ni
+/// `DEFN`, ni bloc d'état, ni `SIM_OUT` n'y changent.
 /// 76 depuis l'inverseur de la traction d'une rame sur rails (ADR-218 D6, tranche 8) : opcode `SET_RAIL_REVERSE` (115, 16
 /// octets : le handle, la marche, 4 octets à zéro) et drapeau `REVERSE` (bit 5) du rapport d'un bogie moteur ; ni `DEFN`,
 /// ni bloc d'état, ni la taille de `SIM_OUT` n'y changent.
@@ -191,7 +194,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 76;
+pub const AXION_ABI_VERSION: u32 = 78;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

@@ -2665,6 +2665,39 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code energy.stores[].feed}. */
+    @Experimental
+    public static final class EnergyStoreFeed {
+
+        private final Map<String, Object> values;
+
+        private EnergyStoreFeed(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code energy.stores[].feed.rate} : plus de 0 ; au plus 100000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public EnergyStoreFeed rate(double value) {
+            values.put("rate", value);
+            return this;
+        }
+
+        /**
+         * {@code energy.stores[].feed.socket} : nom (socket) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public EnergyStoreFeed socket(String value) {
+            values.put("socket", Objects.requireNonNull(value, "socket"));
+            return this;
+        }
+    }
+
     /** {@code energy.stores[]}. */
     @Experimental
     public static final class EnergyStore {
@@ -2694,6 +2727,18 @@ public final class DefinitionBuilder {
          */
         public EnergyStore carrier(String value) {
             values.put("carrier", Objects.requireNonNull(value, "carrier"));
+            return this;
+        }
+
+        /**
+         * {@code energy.stores[].feed}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public EnergyStore feed(Consumer<EnergyStoreFeed> config) {
+            Map<String, Object> nested = object(values, "feed");
+            Objects.requireNonNull(config, "config").accept(new EnergyStoreFeed(nested));
             return this;
         }
 

@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Le réservoir largable (ADR-229, CAP-102, amendement A380, R-1079, schéma 18, ABI 78, T-1220 à T-1223) : une réserve qui déclare
+  `feed { socket, rate }` se vide, tant qu'elle est attachée par ce socket, dans les réserves de l'autre assembly qui acceptent
+  son contenu ; larguée, elle garde ce qui lui reste et le pèse. Le débit se règle et se coupe par le paramètre
+  `energy.<réserve>.feed` (`Parameters.storeFeed`), le conducteur le prédit, `/axion energy` le montre. Ni protocole, ni format de
+  sauvegarde ne changent.
 - Décisions de Killian du 2026-12-26 (ADR-227, amendement A374) : un chantier 13 de M5b livre CAP-100 (roues escamotables), CAP-102 (réservoir largable) et CAP-107 ; CAP-116 (courants) et CAP-121 (registre de périphériques d'axe, nouvelle) sont affectées à M12 ; un lot de correctifs précède la recette finale de M5b ; ADR-222 et ADR-224 sont acceptés.
 - Le disque et le temps du build Rust (ADR-224) : `tools/maintenance/menage-target.ps1` supprime chaque jour (tâche planifiée `AXION-menage-target`, créée le 2026-12-26) les dossiers `target` de Cargo des copies de travail finies et des projets Rust inactifs depuis 3 jours, sans jamais toucher à un build en cours (processus, verrous du lanceur, ancienneté), à un cache partagé ni à un dossier qui n'est pas un `target` de Cargo ; `-DryRun` liste sans supprimer, un journal garde ce qui a été libéré. `[profile.dev] debug = "line-tables-only"` : le `target` d'une copie neuve passe de 11,0 à 4,4 Go, le build à froid de 188 à 156 s, le rebuild après édition de 35 à 19 s, avec les mêmes 2 182 tests aux mêmes résultats (empreinte identique) ; `mesure-build-rust.ps1` rejoue la mesure d'une variante.
 - sccache mesuré sur le mini PC (ADR-224, D5, 2026-12-26) : installé (0.23.0), non activé ; build à froid à cache plein 137,9 s au lieu de 170,7 s en moyenne (−19 %), rebuild après édition inchangé, cache vide +9 %, mêmes 2 205 tests aux mêmes résultats (empreinte identique) ; l'activer en permanence reste le choix de Killian.

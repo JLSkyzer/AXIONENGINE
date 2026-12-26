@@ -10,6 +10,7 @@ pub mod brakes;
 pub mod differential;
 pub mod energy;
 pub mod engine;
+pub mod feed;
 pub mod generator;
 pub mod legs;
 pub mod motor;

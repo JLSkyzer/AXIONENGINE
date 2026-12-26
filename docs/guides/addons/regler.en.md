@@ -23,6 +23,7 @@ change to AXION.
 | `steering.max_angle` | rad | the maximum steering angle |
 | `aero.drag`, `aero.downforce_front`, `aero.downforce_rear` | — | aerodynamic drag and downforce |
 | `motor.<name>.torque` | N·m | an [electric motor](moteur.md)'s peak torque; at 0 it gives nothing |
+| `energy.<name>.feed` | per second | the rate of a [store that empties into the attached assembly](moteur.md); at 0, nothing flows |
 | `motor.<name>.regen` | × | the regenerative braking of an electric motor that declares `regen`: 1 as in the sheet, 0 none, 2 twice (0 to 2) |
 | `coupling.<name>.ratio` | — | the ratio of a joint [coupling](../PHYSICS.en.md) (gear, rack), **in absolute value**: 0.001 to 1000; the direction stays the sheet's |
 | `thruster.<name>.max_thrust` | N | the full-command thrust of a [thruster](vehicule.md#thrusters), from 0 (excluded) to 10,000,000 |

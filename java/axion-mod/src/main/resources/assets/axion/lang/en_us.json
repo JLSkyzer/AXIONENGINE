@@ -44,6 +44,7 @@
   "axion.parameter.load.max_mass": "Load %s full mass",
   "axion.parameter.surface.lift": "Surface %s lift",
   "axion.parameter.surface.drag": "Surface %s drag",
+  "axion.parameter.energy.feed": "Store %s feed rate",
   "axion.parameter.envelope.volume": "Envelope %s volume",
   "axion.parameter.joint.max_force": "Joint %s maximum force",
   "axion.parameter.joint.max_speed": "Joint %s maximum speed",

@@ -1863,6 +1863,40 @@ impl PhysicsWorld {
         }
     }
 
+    /// Le rang du véhicule de `assembly` dont les réserves peuvent couler (ADR-229) : ni figé, ni endormi par la
+    /// dégradation, comme au pas des véhicules.
+    pub(super) fn feeding_vehicle(&self, assembly: Handle) -> Option<usize> {
+        let rank = self
+            .vehicles
+            .iter()
+            .position(|vehicle| vehicle.assembly == assembly)?;
+        let held = self.is_stilled(assembly)
+            || self.vehicles[rank]
+                .bodies
+                .iter()
+                .any(|&body| self.is_degraded_sleep(BodyId::from_handle(body)));
+        (!held).then_some(rank)
+    }
+
+    /// Les réserves d'un véhicule, telles qu'un versement les voit.
+    pub(super) fn tank(&self, rank: usize) -> ax_vehicle::feed::Tank {
+        let vehicle = &self.vehicles[rank];
+        ax_vehicle::feed::Tank {
+            stores: vehicle.energy.stores,
+            capacities: vehicle.desc.energy.capacities.map(f64::from),
+            limits: [0.0; MAX_STORES],
+        }
+    }
+
+    /// Rend à un véhicule ses réserves après un versement, et le tient éveillé tant que ça coule.
+    pub(super) fn pour(&mut self, rank: usize, stores: [f64; MAX_STORES], flowing: bool) {
+        self.vehicles[rank].energy.stores = stores;
+        if flowing {
+            let bodies = self.vehicles[rank].bodies.clone();
+            self.wake_vehicle_bodies(&bodies);
+        }
+    }
+
     /// Étape 3 de R-660, à chaque sous-pas : rayons, suspension, pneus, moteur, direction et freins
     /// de chaque véhicule éveillé. Un conducteur qui commande tient le sien éveillé : endormi entre
     /// deux sous-pas, un corps perd sa vitesse, et sa suspension rebondirait à chaque réveil.
@@ -1870,6 +1904,8 @@ impl PhysicsWorld {
         if self.vehicles.is_empty() {
             return;
         }
+        // ADR-229, CAP-102 : ce que les attaches versent, avant que les moteurs n'y puisent.
+        self.step_feeds(dt);
         let mut vehicles = std::mem::take(&mut self.vehicles);
         // ADR-219 D6 : les pieds dont le crochet de contact retire les points, refaits à chaque sous-pas.
         self.leg_feet.clear();

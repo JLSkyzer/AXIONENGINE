@@ -96,6 +96,9 @@ et T-416 s'y jugent comme ailleurs. L'eau entre dans le monde prédit par les tu
 Avec --remorque, un véhicule en tire un autre à la corde — avec --luge, une luge tire une luge (ADR-204, CAP-37) — et le
 verdict ENSEMBLE dit que le monde prédit a porté les deux.
 
+Avec --citerne (CAP-102, ADR-229), la remorque est une citerne qui verse dans la réserve du véhicule pendant la conduite ;
+le verdict ALIMENTATION dit que le contenu prédit suit celui du serveur au même pas.
+
 Avec --sol-mixte, les roues gauches passent un tronçon sur deux sur de la glace (ADR-180) : les verdicts T-415 et T-416
 valent sur ce sol, et le rapport dit les sections à plusieurs matériaux que le client coupe.
 
@@ -207,7 +210,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           bras: bool = False, siege: str = "", marcheur: str = "",
           rails: bool = False, passe: int = 0, charge: int = 0,
           appui_fixe: bool = False, calage: int = 0, ecran: int = 0,
-          distances: float = 0.0) -> dict[str, str]:
+          distances: float = 0.0, citerne: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -228,7 +231,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     elif eau:
         pose = {"canot": "axion:example/canoe", "sous_marin": "axion:example/submarine"}[eau]
     elif remorque:
-        pose = "axion:test/remorqueuse"
+        pose = "axion:test/remorqueuse_alimentee" if citerne else "axion:test/remorqueuse"
     vehicule = pose.rsplit("/", 1)[-1]
     nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (f"-charge{charge}" if charge else "") + ("-appuifixe" if appui_fixe else "") + (
         f"-calage{calage}" if calage else "") + (f"-ecran{ecran}" if ecran else "") + (
@@ -266,7 +269,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     environnement.pop("AXION_ESSAI_SOL_MIXTE", None)
     if sol_mixte:
         environnement["AXION_ESSAI_SOL_MIXTE"] = "1"
-    for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION", "AXION_ESSAI_EAU"):
+    for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION", "AXION_ESSAI_EAU",
+                     "AXION_ESSAI_CITERNE"):
         environnement.pop(variable, None)
     if siege:
         environnement["AXION_ESSAI_SIEGE"] = siege
@@ -287,6 +291,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         environnement["AXION_ESSAI_REMORQUE"] = "1"
         if luge:
             environnement["AXION_ESSAI_REMORQUE_DEFINITION"] = pose
+        elif citerne:
+            environnement["AXION_ESSAI_REMORQUE_DEFINITION"] = "axion:test/remorque_ravitailleuse"
+            environnement["AXION_ESSAI_CITERNE"] = "1"
     environnement.pop("AXION_ESSAI_PLUIE", None)
     if energie:
         environnement["AXION_ESSAI_PLUIE"] = "1"
@@ -352,6 +359,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiBras", "-PessaiAttenteStable"] if bras else []) + (
                             ["-PessaiRails", "-PessaiAttenteStable", "-PessaiProlonger=2"] if rails else []) + (
                             ["-PessaiRemorque"] if remorque else []) + (
+                            ["-PessaiCiterne"] if citerne else []) + (
                             [f"-PessaiCharge={charge}"] if charge else []) + (
                             ["-PessaiAppuiFixe"] if appui_fixe else []) + (
                             [f"-PessaiCalage={calage}"] if calage else []) + (
@@ -393,6 +401,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else VERDICTS + ("PASSAGER",) if passager == "1"
                 else VERDICTS + ("COUPLAGE",) if couplage else VERDICTS + ("FORCES",) if forces
                 else VERDICTS + ("RAILS",) if rails
+                else VERDICTS + ("ENSEMBLE", "ALIMENTATION") if citerne
                 else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
                 else VERDICTS + ("CHARGE",) if charge
                 else VERDICTS + ("DISTANCES",) if distances
@@ -477,6 +486,8 @@ def main() -> int:
                         help="un contrôleur pousse le véhicule de côté ; T-415, T-416 et le verdict FORCES (ADR-204 D7)")
     parser.add_argument("--remorque", action="store_true",
                         help="une remorque à la corde ; avec --luge, une luge tire une luge (CAP-37) ; verdict ENSEMBLE")
+    parser.add_argument("--citerne", action="store_true",
+                        help="la remorque verse dans la réserve du véhicule (CAP-102) ; verdicts ENSEMBLE et ALIMENTATION")
     parser.add_argument("--loin", type=int, default=0, metavar="X",
                         help="poser toute la piste X blocs à l'est, un multiple de 16 (ADR-207, tranche 3)")
     parser.add_argument("--eloigne", action="store_true",
@@ -516,10 +527,11 @@ def main() -> int:
             verdicts = essai(latence, gigue, arguments.film, arguments.recharge, arguments.sol_mixte,
                              arguments.energie, arguments.gel, arguments.tp, arguments.echelle, arguments.passager,
                              arguments.observateur, arguments.couplage, arguments.luge, arguments.forces,
-                             arguments.remorque, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
+                             arguments.remorque or arguments.citerne, arguments.loin, arguments.longue, arguments.eloigne, arguments.levier,
                              arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
                              arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
-                             arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances)
+                             arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances,
+                             arguments.citerne)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}", flush=True)
             bilan.setdefault("passe menée au bout", []).append(False)

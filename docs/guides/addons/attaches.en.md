@@ -197,6 +197,19 @@ It sees every attachment of the server, a player's as well as another mod's. An 
 and refuses nothing; `content.listener_strikes` consecutive exceptions (20) disable the listener for the session
 (`E-1012`).
 
+### Dropping a tank
+
+A tank, a bomb, a container: `detach` with a `Release` keeps the two from colliding until they are clear, and the load keeps its
+carrier's velocity.
+
+```java
+plane.attachments().detach("under_wing", Release.noCollisionUntilClear());
+```
+
+Without a mod, the `detach` interaction, or a `magnet` socket whose variable a seat key turns off, drops it too; but the two may
+then collide: leave room between them. A tank that declares `feed` feeds its carrier while attached: see
+[Engine, starter and ignition](moteur.md).
+
 ## 8. Commands
 
 | Command | Effect |

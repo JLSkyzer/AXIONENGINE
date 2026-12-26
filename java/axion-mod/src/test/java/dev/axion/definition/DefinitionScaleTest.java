@@ -52,6 +52,10 @@ class DefinitionScaleTest {
         Set<String> dixSept = new TreeSet<>();
         leaves(SchemaOne.rootOf(17), "", dixSept);
         dixSept.stream().filter(chemin -> chemin.startsWith("vehicle.legs.")).forEach(feuilles::add);
+        // Le schéma 18 (ADR-229) ajoute le débit d'une réserve qui se vide dans l'assembly attachée.
+        Set<String> dixHuit = new TreeSet<>();
+        leaves(SchemaOne.rootOf(18), "", dixHuit);
+        dixHuit.stream().filter(chemin -> chemin.startsWith("energy.stores[].feed.")).forEach(feuilles::add);
 
         Set<String> classes = new TreeSet<>();
         List<String> doubles = new ArrayList<>();

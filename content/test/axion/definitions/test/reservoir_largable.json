@@ -1,0 +1,24 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/maillon.gltf",
+  "kind": "vehicle",
+  "physics": { "mass": 20.0, "gravity_scale": 0.0 },
+  "variables": {
+    "robinet": { "type": "bool", "default": true, "persist": true, "replicate": "all", "write": "none" }
+  },
+  "sockets": [
+    { "name": "arriere", "accepts": ["rigid", "magnet"] }
+  ],
+  "energy": {
+    "stores": [
+      { "name": "appoint", "carrier": "axion:kerosene", "capacity": 60.0, "unit_mass": 0.8,
+        "feed": { "socket": "arriere", "rate": 4.0 } }
+    ]
+  },
+  "tuning": {
+    "modifiers": {
+      "robinet_ferme": { "parameter": "energy.appoint.feed", "operation": "multiply_total", "variable": "robinet",
+        "values": [-1, 0] }
+    }
+  }
+}

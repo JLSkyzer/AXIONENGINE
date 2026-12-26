@@ -135,7 +135,9 @@ public final class DefinitionsReport {
         dev.axion.definition.EnergySpec spec = dev.axion.definition.EnergySpec.of(root);
         if (spec.declared()) {
             List<String> stores = spec.stores().stream().map(store -> store.name() + " ("
-                    + (store.carrier() == null ? "tout" : store.carrier()) + ", " + number(store.capacity()) + ")").toList();
+                    + (store.carrier() == null ? "tout" : store.carrier()) + ", " + number(store.capacity()) + ")"
+                    + (store.feed() == null ? "" : " versée par le socket " + store.feed().socket() + " à "
+                            + number(store.feed().rate()) + " par seconde")).toList();
             lines.add("  réserves : " + String.join(", ", stores));
         }
         if (!(root.get("powertrain") instanceof JsonObject powertrain)) {

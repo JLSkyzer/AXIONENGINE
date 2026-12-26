@@ -1,0 +1,25 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/maillon.gltf",
+  "kind": "vehicle",
+  "physics": { "mass": 200.0, "gravity_scale": 0.0 },
+  "variables": {
+    "poussee": { "type": "float", "default": 0.0, "persist": false, "replicate": "all", "write": "none" }
+  },
+  "sockets": [
+    { "name": "avant", "accepts": ["rigid", "magnet"] },
+    { "name": "arriere", "accepts": ["rigid", "magnet"] }
+  ],
+  "energy": {
+    "stores": [
+      { "name": "principal", "carrier": "axion:kerosene", "capacity": 40.0, "unit_mass": 0.8 },
+      { "name": "eau", "carrier": "axion:water", "capacity": 40.0 }
+    ]
+  },
+  "propulsion": {
+    "thrusters": [
+      { "name": "tuyere", "node": "avant", "drive": "direct", "axis": [0, 1, 0], "max_thrust": 1.0, "response": 0.1,
+        "command": "var.poussee", "store": "principal", "consumption": [[0, 0], [1, 3600]] }
+    ]
+  }
+}

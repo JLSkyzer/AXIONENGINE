@@ -36,7 +36,7 @@ use crate::world::{
     RebaseError, WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
-use ax_model::dm::attachments::Attach;
+use ax_model::dm::attachments::{Attach, AttachmentFeed};
 use ax_model::dm::debug::overlay;
 use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::handle::Handle;
@@ -3272,6 +3272,20 @@ impl SimDriver {
         self.dimensions
             .values_mut()
             .any(|sim| sim.world.set_attachment_target(id, target))
+    }
+
+    /// Applique `SET_ATTACHMENT_FEEDS` (ADR-229, CAP-102) : ce qui coule à travers l'attache `id`. Rend le nombre de valeurs
+    /// refusées ; une attache inconnue — elle vient de rompre — ou un ancrage au monde en refuse une.
+    pub fn apply_set_attachment_feeds(
+        &mut self,
+        id: u32,
+        limits: [[f32; MAX_STORES]; 2],
+        feeds: &[AttachmentFeed],
+    ) -> u32 {
+        self.dimensions
+            .values_mut()
+            .find_map(|sim| sim.world.set_attachment_feeds(id, limits, feeds))
+            .unwrap_or(1)
     }
 
     /// Le monde de la dimension où vit une assembly.

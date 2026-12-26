@@ -127,6 +127,8 @@ public final class ClientPrediction {
     private static final dev.axion.physics.WaterSync water = new dev.axion.physics.WaterSync();
     private static final dev.axion.physics.PropellerSync propellers = new dev.axion.physics.PropellerSync();
     private static final dev.axion.physics.GimbalSync gimbals = new dev.axion.physics.GimbalSync();
+    /** Ce qui coule à travers les attaches du monde prédit (ADR-229, CAP-102). */
+    private static final dev.axion.physics.FeedSync feeds = new dev.axion.physics.FeedSync();
     /** Les commandes des surfaces mobiles que le monde prédit a reçues, par handle (ADR-216 D6). */
     private static final dev.axion.physics.SurfaceSync surfaceCommands = new dev.axion.physics.SurfaceSync();
     /** Les voies que portent le véhicule et ses membres, telles que le monde prédit les a reçues (ADR-218 D9). */
@@ -627,6 +629,7 @@ public final class ClientPrediction {
                 // repères que la correction en cours rend (followEnsemble).
                 attached.forEach(world::detach);
                 attached.clear();
+                feeds.clear();
                 rebuilt = true;
             }
             Quaternionf rotation = entity.orientation();
@@ -1145,8 +1148,45 @@ public final class ClientPrediction {
             if (!still.contains(gone)) {
                 world.detach(gone);
                 attached.remove(gone);
+                feeds.forget(gone);
             }
         }
+    }
+
+    /**
+     * Ce qui coule à travers les attaches du monde prédit (ADR-229, CAP-102), résolu comme au serveur : les deux
+     * definitions, les paramètres annoncés, et pour le véhicule ses variables du tick.
+     */
+    private static void encodeFeeds(SimCommandStream out) {
+        if (attached.isEmpty()) {
+            feeds.clear();
+            return;
+        }
+        java.util.Map<Integer, dev.axion.definition.EnergyFeeds.Wire> wanted = new java.util.TreeMap<>();
+        java.util.Set<Integer> present = new java.util.TreeSet<>(members.keySet());
+        present.add(vehicle.getId());
+        for (int id : present) {
+            AxionEntity from = predictedEntity(id);
+            for (AssemblyState.Link link : from.receivedLinks().links()) {
+                if (link.anchored() || !attached.contains(link.setting().id()) || !present.contains(link.other())) {
+                    continue;
+                }
+                AxionEntity other = predictedEntity(link.other());
+                List<dev.axion.definition.SocketTable.Spec> mine = from.sockets().sockets();
+                List<dev.axion.definition.SocketTable.Spec> theirs = other.sockets().sockets();
+                if (link.socket() < mine.size() && link.otherSocket() < theirs.size()) {
+                    wanted.put(link.setting().id(), dev.axion.forge.AttachmentRuntime.feedsBetween(from,
+                            mine.get(link.socket()), tableOf(from), other, theirs.get(link.otherSocket()),
+                            tableOf(other)));
+                }
+            }
+        }
+        feeds.encode(wanted, out);
+    }
+
+    /** {@return les paramètres d'une assembly prédite, aux variables que son monde prédit tient ce tick} */
+    private static dev.axion.entity.AssemblyParameters tableOf(AxionEntity entity) {
+        return entity.predictedParameters(entity == vehicle ? tickVariables() : receivedValues(entity));
     }
 
     /** {@return la commande qui pose dans le monde prédit l'attache répliquée {@code link} ; {@code null} sans repère} */
@@ -1276,6 +1316,7 @@ public final class ClientPrediction {
         notProxies.clear();
         leaving.clear();
         attached.clear();
+        feeds.clear();
         vehicle = null;
         acceptedSinceStep = false;
         if (track != null) {
@@ -1759,6 +1800,7 @@ public final class ClientPrediction {
         vectored.put(world.handle(), vehicle.gimbals());
         members.forEach((id, member) -> vectored.put(id, member.entity().gimbals()));
         gimbals.encode(vectored, PredictedWorld.GENERATION, out);
+        encodeFeeds(out);
         // ADR-214 D5 : le rotor, lui aussi ; celui d'un véhicule dont un cyclique se lit à une source part de `control`,
         // avec sa commande lue sur l'état du début du tick.
         java.util.Map<Integer, List<dev.axion.definition.Rotors.Rotor>> spinning = new java.util.TreeMap<>();

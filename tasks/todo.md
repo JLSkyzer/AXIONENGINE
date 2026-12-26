@@ -4954,6 +4954,10 @@ les commits cités sont ceux de `master`.
     finale (freinage penché du deux-roues, objet sur rail montant, inverseur au transfert, observateur d'`adr188`, CAP-97) :
     · [x] corrigés le 2026-12-26 : freinage penché (A375), rail montant (A376), inverseur (A377), engin autonome loin de tout joueur
       (A378) ; l'observateur d'`adr188` était déclaré depuis `bde3a802`, rien à corriger (ADR-227)
+    · [ ] CAP-100 : lot à part
+    · [x] CAP-102 (ADR-229, A380, R-1079, T-1220 à T-1223, ABI 78, opcode 136) : `energy.stores[].feed { socket, rate }`,
+      versement au natif et au monde prédit, robinet `energy.<réserve>.feed`
+    · [ ] à voir à la recette de M5b : larguer un réservoir en vol, film ; une session à deux joueurs réels
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
     sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche

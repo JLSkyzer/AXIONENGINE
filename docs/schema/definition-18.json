@@ -3472,6 +3472,26 @@
               "max_fill_rate": {
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "feed": {
+                "type": "object",
+                "properties": {
+                  "socket": {
+                    "type": "string",
+                    "pattern": "^[ -~]{1,64}$",
+                    "x-axion-refers": "socket"
+                  },
+                  "rate": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "socket",
+                  "rate"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [

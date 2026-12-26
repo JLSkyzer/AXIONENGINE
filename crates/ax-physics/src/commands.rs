@@ -16,7 +16,9 @@ use crate::terrain::TerrainColumn;
 use crate::world::{BodyFloat, BodyLoad};
 use crate::zones::{EnvironmentZone, ZoneOp, ZoneShape};
 use ax_math::{DVec3, Quat, Vec3};
-use ax_model::dm::attachments::{Attach, Detach, SetAttachmentLength};
+use ax_model::dm::attachments::{
+    Attach, AttachmentFeed, Detach, SetAttachmentFeeds, SetAttachmentLength,
+};
 use ax_model::dm::commands::{
     assembly_distance_scale_flags, assembly_velocity_flags, body_force_flags, body_force_frame,
     dimension_env_flags, distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape,
@@ -1179,6 +1181,37 @@ fn apply_one(
         opcode::SET_ATTACHMENT_LENGTH => {
             expect_len(payload, SetAttachmentLength::BYTES)?;
             driver.apply_set_attachment_length(read_u32(payload, 0), read_f32(payload, 4));
+            outcome.applied += 1;
+        }
+        // ADR-229, CAP-102 : ce qui coule d'une extrémité d'une attache à l'autre, jugé de nouveau au natif (R-1110).
+        opcode::SET_ATTACHMENT_FEEDS => {
+            if payload.len() < SetAttachmentFeeds::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = read_u32(payload, 4) as usize;
+            if count > SetAttachmentFeeds::MAX_FEEDS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(
+                payload,
+                SetAttachmentFeeds::BYTES + count * AttachmentFeed::BYTES,
+            )?;
+            let limits =
+                [8, 24].map(|at| core::array::from_fn(|slot| read_f32(payload, at + 4 * slot)));
+            let feeds: Vec<AttachmentFeed> = (0..count)
+                .map(|rank| {
+                    let at = SetAttachmentFeeds::BYTES + rank * AttachmentFeed::BYTES;
+                    AttachmentFeed {
+                        from: payload[at],
+                        store: payload[at + 1],
+                        targets: payload[at + 2],
+                        _pad: 0,
+                        rate: read_f32(payload, at + 4),
+                    }
+                })
+                .collect();
+            outcome.sanitized +=
+                driver.apply_set_attachment_feeds(read_u32(payload, 0), limits, &feeds);
             outcome.applied += 1;
         }
         // ADR-176 D4 : l'usure d'une roue ; NaN garde la valeur, rien ne réveille.

@@ -196,6 +196,19 @@ Il voit chaque attache du serveur, celles d'un joueur comme celles d'un autre mo
 nommant ton mod et ne refuse rien ; `content.listener_strikes` exceptions de suite (20) désactivent l'écouteur pour la
 session (`E-1012`).
 
+### Larguer un réservoir
+
+Un réservoir, une bombe, un conteneur : `detach` avec un `Release` écarte la collision entre les deux jusqu'à ce qu'ils soient
+dégagés, et la charge garde la vitesse de son porteur.
+
+```java
+avion.attachments().detach("sous_aile", Release.noCollisionUntilClear());
+```
+
+Sans mod, l'interaction `detach`, ou un socket `magnet` dont une touche de siège coupe la variable, largue aussi ; mais la
+collision entre les deux n'est alors pas écartée : laisse de la place entre eux. Un réservoir qui déclare `feed` alimente son
+porteur tant qu'il est attaché : voir [Moteur, démarreur et contact](moteur.md).
+
 ## 8. Les commandes
 
 | Commande | Effet |

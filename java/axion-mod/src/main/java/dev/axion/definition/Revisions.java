@@ -122,6 +122,7 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
                 carryLoadParameters(renames);
                 carrySurfaceParameters(renames);
                 carryEnvelopeParameters(renames);
+                carryStoreParameters(renames);
                 carryJointParameters(renames);
                 migrations.add(new Migration(from.getAsInt(), renames));
             }
@@ -164,6 +165,20 @@ public record Revisions(int revision, List<Migration> migrations, List<String> r
         Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
         envelopes.forEach((from, to) -> parameters.putIfAbsent(Parameters.envelopeVolume(from),
                 Parameters.envelopeVolume(to)));
+        renames.put("parameters", parameters);
+    }
+
+    /**
+     * Le débit d'une réserve porte son nom ({@code energy.<nom>.feed}) : il la suit quand {@code stores} la renomme
+     * (ADR-229, CAP-38), où un renommage déclaré dans {@code parameters} l'emporte.
+     */
+    private static void carryStoreParameters(Map<String, Map<String, String>> renames) {
+        Map<String, String> stores = renames.getOrDefault("stores", Map.of());
+        if (stores.isEmpty()) {
+            return;
+        }
+        Map<String, String> parameters = new LinkedHashMap<>(renames.getOrDefault("parameters", Map.of()));
+        stores.forEach((from, to) -> parameters.putIfAbsent(Parameters.storeFeed(from), Parameters.storeFeed(to)));
         renames.put("parameters", parameters);
     }
 

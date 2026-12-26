@@ -390,7 +390,7 @@ public final class AttachesGameTests {
     }
 
     /** Sauvegarde une assembly, la décharge comme un chunk le ferait, et rend sa sauvegarde. */
-    private static net.minecraft.nbt.CompoundTag decharger(GameTestHelper helper, AxionEntity entite) {
+    static net.minecraft.nbt.CompoundTag decharger(GameTestHelper helper, AxionEntity entite) {
         net.minecraft.nbt.CompoundTag sauvegarde = new net.minecraft.nbt.CompoundTag();
         helper.assertTrue(entite.save(sauvegarde), "sauvegarde refusée");
         entite.remove(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK);
@@ -398,7 +398,7 @@ public final class AttachesGameTests {
     }
 
     /** Recharge une assembly depuis sa sauvegarde, comme son chunk revenu. */
-    private static AxionEntity recharger(GameTestHelper helper, net.minecraft.nbt.CompoundTag sauvegarde) {
+    static AxionEntity recharger(GameTestHelper helper, net.minecraft.nbt.CompoundTag sauvegarde) {
         net.minecraft.world.entity.Entity lue = net.minecraft.world.entity.EntityType.loadEntityRecursive(
                 sauvegarde, helper.getLevel(), e -> e);
         helper.assertTrue(lue instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");

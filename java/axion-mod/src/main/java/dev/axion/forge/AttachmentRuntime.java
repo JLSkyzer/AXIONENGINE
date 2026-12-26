@@ -147,6 +147,9 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
 
     private final List<Pending> pending = new ArrayList<>();
 
+    /** Ce que le natif sait de ce qui coule à travers chaque attache (ADR-229, CAP-102). */
+    private final dev.axion.physics.FeedSync feeds = new dev.axion.physics.FeedSync();
+
     /** La cause d'une attache dont une extrémité est déchargée : gardée, rétablie à son retour (D7). */
     static final String SUSPENDED = "suspended";
 
@@ -586,7 +589,49 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
         }
         pending.clear();
         pending.addAll(held);
+        encodeFeeds(heldIds, stream);
         return stream;
+    }
+
+    /**
+     * Ce qui coule à travers chaque attache posée (ADR-229, CAP-102), après les commandes qui les posent : seul un changement
+     * part — une attache neuve, un débit réglé. Une attache qui attend son corps attend aussi ses versements.
+     */
+    private void encodeFeeds(java.util.Set<Integer> waiting, SimCommandStream stream) {
+        Map<Integer, dev.axion.definition.EnergyFeeds.Wire> wanted = new TreeMap<>();
+        for (Live attached : live.values()) {
+            if (attached.b != null && !waiting.contains(attached.id)) {
+                wanted.put(attached.id, feedsBetween(attached.a, attached.aSocket, attached.a.parameters(), attached.b,
+                        attached.bSocket, attached.b.parameters()));
+            }
+        }
+        feeds.encode(wanted, stream);
+    }
+
+    /**
+     * {@return ce qui coule entre deux assemblies attachées (ADR-229), au serveur comme dans le monde prédit}
+     *
+     * @param a l'assembly d'où part l'attache
+     * @param aSocket son socket
+     * @param aTable ses paramètres effectifs, {@code null} tant que sa definition n'est pas compilée
+     * @param b l'autre
+     * @param bSocket son socket
+     * @param bTable ses paramètres effectifs
+     */
+    public static dev.axion.definition.EnergyFeeds.Wire feedsBetween(AxionEntity a, Spec aSocket,
+            dev.axion.entity.AssemblyParameters aTable, AxionEntity b, Spec bSocket,
+            dev.axion.entity.AssemblyParameters bTable) {
+        return dev.axion.definition.EnergyFeeds.between(
+                new dev.axion.definition.EnergyFeeds.End(a.energySpec(), aSocket.name(), effective(aTable)),
+                new dev.axion.definition.EnergyFeeds.End(b.energySpec(), bSocket.name(), effective(bTable)));
+    }
+
+    /** {@return la valeur effective d'un paramètre par son nom, {@code NaN} pour un inconnu} */
+    static java.util.function.ToDoubleFunction<String> effective(dev.axion.entity.AssemblyParameters table) {
+        return name -> {
+            int index = table == null ? -1 : table.tuning().indexOf(name);
+            return index < 0 ? Double.NaN : table.value(index);
+        };
     }
 
     /**

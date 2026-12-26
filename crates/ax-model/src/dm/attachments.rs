@@ -8,6 +8,7 @@
 //! `node_a` ([`detach_cause`]).
 
 use super::handle::Handle;
+use super::vehicle::MAX_STORES;
 
 /// Les types d'attache (ADR-171 D1), champ `kind` d'[`Attach`]. `SEATED` est retiré (Q1).
 pub mod attachment_kind {
@@ -118,6 +119,60 @@ impl SetAttachmentLength {
     pub const BYTES: usize = 8;
 }
 
+/// Payload de `SET_ATTACHMENT_FEEDS` (ADR-229, CAP-102) : 40 octets, puis `count` [`AttachmentFeed`]. Ce qui coule d'une
+/// extrémité à l'autre tant que l'attache tient ; remplace la liste d'avant, une liste vide coupe tout.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetAttachmentFeeds {
+    /// L'identifiant de l'attache.
+    pub id: u32,
+    /// Le nombre de versements, au plus [`SetAttachmentFeeds::MAX_FEEDS`].
+    pub count: u32,
+    /// Ce que chaque réserve de `a` accepte par seconde à travers cette attache, au plus ; 0 : sans limite.
+    pub limits_a: [f32; MAX_STORES],
+    /// De même pour `b`.
+    pub limits_b: [f32; MAX_STORES],
+}
+
+impl SetAttachmentFeeds {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 40;
+    /// Les versements d'une attache, au plus : chaque réserve de chaque extrémité.
+    pub const MAX_FEEDS: usize = 2 * MAX_STORES;
+}
+
+/// Un versement de [`SetAttachmentFeeds`] : 8 octets.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttachmentFeed {
+    /// L'extrémité qui donne : 0 pour `a`, 1 pour `b`.
+    pub from: u8,
+    /// Le rang de sa réserve.
+    pub store: u8,
+    /// Les réserves de l'autre extrémité qui acceptent ce type, un bit par rang.
+    pub targets: u8,
+    /// Réservé, à zéro.
+    pub _pad: u8,
+    /// Le débit, en unités par seconde.
+    pub rate: f32,
+}
+
+impl AttachmentFeed {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 8;
+
+    /// Vrai si le versement se comprend : une extrémité, une réserve et des cibles qui existent, un débit fini et positif.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.from <= 1
+            && usize::from(self.store) < MAX_STORES
+            && self.targets != 0
+            && usize::from(self.targets) < 1 << MAX_STORES
+            && self.rate.is_finite()
+            && self.rate > 0.0
+    }
+}
+
 /// Drapeaux d'[`AttachmentReport`], champ `flags`.
 pub mod attachment_report_flags {
     /// L'attache a rompu à ce tick ; c'est son dernier rapport.
@@ -226,6 +281,11 @@ mod tests {
         assert_eq!(size_of::<Detach>(), Detach::BYTES);
         assert_eq!(size_of::<SetAttachmentLength>(), SetAttachmentLength::BYTES);
         assert_eq!(size_of::<AttachmentReport>(), AttachmentReport::BYTES);
+        assert_eq!(size_of::<SetAttachmentFeeds>(), SetAttachmentFeeds::BYTES);
+        assert_eq!(offset_of!(SetAttachmentFeeds, limits_a), 8);
+        assert_eq!(offset_of!(SetAttachmentFeeds, limits_b), 24);
+        assert_eq!(size_of::<AttachmentFeed>(), AttachmentFeed::BYTES);
+        assert_eq!(offset_of!(AttachmentFeed, rate), 4);
     }
 
     #[test]

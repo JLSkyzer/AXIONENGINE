@@ -162,6 +162,15 @@ public final class EssaiPrediction {
             System.getenv().getOrDefault("AXION_ESSAI_REMORQUE_DEFINITION", "axion:test/remorque");
     /** Le client juge que son monde prédit a porté l'ensemble entier (verdict {@code ENSEMBLE}). */
     private static final boolean REMORQUE_CLIENT = Boolean.getBoolean("axion.essai.remorque");
+    /**
+     * CAP-102, ADR-229 : sous {@code AXION_ESSAI_CITERNE=1}, la remorque est une citerne qui verse dans la réserve du
+     * véhicule par l'attelage ; le serveur ne laisse à celle-ci que {@link #RESERVE_AU_DEPART} unités, pour que ça coule
+     * pendant toute la conduite. Le client, sous {@code -Daxion.essai.citerne}, juge que son monde prédit verse comme le
+     * serveur (verdict {@code ALIMENTATION}).
+     */
+    private static final boolean CITERNE = "1".equals(System.getenv("AXION_ESSAI_CITERNE"));
+    private static final boolean CITERNE_CLIENT = Boolean.getBoolean("axion.essai.citerne");
+    private static final double RESERVE_AU_DEPART = 5.0;
 
     /**
      * ADR-180, l'essai à deux processus sur un sol à deux matériaux : sous {@code AXION_ESSAI_SOL_MIXTE=1}, la moitié
@@ -646,6 +655,11 @@ public final class EssaiPrediction {
                 if (corde.attached()) {
                     ForgeAxionApi.view(remorque).vehicle().orElseThrow()
                             .drive(dev.axion.api.vehicle.DriverInput.NONE);
+                    if (CITERNE) {
+                        ForgeAxionApi.view(vehicule).energy().store("reserve").orElseThrow().set(RESERVE_AU_DEPART);
+                        LOGGER.info("[essai] serveur : réserve du véhicule à {}, celle de la citerne à {}",
+                                vehicule.storeAmount(0), remorque.storeAmount(0));
+                    }
                 }
             }
             // Les véhicules d'un essai précédent, que le journal latéral garde et rend (22.5.2), quittent la piste : seuls
@@ -1303,6 +1317,9 @@ public final class EssaiPrediction {
                             dev.axion.physics.AssemblyStateView.errors(predit, serveur);
                     suivreLeCouplage(predit, serveur);
                     suivreLesPattes(predit, serveur);
+                    if (CITERNE_CLIENT && vp != null && vs != null) {
+                        suivreLesContenus(vp, vs);
+                    }
                     if (BRAS_CLIENT) {
                         suivreLeBras(predit, serveur);
                     }
@@ -2252,6 +2269,9 @@ public final class EssaiPrediction {
             if (REMORQUE_CLIENT) {
                 rapport.add(attelage());
             }
+            if (CITERNE_CLIENT) {
+                rapport.add(alimentation());
+            }
             if (CHARGE_CLIENT > 0) {
                 rapport.add(charge());
             }
@@ -2832,6 +2852,31 @@ public final class EssaiPrediction {
             boolean reussi = ensemble[4] >= 1 && ensemble[1] > 0;
             return String.format(Locale.ROOT, "ENSEMBLE : %s — %d membre(s) prédit(s) au plus, %d correction(s) sur %d à"
                     + " plusieurs états", reussi ? "réussi" : "ÉCHOUÉ", ensemble[4], ensemble[1], ensemble[0]);
+        }
+
+        /** À chaque acquittement, le contenu de la réserve du véhicule : prédit, puis au serveur, au même pas. */
+        private static final List<double[]> contenusAcquittes = new ArrayList<>();
+
+        private static void suivreLesContenus(dev.axion.physics.AssemblyStateView.Vehicle predit,
+                dev.axion.physics.AssemblyStateView.Vehicle serveur) {
+            contenusAcquittes.add(new double[] {predit.store(0), serveur.store(0)});
+        }
+
+        /**
+         * {@return le verdict ALIMENTATION (CAP-102, ADR-229)} La réserve du véhicule s'est remplie au serveur, et neuf
+         * acquittements sur dix trouvent le contenu prédit à moins d'un centième d'unité du sien, au même pas
+         * ({@code net.prediction_tolerance_energy}) ; un tick de versement en vaut vingt.
+         */
+        private static String alimentation() {
+            double[] ecarts = contenusAcquittes.stream().mapToDouble(c -> Math.abs(c[0] - c[1])).sorted().toArray();
+            int n = ecarts.length;
+            double bas = contenusAcquittes.stream().mapToDouble(c -> c[1]).min().orElse(Double.NaN);
+            double fin = n == 0 ? Double.NaN : contenusAcquittes.get(n - 1)[1];
+            double p90 = n == 0 ? Double.NaN : ecarts[Math.min(n - 1, n * 9 / 10)];
+            return String.format(Locale.ROOT, "ALIMENTATION : %s — réserve du véhicule au serveur de %.3f à %.3f unités ;"
+                    + " écart du prédit au même pas, %d acquittements : p50 %.4f, p90 %.4f, max %.4f (0,01 admis à p90)",
+                    fin - bas > 5.0 && p90 <= 0.01 ? "réussi" : "ÉCHOUÉ", bas, fin, n,
+                    n == 0 ? Double.NaN : ecarts[n / 2], p90, n == 0 ? Double.NaN : ecarts[n - 1]);
         }
 
         /** Le tick où le client a lu la benne à moitié vidée ; -1 avant. */

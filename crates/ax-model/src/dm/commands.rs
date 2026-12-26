@@ -174,6 +174,9 @@ pub mod opcode {
     /// Écarte la collision entre deux assemblies jusqu'à ce que leurs boîtes soient dégagées ([`super::SetPairExclusion`]).
     /// ADR-214 D10, CAP-98.
     pub const SET_PAIR_EXCLUSION: u32 = 75;
+    /// Ce qui coule d'une extrémité d'une attache à l'autre ([`super::super::attachments::SetAttachmentFeeds`]).
+    /// ADR-229, CAP-102.
+    pub const SET_ATTACHMENT_FEEDS: u32 = 136;
     /// La commande de chaque surface mobile d'une assembly ([`super::SetMovingSurfaces`], puis `count × f32`). CAP-78,
     /// ADR-216 D6.
     pub const SET_MOVING_SURFACES: u32 = 63;

@@ -47,8 +47,15 @@ public record EnergySpec(List<Store> stores, int fuelStore, int batteryStore) {
      * @param capacity sa capacité, dans l'unité de son contenu, positive
      * @param unitMass la masse d'une unité, en kg ; 0 : la masse ne la suit pas
      * @param maxFillRate les unités qu'on peut y verser par seconde, au plus ; 0 : sans limite
+     * @param feed par où elle se vide dans l'assembly attachée (ADR-229, CAP-102) ; {@code null} : elle garde son contenu
      */
-    public record Store(String name, String carrier, float capacity, float unitMass, float maxFillRate) {
+    public record Store(String name, String carrier, float capacity, float unitMass, float maxFillRate,
+            EnergyFeeds.Feed feed) {
+
+        /** Une réserve qui garde son contenu. */
+        public Store(String name, String carrier, float capacity, float unitMass, float maxFillRate) {
+            this(name, carrier, capacity, unitMass, maxFillRate, null);
+        }
 
         /** Une réserve qui accepte tout, sans limite de débit. */
         public Store(String name, float capacity, float unitMass) {
@@ -87,7 +94,7 @@ public record EnergySpec(List<Store> stores, int fuelStore, int batteryStore) {
             for (JsonElement element : declared) {
                 if (element instanceof JsonObject store && number(store, "capacity") > 0f) {
                     stores.add(new Store(text(store, "name"), text(store, "carrier"), number(store, "capacity"),
-                            number(store, "unit_mass"), number(store, "max_fill_rate")));
+                            number(store, "unit_mass"), number(store, "max_fill_rate"), feed(store)));
                 }
             }
             fuel = rank(stores, text(object(object(object(root, "powertrain"), "engine"), "fuel"), "store"));
@@ -101,6 +108,11 @@ public record EnergySpec(List<Store> stores, int fuelStore, int batteryStore) {
             stores.add(new Store(BATTERY, number(cell, "capacity"), 0f));
         }
         return new EnergySpec(stores, fuel, battery);
+    }
+
+    private static EnergyFeeds.Feed feed(JsonObject store) {
+        JsonObject feed = object(store, "feed");
+        return feed == null ? null : new EnergyFeeds.Feed(text(feed, "socket"), number(feed, "rate"));
     }
 
     private static JsonObject starter(JsonObject root) {

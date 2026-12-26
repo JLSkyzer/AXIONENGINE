@@ -216,6 +216,17 @@ public interface Parameters {
     }
 
     /**
+     * {@return le nom du débit d'une réserve qui se vide, par un socket, dans l'assembly attachée (ADR-229, CAP-102), en
+     * unités par seconde, de 0 à 10⁵, celui de la fiche par défaut} À 0, le robinet est fermé. Seulement pour une réserve qui
+     * déclare {@code feed}.
+     *
+     * @param store le nom de la réserve dans {@code energy.stores}
+     */
+    static String storeFeed(String store) {
+        return "energy." + store + ".feed";
+    }
+
+    /**
      * {@return le nom du paramètre de la force maximale d'un moteur de joint commandé (ADR-216 D4) : le couple en N·m
      * d'une rotation, la force en N d'une coulisse ; à la base, {@code max_force} de la definition} Il borne la consigne
      * du moteur, d'où qu'elle vienne.
@@ -252,6 +263,7 @@ public interface Parameters {
      *   <li>{@code axion.parameter.surface.lift} et {@code axion.parameter.surface.drag} pour la portance et la traînée
      *       d'une surface portante : son nom se passe en argument ;</li>
      *   <li>{@code axion.parameter.envelope.volume} pour le volume d'une enveloppe : son nom se passe en argument ;</li>
+     *   <li>{@code axion.parameter.energy.feed} pour le débit d'une réserve : son nom se passe en argument ;</li>
      *   <li>{@code axion.parameter.joint.max_force} et {@code axion.parameter.joint.max_speed} pour les maximums d'un
      *       moteur de joint : le nom du joint se passe en argument ;</li>
      *   <li>{@code <espace de noms>.parameter.<chemin>} pour le paramètre d'un addon, que son mod traduit
@@ -295,6 +307,9 @@ public interface Parameters {
         }
         if (name.startsWith("envelope.") && name.endsWith(".volume")) {
             return "axion.parameter.envelope.volume";
+        }
+        if (name.startsWith("energy.") && name.endsWith(".feed")) {
+            return "axion.parameter.energy.feed";
         }
         return "axion.parameter." + (name.startsWith("transmission.gear.") ? "transmission.gear" : name);
     }

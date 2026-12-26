@@ -126,6 +126,42 @@ diesel, a tank trailer carries water, a battery charges slowly.
   must have wheels (`wheels`).
 - At schema 7, the tank and the battery read as the `fuel` and `battery` stores: nothing to change.
 
+### A drop tank, a tanker that refuels
+
+At schema 18, a store can empty into the assembly attached to one of its sockets: a spare tank under a wing, a towed tanker, a
+station at the end of a hose.
+
+```json
+"sockets": [ { "name": "rear", "accepts": ["rigid", "magnet"] } ],
+"energy": { "stores": [
+  { "name": "spare", "carrier": "axion:kerosene", "capacity": 60.0, "unit_mass": 0.8,
+    "feed": { "socket": "rear", "rate": 4.0 } }
+] }
+```
+
+- **`feed.socket`**: the socket of **this** definition the store empties through; **`feed.rate`**: its rate, in units per second
+  (more than 0, at most 100,000). Make it larger than what the carrier burns.
+- **The carrier declares nothing**: its stores that take the `carrier` fill up in the order it declares them. The
+  `max_fill_rate` of its store bounds what goes in. Two tanks on the same store empty together, in proportion to their rates.
+- **A tank needs no wheels**: `"kind": "vehicle"` is enough from schema 12 on. It weighs what it holds, and its carrier feels it
+  through the attachment.
+- **The valve**: the rate is the `energy.<store>.feed` parameter. A variable closes it through a modifier, and the API sets it
+  with `Parameters.storeFeed("spare")`:
+
+```json
+"tuning": { "modifiers": {
+  "valve_closed": { "parameter": "energy.spare.feed", "operation": "multiply_total",
+                    "variable": "valve", "values": [-1, 0] }
+} }
+```
+
+- **Dropping it**: see [Attachments](attaches.md#dropping-a-tank). The tank keeps what is left, and weighs it.
+- **Good to know**: the carrier's gauge shows its own store, not the tank's. An engine that ran dry does not restart by itself
+  when fuel comes back: start it again. An empty tank stays attached until someone drops it. `max_fill_rate` bounds the
+  attachments on one side, your calls to `fill` on the other.
+
+`/axion energy <target>` tells which socket a store empties through, at what rate, and whether something is attached there.
+
 ### Filling a typed store
 
 A fill of another kind does not go in. Your pump or charger calls the API every tick; `max_fill_rate` bounds what goes in,
