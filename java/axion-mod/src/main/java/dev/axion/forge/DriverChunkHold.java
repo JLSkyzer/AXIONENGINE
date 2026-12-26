@@ -81,6 +81,7 @@ public final class DriverChunkHold {
      * @param level le monde
      */
     static void renew(ServerLevel level) {
+        AuthoritativeThread.require();
         Set<ChunkPos> chunks = new LinkedHashSet<>();
         for (ServerPlayer player : level.players()) {
             if (player.getRootVehicle() instanceof AxionEntity assembly && !assembly.isRemoved()) {
