@@ -126,6 +126,8 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- L'objet d'un véhicule à bogies s'utilise sur un rail qui monte (ADR-218, amendement A376, T-1212) : il se pose cabré, sur sa voie, au lieu
+  d'être refusé faute de place.
 - Freinage en virage (ADR-215, amendement A375, R-1076, T-386) : le cercle de friction d'un pneu comptait la force latérale
   que son glissement d'essai promettait, et non celle qu'il exerçait ; un deux-roues penché de 18° freinait à 0,82 fois son
   freinage droit, alors que le cercle ne lui prenait rien. Il compte désormais la force latérale que le contact demande.

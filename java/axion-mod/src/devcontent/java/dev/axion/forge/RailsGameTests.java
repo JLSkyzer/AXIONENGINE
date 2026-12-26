@@ -196,6 +196,61 @@ public final class RailsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * T-1212 (ADR-206 D5, ADR-218 D10) : l'objet d'un véhicule utilisé sur un rail qui monte le pose sur sa voie, son dessus
+     * penché de la pente, et il y reste. Avant, sa place se jugeait à plat : la marche devant lui la refusait, et à plat un
+     * essieu était trop haut pour la voie.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 300, batch = "rails_pente")
+    public static void t1212LObjetSurUnRailMontantPoseLeVehiculeALaPente(GameTestHelper helper) {
+        int ligne = LIGNE_X - 4;
+        net.minecraft.world.level.block.state.BlockState montant = Blocks.RAIL.defaultBlockState().setValue(
+                net.minecraft.world.level.block.state.properties.BlockStateProperties.RAIL_SHAPE,
+                net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_SOUTH);
+        for (int z = 1; z <= 14; z++) {
+            int y = RAILS_Y + Math.max(0, Math.min(z - 5, 4));
+            for (int dessous = RAILS_Y - 1; dessous < y; dessous++) {
+                helper.setBlock(new BlockPos(ligne, dessous, z), Blocks.STONE);
+            }
+            if (z >= 5 && z <= 8) {
+                helper.setBlock(new BlockPos(ligne, y, z), montant);
+            } else {
+                helper.setBlock(new BlockPos(ligne, y, z), Blocks.RAIL);
+            }
+        }
+        BlockPos vise = helper.absolutePos(new BlockPos(ligne, RAILS_Y + 1, 6));
+        Vec3 dessus = Vec3.atBottomCenterOf(vise).add(0, 0.5, 0);
+        ObservateursDeTest.declarer(helper, new Vec3(ligne + 0.5, RAILS_Y + 2.0, 6.5));
+        net.minecraft.server.level.ServerPlayer joueur = net.minecraftforge.common.util.FakePlayerFactory.get(
+                helper.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes(
+                        "axion-rail-montant".getBytes(java.nio.charset.StandardCharsets.UTF_8)), "rail_montant"));
+        joueur.moveTo(dessus.x + 2.5, dessus.y, dessus.z - 1.0, 0f, 20f);
+        joueur.getAbilities().mayBuild = true;
+        net.minecraft.world.item.ItemStack pile = VehicleItem.stack(WAGONNET);
+        net.minecraft.world.phys.AABB autour = new net.minecraft.world.phys.AABB(vise).inflate(2.0);
+        AxionEntity[] wagon = new AxionEntity[1];
+        helper.startSequence()
+                // La definition compile au fil des ticks : le refus « loading » se retente, tout autre échoue à la limite.
+                .thenWaitUntil(() -> {
+                    java.util.Optional<net.minecraft.network.chat.Component> refus = VehiclePlacing.place(
+                            helper.getLevel(), joueur, pile, new net.minecraft.world.phys.BlockHitResult(dessus,
+                                    net.minecraft.core.Direction.UP, vise, false));
+                    helper.assertTrue(refus.isEmpty(), "refus : " + refus);
+                    wagon[0] = helper.getLevel().getEntitiesOfClass(AxionEntity.class, autour).get(0);
+                })
+                .thenWaitUntil(() -> surLaVoie(helper, wagon[0]))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    BogieReport rapport = bogie(helper, wagon[0]);
+                    helper.assertTrue(rapport.onTrack() && !rapport.derailed(), "sur la voie : " + rapport.flags());
+                    org.joml.Vector3f haut = wagon[0].orientation().transform(new org.joml.Vector3f(0f, 1f, 0f));
+                    helper.assertTrue(Math.abs(haut.z + Math.sqrt(0.5)) < 0.1 && Math.abs(haut.y - Math.sqrt(0.5)) < 0.1,
+                            "son dessus suit la pente de 45° : " + haut);
+                    wagon[0].discard();
+                })
+                .thenSucceed();
+    }
+
     // ---- Tranche 3 : un module de voie à aiguillage (ADR-218 D2, D6 ; T-499) ----
 
     private static final String MODULE = "axion:test/rails/module_aiguillage";

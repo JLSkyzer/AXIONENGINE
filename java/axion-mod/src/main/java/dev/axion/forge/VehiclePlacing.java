@@ -102,7 +102,7 @@ final class VehiclePlacing {
         VehiclePlacement.Pose pose = onRail != null ? onRail : VehiclePlacement.inFrontOf(model.get(),
                 VehiclePlacement.pose(model.get(), target, player.getYRot()),
                 body.minX, body.minY, body.minZ, body.maxX, body.maxY, body.maxZ);
-        VehiclePlacement.Footprint room = VehiclePlacement.footprint(model.get(), pose);
+        VehiclePlacement.Room room = VehiclePlacement.room(model.get(), pose);
         AABB around = new AABB(room.centerX() - room.reachX(), room.minY(), room.centerZ() - room.reachZ(),
                 room.centerX() + room.reachX(), room.maxY(), room.centerZ() + room.reachZ());
 
@@ -114,7 +114,7 @@ final class VehiclePlacing {
         if (!level.getWorldBorder().isWithinBounds(around)) {
             return refusal("world_border");
         }
-        if (obstructed(level, room, around)) {
+        if (obstructed(level, room, around, onRail != null)) {
             return refusal("no_room");
         }
         if (AssemblyCeiling.refusal(level, 1, limit).isPresent()) {
@@ -125,10 +125,17 @@ final class VehiclePlacing {
         if (vehicle == null) {
             return refusal("refused");
         }
-        Quaternionf upright = AxionEntity.upright(pose.yaw());
+        Quaternionf rotation = AxionEntity.upright(pose.yaw());
+        if (pose.climb() != 0f) {
+            rotation.rotateX((float) Math.toRadians(pose.climb()));
+        }
         vehicle.moveTo(pose.x(), pose.y(), pose.z(), 0f, 0f);
-        vehicle.setBodyRotation(upright.x, upright.y, upright.z, upright.w);
+        vehicle.setBodyRotation(rotation.x, rotation.y, rotation.z, rotation.w);
         vehicle.bind(definition);
+        if (onRail != null) {
+            // Comme `Assembly.rail().place()` : le natif le met à l'assiette exacte de la voie, courbe ou pied de pente.
+            vehicle.requestRail(true);
+        }
         // Un mod de protection peut refuser l'entrée de l'entité : l'objet reste au joueur.
         if (!level.addFreshEntity(vehicle)) {
             return refusal("refused");
@@ -159,11 +166,15 @@ final class VehiclePlacing {
                 clicked.getY(), clicked.getZ(), yaw, first.get("height").getAsDouble());
     }
 
-    /** {@return vrai si un bloc solide, un vivant ou une autre assembly tient la place} Un fluide ne la tient pas. */
-    private static boolean obstructed(ServerLevel level, VehiclePlacement.Footprint room, AABB around) {
+    /**
+     * {@return vrai si un bloc solide, un vivant ou une autre assembly tient la place} Un fluide ne la tient pas ; pour un
+     * véhicule posé sur ses rails, le bloc qui porte un rail non plus : c'est l'assise de sa voie.
+     */
+    private static boolean obstructed(ServerLevel level, VehiclePlacement.Room room, AABB around, boolean onRail) {
         for (VoxelShape shape : level.getBlockCollisions(null, around)) {
             for (AABB box : shape.toAabbs()) {
-                if (overlaps(room, box)) {
+                if (overlaps(room, box) && !(onRail && level.getBlockState(BlockPos.containing(box.getCenter()).above())
+                        .getBlock() instanceof net.minecraft.world.level.block.BaseRailBlock)) {
                     return true;
                 }
             }
@@ -173,7 +184,7 @@ final class VehiclePlacing {
                 && overlaps(room, entity.getBoundingBox())).isEmpty();
     }
 
-    private static boolean overlaps(VehiclePlacement.Footprint room, AABB box) {
+    private static boolean overlaps(VehiclePlacement.Room room, AABB box) {
         return room.overlaps(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
     }
 

@@ -596,7 +596,8 @@ essieux se monte sur son propre corps, lié à la caisse par un pivot ; sur la c
 `on.speed` (m/s) dans son sens de marche, vers son avant à l'arrêt, sous `on.force` newtons par essieu ; un rail éteint
 le freine sous `off.force`.
 
-**Le poser.** Son objet, utilisé sur un bloc de rail, le pose dessus, le long de la voie, du côté que le joueur regarde.
+**Le poser.** Son objet, utilisé sur un bloc de rail, le pose dessus, le long de la voie, du côté que le joueur regarde ;
+sur un rail qui monte, à la pente de la voie. Un véhicule long peut être refusé, faute de place, au pied d'une montée.
 À sa création, chaque bogie cherche la voie la plus proche de ses essieux, à un demi-bloc au plus, pendant une seconde ;
 sans voie, il déraille, et son corps est libre. Les virages de Minecraft sont des quarts de cercle, les pentes se
 raccordent en douceur. Une voie ne charge aucun chunk : elle s'arrête au bord de ce qui est chargé. Posé

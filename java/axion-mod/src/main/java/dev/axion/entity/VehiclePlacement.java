@@ -24,8 +24,173 @@ public final class VehiclePlacement {
      * @param y idem
      * @param z idem
      * @param yaw lacet de Minecraft, en degrés
+     * @param climb la pente que l'avant monte, en degrés : 0 à plat, positive l'avant en haut
      */
-    public record Pose(double x, double y, double z, float yaw) {}
+    public record Pose(double x, double y, double z, float yaw, float climb) {
+
+        /**
+         * Une pose à plat.
+         *
+         * @param x position de l'origine du modèle
+         * @param y idem
+         * @param z idem
+         * @param yaw lacet de Minecraft, en degrés
+         */
+        public Pose(double x, double y, double z, float yaw) {
+            this(x, y, z, yaw, 0f);
+        }
+    }
+
+    /** La place d'un véhicule posé, à plat ({@link Footprint}) ou sur une pente ({@link SlopedBox}). */
+    public sealed interface Room permits Footprint, SlopedBox {
+
+        /** {@return le centre, en x} */
+        double centerX();
+
+        /** {@return le centre, en z} */
+        double centerZ();
+
+        /** {@return la demi-étendue le long de l'axe X du monde} */
+        double reachX();
+
+        /** {@return la demi-étendue le long de l'axe Z du monde} */
+        double reachZ();
+
+        /** {@return le bas} */
+        double minY();
+
+        /** {@return le haut} */
+        double maxY();
+
+        /**
+         * {@return vrai si cette place recoupe une boîte alignée aux axes} Deux boîtes qui se touchent ne se recoupent
+         * pas.
+         *
+         * @param otherMinX borne basse de l'autre boîte
+         * @param otherMinY idem
+         * @param otherMinZ idem
+         * @param otherMaxX borne haute
+         * @param otherMaxY idem
+         * @param otherMaxZ idem
+         */
+        boolean overlaps(double otherMinX, double otherMinY, double otherMinZ, double otherMaxX, double otherMaxY,
+                double otherMaxZ);
+    }
+
+    /**
+     * {@return la place qu'un modèle prend à une pose, à plat ou sur une pente}
+     *
+     * @param model la boîte du modèle, au repère de l'asset
+     * @param pose la pose
+     */
+    public static Room room(ModelBounds model, Pose pose) {
+        return pose.climb() == 0f ? footprint(model, pose) : SlopedBox.of(model, pose);
+    }
+
+    /**
+     * La boîte d'un modèle posé sur une pente : tournée du lacet, puis cabrée. Les trois axes du modèle, en repère du
+     * monde, sont ceux de {@code yaw} et de {@code climb}.
+     *
+     * @param centerX centre de la boîte
+     * @param centerY idem
+     * @param centerZ idem
+     * @param half ses demi-côtés le long des axes du modèle
+     * @param axes ses axes, unitaires : X, Y puis Z du modèle, trois composantes chacun
+     */
+    public record SlopedBox(double centerX, double centerY, double centerZ, double[] half, double[] axes)
+            implements Room {
+
+        static SlopedBox of(ModelBounds model, Pose pose) {
+            double cos = Math.cos(Math.toRadians(pose.yaw()));
+            double sin = Math.sin(Math.toRadians(pose.yaw()));
+            double up = Math.sin(Math.toRadians(pose.climb()));
+            double flat = Math.cos(Math.toRadians(pose.climb()));
+            // L'avant, −Z du modèle, regarde vers (−sin, 0, cos) à plat ; il monte de `climb`.
+            double[] axes = {-cos, 0, -sin, sin * up, flat, -cos * up, sin * flat, -up, -cos * flat};
+            double x = (model.minX() + model.maxX()) * 0.5;
+            double y = (model.minY() + model.maxY()) * 0.5;
+            double z = (model.minZ() + model.maxZ()) * 0.5;
+            return new SlopedBox(
+                    pose.x() + x * axes[0] + y * axes[3] + z * axes[6],
+                    pose.y() + x * axes[1] + y * axes[4] + z * axes[7],
+                    pose.z() + x * axes[2] + y * axes[5] + z * axes[8],
+                    new double[] {(model.maxX() - model.minX()) * 0.5, (model.maxY() - model.minY()) * 0.5,
+                        (model.maxZ() - model.minZ()) * 0.5},
+                    axes);
+        }
+
+        /** La demi-étendue de la boîte le long d'une direction. */
+        private double reach(double x, double y, double z) {
+            double sum = 0;
+            for (int i = 0; i < 3; i++) {
+                sum += half[i] * Math.abs(axes[3 * i] * x + axes[3 * i + 1] * y + axes[3 * i + 2] * z);
+            }
+            return sum;
+        }
+
+        @Override
+        public double reachX() {
+            return reach(1, 0, 0);
+        }
+
+        @Override
+        public double reachZ() {
+            return reach(0, 0, 1);
+        }
+
+        @Override
+        public double minY() {
+            return centerY - reach(0, 1, 0);
+        }
+
+        @Override
+        public double maxY() {
+            return centerY + reach(0, 1, 0);
+        }
+
+        @Override
+        public boolean overlaps(double otherMinX, double otherMinY, double otherMinZ, double otherMaxX,
+                double otherMaxY, double otherMaxZ) {
+            double[] gap = {(otherMinX + otherMaxX) * 0.5 - centerX, (otherMinY + otherMaxY) * 0.5 - centerY,
+                (otherMinZ + otherMaxZ) * 0.5 - centerZ};
+            double[] other = {(otherMaxX - otherMinX) * 0.5, (otherMaxY - otherMinY) * 0.5,
+                (otherMaxZ - otherMinZ) * 0.5};
+            // Les axes séparateurs de deux boîtes : les trois du monde, les trois du modèle, et leurs neuf produits.
+            for (int world = 0; world < 3; world++) {
+                double[] axis = new double[3];
+                axis[world] = 1;
+                if (separates(axis, gap, other)) {
+                    return false;
+                }
+                for (int own = 0; own < 3; own++) {
+                    double ax = axes[3 * own];
+                    double ay = axes[3 * own + 1];
+                    double az = axes[3 * own + 2];
+                    double[] cross = {axis[1] * az - axis[2] * ay, axis[2] * ax - axis[0] * az,
+                        axis[0] * ay - axis[1] * ax};
+                    double length = Math.sqrt(cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]);
+                    // Deux axes parallèles ne donnent pas de direction de plus.
+                    if (length > TOUCH && separates(new double[] {cross[0] / length, cross[1] / length,
+                        cross[2] / length}, gap, other)) {
+                        return false;
+                    }
+                }
+            }
+            for (int own = 0; own < 3; own++) {
+                if (separates(new double[] {axes[3 * own], axes[3 * own + 1], axes[3 * own + 2]}, gap, other)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean separates(double[] axis, double[] gap, double[] other) {
+            double distance = Math.abs(gap[0] * axis[0] + gap[1] * axis[1] + gap[2] * axis[2]);
+            double reach = reach(axis[0], axis[1], axis[2])
+                    + other[0] * Math.abs(axis[0]) + other[1] * Math.abs(axis[1]) + other[2] * Math.abs(axis[2]);
+            return distance >= reach - TOUCH;
+        }
+    }
 
     /**
      * La face visée.
@@ -54,14 +219,16 @@ public final class VehiclePlacement {
      * @param maxY haut de la boîte
      */
     public record Footprint(double centerX, double centerZ, double halfX, double halfZ, double cos, double sin,
-            double minY, double maxY) {
+            double minY, double maxY) implements Room {
 
         /** {@return la demi-étendue de la boîte le long de l'axe X du monde} */
+        @Override
         public double reachX() {
             return halfX * Math.abs(cos) + halfZ * Math.abs(sin);
         }
 
         /** {@return la demi-étendue de la boîte le long de l'axe Z du monde} */
+        @Override
         public double reachZ() {
             return halfX * Math.abs(sin) + halfZ * Math.abs(cos);
         }
@@ -77,6 +244,7 @@ public final class VehiclePlacement {
          * @param otherMaxY idem
          * @param otherMaxZ idem
          */
+        @Override
         public boolean overlaps(double otherMinX, double otherMinY, double otherMinZ, double otherMaxX,
                 double otherMaxY, double otherMaxZ) {
             if (maxY <= otherMinY + TOUCH || otherMaxY <= minY + TOUCH) {
@@ -155,7 +323,8 @@ public final class VehiclePlacement {
 
     /**
      * {@return la pose d'un véhicule sur rails posé sur un bloc de rail (ADR-218 D10)} Centré sur le bloc, son nœud à
-     * {@code height} au-dessus du rail, son avant le long de la voie, du côté que le joueur regarde ; ses bogies y cherchent
+     * {@code height} au-dessus du rail, son avant le long de la voie, du côté que le joueur regarde ; sur un rail qui
+     * monte, cabré de la pente du rail, son nœud à {@code height} le long de la normale de la voie. Ses bogies y cherchent
      * ensuite leur voie.
      *
      * @param shape la forme du rail visé
@@ -180,9 +349,22 @@ public final class VehiclePlacement {
                 }
             }
         }
-        boolean ascending = shape.name().startsWith("ASCENDING");
-        double y = blockY + dev.axion.world.RailBlockPaths.RAIL_HEIGHT + (ascending ? 0.5 : 0.0) + height;
-        return new Pose(blockX + 0.5, y, blockZ + 0.5, best);
+        double rail = blockY + dev.axion.world.RailBlockPaths.RAIL_HEIGHT;
+        int[] rise = switch (shape) {
+            case ASCENDING_NORTH -> new int[] {0, -1};
+            case ASCENDING_SOUTH -> new int[] {0, 1};
+            case ASCENDING_EAST -> new int[] {1, 0};
+            case ASCENDING_WEST -> new int[] {-1, 0};
+            default -> null;
+        };
+        if (rise == null) {
+            return new Pose(blockX + 0.5, rail + height, blockZ + 0.5, best);
+        }
+        // Un rail montant s'élève d'un bloc par bloc : 45°, sa normale penchée d'autant vers le bas de la pente.
+        double lean = height * Math.sqrt(0.5);
+        boolean up = -Math.sin(Math.toRadians(best)) * rise[0] + Math.cos(Math.toRadians(best)) * rise[1] > 0;
+        return new Pose(blockX + 0.5 - rise[0] * lean, rail + 0.5 + lean, blockZ + 0.5 - rise[1] * lean, best,
+                up ? 45f : -45f);
     }
 
     /** Les bords qu'une forme de rail relie, en directions (dx, dz) qui sortent du bloc. */

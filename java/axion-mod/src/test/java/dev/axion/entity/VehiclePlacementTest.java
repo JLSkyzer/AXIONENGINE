@@ -147,4 +147,45 @@ class VehiclePlacementTest {
         assertEquals(5 + VehiclePlacement.CLEARANCE, est.centerX() - est.reachX(), EPS);
         assertEquals(2.5, est.centerZ(), EPS);
     }
+
+    @Test
+    @DisplayName("T-1212 : sur un rail qui monte, le véhicule se pose cabré de la pente, son nœud sur la normale du rail")
+    void surUnRailQuiMonte() {
+        double lean = 0.4 * Math.sqrt(0.5);
+        double rail = 64 + dev.axion.world.RailBlockPaths.RAIL_HEIGHT + 0.5;
+        // Le joueur regarde +Z : le rail qui monte vers le sud lève l'avant, celui qui monte vers le nord le baisse.
+        VehiclePlacement.Pose monte = VehiclePlacement.onRail(
+                dev.axion.world.RailBlockPaths.Shape.ASCENDING_SOUTH, 0, 64, 0, 10f, 0.4);
+        assertEquals(new VehiclePlacement.Pose(0.5, rail + lean, 0.5 - lean, 0f, 45f), monte);
+        VehiclePlacement.Pose descend = VehiclePlacement.onRail(
+                dev.axion.world.RailBlockPaths.Shape.ASCENDING_NORTH, 0, 64, 0, 10f, 0.4);
+        assertEquals(new VehiclePlacement.Pose(0.5, rail + lean, 0.5 + lean, 0f, -45f), descend);
+        // Vers l'est, le regard à l'est (lacet −90) puis à l'ouest.
+        assertEquals(45f, VehiclePlacement.onRail(
+                dev.axion.world.RailBlockPaths.Shape.ASCENDING_EAST, 0, 64, 0, -90f, 0.4).climb());
+        assertEquals(-45f, VehiclePlacement.onRail(
+                dev.axion.world.RailBlockPaths.Shape.ASCENDING_EAST, 0, 64, 0, 90f, 0.4).climb());
+        assertEquals(0f, VehiclePlacement.onRail(
+                dev.axion.world.RailBlockPaths.Shape.NORTH_SOUTH, 0, 64, 0, 0f, 0.4).climb());
+    }
+
+    @Test
+    @DisplayName("T-1212 : cabrée, sa boîte suit la pente et ne prend ni le sol sous elle ni l'air au-dessus")
+    void placeSurUnePente() {
+        // Une caisse de 1 × 1 × 4 dont le bas touche le rail, le joueur vers +Z, l'avant en haut.
+        ModelBounds caisse = new ModelBounds(-0.5, 0, -2, 0.5, 1, 2);
+        VehiclePlacement.Room place = VehiclePlacement.room(caisse, new VehiclePlacement.Pose(0, 0, 0, 0f, 45f));
+        double c = Math.sqrt(0.5);
+        assertEquals(0.5, place.reachX(), EPS);
+        assertEquals(-2 * c, place.minY(), EPS);
+        assertEquals(3 * c, place.maxY(), EPS);
+        assertEquals(2.5 * c, place.reachZ(), EPS);
+        assertEquals(-0.5 * c, place.centerZ(), EPS, "la normale penche vers le bas de la pente");
+        // La marche de la pente, dont le coin touche le plan du bas, ne la recoupe pas ; à plat, elle la recoupait.
+        assertFalse(place.overlaps(-1, 0, 1, 1, 1, 2), "la marche devant");
+        assertTrue(VehiclePlacement.room(caisse, new VehiclePlacement.Pose(0, 0, 0, 0f)).overlaps(-1, 0, 1, 1, 1, 2));
+        assertTrue(place.overlaps(-1, 0.1, 1, 1, 1.1, 2), "un bloc qui dépasse la pente");
+        assertFalse(place.overlaps(-1, 1, -2, 1, 2, -1), "l'air au-dessus de l'arrière");
+        assertTrue(place.overlaps(-0.1, 0.5, -0.4, 0.1, 0.6, -0.3), "dans la caisse");
+    }
 }

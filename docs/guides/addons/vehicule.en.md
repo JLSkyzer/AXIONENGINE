@@ -590,7 +590,8 @@ body, pinned to the car; on the car itself, one axle per bogie.
 (m/s) in its direction of travel, towards its front when stopped, under `on.force` newtons per axle; an unpowered one
 brakes it under `off.force`.
 
-**Placing it.** Its item, used on a rail block, places it on the rail, along the track, on the side the player faces.
+**Placing it.** Its item, used on a rail block, places it on the rail, along the track, on the side the player faces;
+on an ascending rail, at the slope of the track. A long vehicle may be refused, for lack of room, at the foot of a climb.
 When it is created, each bogie looks for the track nearest its axles, half a block away at most, for one second;
 without one it derails and its body is free. Minecraft curves are quarter circles, slopes join smoothly. A track loads
 no chunk: it stops at the edge of what is loaded. Placed through the API on a slope, a `gravity` vehicle may lie flat:
