@@ -4817,12 +4817,11 @@ les commits cités sont ceux de `master`.
       prouvée : `world.tiles_per_tick` (8) partagé par tous les corps, dépassé par dix avions rapides
     · [ ] non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4)
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
-  - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17, avec un défaut ouvert
+  - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17 ; son défaut ouvert corrigé le 2026-12-26
     · [ADR-215](../docs/decisions/ADR-215.md), quatre tranches et grille D7 (`645807c0`, `b977b995`, `6db09de6`) ; forces
       latérales des pneus (`fded44b9`) ; exemple `axion:example/moto` et film
-    · [ ] défaut ouvert : penché, il freine à 0,818 fois le freinage droit au lieu de 0,944 (la borne latérale du cercle de
-      friction se lit au glissement d'essai) ; touche tout véhicule qui freine en virage ; témoin
-      `t386_mesure_penche_il_freine_moins_que_le_cercle_de_friction_ne_le_permet` ; aucune correction sur `master`
+    · [x] penché, il freinait à 0,82 fois le freinage droit (le cercle de friction comptait la force latérale promise par le
+      glissement d'essai) : corrigé le 2026-12-26 pour tout véhicule à roues (A375, R-1076, T-386)
     · [ ] non essayés ou non mesurés : véhicule à plusieurs corps, contrôleur Java qui remplace l'équilibre, coût ; les
       trois corrections de prédiction de `prediction.py --moto` ne sont pas situées dans la conduite
   - [ ] 9. joints commandés et surface mobile (CAP-77, CAP-78)

@@ -126,6 +126,9 @@ Definition of Done (PARTIE 37.3).
 
 ### Corrige
 
+- Freinage en virage (ADR-215, amendement A375, R-1076, T-386) : le cercle de friction d'un pneu comptait la force latérale
+  que son glissement d'essai promettait, et non celle qu'il exerçait ; un deux-roues penché de 18° freinait à 0,82 fois son
+  freinage droit, alors que le cercle ne lui prenait rien. Il compte désormais la force latérale que le contact demande.
 - Essais : le pilote qui juge le vol de l'avion d'exemple ne bat plus autour de son assiette, et le vol se juge de trois départs
   (ADR-214, amendement A372, T-1210). Il se posait bien ou mal selon l'instant où le sol arrivait. Le juge ne change pas.
 - Portage : un mob, un objet ou un porte-armure posé sur une assembly le reste quelle que soit la vitesse de celle-ci (ADR-178,

@@ -41,23 +41,84 @@ pub struct TireForce {
     pub lat: f32,
 }
 
-/// Les forces du pneu (12.4), cercle de friction compris. `surface` est le coefficient du matériau
-/// touché, qui multiplie celui du pneu (R-1070).
+/// Ce qu'un pneu donnerait dans chaque sens **pris seul**, et le rayon de son cercle de friction (12.4), en newtons.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TireGrip {
+    /// Force longitudinale à ce glissement, positive vers l'avant de la roue.
+    pub long: f32,
+    /// Force latérale à ce glissement, de signe opposé à lui.
+    pub lat: f32,
+    /// Le rayon du cercle : la charge par le plus grand des deux coefficients.
+    pub limit: f32,
+}
+
+impl TireGrip {
+    /// Les deux forces ensemble restent dans le cercle : aucune ne rogne l'autre.
+    fn fits(&self) -> bool {
+        let norm = (self.long * self.long + self.lat * self.lat).sqrt();
+        norm <= self.limit || norm <= 0.0
+    }
+
+    /// Les forces d'un pneu qui pousse de `long` (au plus celle de son glissement) quand son contact ne demande de côté
+    /// que `needed`, ce qui l'y arrête (R-1075, R-1076). Le cercle porte sur les forces **exercées** : `long` et `needed`
+    /// s'y mettent à la même échelle, puis la force latérale garde pour borne ce que `long` laisse du cercle, sans
+    /// dépasser celle de son glissement. Quand les deux forces de glissement tiennent ensemble dans le cercle, rien ne
+    /// change.
+    #[must_use]
+    pub fn combine(&self, long: f32, needed: f32) -> TireForce {
+        if self.fits() {
+            return TireForce {
+                long,
+                lat: self.lat,
+            };
+        }
+        let norm = (long * long + needed * needed).sqrt();
+        let long = if norm > self.limit {
+            long * (self.limit / norm)
+        } else {
+            long
+        };
+        let left = (self.limit * self.limit - long * long).max(0.0).sqrt();
+        TireForce {
+            long,
+            lat: self.lat.clamp(-left, left),
+        }
+    }
+}
+
+/// Les forces de chaque sens pris seul. `surface` est le coefficient du matériau touché, qui multiplie celui du pneu
+/// (R-1070).
+#[must_use]
+pub fn grip(wheel: &WheelDesc, surface: f32, normal: f32, long: f32, lat: f32) -> TireGrip {
+    let load = normal.max(0.0) * surface;
+    TireGrip {
+        long: load * wheel.mu_long * curve(&wheel.long, long) * long.signum(),
+        lat: lateral_grip(wheel, surface, normal, lat),
+        limit: load * wheel.mu_long.max(wheel.mu_lat),
+    }
+}
+
+/// La force latérale seule, au glissement `lat`, de signe opposé à lui.
+#[must_use]
+pub fn lateral_grip(wheel: &WheelDesc, surface: f32, normal: f32, lat: f32) -> f32 {
+    let load = normal.max(0.0) * surface;
+    -load * wheel.mu_lat * curve(&wheel.lat, lat) * lat.signum()
+}
+
+/// Les forces d'un pneu qui glisse des deux côtés à la fois : les deux forces de glissement, mises ensemble à l'échelle du
+/// cercle de friction.
 #[must_use]
 pub fn forces(wheel: &WheelDesc, surface: f32, normal: f32, long: f32, lat: f32) -> TireForce {
-    let load = normal.max(0.0) * surface;
-    let f_long = load * wheel.mu_long * curve(&wheel.long, long) * long.signum();
-    let f_lat = -load * wheel.mu_lat * curve(&wheel.lat, lat) * lat.signum();
-    let limit = load * wheel.mu_long.max(wheel.mu_lat);
-    let norm = (f_long * f_long + f_lat * f_lat).sqrt();
-    let scale = if norm > limit && norm > 0.0 {
-        limit / norm
+    let grip = grip(wheel, surface, normal, long, lat);
+    let norm = (grip.long * grip.long + grip.lat * grip.lat).sqrt();
+    let scale = if norm > grip.limit && norm > 0.0 {
+        grip.limit / norm
     } else {
         1.0
     };
     TireForce {
-        long: f_long * scale,
-        lat: f_lat * scale,
+        long: grip.long * scale,
+        lat: grip.lat * scale,
     }
 }
 
@@ -159,6 +220,40 @@ mod tests {
         let f = forces(&roue(), 1.0, 1000.0, 0.1, 0.1);
         assert!(proche((f.long * f.long + f.lat * f.lat).sqrt(), 1000.0));
         assert!(proche(f.long, -f.lat), "à la même échelle");
+    }
+
+    #[test]
+    fn r1076_le_cercle_porte_sur_les_forces_exercees() {
+        // Les deux forces de glissement valent 1000 N, le cercle aussi.
+        let g = grip(&roue(), 1.0, 1000.0, -0.1, 0.1);
+        let norme = |f: TireForce| (f.long * f.long + f.lat * f.lat).sqrt();
+        // Rien à retenir de côté : tout le freinage passe, et il ne reste rien au latéral.
+        let droit = g.combine(g.long, 0.0);
+        assert!(proche(droit.long, -1000.0) && droit.lat.abs() < 1.0);
+        // Le contact demande 330 N de côté : le freinage n'y perd que ce que le cercle lui prend.
+        let virage = g.combine(g.long, -330.0);
+        assert!(proche(virage.long, -1000.0 / (1.0f32 + 0.33 * 0.33).sqrt()));
+        assert!(virage.lat <= -0.33 * 940.0 && proche(norme(virage), 1000.0));
+        // Il demande tout : les deux à la même échelle, comme un pneu qui glisse des deux côtés.
+        let sature = g.combine(g.long, g.lat);
+        let glisse = forces(&roue(), 1.0, 1000.0, -0.1, 0.1);
+        assert!(proche(sature.long, glisse.long) && (sature.lat - glisse.lat).abs() < 0.1);
+        // Une roue presque libre ne pousse pas ce que son glissement promet : le latéral garde le reste.
+        let libre = g.combine(-10.0, -330.0);
+        assert!(proche(libre.long, -10.0) && libre.lat < -999.0);
+    }
+
+    #[test]
+    fn r1076_dans_le_cercle_les_forces_ne_changent_pas_d_un_bit() {
+        for (long, lat) in [(0.05, 0.05), (-0.03, 0.06), (0.0, 0.1), (0.1, 0.0)] {
+            let g = grip(&roue(), 0.7, 1234.0, long, lat);
+            let f = forces(&roue(), 0.7, 1234.0, long, lat);
+            for besoin in [0.0, 0.5 * g.lat, g.lat] {
+                let c = g.combine(g.long, besoin);
+                assert_eq!(c.long.to_bits(), f.long.to_bits());
+                assert_eq!(c.lat.to_bits(), f.lat.to_bits());
+            }
+        }
     }
 
     #[test]

@@ -69,6 +69,8 @@ pub struct WheelDrive {
     pub lateral_speed: f32,
     /// Glissement latéral, en radians, tenu sur le sous-pas.
     pub slip_lat: f32,
+    /// Force latérale que le contact demande au sous-pas pour s'arrêter de côté, en N : rendue par le pas (R-1076).
+    pub needed_lat: f32,
     /// L'avant de la roue dans le plan de contact, unitaire.
     pub tangent: Vec3,
     /// Sa droite dans le plan de contact, unitaire.
@@ -204,6 +206,7 @@ pub fn step_with_shaft(
     // Ce dont la vitesse et la vitesse angulaire de chaque corps ont changé depuis le début du
     // sous-pas, au rang de sa première roue.
     let mut carried = [Motion::default(); MAX_WHEELS];
+    count_lateral_need(desc, wheels, &carried, dt);
     for _ in 0..steps {
         let carrier: f32 = if free_shaft {
             shaft.speed
@@ -325,12 +328,53 @@ pub const LATERAL_COMPLIANCE: f32 = 1.0e-3;
 /// peut que baisser. Résolus l'un après l'autre, deux contacts que le roulis couple fortement (un deux-roues) se
 /// partageaient l'impulsion selon leur rang : le premier servi la prenait presque toute (ADR-215, précisions).
 fn resolve_lateral(wheels: &mut [WheelDrive], carried: &mut [Motion; MAX_WHEELS], dt: f32) {
-    let count = wheels.len().min(MAX_WHEELS);
     let mut wanted = [0.0f32; MAX_WHEELS];
-    for (want, wheel) in wanted.iter_mut().zip(wheels.iter_mut()) {
+    for (want, wheel) in wanted.iter_mut().zip(wheels.iter()) {
         *want = wheel.force_lat;
-        wheel.force_lat = 0.0;
     }
+    let impulses = solve_lateral(wheels, carried, &wanted);
+    for (wheel, impulse) in wheels.iter_mut().zip(impulses) {
+        wheel.force_lat = 0.0;
+        if wheel.grounded {
+            let slot = usize::from(wheel.carrier).min(MAX_WHEELS - 1);
+            carried[slot].push(wheel, wheel.right, impulse);
+            wheel.force_lat = impulse / dt;
+        }
+    }
+}
+
+/// Remplit `needed_lat`, la force latérale que chaque contact demande au sous-pas : celle qui l'arrêterait de côté, tous les
+/// contacts d'un corps ensemble, bornée par ce que son pneu donnerait sans freiner ni pousser (R-1076). C'est la résolution
+/// de R-1075 avant toute force longitudinale. Le cercle de friction la compte au lieu de la force du glissement d'essai :
+/// celle-ci borne l'impulsion latérale, elle n'est pas exercée, et penché, un deux-roues en promettait trois fois plus
+/// qu'il n'en exerçait (ADR-215, précision du 2026-12-26).
+fn count_lateral_need(
+    desc: &VehicleDesc,
+    wheels: &mut [WheelDrive],
+    carried: &[Motion; MAX_WHEELS],
+    dt: f32,
+) {
+    let mut wanted = [0.0f32; MAX_WHEELS];
+    for ((want, wheel), spec) in wanted.iter_mut().zip(wheels.iter()).zip(&desc.wheels) {
+        if wheel.grounded {
+            *want = tire::lateral_grip(spec, wheel.surface, wheel.load, wheel.slip_lat) * dt;
+        }
+    }
+    let needed = solve_lateral(wheels, carried, &wanted);
+    for (wheel, impulse) in wheels.iter_mut().zip(needed) {
+        wheel.needed_lat = impulse / dt;
+    }
+}
+
+/// Les impulsions latérales, au rang des roues, qui arrêtent ensemble de côté les contacts de chaque corps, chacune entre 0
+/// et `wanted` ; 0 pour une roue en l'air.
+fn solve_lateral(
+    wheels: &[WheelDrive],
+    carried: &[Motion; MAX_WHEELS],
+    wanted: &[f32; MAX_WHEELS],
+) -> [f32; MAX_WHEELS] {
+    let count = wheels.len().min(MAX_WHEELS);
+    let mut out = [0.0f32; MAX_WHEELS];
     for first in 0..count {
         let body = wheels[first].carrier;
         if wheels[..first].iter().any(|w| w.carrier == body) {
@@ -366,11 +410,10 @@ fn resolve_lateral(wheels: &mut [WheelDrive], carried: &mut [Motion; MAX_WHEELS]
         }
         let impulses = system.solve();
         for (&index, &impulse) in rank.iter().zip(&impulses).take(n) {
-            let wheel = &mut wheels[index];
-            carried[slot].push(wheel, wheel.right, impulse);
-            wheel.force_lat = impulse / dt;
+            out[index] = impulse;
         }
     }
+    out
 }
 
 /// Ce dont le mouvement d'un corps a changé depuis le début du sous-pas.
@@ -437,7 +480,7 @@ fn integrate(
             // Une roue qui bloque ne récupère pas non plus : la récupération la bloquerait.
             regen = 0.0;
         }
-        let forces = tire::forces(spec, wheel.surface, wheel.load, slip, wheel.slip_lat);
+        let grip = tire::grip(spec, wheel.surface, wheel.load, slip, wheel.slip_lat);
         // ADR-159 D4 : la force ne fait franchir à aucun des deux la vitesse de l'autre. Une roue
         // libre ne transmet que ce que sa propre inertie retient ; tenue par son frein, elle transmet
         // en plus le couple du frein, moins ce que le corps recule pendant ce temps, jusqu'à arrêter
@@ -447,7 +490,9 @@ fn integrate(
         let held = brake + wheel.hold + regen;
         let bound = (reduced * slip_speed.abs() / h + held / spec.radius * reduced / wheel_mass)
             .min(body_mass * slip_speed.abs() / h);
-        (forces.long.clamp(-bound, bound), forces.lat)
+        // R-1076 : le cercle de friction porte sur ce que le pneu exerce, pas sur ce que ses glissements promettent.
+        let force = grip.combine(grip.long.clamp(-bound, bound), wheel.needed_lat);
+        (force.long, force.lat)
     } else {
         wheel.slip_long = 0.0;
         wheel.spin *= (1.0 - AIR_SPIN_DRAG * h).max(0.0);

@@ -5395,49 +5395,87 @@ fn t386_le_glissement_lateral_rapporte_d_un_deux_roues_penche_est_celui_de_son_c
     }
 }
 
-/// La décélération d'un deux-roues qui freine à fond pendant 0,3 s, lancé à 5 m/s guidon tenu à `steer`, et son
-/// inclinaison au freinage.
-fn freinage_en_virage(steer: f32) -> (f32, f32) {
+/// Un deux-roues qui tourne à 5 m/s, guidon tenu à `steer`, en virage établi ; `queue` est la valeur de la courbe
+/// longitudinale de ses pneus quand la roue est bloquée, la part du cercle de friction que prend un freinage à fond.
+fn moto_en_virage(steer: f32, queue: f32, abs: bool) -> (PhysicsWorld, BodyId) {
     let mut d = moto(Some(equilibre()));
     d.steering.speed_sensitivity = 0.0;
+    if abs {
+        d.flags |= vehicle_flags::ABS;
+    }
+    for roue in &mut d.wheels {
+        roue.long.tail_value = queue;
+    }
     let (mut world, v) = sur_la_route(d, 0.0);
     for _ in 0..(8.0 / TICK) as u32 {
         rouler(&mut world, v, 5.0, steer);
     }
-    let (avant, penche) = (
-        world.velocity(v).expect("v").length(),
-        inclinaison(&world, v),
-    );
-    for _ in 0..(0.3 / TICK).round() as u32 {
-        conduire(&mut world, entree(0.0, 1.0, steer));
-        world
-            .set_wheel_torques(ASSEMBLY, &[0.0, 0.0])
-            .expect("deux roues");
-        world.advance(TICK);
-    }
-    let apres = world.velocity(v).expect("v").length();
-    ((avant - apres) / 0.3, penche)
+    (world, v)
+}
+
+/// Un tick de frein, de 0 à 1, moteur coupé ; rend l'accélération horizontale, le long de la vitesse puis à sa droite.
+fn freiner_penche(world: &mut PhysicsWorld, v: BodyId, frein: f32, steer: f32) -> (f32, f32) {
+    let avant = world.velocity(v).expect("vitesse");
+    conduire(world, entree(0.0, frein, steer));
+    world
+        .set_wheel_torques(ASSEMBLY, &[0.0, 0.0])
+        .expect("deux roues");
+    world.advance(TICK);
+    let a = (world.velocity(v).expect("vitesse") - avant) / TICK;
+    let cap = Vec3::new(avant.x, 0.0, avant.z).normalize();
+    (a.dot(cap), a.dot(cap.cross(Vec3::Y)))
 }
 
 #[test]
-fn t386_mesure_penche_il_freine_moins_que_le_cercle_de_friction_ne_le_permet() {
-    // Le cercle de friction lit le glissement d'essai du pneu (R-1075) : penché, celui-ci est grand, et la force latérale
-    // qu'il promet rogne la force de freinage. Ce que le cercle laisserait, la force latérale portée seule comptée :
-    // √(1 − (a/g)²) de la décélération en ligne droite, a/g = tan φ. Mesuré le 2026-12-17 : 0,818 pour 0,944 (ADR-215,
-    // précisions de la tranche 3) ; l'écart reste ouvert, ce témoin garde la mesure et dit si elle bouge.
-    let (droit, _) = freinage_en_virage(0.0);
-    let (penche_dec, phi) = freinage_en_virage(0.3);
-    let attendu = (1.0 - phi.tan() * phi.tan()).max(0.0).sqrt();
-    println!(
-        "T-386 freinage : droit {droit:.3} m/s², penché de {phi:.3} rad {penche_dec:.3} m/s², rapport {:.3}, cercle {attendu:.3}",
-        penche_dec / droit
-    );
-    assert!(droit > 3.0, "il freine : {droit}");
-    let rapport = penche_dec / droit;
-    assert!(
-        rapport > 0.78 && rapport < attendu + 0.03,
-        "rapport {rapport}, cercle {attendu} : la mesure a bougé, relever l'écart d'ADR-215"
-    );
+fn t386_penche_il_freine_de_ce_que_le_cercle_de_friction_laisse() {
+    // R-1076 : le cercle compte la force latérale exercée, celle qui porte le virage, et non celle que promet le glissement
+    // d'essai de R-1075. Une roue bloquée, qui prend `queue` du cercle, garde donc sa force droite tant que √(1 − (a/g)²) la
+    // laisse, a/g = tan φ, et sinon cette part. Jugé au premier tick de frein : la charge y est encore le poids, et
+    // l'équilibre ne relève pas encore le véhicule. Avant le 2026-12-26 : 0,824 au lieu de 1 à `queue` 0,75.
+    for queue in [0.75f32, 1.0] {
+        let (mut world, v) = moto_en_virage(0.0, queue, false);
+        let (droit, _) = freiner_penche(&mut world, v, 1.0, 0.0);
+        let (mut world, v) = moto_en_virage(0.3, queue, false);
+        let phi = inclinaison(&world, v);
+        let (penche, tourne) = freiner_penche(&mut world, v, 1.0, 0.3);
+        let attendu = ((1.0 - phi.tan().powi(2)).max(0.0).sqrt() / queue).min(1.0);
+        let rapport = penche / droit;
+        println!(
+            "T-386 freinage, roue bloquée à {queue} : droit {:.3} m/s², penché de {phi:.3} rad {:.3}, rapport {rapport:.3} pour \
+             {attendu:.3}, tourne à {tourne:.3} pour {:.3}",
+            -droit,
+            -penche,
+            phi.tan() * GRAVITE
+        );
+        assert!(-droit > 0.7 * queue * GRAVITE, "il freine : {droit}");
+        assert!(
+            (rapport - attendu).abs() < 0.03,
+            "roue bloquée à {queue} : rapport {rapport}, le cercle laisse {attendu}"
+        );
+        assert!(
+            penche.hypot(tourne) < 1.01 * GRAVITE,
+            "le cercle n'est pas dépassé : {penche}, {tourne}"
+        );
+    }
+}
+
+#[test]
+fn t386_il_s_arrete_de_son_virage_sans_tomber() {
+    // Au dixième du frein : à fond, ce deux-roues sans antiblocage ni pilote passe par-dessus sa roue avant.
+    for abs in [false, true] {
+        let (mut world, v) = moto_en_virage(0.3, 0.75, abs);
+        let depart = inclinaison(&world, v);
+        let (mut pire, mut temps) = (depart.abs(), 0.0f32);
+        while temps < 3.0 {
+            freiner_penche(&mut world, v, 0.1, 0.3);
+            pire = pire.max(inclinaison(&world, v).abs());
+            temps += TICK;
+        }
+        let tombe = world.vehicle_balance(ASSEMBLY).expect("équilibre").fallen;
+        println!("T-386 arrêt en virage, ABS {abs} : {temps:.2} s, inclinaison au plus {pire:.3} rad, tombé {tombe}, {:.3} m/s", world.velocity(v).expect("vitesse").length());
+        assert!(!tombe && pire < depart.abs() + 0.1);
+        assert!(world.velocity(v).expect("vitesse").length() < 1.0);
+    }
 }
 
 /// Un deux-roues posé sur une dalle inclinée de `pente` rad, d'axe `axe` (X : la pente monte vers son avant, −Z ;
