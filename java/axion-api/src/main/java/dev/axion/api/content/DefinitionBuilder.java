@@ -11654,6 +11654,139 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code wheels[].retract.command}. */
+    @Experimental
+    public static final class WheelRetractCommand {
+
+        private final Map<String, Object> values;
+
+        private WheelRetractCommand(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code wheels[].retract.command.offset}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetractCommand offset(double value) {
+            values.put("offset", value);
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.command.scale}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetractCommand scale(double value) {
+            values.put("scale", value);
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.command.source}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetractCommand source(String value) {
+            values.put("source", Objects.requireNonNull(value, "source"));
+            return this;
+        }
+    }
+
+    /** {@code wheels[].retract}. */
+    @Experimental
+    public static final class WheelRetract {
+
+        private final Map<String, Object> values;
+
+        private WheelRetract(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code wheels[].retract.angle} : au moins -3.141592653589793 ; au plus 3.141592653589793.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract angle(double value) {
+            values.put("angle", value);
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.axis} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract axis(double... items) {
+            values.put("axis", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.command}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract command(Consumer<WheelRetractCommand> config) {
+            Map<String, Object> nested = object(values, "command");
+            Objects.requireNonNull(config, "config").accept(new WheelRetractCommand(nested));
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.offset} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract offset(double... items) {
+            values.put("offset", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.time} : au moins 0.05 ; au plus 600.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract time(double value) {
+            values.put("time", value);
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract.under_load} : parmi {@code hold}, {@code fold}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public WheelRetract underLoad(String value) {
+            values.put("under_load", Objects.requireNonNull(value, "under_load"));
+            return this;
+        }
+    }
+
     /** {@code wheels[].suspension}. */
     @Experimental
     public static final class WheelSuspension {
@@ -11804,6 +11937,18 @@ public final class DefinitionBuilder {
          */
         public Wheel radius(double value) {
             values.put("radius", value);
+            return this;
+        }
+
+        /**
+         * {@code wheels[].retract}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Wheel retract(Consumer<WheelRetract> config) {
+            Map<String, Object> nested = object(values, "retract");
+            Objects.requireNonNull(config, "config").accept(new WheelRetract(nested));
             return this;
         }
 

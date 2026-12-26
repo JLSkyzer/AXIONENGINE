@@ -41,6 +41,14 @@ public interface WheelView {
     }
 
     /**
+     * {@return la position de son escamotage (CAP-100, ADR-228) : 0 sortie, 1 rangée ; toujours 0 pour une roue sans bloc
+     * {@code retract}} Rangée, elle ne touche plus le sol et ne braque plus.
+     */
+    default double retraction() {
+        return 0.0;
+    }
+
+    /**
      * {@return l'identifiant du matériau physique que touche la roue (ADR-181), celui d'AXION ou d'un addon ; vide en
      * l'air, ou sur un sol qui n'en déclare pas}
      */

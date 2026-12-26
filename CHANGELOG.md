@@ -10,6 +10,12 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Les roues escamotables (ADR-228, CAP-100, amendement A382, R-1077, schéma 18, ABI 79, protocole `AXION-40`, T-1225 à T-1232) : une
+  roue déclare `retract` — charnière, angle, glissement, durée, source qui la commande — et se range ou se sort en jeu. Sa
+  suspension porte où elle est, son braquage s'efface, et rangée elle ne touche plus rien. Au sol, elle attend (`hold`) ou se
+  replie en charge (`fold`). La position est prédite, envoyée, sauvegardée (`axion:retractions`), lue par
+  `WheelView.retraction()` et par la source `wheel.<roue>.retraction`. Un véhicule sans roue escamotable ne change ni d'un
+  octet ni d'un calcul.
 - Le réservoir largable (ADR-229, CAP-102, amendement A380, R-1079, schéma 18, ABI 78, T-1220 à T-1223) : une réserve qui déclare
   `feed { socket, rate }` se vide, tant qu'elle est attachée par ce socket, dans les réserves de l'autre assembly qui acceptent
   son contenu ; larguée, elle garde ce qui lui reste et le pèse. Le débit se règle et se coupe par le paramètre
@@ -135,6 +141,9 @@ Definition of Done (PARTIE 37.3).
   (de 12 à plus de 40 ticks quand plusieurs joueurs arrivent ensemble) : le chunk se déchargeait, l'assembly avec lui, et le conducteur
   descendait. Une assembly qui porte un joueur renouvelle désormais un ticket sur son chunk à chaque tick. Ni ABI, ni protocole, ni API.
 
+- Un véhicule endormi lisait dans ses sources l'accélérateur, le frein et l'attitude du tick même, un pas avant ce qu'il lit éveillé
+  et avant ce que prédit son conducteur : une commande liée à une de ces sources (roue escamotable, moteur de joint, propulseur,
+  surface) donnait une fausse prédiction à chaque départ arrêté (T-1232, ADR-173 D1, ADR-228).
 - Un engin sans joueur dont le mod fait charger la trajectoire avance loin de tout joueur (CAP-97, ADR-212, amendement A378, R-612, R-646,
   T-1214 à T-1217) : il s'endormait à 128 blocs du dernier joueur, et, très haut au-dessus du sol, restait arrêté devant le premier chunk absent.
 - Une rame en marche arrière garde son inverseur quand sa simulation change de grappe (ADR-218, amendement A377, T-1213) : elle repartait en

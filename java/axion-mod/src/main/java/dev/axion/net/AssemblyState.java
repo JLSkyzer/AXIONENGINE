@@ -685,10 +685,12 @@ public record AssemblyState(
      * L'état de chaque roue d'un véhicule (ADR-159 D9), quantifié : par roue, compression i8 en fraction du
      * débattement dans {@code [-2, 2]}, vitesse de rotation i16 au 1/8 rad/s, braquage i8 dans
      * {@code [-π/2, π/2]} ; puis un bit {@code on_ground} par roue. {@code -128} n'est pas une valeur de
-     * compression ni de braquage : un entier à bornes symétriques, relues à l'identique.
+     * compression ni de braquage : un entier à bornes symétriques, relues à l'identique. Si une roue au moins n'est pas
+     * sortie (CAP-100), la position de l'escamotage de chacune suit, u16 au 1/65535, l'octet fort d'abord : un véhicule aux
+     * roues sorties ne paie rien.
      *
      * @param count nombre de roues
-     * @param packed les valeurs, {@link #packedLength} octets ; copie
+     * @param packed les valeurs, {@link #packedLength(int, boolean)} octets ; copie
      */
     public record Wheels(int count, byte[] packed) {
 
@@ -700,6 +702,8 @@ public record AssemblyState(
 
         /** Octets d'une roue : compression, rotation sur deux, braquage, puis l'usure du pneu (ADR-176 D4). */
         private static final int RECORD_BYTES = 5;
+        /** Octets de la position de l'escamotage d'une roue (CAP-100). */
+        private static final int RETRACTION_BYTES = 2;
         private static final float WEAR_STEPS = 255f;
         private static final float COMPRESSION_STEPS = 127f / 2f;
         private static final float SPIN_STEPS = 8f;
@@ -710,7 +714,7 @@ public record AssemblyState(
             if (count < 0 || count > MAX_WHEELS) {
                 throw new IllegalArgumentException("nombre de roues " + count);
             }
-            if (packed.length != packedLength(count)) {
+            if (packed.length != packedLength(count, false) && packed.length != packedLength(count, true)) {
                 throw new IllegalArgumentException(packed.length + " octets pour " + count + " roues");
             }
             for (int wheel = 0; wheel < count; wheel++) {
@@ -719,18 +723,34 @@ public record AssemblyState(
                 }
             }
             int spare = count % 8;
-            if (spare != 0 && (packed[packed.length - 1] & 0xFF) >>> spare != 0) {
+            if (spare != 0 && (packed[packedLength(count, false) - 1] & 0xFF) >>> spare != 0) {
                 throw new IllegalArgumentException("bits non nuls après la dernière roue");
+            }
+            if (packed.length > packedLength(count, false)) {
+                int moved = 0;
+                for (int at = packedLength(count, false); at < packed.length; at++) {
+                    moved |= packed[at];
+                }
+                // Une seule écriture pour un même état : deux snapshots égaux ont les mêmes octets.
+                if (moved == 0) {
+                    throw new IllegalArgumentException("escamotage de roues toutes sorties");
+                }
             }
             packed = packed.clone();
         }
 
         /**
          * @param count nombre de roues
+         * @param retracted vrai si la position de l'escamotage de chacune suit (CAP-100)
          * @return la longueur de leurs valeurs, en octets
          */
-        public static int packedLength(int count) {
-            return count * RECORD_BYTES + (count + 7) / 8;
+        public static int packedLength(int count, boolean retracted) {
+            return count * RECORD_BYTES + (count + 7) / 8 + (retracted ? count * RETRACTION_BYTES : 0);
+        }
+
+        /** {@return vrai si une roue au moins n'est pas sortie : la position de chacune suit (CAP-100)} */
+        public boolean retracted() {
+            return packed.length > packedLength(count, false);
         }
 
         /**
@@ -759,8 +779,36 @@ public record AssemblyState(
          * @return leur état
          */
         public static Wheels of(float[] compression, float[] spin, float[] steer, boolean[] onGround, float[] wear) {
+            return of(compression, spin, steer, onGround, wear, new float[0]);
+        }
+
+        /**
+         * Quantifie l'état des roues, la position de leur escamotage comprise (CAP-100, ADR-228) : au pas du rapport du natif,
+         * les deux bouts de la course exacts. Elle ne s'écrit que si une roue au moins n'est pas sortie.
+         *
+         * @param compression compression de chaque roue, en fraction du débattement
+         * @param spin vitesse de rotation de chaque roue, en rad/s
+         * @param steer braquage de chaque roue, en radians
+         * @param onGround la roue touche le sol
+         * @param wear usure du pneu de chaque roue, dans [0, 1]
+         * @param retraction position de l'escamotage de chaque roue, de 0 (sortie) à 1 (rangée) ; une roue au-delà du
+         *     tableau est sortie
+         * @return leur état
+         */
+        public static Wheels of(float[] compression, float[] spin, float[] steer, boolean[] onGround, float[] wear,
+                float[] retraction) {
             int count = compression.length;
-            byte[] packed = new byte[packedLength(count)];
+            boolean retracted = false;
+            for (int wheel = 0; wheel < count && wheel < retraction.length; wheel++) {
+                retracted |= dev.axion.physics.WheelReport.retractionSteps(retraction[wheel]) != 0;
+            }
+            byte[] packed = new byte[packedLength(count, retracted)];
+            for (int wheel = 0; retracted && wheel < count && wheel < retraction.length; wheel++) {
+                int at = packedLength(count, false) + wheel * RETRACTION_BYTES;
+                int steps = dev.axion.physics.WheelReport.retractionSteps(retraction[wheel]);
+                packed[at] = (byte) (steps >> 8);
+                packed[at + 1] = (byte) steps;
+            }
             int grounds = count * RECORD_BYTES;
             for (int wheel = 0; wheel < count; wheel++) {
                 int at = wheel * RECORD_BYTES;
@@ -816,6 +864,20 @@ public record AssemblyState(
          */
         public float wear(int wheel) {
             return (packed[at(wheel) + 4] & 0xFF) / WEAR_STEPS;
+        }
+
+        /**
+         * @param wheel rang de la roue
+         * @return la position de son escamotage, de 0 (sortie) à 1 (rangée) (CAP-100)
+         */
+        public float retraction(int wheel) {
+            at(wheel);
+            if (!retracted()) {
+                return 0f;
+            }
+            int at = packedLength(count, false) + wheel * RETRACTION_BYTES;
+            return ((packed[at] & 0xFF) << 8 | packed[at + 1] & 0xFF)
+                    / (float) dev.axion.physics.WheelReport.RETRACTION_STEPS;
         }
 
         /**

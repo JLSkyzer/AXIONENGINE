@@ -338,6 +338,47 @@ sous 9,81, le véhicule serait posé en butée. Le rayon part de l'attache et de
     Une liste (`drive_wheels`, `steered_wheels`) l'emporte sur les drapeaux des roues ; un drapeau qui la contredit fait
     refuser la definition. Choisis l'un ou l'autre.
 
+### Les roues escamotables
+
+Un train d'atterrissage, les roues d'un amphibie, une voiture qui s'abaisse : une roue peut se ranger et se sortir en jeu
+(schéma 18, [ADR-228](../../decisions/ADR-228.md)). Déclare `retract` dans la roue :
+
+```json
+{ "node": "roue_avant", "radius": 0.3,
+  "retract": { "node": "jambe_avant", "axis": [1, 0, 0], "angle": 1.5, "time": 4,
+               "command": { "source": "var.train" } } }
+```
+
+| Champ | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `node` | le node de la roue | la charnière de la jambe ; **obligatoire** avec `angle`, et portée par le même corps que la roue |
+| `axis` | `[1, 0, 0]` | l'axe de rotation, dans le repère de la charnière |
+| `angle` | 0 | l'angle de la course entière, en radians, de −π à π |
+| `offset` | `[0, 0, 0]` | le glissement de la course entière, en blocs, dans le repère de la charnière |
+| `time` | **obligatoire** | la durée de la course entière, en secondes, de 0,05 à 600 |
+| `under_load` | `hold` | `hold` : la roue attend, pour se ranger, qu'aucune roue ne touche le sol ; `fold` : elle se replie en charge |
+| `command` | **obligatoire** | `source`, `scale` (1), `offset` (0) : 0 la sort, 1 la range |
+
+Il faut un `angle`, un `offset`, ou les deux. La commande est une source quelconque ; le plus simple est une variable qu'une touche
+du siège bascule :
+
+```json
+"variables": { "train": { "type": "bool", "persist": true, "replicate": "all", "write": "driver" } },
+"seats": [ { "name": "pilote", "bindings": [ { "command": 1, "label": "mon_mod.train", "variable": "train", "mode": "toggle" } ] } ]
+```
+
+Pendant la course, la suspension porte là où la roue est, et son braquage diminue. Rangée, elle ne touche plus rien : le
+véhicule repose sur ses colliders. Sortir n'est jamais retenu : des roues qui sortent sous un véhicule posé sur son ventre le
+soulèvent. Une variable `replicate: none` est refusée comme source.
+
+**Le dessin.** Fais de la roue l'enfant de sa jambe, et tourne la jambe d'une piste, avec l'angle pour `scale` :
+`{ "node": "jambe_avant", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant.retraction", "scale": 1.5 }`. La position
+de la roue dans le modèle reste sa position sortie et posée.
+
+La position est prédite, envoyée à tous et sauvegardée par nom de roue. `WheelView.retraction()` la donne à un contrôleur, et
+`/axion wear` l'affiche avec ce qui est demandé. La jambe ne heurte rien : un collider posé sur elle ne se range pas. Le train
+sorti n'ajoute pas de traînée.
+
 ### Les chenilles
 
 Au `schema: 17` ([ADR-217](../../decisions/ADR-217.md)), un véhicule roule sur des chenilles au lieu de roues, ou avec
@@ -1288,6 +1329,7 @@ Le moteur ne tourne aucune node de lui-même : les pistes `procedural` le font, 
 | Suspension | `translation` | `y` | `wheel.<roue>.compression` | `max_travel` |
 | Braquage | `rotation` | `y` | `wheel.<roue>.steer_angle` | `-1` |
 | Rotation de la roue | `rotation` | `x` | `wheel.<roue>.spin_angle` | `-1` |
+| Roue escamotable | `rotation` ou `translation` de la jambe | selon le modèle | `wheel.<roue>.retraction` | `angle` ou `offset` |
 | Volant | `rotation` | selon le modèle | `vehicle.steer` | de ton choix |
 
 `compression` vaut 0 à la pose du modèle. Déclare le braquage **avant** la rotation : chaque piste tourne dans le

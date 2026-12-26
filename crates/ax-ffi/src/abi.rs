@@ -72,6 +72,10 @@ use ax_physics::{
 /// 78 depuis le réservoir largable (ADR-229, CAP-102) : opcode `SET_ATTACHMENT_FEEDS` (136, en-tête de 40 octets : l'attache,
 /// le nombre de versements, ce que chaque réserve de chaque extrémité accepte par seconde ; puis 8 octets par versement) ; ni
 /// `DEFN`, ni bloc d'état, ni `SIM_OUT` n'y changent.
+/// 79 depuis les roues escamotables (ADR-228, CAP-100) : opcodes `SET_WHEEL_RETRACTS` (134, en-tête de 12 octets puis 48
+/// par roue escamotable) et `SET_RETRACTIONS` (135, en-tête de 12 octets puis 8 par roue : commande, position),
+/// `SIM_OUT` schéma 24 (`retraction` dans `WheelReport`, pris sur ses deux octets réservés) et bloc d'état natif version
+/// 16 (8 octets par roue, absents quand toutes sont sorties).
 /// 76 depuis l'inverseur de la traction d'une rame sur rails (ADR-218 D6, tranche 8) : opcode `SET_RAIL_REVERSE` (115, 16
 /// octets : le handle, la marche, 4 octets à zéro) et drapeau `REVERSE` (bit 5) du rapport d'un bogie moteur ; ni `DEFN`,
 /// ni bloc d'état, ni la taille de `SIM_OUT` n'y changent.
@@ -194,7 +198,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 78;
+pub const AXION_ABI_VERSION: u32 = 79;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

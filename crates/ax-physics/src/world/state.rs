@@ -44,6 +44,8 @@
 //!            4 o à 0 ; comme toute entrée du bloc, un multiple de 8 octets, que Java exige du bloc entier
 //! températures 8 o chacune, dans l'ordre de la definition : celle du moteur, puis de chaque propulseur déclaré (ADR-214 D6,
 //!            version 14) : température f32, en K | 4 o à 0
+//! escamotage  8 o par roue, dans l'ordre de la definition (CAP-100, ADR-228, version 16), ou rien si toutes les roues sont
+//!            sorties et y restent : position f32 | commande f32, dans [0, 1]
 //! bogies      8 o chacun, dans l'ordre de la definition (ADR-218 D9) : déraillé u8 | 3 o à 0 | parcours f32 ; sa
 //!            place sur la voie se retrouve depuis la pose de son corps
 //! surfaces mobiles 8 o chacune, dans l'ordre de `moving_surfaces` de la definition (ADR-216 D6), véhicule ou non :
@@ -67,10 +69,10 @@ use crate::body::BodyId;
 use crate::joint::JointDrive;
 use ax_model::dm::handle::Handle;
 
-/// Version du format : 15 depuis les paires d'assemblies dont la collision est écartée (ADR-214 D10), comptées dans les quatre derniers octets de l'en-tête ; 14 depuis la température du moteur et des propulseurs (ADR-214 D6), comptée dans l'en-tête de 32 octets ; 13 depuis la commande d'un marcheur et les pas qu'elle impose (ADR-219 D8, D9, tranche 6) ; 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
+/// Version du format : 16 depuis l'escamotage des roues (CAP-100, ADR-228), compté dans les deux derniers octets de l'en-tête ; 15 depuis les paires d'assemblies dont la collision est écartée (ADR-214 D10), comptées dans les quatre derniers octets de l'en-tête ; 14 depuis la température du moteur et des propulseurs (ADR-214 D6), comptée dans l'en-tête de 32 octets ; 13 depuis la commande d'un marcheur et les pas qu'elle impose (ADR-219 D8, D9, tranche 6) ; 12 depuis le braquage de chaque surface à incidence (ADR-214 D4), la température des enveloppes (ADR-214 D7) et la commande des surfaces mobiles (ADR-216 D6), comptés dans un en-tête de 32 octets ; 11 depuis la vitesse de la bande de chaque chenille (ADR-217 D3), les bogies d'un véhicule sur rails (ADR-218 D9), les pattes d'un marcheur (ADR-219 D8) et l'en-tête de 24 octets ; 10 depuis la consigne des moteurs de joints (ADR-216) et l'état « tombé » de l'équilibre
 /// (ADR-215 D5) ; 9 depuis le tangage, le roulis, le lacet et les commandes 9 à 16 de l'entrée (ADR-208 D3) ; 8
 /// depuis les propulseurs (ADR-204 D3).
-pub const STATE_VERSION: u16 = 15;
+pub const STATE_VERSION: u16 = 16;
 /// Octets de l'en-tête (24 depuis la version 11 : chenilles, bogies et pattes ; 32 depuis la version 12 : surfaces à
 /// incidence, enveloppes et surfaces mobiles).
 pub const HEADER_BYTES: usize = 32;
@@ -84,6 +86,8 @@ pub const COUPLING_BYTES: usize = 8;
 pub const VEHICLE_BYTES: usize = 120;
 /// Octets d'une roue.
 pub const WHEEL_BYTES: usize = 40;
+/// Octets de l'escamotage d'une roue (CAP-100).
+pub const RETRACTION_BYTES: usize = 8;
 /// Octets d'un propulseur (ADR-204 D3).
 pub const THRUSTER_BYTES: usize = 8;
 /// Octets d'une chenille (ADR-217 D3).
@@ -147,6 +151,7 @@ pub const MAX_STATE_BYTES: usize = HEADER_BYTES
     + MAX_FOILS * SURFACE_BYTES
     + MAX_ENVELOPES * ENVELOPE_BYTES
     + MAX_THERMALS * THERMAL_BYTES
+    + MAX_WHEELS * RETRACTION_BYTES
     + MAX_BOGIES * BOGIE_BYTES
     + MAX_MOVING_SURFACES * MOVING_SURFACE_BYTES
     + MAX_EXCLUSIONS * EXCLUSION_BYTES;
@@ -325,6 +330,8 @@ pub struct VehicleSnapshot {
     pub legs: Option<LegsSnapshot>,
     /// Le braquage de chaque surface à incidence, en rad, dans l'ordre de la definition (ADR-214 D4).
     pub surfaces: Vec<f32>,
+    /// L'escamotage de chaque roue, dans l'ordre de la definition (CAP-100) ; vide : toutes sorties, sans commande.
+    pub retractions: Vec<super::vehicles::Retraction>,
     /// La température du gaz de chaque enveloppe, en K, dans l'ordre de la definition (ADR-214 D7).
     pub envelopes: Vec<f32>,
     /// La température du moteur et des propulseurs déclarés, en K, dans l'ordre de la definition (ADR-214 D6) ; 0 : pas
@@ -410,6 +417,10 @@ impl AssemblyState {
             .vehicle
             .as_ref()
             .map_or(0, |vehicle| vehicle.thermals.len());
+        let retractions = self
+            .vehicle
+            .as_ref()
+            .map_or(0, |vehicle| vehicle.retractions.len());
         let mut out = Vec::with_capacity(
             HEADER_BYTES
                 + self.bodies.len() * BODY_BYTES
@@ -427,6 +438,7 @@ impl AssemblyState {
                 + surfaces * SURFACE_BYTES
                 + envelopes * ENVELOPE_BYTES
                 + thermals * THERMAL_BYTES
+                + retractions * RETRACTION_BYTES
                 + self.bogies.len() * BOGIE_BYTES
                 + self.moving_surfaces.len() * MOVING_SURFACE_BYTES
                 + self.exclusions.len().min(MAX_EXCLUSIONS) * EXCLUSION_BYTES,
@@ -452,11 +464,10 @@ impl AssemblyState {
             self.moving_surfaces.len(),
             thermals,
             self.exclusions.len().min(MAX_EXCLUSIONS),
+            retractions,
         ] {
             out.extend_from_slice(&u16::try_from(count).unwrap_or(u16::MAX).to_le_bytes());
         }
-        // Version 12 réunie : l'en-tête tient sur 32 octets, les deux derniers à zéro depuis la version 15.
-        out.extend_from_slice(&[0; 2]);
         for body in &self.bodies {
             for value in body.position.to_array() {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -585,6 +596,10 @@ impl AssemblyState {
                 out.extend_from_slice(&temperature.to_le_bytes());
                 out.extend_from_slice(&[0; 4]);
             }
+            for retraction in &vehicle.retractions {
+                out.extend_from_slice(&retraction.position.to_le_bytes());
+                out.extend_from_slice(&retraction.command.to_le_bytes());
+            }
         }
         for bogie in &self.bogies {
             out.push(u8::from(bogie.derailed));
@@ -637,7 +652,7 @@ impl AssemblyState {
         let moving_surfaces = usize::from(reader.u16()?);
         let thermals = usize::from(reader.u16()?);
         let exclusions = usize::from(reader.u16()?);
-        reader.skip(2)?;
+        let retractions = usize::from(reader.u16()?);
         let walker = flags & FLAG_LEGS != 0;
         if legs > MAX_LEGS {
             return Err(StateError::TooLarge);
@@ -654,6 +669,7 @@ impl AssemblyState {
             || thermals > MAX_THERMALS
             || moving_surfaces > MAX_MOVING_SURFACES
             || exclusions > MAX_EXCLUSIONS
+            || retractions > MAX_WHEELS
         {
             return Err(StateError::TooLarge);
         }
@@ -670,6 +686,7 @@ impl AssemblyState {
                     + surfaces * SURFACE_BYTES
                     + envelopes * ENVELOPE_BYTES
                     + thermals * THERMAL_BYTES
+                    + retractions * RETRACTION_BYTES
             } else {
                 0
             }
@@ -689,6 +706,7 @@ impl AssemblyState {
                     || surfaces != 0
                     || envelopes != 0
                     || thermals != 0
+                    || retractions != 0
                     || walker))
             || (!walker && legs != 0)
         {
@@ -858,6 +876,7 @@ impl AssemblyState {
                 surfaces: Vec::with_capacity(surfaces),
                 envelopes: Vec::with_capacity(envelopes),
                 thermals: Vec::with_capacity(thermals),
+                retractions: Vec::with_capacity(retractions),
             };
             for _ in 0..wheels {
                 let wheel = WheelSnapshot {
@@ -939,6 +958,20 @@ impl AssemblyState {
                     return Err(StateError::NotFinite);
                 }
                 snapshot.thermals.push(temperature);
+            }
+            for _ in 0..retractions {
+                let retraction = super::vehicles::Retraction {
+                    position: reader.f32()?,
+                    command: reader.f32()?,
+                };
+                // Une position ou une commande hors de [0, 1] n'est pas un état que le pas produit.
+                if ![retraction.position, retraction.command]
+                    .iter()
+                    .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+                {
+                    return Err(StateError::NotFinite);
+                }
+                snapshot.retractions.push(retraction);
             }
             state.vehicle = Some(snapshot);
         }

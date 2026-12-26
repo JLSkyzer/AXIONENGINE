@@ -4951,12 +4951,14 @@ les commits cités sont ceux de `master`.
     · [ ] à mesurer à la recette de M5b : un avion conduit à 350 m/s, 300 blocs au-dessus d'un terrain déjà généré, à deux
       processus ; le terrain devant un engin au-delà de 160 m/s ; le coût de la composition des bornes
   - [ ] **chantier 13 ouvert le 2026-12-26 sur décision de Killian (ADR-227 Q1, A374)** : CAP-100 (roues escamotables), CAP-102
-    (réservoir largable) et clôture de CAP-107 ; A96 — aucun ADR ne les prenait, rien de livré (CAP-101 est tenue avec le
+    (réservoir largable) et clôture de CAP-107 ; A96 — aucun ADR ne les prenait, rien de livré à cette date (CAP-101 est tenue avec le
     chantier 4). CAP-116 (courants) et CAP-121 (registre de périphériques d'axe) : M12. Un lot de défauts précède la recette
     finale (freinage penché du deux-roues, objet sur rail montant, inverseur au transfert, observateur d'`adr188`, CAP-97) :
     · [x] corrigés le 2026-12-26 : freinage penché (A375), rail montant (A376), inverseur (A377), engin autonome loin de tout joueur
       (A378) ; l'observateur d'`adr188` était déclaré depuis `bde3a802`, rien à corriger (ADR-227)
-    · [ ] CAP-100 : lot à part
+    · [x] CAP-100, les roues escamotables ([ADR-228](../docs/decisions/ADR-228.md), A382, R-1077, T-1225 à T-1232, ABI 79,
+      `AXION-40`). À proposer : traînée du train sorti, colliders d'une jambe, inclinaison du disque pendant la course, roue
+      motrice rangée qui tourne à vide, un exemple jouable ; coût non mesuré ; pas de film
     · [x] CAP-102 (ADR-229, A380, R-1079, T-1220 à T-1223, ABI 78, opcode 136) : `energy.stores[].feed { socket, rate }`,
       versement au natif et au monde prédit, robinet `energy.<réserve>.feed`
     · [ ] à voir à la recette de M5b : larguer un réservoir en vol, film ; une session à deux joueurs réels

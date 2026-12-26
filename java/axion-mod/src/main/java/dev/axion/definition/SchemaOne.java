@@ -122,7 +122,9 @@ final class SchemaOne {
             named("envelope", NameCategory.ENVELOPE, "temperature", "lift").since(DefinitionRegistry.SCHEMA_EIGHTEEN),
             fixed("transmission", "gear", "shifting"),
             named("wheel", NameCategory.WHEEL, "spin_angle", "steer_angle", "compression",
-                    "slip_long", "slip_lat", "on_ground", "damage", "wear").late("wear"),
+                    "slip_long", "slip_lat", "on_ground", "damage", "wear", "retraction").late("wear")
+                    // CAP-100 : au schéma 18, la position d'une roue escamotable, 0 sortie, 1 rangée.
+                    .added(DefinitionRegistry.SCHEMA_EIGHTEEN, "retraction"),
             // ADR-204 D5 : au schéma 12, la vitesse verticale, l'altitude et la part immergée du corps racine ; et les
             // mêmes champs pour un corps nommé de bodies.
             // ADR-214 D1 : au schéma 15, la vitesse relative à l'air, l'incidence et le dérapage d'un corps.
@@ -312,7 +314,7 @@ final class SchemaOne {
                 .opt("bodies", cap(body(version), 64))
                 .opt("joints", cap(version >= 2 ? jointTwo(version) : joint(), 128))
                 // R-1052 : de 1 à 32 roues.
-                .opt("wheels", new Arr(wheel(), 1, 32, false))
+                .opt("wheels", new Arr(wheel(version), 1, 32, false))
                 .opt("powertrain", powertrain(version))
                 .opt("steering", steering())
                 .opt("brakes", brakes())
@@ -966,8 +968,8 @@ final class SchemaOne {
     }
 
     /** PARTIE 12, suspension selon §12.3. */
-    private static SchemaNode wheel() {
-        return obj()
+    private static SchemaNode wheel(int version) {
+        ObjBuilder wheel = obj()
                 .req("node", declares(NameCategory.WHEEL))
                 .opt("steering", bool())
                 .opt("powered", bool())
@@ -985,8 +987,26 @@ final class SchemaOne {
                         .opt("damping_rebound", number())
                         .opt("max_force", number())
                         .opt("anti_roll", number())
-                        .build())
-                .build();
+                        .build());
+        if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+            // CAP-100, ADR-228 : la roue escamotable. Une course qui déplace la roue, une commande et une charnière pour une
+            // jambe qui tourne se jugent avec la definition (Retracts.check).
+            wheel.opt("retract", obj()
+                    .opt("node", refers(NameCategory.NODE))
+                    .opt("axis", vec3())
+                    .opt("angle", new Num(-Math.PI, Math.PI, false, false))
+                    .opt("offset", vec3())
+                    .req("time", new Num(Retracts.MIN_TIME, Retracts.MAX_TIME, false, false))
+                    // Exigée (Retracts.check) : le builder ne prend pas d'objet obligatoire en argument.
+                    .opt("command", obj()
+                            .req("source", new Text(new TextRule.Source(version)))
+                            .opt("scale", number())
+                            .opt("offset", number())
+                            .build())
+                    .opt("under_load", oneOf(Retracts.UNDER_LOAD.toArray(String[]::new)))
+                    .build());
+        }
+        return wheel.build();
     }
 
     /** §12.5. */

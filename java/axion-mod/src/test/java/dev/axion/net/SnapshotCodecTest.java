@@ -627,6 +627,31 @@ class SnapshotCodecTest {
     }
 
     @Test
+    @DisplayName("CAP-100 : l'escamotage des roues suit leur état, deux octets par roue, et rien quand toutes sont sorties")
+    void cap100EscamotageDesRoues() throws MalformedPacketException {
+        AssemblyState.Wheels sorties = roues(0.5f, 10f);
+        assertFalse(sorties.retracted());
+        assertEquals(sorties, AssemblyState.Wheels.of(new float[] {0.5f, 0f}, new float[] {10f, 0f},
+                new float[] {0.5f, 0f}, new boolean[] {true, false}, new float[2], new float[2]), "aucun octet de plus");
+        AssemblyState.Wheels rangees = AssemblyState.Wheels.of(new float[] {0.5f, 0f}, new float[] {10f, 0f},
+                new float[] {0.5f, 0f}, new boolean[] {true, false}, new float[2], new float[] {0.25f, 1f});
+        assertTrue(rangees.retracted());
+        assertEquals(0.25f, rangees.retraction(0), 1f / 65535f);
+        assertEquals(1f, rangees.retraction(1), "rangée se lit exactement 1");
+        assertEquals(0f, sorties.retraction(1));
+        assertTrue(rangees.onGround(0) && !rangees.onGround(1));
+        SnapshotMessage.Entry avant = SnapshotMessage.Entry.full(5, avecRoues(sorties));
+        SnapshotMessage.Entry apres = SnapshotMessage.Entry.full(5, avecRoues(rangees));
+        assertEquals(SnapshotMessage.encodedSize(avant) + 4, SnapshotMessage.encodedSize(apres));
+        byte[] octets = new SnapshotMessage(2, 40L, SnapshotMessage.DESCRIPTOR_VERSION, List.of(apres)).encode();
+        assertEquals(SnapshotMessage.headerSize(2, 40L, 1) + SnapshotMessage.encodedSize(apres), octets.length);
+        assertEquals(rangees, SnapshotMessage.decode(octets).entries().get(0).wheels());
+        byte[] vide = java.util.Arrays.copyOf(sorties.packed(), sorties.packed().length + 4);
+        assertThrows(IllegalArgumentException.class, () -> new AssemblyState.Wheels(2, vide),
+                "un escamotage de roues toutes sorties ne s'écrit pas");
+    }
+
+    @Test
     @DisplayName("ADR-159 D9 : un delta ne porte les roues que si elles ont changé")
     void adr159RouesEnDelta() throws MalformedPacketException {
         AssemblyState base = avecRoues(roues(0.5f, 10f));
@@ -720,11 +745,11 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
     void adr211VitessesLarges() throws MalformedPacketException {
-        assertEquals(39, NetProtocol.PROTOCOL_VERSION,
+        assertEquals(40, NetProtocol.PROTOCOL_VERSION,
                 "ADR-219 D5 : la pose des pattes, ADR-212 D7 le terrain, A181 l'échelle propre, la phase et l'allure"
                         + " des pattes (ADR-219 tranche 6), la rotation sur 48 bits (ADR-150 D6), puis l'azimut des occupants"
                         + " debout (ADR-209, tranche 7), montent le protocole");
-        assertEquals(24, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(25, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         double[] lieu = {10.0, 64.0, -3.0};
         float[] repos = {0f, 0f, 0f, 1f};
         float[] mach10 = {3400.25f, -12.5f, 0.125f};
@@ -801,9 +826,9 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(39, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
-                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes ; ADR-150 D6 : 37, la rotation sur 48 bits ; ADR-209 tranche 7 : 38, l'azimut des occupants debout ; ADR-219 tranche 10 : 39, la cible et le sol de chaque patte");
-        assertEquals(24, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(40, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
+                + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes ; ADR-150 D6 : 37, la rotation sur 48 bits ; ADR-209 tranche 7 : 38, l'azimut des occupants debout ; ADR-219 tranche 10 : 39, la cible et le sol de chaque patte ; ADR-228 : 40, l'escamotage des roues");
+        assertEquals(25, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);
         assertEquals(-1f, pilote.pitch(), 0f);

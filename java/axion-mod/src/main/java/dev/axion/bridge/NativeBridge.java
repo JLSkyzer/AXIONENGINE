@@ -31,7 +31,11 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 78 depuis le réservoir largable (ADR-229, CAP-102) : l'opcode {@code SET_ATTACHMENT_FEEDS} (136) ; 76 depuis l'inverseur de la traction d'une rame sur rails (ADR-218 D6, tranche 8) : l'opcode
+     * {@code E-1002}. 79 depuis les roues escamotables (CAP-100, ADR-228) : les opcodes {@code SET_WHEEL_RETRACTS} (134) et
+     * {@code SET_RETRACTIONS} (135), la position de chaque roue dans son rapport ({@code SIM_OUT}, schéma 24) et le bloc d'état
+     * 16 ;
+     * 78 depuis le réservoir largable (ADR-229, CAP-102) : l'opcode {@code SET_ATTACHMENT_FEEDS} (136) ;
+     * 76 depuis l'inverseur de la traction d'une rame sur rails (ADR-218 D6, tranche 8) : l'opcode
      * {@code SET_RAIL_REVERSE} (115, 16 octets) et le drapeau {@code REVERSE} du rapport d'un bogie ; 75 depuis la reprise d'un marcheur sauvegardé (ADR-219 D8, CAP-64) : l'opcode {@code RESUME_LEGS} (133),
      * la section de l'état des marcheurs de {@code SIM_OUT} (schéma 23) et le matériau du sol de chaque patte ; 74 depuis le largage et le lancer (ADR-214 D10, CAP-98) : l'opcode {@code SET_PAIR_EXCLUSION} (75) et, au
      * bloc d'état 15, les paires dont la collision est écartée ; 73 depuis le sillage des corps qui traînent (ADR-214 D8, CAP-90) : la section du sillage du {@code DEFN} 14,
@@ -104,7 +108,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 78;
+    public static final int EXPECTED_ABI_VERSION = 79;
 
     /** Succès. */
     public static final int OK = 0;

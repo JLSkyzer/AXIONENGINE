@@ -100,7 +100,7 @@ public final class PredictedControl {
             float compression = Math.max(-1f, Math.min(1f, wheel.compression())) - rest;
             wheels.add(new VehicleSnapshot.Wheel(wheelNodes.get(i), wheel.onGround(), compression, wheel.spin(),
                     wheel.steer(), wheel.slipLong(), wheel.slipLat(), wheel.wear(),
-                    wheel.onGround() ? at(surfaces, i) : null));
+                    wheel.onGround() ? at(surfaces, i) : null, wheel.retraction()));
         }
         return snapshot(Interpolation.forwardSpeed(root.linear(), root.rotation()), vehicle.rpm(), vehicle.gear(),
                 wheels, vehicle.wet(), variableNames, variableValues, table, input);
@@ -151,7 +151,7 @@ public final class PredictedControl {
                     && wheel.index() < wheels.length) {
                 wheels[wheel.index()] = new VehicleSnapshot.Wheel(wheelNodes.get(wheel.index()), wheel.onGround(),
                         wheel.compression(), wheel.spinSpeed(), wheel.steerAngle(), wheel.slipLong(), wheel.slipLat(),
-                        wheel.wear(), at(surfaces, wheel.index()));
+                        wheel.wear(), at(surfaces, wheel.index()), wheel.retraction());
             }
         }
         List<VehicleSnapshot.Wheel> list = new ArrayList<>(wheels.length);

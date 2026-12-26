@@ -43,6 +43,7 @@ public final class DefinitionScale {
             "wheels[].width",
             "wheels[].suspension.rest_length",
             "wheels[].suspension.max_travel",
+            "wheels[].retract.offset[]",
             "particles[].max_distance_from_anchor",
             "particles[].collision_proxies[].radius",
             "particles[].collision_proxies[].height",
@@ -103,6 +104,8 @@ public final class DefinitionScale {
             "joints[].damping",
             "wheels[].mass", "wheels[].suspension.stiffness", "wheels[].suspension.damping_compression",
             "wheels[].suspension.damping_rebound", "wheels[].suspension.max_force", "wheels[].suspension.anti_roll",
+            "wheels[].retract.axis[]", "wheels[].retract.angle", "wheels[].retract.time",
+            "wheels[].retract.command.scale", "wheels[].retract.command.offset",
             "powertrain.engine.torque_curve[][]", "powertrain.engine.idle_rpm", "powertrain.engine.max_rpm",
             "powertrain.engine.inertia", "powertrain.engine.braking_torque", "powertrain.engine.starter.time",
             "powertrain.engine.starter.draw", "powertrain.engine.starter.charge_rate",
@@ -212,6 +215,9 @@ public final class DefinitionScale {
             if (wheel.get("suspension") instanceof JsonObject suspension) {
                 length(suspension, "rest_length", scale);
                 length(suspension, "max_travel", scale);
+            }
+            if (wheel.get("retract") instanceof JsonObject retract) {
+                vector(retract.get("offset"), scale);
             }
         });
         if (out.get("aero") instanceof JsonObject aero) {

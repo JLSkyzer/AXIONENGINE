@@ -43,6 +43,7 @@ axion:rev     int       révision de la definition à laquelle l'état a été �
 axion:sha     string    empreinte SHA-256 du contenu de cette definition, en hexadécimal
 axion:energy  compound  contenu de chaque réserve d'énergie, par nom (ADR-176 D3, ADR-182), absente sans énergie
 axion:wheels  compound  usure de chaque pneu, par nom de roue (ADR-176 D4), absente si aucun pneu n'est usé
+axion:retractions compound position de chaque roue escamotable qui n'est pas sortie, par nom de roue (ADR-228), absente sans elle
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom (ADR-204 D8), absente sans propulseur
 axion:loads   compound  masse que l'API tient sur chaque charge portée, en kg, par nom (ADR-217 D7), absente sans elle
 axion:ballasts compound niveau de chaque ballast, de 0 à 1, par nom (ADR-213 D7), absente sans ballast
@@ -288,6 +289,14 @@ nouvelle naît à 0 ; une entrée dont la definition n'a plus la roue est gardé
 et dite une fois au journal (`E-7012`). Les migrations de renommage des `nodes` (ADR-175 D3) renomment ses clés. Une
 assembly relue avec cette clé envoie l'usure au natif (`SET_WEAR`) avant son premier pas ; sans elle, ses pneus sont neufs.
 Le schéma NBT restait à 6 : la clé est optionnelle, comme `axion:energy`.
+
+### `axion:retractions`
+
+La position de l'escamotage de chaque roue qui n'est pas sortie (CAP-100, ADR-228) : la clé est le `node` de son entrée de
+`wheels`, la valeur un `double` de 0 (sortie) à 1 (rangée). Une valeur non finie se lit 0, une valeur hors bornes est
+ramenée à la plus proche. Une roue que la definition n'a plus est dite une fois (`E-7012`) et gardée ; une roue renommée par
+`renames` garde sa position. Une version qui ne connaît pas la clé la garde telle quelle (R-1710) et rend les roues sorties :
+le schéma reste 9.
 
 ### `axion:thrusters`
 

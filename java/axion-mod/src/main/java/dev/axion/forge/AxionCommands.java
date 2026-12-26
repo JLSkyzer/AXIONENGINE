@@ -965,8 +965,13 @@ final class AxionCommands {
             String surface = assembly.wheelSurface(rank);
             String sol = !assembly.wheelGrounded(rank) ? "en l'air"
                     : surface == null ? "sur un sol sans matériau" : "sur " + surface;
-            lines.add(String.format(java.util.Locale.ROOT, "  %s : %.1f %% d'usure, %s", wheels.get(rank),
-                    100.0 * assembly.wheelWear(rank), sol));
+            // CAP-100 : où en est une roue escamotable, ce qu'on lui demande, et pourquoi elle attend.
+            float order = assembly.wheelRetractionOrder(rank);
+            float position = assembly.wheelRetraction(rank);
+            String train = Float.isNaN(order) ? "" : String.format(java.util.Locale.ROOT,
+                    ", rangée à %.0f %% (demandé : %.0f %%)", 100.0 * position, 100.0 * order);
+            lines.add(String.format(java.util.Locale.ROOT, "  %s : %.1f %% d'usure, %s%s", wheels.get(rank),
+                    100.0 * assembly.wheelWear(rank), sol, train));
         }
         lines.add(String.format(java.util.Locale.ROOT, "  route : mouillée à %.0f %%", 100.0 * assembly.wetness()));
         return lines;

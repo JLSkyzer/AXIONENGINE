@@ -410,4 +410,21 @@ class AssemblyTagsTest {
         AssemblyTags.rename(stored, revisions.migrations().get(0));
         assertEquals(java.util.Set.of("mat", "rotation"), AssemblyTags.jointCommands(stored).keySet());
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("CAP-100 : la position des roues escamotables se garde par nom de roue, bornée, absente sans aucune")
+    void escamotage() {
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        AssemblyTags.putRetractions(tag, java.util.Map.of("jambe_g", 1.0, "jambe_d", 0.25));
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Map.of("jambe_g", 1.0, "jambe_d", 0.25),
+                AssemblyTags.retractions(tag));
+        org.junit.jupiter.api.Assertions.assertTrue(AssemblyTags.wheels(tag).isEmpty(), "l'usure a sa clé");
+        net.minecraft.nbt.CompoundTag hostile = tag.getCompound(AssemblyTags.RETRACTIONS);
+        hostile.putDouble("jambe_g", 7.0);
+        hostile.putDouble("jambe_d", Double.NaN);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Map.of("jambe_g", 1.0, "jambe_d", 0.0),
+                AssemblyTags.retractions(tag));
+        AssemblyTags.putRetractions(tag, java.util.Map.of());
+        org.junit.jupiter.api.Assertions.assertFalse(tag.contains(AssemblyTags.RETRACTIONS));
+    }
 }

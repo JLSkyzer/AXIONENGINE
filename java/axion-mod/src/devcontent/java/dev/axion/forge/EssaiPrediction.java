@@ -1151,6 +1151,43 @@ public final class EssaiPrediction {
                     ecart, boucle.matches());
         }
 
+        /** CAP-100 : à chaque correction, le pire écart de l'escamotage d'une roue entre le monde prédit et le serveur. */
+        private static final List<Double> trainsSuivis = new ArrayList<>();
+        /** La plus petite et la plus grande position vues au serveur : le train doit avoir bougé. */
+        private static double trainMin = Double.POSITIVE_INFINITY;
+        private static double trainMax = Double.NEGATIVE_INFINITY;
+
+        private static void suivreLeTrain(dev.axion.physics.AssemblyStateView.Vehicle predit,
+                dev.axion.physics.AssemblyStateView.Vehicle serveur) {
+            if (tick < ATTENTE) {
+                return;
+            }
+            double pire = 0;
+            for (int roue = 0; roue < serveur.wheels().size(); roue++) {
+                double position = serveur.wheels().get(roue).retraction();
+                trainMin = Math.min(trainMin, position);
+                trainMax = Math.max(trainMax, position);
+                pire = Math.max(pire, Math.abs(predit.wheels().get(roue).retraction() - position));
+            }
+            trainsSuivis.add(pire);
+        }
+
+        /**
+         * {@return le verdict TRAIN (CAP-100, ADR-228)} Les roues escamotables se sont rangées et ressorties, et le monde
+         * prédit les a portées comme le serveur au même pas : la commande vient d'une entrée du conducteur, que les deux
+         * rejouent.
+         */
+        private static String train(Prediction boucle) {
+            double pire = trainsSuivis.stream().mapToDouble(Double::doubleValue).max().orElse(Double.NaN);
+            long exactes = trainsSuivis.stream().filter(ecart -> ecart == 0.0).count();
+            boolean reussi = trainsSuivis.size() >= 20 && trainMin == 0.0 && trainMax == 1.0 && boucle.matches() > 0
+                    && pire <= dev.axion.physics.AssemblyStateView.RETRACTION_TOLERANCE;
+            return String.format(Locale.ROOT, "TRAIN : %s — %d correction(s) comparées (au moins 20), position vue de %.3f à"
+                    + " %.3f (attendu 0 à 1), pire écart %.5f (au plus %.2f), %d correction(s) sans aucun écart ; %d"
+                    + " correction(s) confirmées", reussi ? "réussi" : "ÉCHOUÉ", trainsSuivis.size(), trainMin, trainMax,
+                    pire, dev.axion.physics.AssemblyStateView.RETRACTION_TOLERANCE, exactes, boucle.matches());
+        }
+
         /**
          * ADR-219 D8 : à chaque correction d'un marcheur, passé l'attente, ce que le monde prédit et le serveur disent de
          * ses pattes au même pas : l'allure, la phase du cycle, les pattes en appui, le pied et la cible de chacune, la
@@ -1309,6 +1346,7 @@ public final class EssaiPrediction {
                             pire = Math.max(pire, Math.abs(vp.wheels().get(r).torque() - vs.wheels().get(r).torque()));
                         }
                         ecartsCouple.add(pire);
+                        suivreLeTrain(vp, vs);
                         rejouerSurLeServeur(vs);
                         coupleServeurMax = Math.max(coupleServeurMax, vs.wheels().stream()
                                 .mapToDouble(w -> Math.abs(w.torque())).max().orElse(0));
@@ -2227,6 +2265,9 @@ public final class EssaiPrediction {
             rapport.add(depart());
             if (couplagesDuBloc > 0) {
                 rapport.add(couplage(boucle));
+            }
+            if (trainMax > 0.0) {
+                rapport.add(train(boucle));
             }
             if (marcheurDuBloc) {
                 rapport.add(marche(boucle));

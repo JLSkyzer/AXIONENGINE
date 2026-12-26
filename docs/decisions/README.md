@@ -34,6 +34,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
 | [ADR-229](ADR-229.md) | Le réservoir largable : une réserve se vide dans l'assembly attachée (CAP-102) | 2026-12-26 | accepté |
+| [ADR-228](ADR-228.md) | Les roues escamotables | 2026-12-26 | accepté |
 | [ADR-220](ADR-220.md) | Ce qu'un mod tiers demande à l'API : milieu, transfert, lecture et vitesses, corps statiques | 2026-12-17 | accepté le 2026-12-17 par l'auteur du projet (découpage proposé, puis « je valide ») |
 | [ADR-219](ADR-219.md) | Les marcheurs : des pattes déclarées, posées au sol, pilotées et prédites (CAP-64) | 2026-12-17 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |
 | [ADR-218](ADR-218.md) | Les véhicules sur rails : blocs de Minecraft, courbes du modèle, inversions (CAP-19) | 2026-12-17 | accepté (choix recommandés, sous l'autonomie donnée par Killian) |

@@ -81,7 +81,7 @@ pub mod wheel_report_flags {
 /// éveillé.
 ///
 /// **Disposition figée** : 40 octets, alignement 4 : le handle, le rang, les drapeaux, la rotation, la compression, le
-/// braquage, les deux glissements, l'usure, le matériau touché (ADR-181), puis 2 octets réservés.
+/// braquage, les deux glissements, l'usure, le matériau touché (ADR-181), l'escamotage (CAP-100).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelReport {
@@ -107,11 +107,27 @@ pub struct WheelReport {
     /// Index, dans la table de la session (ADR-149), du matériau que touche la roue au dernier sous-pas ;
     /// [`NO_MATERIAL`](super::physics::NO_MATERIAL) en l'air ou sur un collider sans matériau (ADR-181 D1).
     pub material: u16,
+    /// L'escamotage de la roue (CAP-100, ADR-228) : 0 sortie, 65535 rangée, voir [`WheelReport::quantize_retraction`].
+    pub retraction: u16,
 }
 
 impl WheelReport {
+    /// L'escamotage d'une roue, de `[0, 1]` au quantum d'un `u16` ; les deux bouts de la course sont exacts, et une roue
+    /// qui n'y est pas ne s'y lit jamais.
+    #[must_use]
+    pub fn quantize_retraction(position: f32) -> u16 {
+        if position >= 1.0 {
+            u16::MAX
+        } else if position > 0.0 {
+            ((position * f32::from(u16::MAX)).round() as u16).clamp(1, u16::MAX - 1)
+        } else {
+            0
+        }
+    }
+
     /// Taille sur la frontière, en octets : 32 depuis les glissements (`SIM_OUT` schéma 5, ADR-167 D9), 40 depuis
-    /// l'usure (ADR-176 D4) ; le matériau (ADR-181) a pris 2 des 4 octets qui gardaient l'alignement sur 8.
+    /// l'usure (ADR-176 D4) ; le matériau (ADR-181) puis l'escamotage (CAP-100) ont pris les 4 octets qui gardaient
+    /// l'alignement sur 8.
     pub const BYTES: usize = 40;
 
     /// Taille de l'en-tête de la section des roues dans `SIM_OUT` : leur nombre et 4 octets réservés,
@@ -135,7 +151,7 @@ impl WheelReport {
             out.extend_from_slice(&value.to_le_bytes());
         }
         out.extend_from_slice(&self.material.to_le_bytes());
-        out.extend_from_slice(&[0u8; 2]);
+        out.extend_from_slice(&self.retraction.to_le_bytes());
     }
 
     /// Lit une roue au début de `bytes` ; `None` si elle est tronquée.
@@ -155,6 +171,7 @@ impl WheelReport {
             slip_lat: f32_at(28),
             wear: f32_at(32),
             material: u16::from_le_bytes([bytes[36], bytes[37]]),
+            retraction: u16::from_le_bytes([bytes[38], bytes[39]]),
         })
     }
 
@@ -3647,6 +3664,7 @@ mod tests {
         assert_eq!(offset_of!(WheelReport, slip_lat), 28);
         assert_eq!(offset_of!(WheelReport, wear), 32);
         assert_eq!(offset_of!(WheelReport, material), 36);
+        assert_eq!(offset_of!(WheelReport, retraction), 38);
         let roue = WheelReport {
             handle: Handle::new(7, 3),
             index: 2,
@@ -3658,6 +3676,7 @@ mod tests {
             slip_lat: -0.0625,
             wear: 0.375,
             material: 0x0102,
+            retraction: 0x0304,
         };
         let mut octets = Vec::new();
         roue.write_le(&mut octets);
@@ -3667,7 +3686,15 @@ mod tests {
         assert_eq!(WheelReport::read_le(&octets), Some(roue));
         assert_eq!(&octets[24..28], &0.125f32.to_le_bytes());
         assert_eq!(&octets[32..36], &0.375f32.to_le_bytes());
-        assert_eq!(&octets[36..40], &[0x02, 0x01, 0, 0]);
+        assert_eq!(&octets[36..40], &[0x02, 0x01, 0x04, 0x03]);
+        // CAP-100 : les deux bouts de la course sont exacts, et seuls eux s'y lisent.
+        assert_eq!(WheelReport::quantize_retraction(0.0), 0);
+        assert_eq!(WheelReport::quantize_retraction(-1.0), 0);
+        assert_eq!(WheelReport::quantize_retraction(f32::NAN), 0);
+        assert_eq!(WheelReport::quantize_retraction(1.0e-7), 1);
+        assert_eq!(WheelReport::quantize_retraction(0.5), 32768);
+        assert_eq!(WheelReport::quantize_retraction(0.999_999_9), 65534);
+        assert_eq!(WheelReport::quantize_retraction(1.0), 65535);
         assert_eq!(WheelReport::read_le(&octets[..39]), None);
 
         let mut section = Vec::new();

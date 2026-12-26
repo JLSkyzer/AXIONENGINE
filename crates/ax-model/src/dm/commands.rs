@@ -190,6 +190,12 @@ pub mod opcode {
     /// La marche qu'une sauvegarde gardait, rendue à un marcheur tout juste né ([`super::ResumeLegs`], puis `length`
     /// octets). ADR-219 D8, CAP-64.
     pub const RESUME_LEGS: u32 = 133;
+    /// L'escamotage de chaque roue escamotable d'un véhicule : sa charnière, son axe, son angle, son glissement et sa durée
+    /// ([`super::SetWheelRetracts`], puis `count` [`super::WheelRetractEntry`]). ADR-228, CAP-100.
+    pub const SET_WHEEL_RETRACTS: u32 = 134;
+    /// La commande de l'escamotage de chaque roue d'un véhicule, et sa position au retour d'une sauvegarde
+    /// ([`super::SetRetractions`], puis `count` fois deux `f32`). ADR-228, CAP-100.
+    pub const SET_RETRACTIONS: u32 = 135;
 }
 
 /// En-tête de `RESUME_LEGS` (ADR-219 D8) : 12 octets, puis `length` octets, l'état d'un marcheur que `SIM_OUT` a rendu
@@ -537,6 +543,83 @@ pub struct GimbalEntry {
 impl GimbalEntry {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 24;
+}
+
+/// En-tête de `SET_WHEEL_RETRACTS` (ADR-228, CAP-100) : 12 octets, puis `count` [`WheelRetractEntry`].
+///
+/// La liste remplace la précédente : une roue qu'elle ne nomme pas ne s'escamote pas. Java ne l'envoie qu'à la création
+/// d'un corps et quand elle change. `count` ne dépasse pas [`super::vehicle::MAX_WHEELS`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetWheelRetracts {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Nombre d'entrées qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetWheelRetracts {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
+/// Drapeaux de [`WheelRetractEntry`].
+pub mod wheel_retract_flags {
+    /// La roue se range même quand le véhicule porte sur ses roues.
+    pub const UNDER_LOAD: u16 = 1;
+}
+
+/// L'escamotage d'une roue (ADR-228, CAP-100) : 48 octets, alignement 4, dans le repère du corps qui la porte. Le natif
+/// refuse un rang hors des roues, un drapeau inconnu, un axe nul, une course sans mouvement, une valeur non finie ou hors
+/// de ses bornes, et compte le refus (R-1110).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelRetractEntry {
+    /// Le rang de la roue dans `wheels` de la definition.
+    pub wheel: u16,
+    /// Voir [`wheel_retract_flags`].
+    pub flags: u16,
+    /// La charnière de la jambe, en blocs.
+    pub pivot: [f32; 3],
+    /// L'axe de rotation.
+    pub axis: [f32; 3],
+    /// L'angle de la course entière, en rad, dans [−π ; π].
+    pub angle: f32,
+    /// Le glissement de la course entière, en blocs.
+    pub offset: [f32; 3],
+    /// La durée de la course entière, en s.
+    pub time: f32,
+}
+
+impl WheelRetractEntry {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 48;
+}
+
+/// En-tête de `SET_RETRACTIONS` (ADR-228, CAP-100) : 12 octets, puis `count` fois la commande puis la position d'une roue
+/// (`f32`), dans l'ordre de la definition.
+///
+/// `count` est le nombre de roues du véhicule. Une position NaN garde celle que le natif tient : Java n'en pose une qu'au
+/// retour d'une sauvegarde ou d'un corps recréé.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetRetractions {
+    /// L'assembly du véhicule.
+    pub handle: Handle,
+    /// Nombre de roues qui suivent.
+    pub count: u16,
+    /// Réservé, à zéro.
+    pub reserved: u16,
+}
+
+impl SetRetractions {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+
+    /// Taille d'une roue, en octets.
+    pub const ENTRY_BYTES: usize = 8;
 }
 
 /// L'hélice d'un propulseur (ADR-213 D4) : 20 octets, alignement 4. Le natif refuse un rang hors des propulseurs, un
@@ -2912,6 +2995,26 @@ mod tests {
         assert_eq!(offset_of!(GimbalEntry, axis), 4);
         assert_eq!(offset_of!(GimbalEntry, gain), 16);
         assert_eq!(offset_of!(GimbalEntry, max_angle), 20);
+    }
+
+    #[test]
+    fn dm_escamotage_disposition_figee() {
+        // CAP-100 : en-têtes de 12 octets, puis 48 octets par roue escamotable, et 8 par roue.
+        assert_eq!(opcode::SET_WHEEL_RETRACTS, 134);
+        assert_eq!(size_of::<SetWheelRetracts>(), SetWheelRetracts::BYTES);
+        assert_eq!(offset_of!(SetWheelRetracts, count), 8);
+        assert_eq!(size_of::<WheelRetractEntry>(), WheelRetractEntry::BYTES);
+        assert_eq!(align_of::<WheelRetractEntry>(), 4);
+        assert_eq!(offset_of!(WheelRetractEntry, flags), 2);
+        assert_eq!(offset_of!(WheelRetractEntry, pivot), 4);
+        assert_eq!(offset_of!(WheelRetractEntry, axis), 16);
+        assert_eq!(offset_of!(WheelRetractEntry, angle), 28);
+        assert_eq!(offset_of!(WheelRetractEntry, offset), 32);
+        assert_eq!(offset_of!(WheelRetractEntry, time), 44);
+        assert_eq!(opcode::SET_RETRACTIONS, 135);
+        assert_eq!(size_of::<SetRetractions>(), SetRetractions::BYTES);
+        assert_eq!(offset_of!(SetRetractions, count), 8);
+        assert_eq!(SetRetractions::ENTRY_BYTES, 8);
     }
 
     #[test]

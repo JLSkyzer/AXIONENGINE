@@ -39,7 +39,8 @@ class DefinitionScaleTest {
     }
 
     @Test
-    @DisplayName("Chaque nombre du schéma 9, des moteurs du schéma 15 et des pattes du schéma 17 est classé : une"
+    @DisplayName("Chaque nombre du schéma 9, des moteurs du schéma 15, des pattes du 17 et des roues"
+            + " escamotables du 18 est classé : une"
             + " longueur, une surface, ce qui dépend du type, ou ce qui ne change pas")
     void chaqueNombreDuSchemaEstClasse() {
         Set<String> feuilles = new TreeSet<>();
@@ -52,9 +53,10 @@ class DefinitionScaleTest {
         Set<String> dixSept = new TreeSet<>();
         leaves(SchemaOne.rootOf(17), "", dixSept);
         dixSept.stream().filter(chemin -> chemin.startsWith("vehicle.legs.")).forEach(feuilles::add);
-        // Le schéma 18 (ADR-229) ajoute le débit d'une réserve qui se vide dans l'assembly attachée.
+        // Le schéma 18 (CAP-100, ADR-228) ajoute les roues escamotables, et (ADR-229) le débit d'une réserve qui se vide dans l'assembly attachée.
         Set<String> dixHuit = new TreeSet<>();
         leaves(SchemaOne.rootOf(18), "", dixHuit);
+        dixHuit.stream().filter(chemin -> chemin.startsWith("wheels[].retract.")).forEach(feuilles::add);
         dixHuit.stream().filter(chemin -> chemin.startsWith("energy.stores[].feed.")).forEach(feuilles::add);
 
         Set<String> classes = new TreeSet<>();

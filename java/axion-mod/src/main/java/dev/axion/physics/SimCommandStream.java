@@ -2943,6 +2943,90 @@ public final class SimCommandStream {
         return this;
     }
 
+    /** Opcode {@code SET_WHEEL_RETRACTS} : l'escamotage des roues d'un véhicule (CAP-100, ADR-228). */
+    public static final int OP_SET_WHEEL_RETRACTS = 134;
+
+    /** Taille de l'en-tête {@code SetWheelRetracts}, en octets : le handle, le nombre. */
+    public static final int SET_WHEEL_RETRACTS_BYTES = 12;
+
+    /** Taille de l'escamotage d'une roue ({@code WheelRetractEntry} du natif), en octets. */
+    public static final int WHEEL_RETRACT_BYTES = 48;
+
+    /** Roues d'un véhicule, au plus (R-1052) ; le miroir de {@code dm::vehicle::MAX_WHEELS}. */
+    public static final int MAX_WHEELS = 32;
+
+    /** Drapeau d'un escamotage : la roue se range même quand le véhicule porte sur ses roues. */
+    static final int WHEEL_RETRACT_UNDER_LOAD = 1;
+
+    /** Opcode {@code SET_RETRACTIONS} : la commande et la position de l'escamotage de chaque roue (CAP-100, ADR-228). */
+    public static final int OP_SET_RETRACTIONS = 135;
+
+    /** Taille de l'en-tête {@code SetRetractions}, en octets : le handle, le nombre. */
+    public static final int SET_RETRACTIONS_BYTES = 12;
+
+    /** Taille d'une roue dans {@code SET_RETRACTIONS}, en octets : sa commande puis sa position. */
+    public static final int RETRACTION_ENTRY_BYTES = 8;
+
+    /**
+     * Ajoute une commande {@code SET_WHEEL_RETRACTS} (CAP-100, ADR-228) : l'escamotage des roues de l'assembly, qui remplace
+     * le précédent ; une roue absente de la liste ne s'escamote pas.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param retracts l'escamotage de chaque roue qui en déclare un, au plus {@link #MAX_WHEELS}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_WHEELS} entrées, ou pour un rang hors de son champ
+     */
+    public SimCommandStream setWheelRetracts(int handleIndex, int handleGeneration,
+            List<dev.axion.definition.Retracts.Retract> retracts) {
+        if (retracts.size() > MAX_WHEELS) {
+            throw new IllegalArgumentException("au plus " + MAX_WHEELS + " roues, " + retracts.size() + " reçues");
+        }
+        ByteBuffer command = beginCommand(OP_SET_WHEEL_RETRACTS,
+                SET_WHEEL_RETRACTS_BYTES + retracts.size() * WHEEL_RETRACT_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) retracts.size()).putShort((short) 0);
+        for (dev.axion.definition.Retracts.Retract retract : retracts) {
+            if (retract.wheel() < 0 || retract.wheel() > 0xFFFF) {
+                throw new IllegalArgumentException("rang hors de son champ : " + retract);
+            }
+            command.putShort((short) retract.wheel())
+                    .putShort((short) (retract.underLoad() ? WHEEL_RETRACT_UNDER_LOAD : 0))
+                    .putFloat(retract.pivot()[0]).putFloat(retract.pivot()[1]).putFloat(retract.pivot()[2])
+                    .putFloat(retract.axis()[0]).putFloat(retract.axis()[1]).putFloat(retract.axis()[2])
+                    .putFloat(retract.angle())
+                    .putFloat(retract.offset()[0]).putFloat(retract.offset()[1]).putFloat(retract.offset()[2])
+                    .putFloat(retract.time());
+        }
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_RETRACTIONS} (CAP-100, ADR-228) : ce que la source de chaque roue demande, de 0 (sortie)
+     * à 1 (rangée), et, au retour d'une sauvegarde ou d'un corps refait, où chacune en était.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param orders une commande par roue, dans l'ordre de la definition, au plus {@link #MAX_WHEELS}
+     * @param positions la position de chaque roue, {@code null} pour garder celles du natif
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException au-delà de {@link #MAX_WHEELS} roues, ou si les positions ne sont pas une par roue
+     */
+    public SimCommandStream setRetractions(int handleIndex, int handleGeneration, float[] orders, float[] positions) {
+        if (orders.length > MAX_WHEELS || (positions != null && positions.length != orders.length)) {
+            throw new IllegalArgumentException("au plus " + MAX_WHEELS + " roues, et une position par roue : "
+                    + orders.length + " commandes, " + (positions == null ? "aucune" : positions.length) + " positions");
+        }
+        ByteBuffer command = beginCommand(OP_SET_RETRACTIONS,
+                SET_RETRACTIONS_BYTES + orders.length * RETRACTION_ENTRY_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putShort((short) orders.length).putShort((short) 0);
+        for (int wheel = 0; wheel < orders.length; wheel++) {
+            command.putFloat(orders[wheel]).putFloat(positions == null ? Float.NaN : positions[wheel]);
+        }
+        commands.add(command.array());
+        return this;
+    }
+
     /** Opcode {@code RESUME_LEGS} : un marcheur tout juste né reprend la marche que sa sauvegarde gardait (ADR-219 D8). */
     public static final int OP_RESUME_LEGS = 133;
 

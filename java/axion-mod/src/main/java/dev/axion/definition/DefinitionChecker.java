@@ -161,6 +161,7 @@ final class DefinitionChecker {
             SeatButtons.check(root, checker::invalid);
             MovingSurfaces.check(root, checker::invalid);
             LegCommands.check(root, checker::invalid);
+            Retracts.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }

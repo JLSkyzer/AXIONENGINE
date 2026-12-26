@@ -16,6 +16,7 @@ pub mod legs;
 pub mod motor;
 pub mod powertrain;
 pub mod rail;
+pub mod retract;
 pub mod steering;
 pub mod suspension;
 pub mod thermal;

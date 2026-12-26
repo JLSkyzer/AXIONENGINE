@@ -244,4 +244,38 @@ class AssemblyStateViewTest {
         assertNull(AssemblyStateView.walker(blocCouple(0.1)), "sans drapeau de marcheur : aucun");
         assertNull(AssemblyStateView.walker(Arrays.copyOf(blocDeMarcheur(0f, 0f, 0f), HEADER + 70)), "tronqué : aucun");
     }
+
+    /**
+     * Le bloc du marcheur, ses pattes suivies d'une surface à incidence, d'une enveloppe, de deux températures puis de
+     * l'escamotage de ses deux roues, aux places que le natif donne.
+     */
+    private static byte[] blocEscamotable(float gauche, float droite) {
+        byte[] marcheur = blocDeMarcheur(0f, 0f, 0f);
+        ByteBuffer b = ByteBuffer.wrap(Arrays.copyOf(marcheur, marcheur.length + 4 * 8 + 2 * RETRACTION))
+                .order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort(20, (short) 1).putShort(22, (short) 1).putShort(26, (short) 2).putShort(30, (short) 2);
+        int at = marcheur.length + 4 * 8;
+        b.putFloat(at, gauche).putFloat(at + 4, 1f).putFloat(at + RETRACTION, droite).putFloat(at + RETRACTION + 4, 0f);
+        return b.array();
+    }
+
+    private static final int RETRACTION = NativeStateLayout.bytes("RETRACTION_BYTES");
+
+    @Test
+    @DisplayName("CAP-100 : l'escamotage de chaque roue se lit après tout ce que le véhicule porte, au pas du rapport")
+    void escamotage() {
+        AssemblyStateView.Vehicle v = AssemblyStateView.vehicle(blocEscamotable(0.5f, 1f));
+        assertEquals(32768 / 65535f, v.wheels().get(0).retraction());
+        assertEquals(1f, v.wheels().get(1).retraction());
+        assertEquals(0f, AssemblyStateView.vehicle(blocDeMarcheur(0f, 0f, 0f)).wheels().get(0).retraction(),
+                "un bloc sans escamotage dit les roues sorties");
+        byte[] court = blocEscamotable(0.5f, 1f);
+        assertNull(AssemblyStateView.vehicle(Arrays.copyOf(court, court.length - 1)), "tronqué : aucun");
+        // En vol, deux roues qui n'en sont pas au même point n'écartent ni la pose ni la vitesse : l'écart se dit quand même.
+        AssemblyStateView.Errors e = AssemblyStateView.errors(blocEscamotable(0.5f, 1f), blocEscamotable(0.55f, 1f));
+        assertEquals(0.05, e.retraction(), 1e-4);
+        assertFalse(e.within(1, 1, 1, 1, 1, 1));
+        assertTrue(AssemblyStateView.errors(blocEscamotable(0.5f, 1f), blocEscamotable(0.505f, 1f))
+                .within(1, 1, 1, 1, 1, 1));
+    }
 }

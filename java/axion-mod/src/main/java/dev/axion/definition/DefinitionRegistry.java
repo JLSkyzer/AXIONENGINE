@@ -127,6 +127,7 @@ public final class DefinitionRegistry {
      * {@code vehicle.legs.command}, {@code store}, {@code consumption}, {@code attitude}, {@code get_up},
      * {@code height_range}, {@code max_force} et {@code speed_scale}, et les sources {@code leg.<nom>.on_ground} et
      * {@code .phase}, {@code legs.gait} et {@code legs.speed}.
+     * Schéma 18 (ADR-228) : les roues escamotables, {@code wheels[].retract}, et la source {@code wheel.<nom>.retraction}.
      */
     public static final int SCHEMA_EIGHTEEN = 18;
 

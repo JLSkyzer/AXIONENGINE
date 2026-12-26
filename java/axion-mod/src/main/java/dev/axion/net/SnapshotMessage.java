@@ -47,7 +47,8 @@ import java.util.Set;
  * entière quand elle a changé depuis la base ({@link AnimationLayers}).
  *
  * <p>Les roues (descripteur 4, ADR-159 D9) aussi : entières quand elles ont changé depuis la base
- * ({@link AssemblyState.Wheels}). Et l'état du véhicule (descripteur 5, ADR-163 D1), dont l'entrée a fait passer
+ * ({@link AssemblyState.Wheels}) ; le nombre de roues, plus 64 si la position de leur escamotage suit (descripteur 25,
+ * CAP-100). Et l'état du véhicule (descripteur 5, ADR-163 D1), dont l'entrée a fait passer
  * les drapeaux sur 16 bits ({@link AssemblyState.Vehicle}), puis les variables de contenu que ce joueur reçoit
  * (ADR-163 D2, {@link AssemblyState.VariableValues}). Enfin les modificateurs posés sur les paramètres de l'assembly
  * (descripteur 6, ADR-167 D8, {@link AssemblyState.Modifiers}) : dans l'ordre de leur pose, l'opération à son rang
@@ -71,7 +72,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         java.util.Map<Integer, Float> distanceScales) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 24 depuis l'azimut des occupants debout
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 25 depuis la position des roues escamotables (CAP-100, ADR-228) ; 24 depuis l'azimut des occupants debout
      * (ADR-209, tranche 7) ; 23 depuis les rotations sur 48 bits, où zéro est un pas ; 22 depuis les vitesses linéaires au-delà de la pleine échelle des
      * pas, marquées dans leur pas x et suivies de leurs trois composantes en {@code float} (ADR-211 D7) ; 21 depuis le tangage, le roulis et le lacet dans l'état du
      * véhicule (ADR-208 D3) ; 20 depuis l'échelle effective des distances, en fin de message
@@ -85,7 +86,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 24;
+    public static final int DESCRIPTOR_VERSION = 25;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}
@@ -421,8 +422,8 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                         : 0)
                 + (entry.animation() != null ? entry.animation().encodedSize() : 0)
                 + (entry.wheels() != null
-                        ? varintSize(entry.wheels().count())
-                                + AssemblyState.Wheels.packedLength(entry.wheels().count())
+                        ? varintSize(wheelsHeader(entry.wheels()))
+                                + AssemblyState.Wheels.packedLength(entry.wheels().count(), entry.wheels().retracted())
                         : 0)
                 + (entry.vehicle() != null ? entry.vehicle().packed().length : 0)
                 + (entry.variables() != null ? variablesSize(entry.variables()) : 0)
@@ -576,7 +577,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
                 entry.animation().write(writer);
             }
             if (entry.wheels() != null) {
-                writer.varUInt(entry.wheels().count()).raw(entry.wheels().packed());
+                writer.varUInt(wheelsHeader(entry.wheels())).raw(entry.wheels().packed());
             }
             if (entry.vehicle() != null) {
                 writer.raw(entry.vehicle().packed());
@@ -791,14 +792,23 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         return bodies;
     }
 
+    /** Le bit de l'en-tête des roues qui dit que la position de leur escamotage suit (CAP-100). */
+    private static final int WHEELS_RETRACTED = 64;
+
+    /** {@return l'en-tête des roues d'une entrée : leur nombre, et si leur escamotage suit} */
+    private static int wheelsHeader(AssemblyState.Wheels wheels) {
+        return wheels.count() | (wheels.retracted() ? WHEELS_RETRACTED : 0);
+    }
+
     /** Les roues d'une entrée : au plus {@link AssemblyState.Wheels#MAX_WHEELS}, bornes vérifiées (R-1650). */
     private static AssemblyState.Wheels readWheels(WireReader reader, int handle) throws MalformedPacketException {
-        int count = reader.varUInt();
-        if (count > AssemblyState.Wheels.MAX_WHEELS) {
+        int header = reader.varUInt();
+        int count = header & ~WHEELS_RETRACTED;
+        if (count > AssemblyState.Wheels.MAX_WHEELS || count < 0) {
             throw new MalformedPacketException("entité " + handle + " : " + count + " roues, au-delà de "
                     + AssemblyState.Wheels.MAX_WHEELS);
         }
-        byte[] packed = new byte[AssemblyState.Wheels.packedLength(count)];
+        byte[] packed = new byte[AssemblyState.Wheels.packedLength(count, header != count)];
         for (int index = 0; index < packed.length; index++) {
             packed[index] = (byte) reader.u8();
         }

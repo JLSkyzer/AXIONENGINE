@@ -337,6 +337,46 @@ the vehicle would sit on the bump stops. The ray starts at the mount and reaches
     A list (`drive_wheels`, `steered_wheels`) overrides the wheel flags; a flag that contradicts it makes the definition
     refused. Use one or the other.
 
+### Retractable wheels
+
+Landing gear, the wheels of an amphibious vehicle, a car that lowers itself: a wheel can retract and extend in game
+(schema 18, [ADR-228](../../decisions/ADR-228.md)). Declare `retract` in the wheel:
+
+```json
+{ "node": "front_wheel", "radius": 0.3,
+  "retract": { "node": "front_leg", "axis": [1, 0, 0], "angle": 1.5, "time": 4,
+               "command": { "source": "var.gear" } } }
+```
+
+| Field | When absent | What it is |
+|---|---|---|
+| `node` | the wheel's node | the hinge of the leg; **required** with `angle`, and carried by the same body as the wheel |
+| `axis` | `[1, 0, 0]` | the rotation axis, in the hinge's frame |
+| `angle` | 0 | the angle of the full stroke, in radians, from −π to π |
+| `offset` | `[0, 0, 0]` | the slide of the full stroke, in blocks, in the hinge's frame |
+| `time` | **required** | the duration of the full stroke, in seconds, from 0.05 to 600 |
+| `under_load` | `hold` | `hold`: to retract, the wheel waits until no wheel touches the ground; `fold`: it folds under load |
+| `command` | **required** | `source`, `scale` (1), `offset` (0): 0 extends it, 1 retracts it |
+
+It needs an `angle`, an `offset`, or both. The command is any source; the simplest is a variable toggled by a seat key:
+
+```json
+"variables": { "gear": { "type": "bool", "persist": true, "replicate": "all", "write": "driver" } },
+"seats": [ { "name": "pilot", "bindings": [ { "command": 1, "label": "my_mod.gear", "variable": "gear", "mode": "toggle" } ] } ]
+```
+
+During the stroke, the suspension bears where the wheel is, and its steering fades. Retracted, it no longer touches
+anything: the vehicle rests on its colliders. Extending is never held back: wheels extending under a vehicle lying on its
+belly lift it. A `replicate: none` variable is refused as a source.
+
+**Drawing.** Make the wheel a child of its leg, and turn the leg with a track whose `scale` is the angle:
+`{ "node": "front_leg", "channel": "rotation", "axis": "x", "source": "wheel.front_wheel.retraction", "scale": 1.5 }`. The position of
+the wheel in the model remains its extended position at rest.
+
+The position is predicted, sent to everyone and saved by wheel name. `WheelView.retraction()` gives it to a controller, and
+`/axion wear` shows it next to what is requested. The leg hits nothing: a collider placed on it does not retract. Extended
+gear adds no drag.
+
 ### Tracks
 
 At `schema: 17` ([ADR-217](../../decisions/ADR-217.md)), a vehicle runs on tracks instead of wheels, or with them.
@@ -1281,6 +1321,7 @@ The engine turns no node by itself: `procedural` tracks do it, on the client.
 | Suspension | `translation` | `y` | `wheel.<wheel>.compression` | `max_travel` |
 | Steering | `rotation` | `y` | `wheel.<wheel>.steer_angle` | `-1` |
 | Wheel spin | `rotation` | `x` | `wheel.<wheel>.spin_angle` | `-1` |
+| Retractable wheel | the leg's `rotation` or `translation` | depends on the model | `wheel.<wheel>.retraction` | `angle` or `offset` |
 | Steering wheel | `rotation` | depends on the model | `vehicle.steer` | your choice |
 
 `compression` is 0 in the model's pose. Declare steering **before** spin: each track turns in the frame of the previous

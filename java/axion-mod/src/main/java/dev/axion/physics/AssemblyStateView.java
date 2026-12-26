@@ -15,7 +15,8 @@ import java.nio.ByteOrder;
  *                  (ADR-214 D4, version 12 ; 8 o chacune après les pattes, Java ne les lit pas) | enveloppes u16
  *                  (ADR-214 D7, version 12 prolongée ; 8 o chacune après les surfaces, Java ne les lit pas)
  *                  | surfaces mobiles u16 (ADR-216 D6, version 12 réunie ; 8 o chacune en fin de bloc, après les bogies,
- *                  Java ne les lit pas) | 6 o à zéro
+ *                  Java ne les lit pas) | températures u16 (ADR-214 D6) | exclusions u16 (ADR-214 D10) | escamotage u16
+ *                  (CAP-100, version 16 : le nombre de roues, ou 0 si toutes sont sorties et y restent)
  * corps     64 o : position monde f64×3 | rotation f32×4 | vitesse f32×3 | vitesse angulaire f32×3
  * joint     24 o : rompu u8 | moteur u8 | 2 o à zéro | position, cible, vitesse, force commandées f32×4 | 4 o à zéro
  *                  (ADR-216 D3 ; 8 o avant : Java lisait encore cette taille, et le véhicule d'une assembly à joints
@@ -38,6 +39,8 @@ import java.nio.ByteOrder;
  *                  bit 5 il rentre, bit 6 posé par ce pas) | pas refusé u8 | 2 o | pied, cible, point levé f32×3 chacun, au
  *                  repère du corps qui porte la patte | frottement f32 | 4 o | pied imposé, départ, arrivée f32×3 chacun |
  *                  avancement du pas imposé f32 ; après les chenilles, avant les surfaces
+ * escamotage 8 o : position f32 | commande f32, par roue (CAP-100) ; après les surfaces à incidence, les enveloppes et
+ *                  les températures
  * </pre>
  */
 public final class AssemblyStateView {
@@ -60,6 +63,12 @@ public final class AssemblyStateView {
     private static final int THRUSTERS_OFFSET = 12;
     private static final int TRACKS_OFFSET = 14;
     private static final int LEGS_OFFSET = 18;
+    private static final int SURFACES_OFFSET = 20;
+    private static final int ENVELOPES_OFFSET = 22;
+    private static final int THERMALS_OFFSET = 26;
+    private static final int RETRACTIONS_OFFSET = 30;
+    /** Une surface à incidence, une enveloppe, une température et l'escamotage d'une roue : autant d'octets chacun. */
+    private static final int SMALL_BYTES = 8;
     private static final int FLAG_WALKER = 2;
     private static final int FLAG_VEHICLE = 1;
 
@@ -85,9 +94,10 @@ public final class AssemblyStateView {
      * @param torque couple posé par les contrôleurs (R-1082), en N·m
      * @param onGround le rayon touchait le sol
      * @param wear l'usure du pneu, dans [0, 1] (ADR-176 D4)
+     * @param retraction où en est son escamotage (CAP-100), au pas du rapport de {@code SIM_OUT} : 0 sortie, 1 rangée
      */
     public record Wheel(float spin, float compression, float steer, float slipLong, float slipLat, float torque,
-            boolean onGround, double wear) {}
+            boolean onGround, double wear, float retraction) {}
 
     /**
      * Le véhicule d'un bloc.
@@ -199,14 +209,32 @@ public final class AssemblyStateView {
         }
         float rpm = b.getFloat(at + 24) * RPM_PER_RAD_S;
         int gear = b.get(at + 28);
+        int retractions = b.getShort(RETRACTIONS_OFFSET) & 0xFFFF;
+        int retractionsAt = at + VEHICLE_BYTES + wheels * WHEEL_BYTES + afterWheels(b);
+        if (state.length < retractionsAt + retractions * SMALL_BYTES) {
+            return null;
+        }
         java.util.List<Wheel> list = new java.util.ArrayList<>(wheels);
         for (int i = 0; i < wheels; i++) {
             int w = at + VEHICLE_BYTES + i * WHEEL_BYTES;
             list.add(new Wheel(b.getFloat(w), b.getFloat(w + 4), b.getFloat(w + 8), b.getFloat(w + 16),
-                    b.getFloat(w + 20), b.getFloat(w + 24), b.get(w + 28) != 0, b.getDouble(w + 32)));
+                    b.getFloat(w + 20), b.getFloat(w + 24), b.get(w + 28) != 0, b.getDouble(w + 32),
+                    i < retractions ? WheelReport.retractionSteps(b.getFloat(retractionsAt + i * SMALL_BYTES))
+                            / (float) WheelReport.RETRACTION_STEPS : 0f));
         }
         return new Vehicle(rpm, gear, b.getDouble(at + 56), b.getDouble(at + 64), b.getDouble(at + 72),
                 b.getDouble(at + 80), b.getDouble(at + 88), java.util.List.copyOf(list));
+    }
+
+    /** Les octets qui séparent les roues d'un bloc de leur escamotage. */
+    private static int afterWheels(ByteBuffer b) {
+        int flags = b.getShort(FLAGS_OFFSET);
+        return (b.getShort(THRUSTERS_OFFSET) & 0xFFFF) * THRUSTER_BYTES
+                + (b.getShort(TRACKS_OFFSET) & 0xFFFF) * TRACK_BYTES
+                + ((flags & FLAG_WALKER) == 0 ? 0 : WALKER_BYTES)
+                + (b.getShort(LEGS_OFFSET) & 0xFFFF) * LEG_BYTES
+                + ((b.getShort(SURFACES_OFFSET) & 0xFFFF) + (b.getShort(ENVELOPES_OFFSET) & 0xFFFF)
+                        + (b.getShort(THERMALS_OFFSET) & 0xFFFF)) * SMALL_BYTES;
     }
 
     /**
@@ -282,8 +310,18 @@ public final class AssemblyStateView {
      * @param position la plus grande distance entre deux positions, en mètres
      * @param rotation le plus grand angle entre deux rotations, en radians
      * @param velocity la plus grande différence de vitesse, en m/s
+     * @param energy le plus grand écart relatif d'une réserve (ADR-176 D3)
+     * @param wear le plus grand écart de l'usure d'un pneu (ADR-176 D4)
+     * @param wet l'écart du mouillé de la route (ADR-176 D5)
+     * @param retraction le plus grand écart de la position d'une roue escamotable (CAP-100)
      */
-    public record Errors(double position, double rotation, double velocity, double energy, double wear, double wet) {
+    public record Errors(double position, double rotation, double velocity, double energy, double wear, double wet,
+            double retraction) {
+
+        /** Un écart sans escamotage : deux blocs dont les roues en sont au même point. */
+        public Errors(double position, double rotation, double velocity, double energy, double wear, double wet) {
+            this(position, rotation, velocity, energy, wear, wet, 0.0);
+        }
 
         /** Un écart sans mouillé : deux blocs sur la même route. */
         public Errors(double position, double rotation, double velocity, double energy, double wear) {
@@ -338,7 +376,8 @@ public final class AssemblyStateView {
         }
 
         /**
-         * {@return vrai si chaque écart reste en deçà de son seuil, le mouillé de la route compris (ADR-176 D5)}
+         * {@return vrai si chaque écart reste en deçà de son seuil, le mouillé de la route compris (ADR-176 D5), et si aucune
+         * roue escamotable n'est à plus de {@link #RETRACTION_TOLERANCE} de l'autre (CAP-100)}
          *
          * @param position le seuil de position, en mètres
          * @param rotation le seuil de rotation, en radians
@@ -349,7 +388,8 @@ public final class AssemblyStateView {
          */
         public boolean within(double position, double rotation, double velocity, double energy, double wear,
                 double wet) {
-            return within(position, rotation, velocity, energy, wear) && this.wet <= wet;
+            return within(position, rotation, velocity, energy, wear) && this.wet <= wet
+                    && retraction <= RETRACTION_TOLERANCE;
         }
     }
 
@@ -358,6 +398,12 @@ public final class AssemblyStateView {
      * charge, deux mondes qui divergent d'un ulp ne se corrigent pas.
      */
     public static final double ENERGY_FLOOR = 1e-3;
+
+    /**
+     * L'écart toléré entre deux positions d'une même roue escamotable (CAP-100), de 0 à 1 : en vol, une roue qui n'en est pas
+     * au même point ne change ni la pose ni la vitesse, et l'atterrissage montrerait l'écart trop tard.
+     */
+    public static final double RETRACTION_TOLERANCE = 0.01;
 
     private AssemblyStateView() {
         throw new AssertionError("non instanciable");
@@ -396,7 +442,21 @@ public final class AssemblyStateView {
         Vehicle vehicleA = vehicle(a);
         Vehicle vehicleB = vehicle(b);
         double wet = vehicleA == null || vehicleB == null ? 0.0 : Math.abs(vehicleA.wet() - vehicleB.wet());
-        return new Errors(position, rotation, velocity, energy(a, b), wear(a, b), wet);
+        return new Errors(position, rotation, velocity, energy(a, b), wear(a, b), wet,
+                retraction(vehicleA, vehicleB));
+    }
+
+    /** Le plus grand écart entre les positions d'une même roue escamotable (CAP-100). */
+    private static double retraction(Vehicle a, Vehicle b) {
+        if (a == null || b == null || a.wheels().size() != b.wheels().size()) {
+            return 0.0;
+        }
+        double worst = 0.0;
+        for (int wheel = 0; wheel < a.wheels().size(); wheel++) {
+            worst = Math.max(worst,
+                    Math.abs((double) a.wheels().get(wheel).retraction() - b.wheels().get(wheel).retraction()));
+        }
+        return worst;
     }
 
     /**

@@ -24,26 +24,27 @@ use ax_model::dm::commands::{
     dimension_env_flags, distance_scale_axes, entity_proxy_shape, env_zone_mask, env_zone_shape,
     joint_motor_flags, leg_command_flags, leg_foot_flags, move_flags, opcode, rail_track_flags,
     set_thrusters_flags, set_water_flags, sim_mode, terrain_columns_flags, vehicle_input_flags,
-    ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader, Derail,
-    EntityProxyDesc, EnvZoneDesc, FloatEntry, GimbalEntry, JamJoint, JointMotorOrder, LegFootOrder,
-    LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc, RailTrackControls,
-    RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack, RemoveWorldTile, ResumeLegs,
-    RotorEntry, SetAssemblyDistanceScale, SetAssemblyPose, SetAssemblyState, SetAssemblyVelocity,
-    SetBodyForces, SetDimensionEnv, SetDistanceScale, SetEnergy, SetEntityProxies, SetEnvClock,
-    SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals, SetJointMotors, SetKinematic, SetLegCommand,
-    SetLoads, SetMovingSurfaces, SetObservers, SetPairExclusion, SetParameters,
-    SetPhysicsMaterials, SetPiloted, SetPropellers, SetRailReverse, SetRailTrack, SetRotors,
-    SetSensor, SetSimMode, SetSpeedLimit, SetStateExport, SetSurfaces, SetTemperatures,
-    SetTerrainColumns, SetThrusters, SetTrackTorques, SetVehicleInput, SetWater, SetWear, SetWet,
-    SetWheelTorques, SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader,
-    TerrainColumnEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
+    wheel_retract_flags, ApplyForce, AssemblyBodyPose, BodyForce, BreakJoint, CommandStreamHeader,
+    Derail, EntityProxyDesc, EnvZoneDesc, FloatEntry, GimbalEntry, JamJoint, JointMotorOrder,
+    LegFootOrder, LoadEntry, MoveAssembly, PlaceOnRail, PropellerEntry, RailSectionDesc,
+    RailTrackControls, RailTrackEnd, RailTrackExtra, RemoveAssembly, RemoveRailTrack,
+    RemoveWorldTile, ResumeLegs, RotorEntry, SetAssemblyDistanceScale, SetAssemblyPose,
+    SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale,
+    SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals,
+    SetJointMotors, SetKinematic, SetLegCommand, SetLoads, SetMovingSurfaces, SetObservers,
+    SetPairExclusion, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers,
+    SetRailReverse, SetRailTrack, SetRetractions, SetRotors, SetSensor, SetSimMode, SetSpeedLimit,
+    SetStateExport, SetSurfaces, SetTemperatures, SetTerrainColumns, SetThrusters, SetTrackTorques,
+    SetVehicleInput, SetWater, SetWear, SetWet, SetWheelRetracts, SetWheelTorques,
+    SetWorldCollision, SetWorldFluid, SetWorldHeightfield, SimCommandHeader, TerrainColumnEntry,
+    WheelRetractEntry, MAX_BODY_FORCES, MAX_FLOAT_ENTRIES, MAX_JOINT_MOTOR_ORDERS,
     MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
     MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_model::dm::vehicle::VehicleInput;
-use ax_model::dm::vehicle::{MAX_ENVELOPES, MAX_FOILS, MAX_THERMALS, MAX_THRUSTERS};
+use ax_model::dm::vehicle::{MAX_ENVELOPES, MAX_FOILS, MAX_THERMALS, MAX_THRUSTERS, MAX_WHEELS};
 use ax_vehicle::tuning::Tuning;
 
 /// Plafond de boîtes d'une tuile (collision ou fluide), donnée hostile bornée avant
@@ -787,6 +788,79 @@ fn apply_one(
             if let Some(refused) = driver.apply_set_gimbals(read_handle(payload, 0), &gimbals) {
                 outcome.sanitized += refused;
             }
+            outcome.applied += 1;
+        }
+        // CAP-100 : l'escamotage de chaque roue, jugé de nouveau au natif (R-1110).
+        opcode::SET_WHEEL_RETRACTS => {
+            if payload.len() < SetWheelRetracts::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(read_u16(payload, 8));
+            if count > MAX_WHEELS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(
+                payload,
+                SetWheelRetracts::BYTES + count * WheelRetractEntry::BYTES,
+            )?;
+            let mut unknown = 0;
+            let mut retracts: Vec<(u16, ax_vehicle::retract::Retract)> = Vec::with_capacity(count);
+            for rank in 0..count {
+                let at = SetWheelRetracts::BYTES + rank * WheelRetractEntry::BYTES;
+                let flags = read_u16(payload, at + 2);
+                if flags & !wheel_retract_flags::UNDER_LOAD != 0 {
+                    unknown += 1;
+                    continue;
+                }
+                let vector = |at: usize| {
+                    [
+                        read_f32(payload, at),
+                        read_f32(payload, at + 4),
+                        read_f32(payload, at + 8),
+                    ]
+                };
+                retracts.push((
+                    read_u16(payload, at),
+                    ax_vehicle::retract::Retract {
+                        pivot: vector(at + 4),
+                        axis: vector(at + 16),
+                        angle: read_f32(payload, at + 28),
+                        offset: vector(at + 32),
+                        time: read_f32(payload, at + 44),
+                        under_load: flags & wheel_retract_flags::UNDER_LOAD != 0,
+                    },
+                ));
+            }
+            if let Some(refused) =
+                driver.apply_set_wheel_retracts(read_handle(payload, 0), &retracts)
+            {
+                outcome.sanitized += refused + unknown;
+            }
+            outcome.applied += 1;
+        }
+        // CAP-100 : la commande de l'escamotage de chaque roue, et sa position au retour d'une sauvegarde.
+        opcode::SET_RETRACTIONS => {
+            if payload.len() < SetRetractions::BYTES {
+                return Err(CommandError::BadPayloadLength);
+            }
+            let count = usize::from(read_u16(payload, 8));
+            if count > MAX_WHEELS {
+                return Err(CommandError::BadPayloadLength);
+            }
+            expect_len(
+                payload,
+                SetRetractions::BYTES + count * SetRetractions::ENTRY_BYTES,
+            )?;
+            let entries: Vec<crate::Retraction> = (0..count)
+                .map(|rank| {
+                    let at = SetRetractions::BYTES + SetRetractions::ENTRY_BYTES * rank;
+                    crate::Retraction {
+                        command: read_f32(payload, at),
+                        position: read_f32(payload, at + 4),
+                    }
+                })
+                .collect();
+            driver.apply_set_retractions(read_handle(payload, 0), &entries);
             outcome.applied += 1;
         }
         // ADR-214 D5 : le rotor de chaque propulseur, jugé de nouveau au natif (R-1110).

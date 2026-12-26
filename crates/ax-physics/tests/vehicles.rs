@@ -19,9 +19,10 @@ use ax_model::dm::vehicle::{
 use ax_physics::{
     apply_command_stream, BodyCollider, BodyId, BodyKind, BodyLoad, CellMaterials, CollisionGroups,
     CombineRule, ContactMaterial, DegradationLevel, DegradationTransition, Handle, PhysicsConfig,
-    PhysicsWorld, Shape, SimDriver, SimSettings, ThrusterMount, WheelMount, NO_MATERIAL,
-    WINDOW_TICKS,
+    PhysicsWorld, Retraction, Shape, SimDriver, SimSettings, ThrusterMount, WheelMount,
+    NO_MATERIAL, WINDOW_TICKS,
 };
+use ax_vehicle::retract::Retract;
 
 const TICK: f32 = 1.0 / 60.0;
 const GRAVITE: f32 = 9.81;
@@ -4551,8 +4552,8 @@ fn adr204_d3_le_bloc_d_etat_porte_les_propulseurs_et_l_arbre() {
     };
     let octets = etat.encode();
     assert_eq!(
-        STATE_VERSION, 15,
-        "15 depuis les paires écartées (ADR-214 D10), 14 depuis les températures (ADR-214 D6), 13 depuis la commande des pattes et les pas imposés (ADR-219 D9, tranche 6), 12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
+        STATE_VERSION, 16,
+        "16 depuis l'escamotage des roues (CAP-100, ADR-228), 15 depuis les paires écartées (ADR-214 D10), 14 depuis les températures (ADR-214 D6), 13 depuis la commande des pattes et les pas imposés (ADR-219 D9, tranche 6), 12 depuis le braquage des surfaces (ADR-214 D4) et les surfaces mobiles (ADR-216 D6), 11 depuis les bandes des chenilles (ADR-217), les bogies (ADR-218 D9) et les pattes (ADR-219 D8), 10 depuis les moteurs (ADR-216) et l'état tombé (ADR-215 D5), 9 depuis tangage, roulis et lacet (ADR-208 D3)"
     );
     assert_eq!(
         u16::from_le_bytes([octets[12], octets[13]]),
@@ -6160,4 +6161,670 @@ fn adr214_d6_deux_vehicules_chauffes_memes_bits() {
         )
     };
     assert_eq!(essai(), essai());
+}
+
+// CAP-100, ADR-228 : les roues escamotables.
+
+/// Une jambe qui remonte de `course` blocs en `duree` secondes, sans tourner.
+fn glissiere(course: f32, duree: f32) -> Retract {
+    Retract {
+        pivot: [0.0; 3],
+        axis: [1.0, 0.0, 0.0],
+        angle: 0.0,
+        offset: [0.0, course, 0.0],
+        time: duree,
+        under_load: false,
+    }
+}
+
+/// Le même escamotage pour les quatre roues.
+fn quatre(retract: Retract) -> Vec<(u16, Retract)> {
+    (0..4).map(|rang| (rang, retract)).collect()
+}
+
+/// La même commande pour les quatre roues, la position laissée au natif.
+fn commander(world: &mut PhysicsWorld, commande: f32) {
+    let entree = Retraction {
+        position: f32::NAN,
+        command: commande,
+    };
+    assert!(world.set_retractions(ASSEMBLY, &[entree; 4]).is_some());
+}
+
+/// La position d'escamotage de chaque roue.
+fn positions(world: &PhysicsWorld) -> Vec<f32> {
+    world
+        .wheel_retractions(ASSEMBLY)
+        .expect("véhicule")
+        .iter()
+        .map(|etat| etat.position)
+        .collect()
+}
+
+#[test]
+fn cap100_une_roue_sortie_ne_change_pas_un_bit_de_la_course() {
+    // Le même véhicule, la même manœuvre : sans escamotage, et avec un escamotage que rien ne commande.
+    let course = |retracts: Option<Retract>| {
+        let (mut world, v) = sur_le_plat(berline(), [40.0, 2500.0], 1.0);
+        if let Some(retract) = retracts {
+            assert_eq!(
+                world.set_wheel_retracts(ASSEMBLY, &quatre(retract)),
+                Some(0)
+            );
+        }
+        let fin = jouer(&mut world, v, &manoeuvre(240));
+        (
+            fin.0.to_array().map(f32::to_bits),
+            fin.1.to_array().map(f32::to_bits),
+            fin.2.to_array().map(f32::to_bits),
+            world.vehicle_snapshot(ASSEMBLY),
+            world.wheel_reports(),
+        )
+    };
+    let sans = course(None);
+    let tourne = Retract {
+        angle: 1.3,
+        pivot: [0.3, 0.1, -0.2],
+        axis: [0.1, 0.2, 1.0],
+        ..glissiere(0.4, 2.0)
+    };
+    assert_eq!(course(Some(tourne)), sans);
+    let etat = sans.3.expect("véhicule");
+    assert!(etat.retractions.is_empty(), "rien au bloc d'état");
+}
+
+#[test]
+fn cap100_en_vol_la_roue_se_range_a_sa_vitesse_et_ressort() {
+    let mut world = monde();
+    vehicule(&mut world, Vec3::new(0.0, 4000.0, 0.0), Quat::IDENTITY);
+    // La roue avant droite ne s'escamote pas : le témoin de la hauteur, au même instant du pas.
+    let mut jambes = quatre(glissiere(0.5, 2.0));
+    jambes.remove(1);
+    assert_eq!(world.set_wheel_retracts(ASSEMBLY, &jambes), Some(0));
+    avancer(&mut world, 0.1);
+    assert_eq!(positions(&world), [0.0; 4], "rien ne la commande");
+    commander(&mut world, 1.0);
+    avancer(&mut world, 1.0);
+    for (rang, position) in positions(&world).into_iter().enumerate() {
+        if rang == 1 {
+            assert_eq!(position, 0.0, "sans escamotage");
+            continue;
+        }
+        assert!((position - 0.5).abs() < 1.0e-3, "à mi-course : {position}");
+    }
+    // L'ancrage du rayon suit la jambe : un quart de bloc plus haut qu'une roue sortie.
+    let hauteur = |world: &PhysicsWorld| {
+        let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+        roues[0].anchor.y - roues[1].anchor.y
+    };
+    let moitie = hauteur(&world);
+    let quantum = world.wheel_reports()[0].retraction;
+    assert!((f32::from(quantum) / 65535.0 - 0.5).abs() < 1.0e-3);
+    avancer(&mut world, 1.2);
+    assert_eq!(
+        positions(&world),
+        [1.0, 0.0, 1.0, 1.0],
+        "rangée, au bit près"
+    );
+    assert_eq!(world.wheel_reports()[3].retraction, u16::MAX);
+    let rangee = hauteur(&world);
+    assert!(
+        (rangee - moitie - 0.25).abs() < 2.0e-3,
+        "{moitie} puis {rangee}"
+    );
+    commander(&mut world, 0.0);
+    avancer(&mut world, 2.2);
+    assert_eq!(positions(&world), [0.0; 4], "ressortie, au bit près");
+    assert!((hauteur(&world) - rangee + 0.5).abs() < 2.0e-3);
+}
+
+#[test]
+fn cap100_la_jambe_qui_tourne_emmene_le_contact_de_la_roue() {
+    // Chaque roue bascule de 90° autour d'une charnière, un demi-bloc au-dessus d'elle, vers l'avant (+X mène +Y à +Z :
+    // l'angle négatif mène le bas de la jambe à -Z).
+    let mut world = monde();
+    let v = vehicule(&mut world, Vec3::new(0.0, 4000.0, 0.0), Quat::IDENTITY);
+    let jambes: Vec<(u16, Retract)> = QUATRE
+        .iter()
+        .enumerate()
+        .map(|(rang, &(x, z))| {
+            (
+                rang as u16,
+                Retract {
+                    pivot: [x, 0.0, z],
+                    angle: std::f32::consts::FRAC_PI_2,
+                    offset: [0.0; 3],
+                    ..glissiere(0.0, 1.0)
+                },
+            )
+        })
+        .collect();
+    assert_eq!(world.set_wheel_retracts(ASSEMBLY, &jambes), Some(0));
+    commander(&mut world, 1.0);
+    avancer(&mut world, 1.1);
+    let chassis = world.pose(v).expect("pose").translation;
+    for (roue, (x, z)) in world
+        .vehicle_wheels(ASSEMBLY)
+        .expect("véhicule")
+        .iter()
+        .zip(QUATRE)
+    {
+        let ancrage = roue.anchor - chassis;
+        assert!(
+            (ancrage.x - x).abs() < 0.01 && (ancrage.z - (z - REPOS)).abs() < 0.02,
+            "{ancrage:?} pour ({x}, {z})"
+        );
+    }
+}
+
+#[test]
+fn cap100_une_roue_rangee_ne_porte_plus_et_le_ventre_touche_le_sol() {
+    let tomber = |commande: f32| {
+        let mut world = monde();
+        dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+        let v = vehicule(&mut world, Vec3::new(0.0, 1.5, 0.0), Quat::IDENTITY);
+        assert_eq!(
+            world.set_wheel_retracts(ASSEMBLY, &quatre(glissiere(0.5, 2.0))),
+            Some(0)
+        );
+        // Une sauvegarde rend la position avant le premier pas.
+        let entree = Retraction {
+            position: commande,
+            command: commande,
+        };
+        assert!(world.set_retractions(ASSEMBLY, &[entree; 4]).is_some());
+        avancer(&mut world, 3.0);
+        (
+            world.pose(v).expect("pose").translation.y,
+            world.vehicle_wheels(ASSEMBLY).expect("véhicule").to_vec(),
+        )
+    };
+    let (posee, roues) = tomber(0.0);
+    assert!((posee - hauteur_equilibre()).abs() < 0.02, "{posee}");
+    assert!(roues.iter().all(|roue| roue.on_ground && roue.load > 0.0));
+    let (ventre, roues) = tomber(1.0);
+    assert!((ventre - DEMI[1]).abs() < 0.03, "sur le ventre : {ventre}");
+    assert!(roues
+        .iter()
+        .all(|roue| !roue.on_ground && roue.load == 0.0 && roue.material.is_none()));
+}
+
+#[test]
+fn cap100_au_sol_la_roue_attend_sauf_si_sa_definition_le_permet() {
+    let ranger = |under_load: bool, commande: f32| {
+        let mut world = monde();
+        dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+        let v = vehicule(
+            &mut world,
+            Vec3::new(0.0, hauteur_equilibre(), 0.0),
+            Quat::IDENTITY,
+        );
+        let jambe = Retract {
+            under_load,
+            ..glissiere(0.5, 1.0)
+        };
+        assert_eq!(world.set_wheel_retracts(ASSEMBLY, &quatre(jambe)), Some(0));
+        avancer(&mut world, 8.0);
+        assert_eq!(world.is_sleeping(v), Some(true), "posé, il dort");
+        commander(&mut world, commande);
+        avancer(&mut world, 8.0);
+        (world, v)
+    };
+    let (world, v) = ranger(false, 1.0);
+    assert_eq!(positions(&world), [0.0; 4], "elle porte : elle attend");
+    assert!((world.pose(v).expect("pose").translation.y - hauteur_equilibre()).abs() < 0.02);
+    assert_eq!(
+        world.is_sleeping(v),
+        Some(true),
+        "une roue retenue ne le tient pas éveillé"
+    );
+    // À mi-course, la garde au sol descend d'autant : une hauteur réglable.
+    let (mut world, v) = ranger(true, 0.5);
+    assert_eq!(positions(&world), [0.5; 4]);
+    let y = world.pose(v).expect("pose").translation.y;
+    assert!((y - (hauteur_equilibre() - 0.25)).abs() < 0.03, "{y}");
+    assert_eq!(world.is_sleeping(v), Some(true), "arrivée, il se rendort");
+    // Et ressortir soulève le véhicule, roues au sol.
+    commander(&mut world, 0.0);
+    avancer(&mut world, 3.0);
+    let y = world.pose(v).expect("pose").translation.y;
+    assert!((y - hauteur_equilibre()).abs() < 0.03, "{y}");
+}
+
+#[test]
+fn cap100_une_course_lente_sous_charge_ne_s_endort_pas_en_chemin() {
+    // 5 mm par seconde, sous le seuil de sommeil des corps : seule la course de la première roue le tient éveillé.
+    let (mut world, v) = sur_le_plat(berline(), [40.0, 40.0], 1.0);
+    let lente = Retract {
+        under_load: true,
+        ..glissiere(0.3, 60.0)
+    };
+    assert_eq!(world.set_wheel_retracts(ASSEMBLY, &quatre(lente)), Some(0));
+    avancer(&mut world, 5.0);
+    assert_eq!(world.is_sleeping(v), Some(true), "à l'arrêt, il dort");
+    let sortie = Retraction {
+        position: f32::NAN,
+        command: 0.0,
+    };
+    let range = Retraction {
+        command: 1.0,
+        ..sortie
+    };
+    assert!(world
+        .set_retractions(ASSEMBLY, &[range, sortie, sortie, sortie])
+        .is_some());
+    avancer(&mut world, 30.0);
+    assert_eq!(world.is_sleeping(v), Some(false), "la course continue");
+    let positions = positions(&world);
+    assert!((positions[0] - 0.5).abs() < 2.0e-3, "{positions:?}");
+    assert_eq!(positions[1..], [0.0; 3]);
+}
+
+#[test]
+fn cap100_une_seule_roue_au_sol_retient_toutes_les_autres() {
+    let mut world = monde();
+    // Une dalle sous la seule roue avant gauche.
+    dalle(&mut world, -0.8, -1.4, 0.0, [0.3, 0.3], 0.8);
+    vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    let mut jambes = quatre(glissiere(0.5, 1.0));
+    jambes[3].1.under_load = true;
+    assert_eq!(world.set_wheel_retracts(ASSEMBLY, &jambes), Some(0));
+    avancer(&mut world, 0.1);
+    assert!(world.vehicle_wheels(ASSEMBLY).expect("véhicule")[0].on_ground);
+    assert!(!world.vehicle_wheels(ASSEMBLY).expect("véhicule")[1].on_ground);
+    commander(&mut world, 1.0);
+    world.advance(TICK);
+    let position = positions(&world);
+    assert_eq!(position[..3], [0.0; 3]);
+    assert!(position[3] > 0.0, "la quatrième en a le droit");
+}
+
+#[test]
+fn cap100_une_roue_directrice_se_remet_droite_en_se_rangeant() {
+    // Le témoin est la même roue d'un véhicule sans escamotage : les deux roues d'un essieu ne braquent pas du même angle.
+    let braquer = |jambes: &[(u16, Retract)]| {
+        let mut world = monde();
+        poser(
+            &mut world,
+            Vec3::new(0.0, 4000.0, 0.0),
+            Quat::IDENTITY,
+            berline(),
+            &QUATRE,
+        );
+        assert_eq!(world.set_wheel_retracts(ASSEMBLY, jambes), Some(0));
+        conduire(&mut world, entree(0.0, 0.0, 1.0));
+        commander(&mut world, 0.5);
+        avancer(&mut world, 1.0);
+        world
+    };
+    let mut temoin = braquer(&[]);
+    let sortie = temoin.vehicle_wheels(ASSEMBLY).expect("véhicule")[0].steer_angle;
+    // Une position rendue à une roue qui ne s'escamote plus se garde, mais ne se dessine pas : la roue est sortie.
+    let gardee = Retraction {
+        position: 0.7,
+        command: 0.7,
+    };
+    assert!(temoin.set_retractions(ASSEMBLY, &[gardee; 4]).is_some());
+    temoin.advance(TICK);
+    assert_eq!(positions(&temoin), [0.7; 4]);
+    assert_eq!(temoin.wheel_reports()[0].retraction, 0);
+    let mut world = braquer(&[(0, glissiere(0.5, 1.0))]);
+    let rangee = world.vehicle_wheels(ASSEMBLY).expect("véhicule")[0].steer_angle;
+    assert!(sortie > 0.1, "{sortie}");
+    assert!(
+        (rangee / sortie - 0.5).abs() < 1.0e-3,
+        "à mi-course, la moitié : {rangee} pour {sortie}"
+    );
+    commander(&mut world, 1.0);
+    avancer(&mut world, 1.0);
+    let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+    assert_eq!(roues[0].steer_angle, 0.0);
+    // Sans escamotage, une position n'a pas d'effet.
+    assert_eq!(positions(&world)[1], 0.0);
+    assert_eq!(world.wheel_reports()[1].retraction, 0);
+}
+
+#[test]
+fn cap100_l_etat_garde_la_course_et_le_rejeu_la_refait_au_bit_pres() {
+    let (mut world, v) = sur_le_plat(berline(), [40.0, 2500.0], 1.0);
+    let jambe = Retract {
+        under_load: true,
+        ..glissiere(0.4, 2.0)
+    };
+    assert_eq!(world.set_wheel_retracts(ASSEMBLY, &quatre(jambe)), Some(0));
+    commander(&mut world, 0.75);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 0.5);
+    let corps = world.live_body(v).expect("châssis");
+    let etat = world.vehicle_snapshot(ASSEMBLY).expect("véhicule");
+    assert_eq!(etat.retractions.len(), 4);
+    assert!(etat
+        .retractions
+        .iter()
+        .all(|r| r.command == 0.75 && r.position > 0.2 && r.position < 0.3));
+
+    let assembly = |vehicle: ax_physics::state::VehicleSnapshot| ax_physics::state::AssemblyState {
+        bodies: Vec::new(),
+        joints: Vec::new(),
+        couplings: Vec::new(),
+        vehicle: Some(vehicle),
+        bogies: Vec::new(),
+        moving_surfaces: Vec::new(),
+        exclusions: Vec::new(),
+    };
+    let bloc = assembly(etat.clone()).encode();
+    assert_eq!(bloc[..2], 16u16.to_le_bytes());
+    assert_eq!(bloc[30..32], 4u16.to_le_bytes(), "compté dans l'en-tête");
+    let mut sans = etat.clone();
+    sans.retractions.clear();
+    assert_eq!(bloc.len(), assembly(sans).encode().len() + 4 * 8);
+    let relu = ax_physics::state::AssemblyState::decode(&bloc).expect("lisible");
+    assert_eq!(relu.vehicle.as_ref(), Some(&etat));
+    // Les huit octets de la dernière roue finissent le bloc : la position, puis la commande.
+    for (depuis_la_fin, valeur) in [(8, 1.5f32), (8, -0.1), (4, f32::NAN), (4, 1.01)] {
+        let mut hostile = bloc.clone();
+        let at = hostile.len() - depuis_la_fin;
+        hostile[at..at + 4].copy_from_slice(&valeur.to_le_bytes());
+        assert_eq!(
+            ax_physics::state::AssemblyState::decode(&hostile),
+            Err(ax_physics::state::StateError::NotFinite)
+        );
+    }
+    let mut trop = bloc.clone();
+    trop[30..32].copy_from_slice(&33u16.to_le_bytes());
+    assert_eq!(
+        ax_physics::state::AssemblyState::decode(&trop),
+        Err(ax_physics::state::StateError::TooLarge)
+    );
+    // Un bloc sans véhicule n'en porte pas la place : seul le compte de l'en-tête le trahit.
+    let mut corps_seul = vec![0u8; 32];
+    corps_seul[..2].copy_from_slice(&16u16.to_le_bytes());
+    corps_seul[30..32].copy_from_slice(&1u16.to_le_bytes());
+    assert_eq!(
+        ax_physics::state::AssemblyState::decode(&corps_seul),
+        Err(ax_physics::state::StateError::Length),
+        "un escamotage sans véhicule"
+    );
+
+    let entrees = manoeuvre(64);
+    let origine = jouer(&mut world, v, &entrees);
+    let fin = world.vehicle_snapshot(ASSEMBLY);
+    commander(&mut world, 0.0);
+    avancer(&mut world, 1.0);
+    world.set_live_body(v, corps.0, corps.1, corps.2, corps.3);
+    assert!(world.restore_vehicle(ASSEMBLY, &etat));
+    assert_eq!(world.vehicle_snapshot(ASSEMBLY).as_ref(), Some(&etat));
+    assert_eq!(jouer(&mut world, v, &entrees), origine);
+    assert_eq!(world.vehicle_snapshot(ASSEMBLY), fin);
+
+    // Un état sans escamotage dit toutes les roues sorties ; un compte faux est refusé.
+    let mut sorties = etat.clone();
+    sorties.retractions.clear();
+    assert!(world.restore_vehicle(ASSEMBLY, &sorties));
+    assert_eq!(positions(&world), [0.0; 4]);
+    let mut trois = etat;
+    trois.retractions.pop();
+    assert!(!world.restore_vehicle(ASSEMBLY, &trois));
+}
+
+#[test]
+fn cap100_une_roue_rangee_ne_trace_ni_rayon_ni_ressort() {
+    use ax_math::{DVec3, FloatingOrigin};
+    use ax_model::dm::debug::overlay;
+
+    let mut world = monde();
+    vehicule(&mut world, Vec3::new(0.0, 4000.0, 0.0), Quat::IDENTITY);
+    assert_eq!(
+        world.set_wheel_retracts(ASSEMBLY, &[(2, glissiere(0.5, 1.0))]),
+        Some(0)
+    );
+    let compter = |world: &PhysicsWorld| {
+        let plages = world.debug_drafts(
+            &FloatingOrigin::new(DVec3::ZERO),
+            DVec3::ZERO,
+            overlay::RAYCASTS | overlay::WHEELS | overlay::SUSPENSION,
+        );
+        [overlay::RAYCASTS, overlay::SUSPENSION, overlay::WHEELS].map(|bit| {
+            plages
+                .iter()
+                .find(|plage| plage.overlay == overlay::rank(bit))
+                .map_or(0, |plage| plage.segments.len())
+        })
+    };
+    commander(&mut world, 1.0);
+    avancer(&mut world, 0.5);
+    assert_eq!(compter(&world), [4, 4, 64]);
+    avancer(&mut world, 0.6);
+    assert_eq!(compter(&world), [3, 3, 64]);
+}
+
+#[test]
+fn cap100_la_portee_du_reveil_suit_la_course_et_se_rend() {
+    // Une jambe qui descend de trois blocs : une tuile qui change là-dessous réveille le véhicule endormi.
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    let dessous = (Vec3::new(-1.0, -6.0, -1.0), Vec3::new(1.0, -4.0, 1.0));
+    let reveille = |world: &mut PhysicsWorld| {
+        avancer(world, 8.0);
+        assert_eq!(world.is_sleeping(v), Some(true));
+        world.wake_vehicles_near(dessous.0, dessous.1);
+        world.is_sleeping(v) == Some(false)
+    };
+    assert!(!reveille(&mut world), "hors de portée");
+    assert_eq!(
+        world.set_wheel_retracts(ASSEMBLY, &quatre(glissiere(-3.0, 1.0))),
+        Some(0)
+    );
+    assert!(reveille(&mut world), "à portée de la course");
+    // La même liste ne le réveille pas ; une liste vide rend la portée d'avant.
+    avancer(&mut world, 8.0);
+    assert_eq!(
+        world.set_wheel_retracts(ASSEMBLY, &quatre(glissiere(-3.0, 1.0))),
+        Some(0)
+    );
+    assert_eq!(world.is_sleeping(v), Some(true));
+    assert_eq!(world.set_wheel_retracts(ASSEMBLY, &[]), Some(0));
+    assert_eq!(world.is_sleeping(v), Some(true), "rien n'a bougé");
+    assert!(!reveille(&mut world), "hors de portée de nouveau");
+}
+
+#[test]
+fn cap100_un_train_relu_la_ou_il_etait_ne_reveille_pas_son_vehicule() {
+    // Posé sur le ventre, endormi : ce qu'une sauvegarde rend ne le réveille pas (ADR-153 D4) ; une commande, si.
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    avancer(&mut world, 8.0);
+    assert_eq!(world.is_sleeping(v), Some(true));
+    assert_eq!(
+        world.set_wheel_retracts(ASSEMBLY, &quatre(glissiere(0.5, 1.0))),
+        Some(0)
+    );
+    let relues = [Retraction {
+        position: 1.0,
+        command: 1.0,
+    }; 4];
+    assert!(world.set_retractions(ASSEMBLY, &relues).is_some());
+    assert_eq!(positions(&world), [1.0; 4]);
+    assert_eq!(world.is_sleeping(v), Some(true), "là où elles étaient");
+    commander(&mut world, 0.0);
+    assert_eq!(world.is_sleeping(v), Some(false), "elles sortent");
+    // Un escamotage redéclaré pendant qu'une roue est rangée la déplace : il réveille.
+    assert!(world.set_retractions(ASSEMBLY, &relues).is_some());
+    avancer(&mut world, 8.0);
+    assert_eq!(world.is_sleeping(v), Some(true));
+    assert_eq!(
+        world.set_wheel_retracts(ASSEMBLY, &quatre(glissiere(0.25, 1.0))),
+        Some(0)
+    );
+    assert_eq!(world.is_sleeping(v), Some(false));
+}
+
+#[test]
+fn cap100_l_escamotage_est_juge_au_natif() {
+    let mut world = monde();
+    vehicule(&mut world, Vec3::new(0.0, 4000.0, 0.0), Quat::IDENTITY);
+    let bon = glissiere(0.5, 1.0);
+    let faux = Retract { time: 0.0, ..bon };
+    assert_eq!(
+        world.set_wheel_retracts(ASSEMBLY, &[(0, bon), (4, bon), (1, faux)]),
+        Some(2)
+    );
+    let inconnu = Handle {
+        index: 9,
+        generation: 1,
+    };
+    assert_eq!(world.set_wheel_retracts(inconnu, &[(0, bon)]), None);
+    assert!(world.set_retractions(inconnu, &[]).is_none());
+    assert!(world.wheel_retractions(inconnu).is_none());
+    let demande = |command: f32| Retraction {
+        position: f32::NAN,
+        command,
+    };
+    assert!(
+        world
+            .set_retractions(ASSEMBLY, &[demande(1.0); 3])
+            .is_none(),
+        "trois pour quatre"
+    );
+    assert!(world
+        .set_retractions(
+            ASSEMBLY,
+            &[
+                demande(7.0),
+                demande(-1.0),
+                demande(f32::NAN),
+                demande(0.25)
+            ]
+        )
+        .is_some());
+    let commandes: Vec<f32> = world
+        .wheel_retractions(ASSEMBLY)
+        .expect("véhicule")
+        .iter()
+        .map(|etat| etat.command)
+        .collect();
+    assert_eq!(commandes, [1.0, 0.0, 0.0, 0.25]);
+}
+
+#[test]
+fn cap100_le_flux_de_commandes_pose_l_escamotage_et_sa_commande() {
+    let mut driver = SimDriver::new();
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = driver
+        .create_assembly(
+            0,
+            ASSEMBLY,
+            WorldTransform {
+                position: [0.0, 200.0, 0.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+            BodyKind::Dynamic,
+            &[collider(DEMI, MASSE / volume, 0.0)],
+        )
+        .expect("châssis");
+    let montures = QUATRE.map(|(x, z)| WheelMount {
+        body: 0,
+        center: Vec3::new(x, -REPOS, z),
+    });
+    driver.attach_vehicle(
+        0,
+        ASSEMBLY,
+        &[chassis],
+        description(4),
+        &montures,
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    let flux = |op: u32, charge: &[u8]| {
+        let mut flux = CommandStreamHeader::CURRENT_SCHEMA.to_le_bytes().to_vec();
+        flux.extend_from_slice(&0u32.to_le_bytes());
+        flux.extend_from_slice(&op.to_le_bytes());
+        flux.extend_from_slice(&(charge.len() as u32).to_le_bytes());
+        flux.extend_from_slice(charge);
+        while !flux.len().is_multiple_of(8) {
+            flux.push(0);
+        }
+        flux
+    };
+    let entete = |compte: u16| {
+        let mut octets = ASSEMBLY.index.to_le_bytes().to_vec();
+        octets.extend_from_slice(&ASSEMBLY.generation.to_le_bytes());
+        octets.extend_from_slice(&compte.to_le_bytes());
+        octets.extend_from_slice(&[0; 2]);
+        octets
+    };
+    // Rang, drapeaux, charnière, axe, angle, glissement, durée : la roue 1 descend sa jambe au sol, la 2 non, la 3 porte un
+    // drapeau inconnu.
+    let mut charge = entete(3);
+    for (rang, drapeaux) in [(1u16, 1u16), (2, 0), (3, 2)] {
+        charge.extend_from_slice(&rang.to_le_bytes());
+        charge.extend_from_slice(&drapeaux.to_le_bytes());
+        for valeur in [0.8f32, 0.0, -1.4, 0.0, 0.0, 1.0, 0.5, 0.0, 0.25, 0.0, 2.0] {
+            charge.extend_from_slice(&valeur.to_le_bytes());
+        }
+    }
+    let op = opcode::SET_WHEEL_RETRACTS;
+    let effet = apply_command_stream(&mut driver, &flux(op, &charge), 1).expect("lu");
+    assert_eq!((effet.applied, effet.sanitized), (1, 1), "un refus");
+    let mut commandes = entete(4);
+    for (commande, position) in [
+        (1.0f32, f32::NAN),
+        (1.0, f32::NAN),
+        (0.0, 0.5),
+        (1.0, f32::NAN),
+    ] {
+        commandes.extend_from_slice(&commande.to_le_bytes());
+        commandes.extend_from_slice(&position.to_le_bytes());
+    }
+    let op_commandes = opcode::SET_RETRACTIONS;
+    let effet = apply_command_stream(&mut driver, &flux(op_commandes, &commandes), 1).expect("lu");
+    assert_eq!(effet.applied, 1);
+    for (op, charge) in [(op, &charge), (op_commandes, &commandes)] {
+        for coupe in [8, charge.len() - 4] {
+            assert!(apply_command_stream(&mut driver, &flux(op, &charge[..coupe]), 1).is_err());
+        }
+        let mut trop = charge.clone();
+        trop[8..10].copy_from_slice(&33u16.to_le_bytes());
+        trop.resize(12 + 33 * 48, 0);
+        assert!(apply_command_stream(&mut driver, &flux(op, &trop), 1).is_err());
+    }
+    for _ in 0..60 {
+        driver.advance_all(TICK);
+    }
+    let etats = driver
+        .world_mut(0)
+        .expect("monde")
+        .wheel_retractions(ASSEMBLY)
+        .expect("véhicule")
+        .to_vec();
+    let position = |rang: usize| etats[rang].position;
+    assert_eq!(position(0), 0.0, "pas escamotable");
+    assert!((position(1) - 0.5).abs() < 1.0e-3, "{etats:?}");
+    assert!(position(2).abs() < 1.0e-3, "elle ressort : {etats:?}");
+    assert_eq!(position(3), 0.0, "drapeau refusé");
+    // La jambe 1 a tourné de 0,25 rad autour de +Z et glissé d'un huitième de bloc : son ancrage le montre.
+    let monde = driver.world_mut(0).expect("monde");
+    let hauteur = |monde: &PhysicsWorld, rang: usize| {
+        monde.vehicle_wheels(ASSEMBLY).expect("véhicule")[rang]
+            .anchor
+            .y
+    };
+    let ecart = hauteur(monde, 1) - hauteur(monde, 0);
+    let attendu = 0.125 + REPOS * (1.0 - 0.25f32.cos());
+    assert!((ecart - attendu).abs() < 5.0e-3, "{ecart} pour {attendu}");
 }

@@ -104,6 +104,12 @@ final class AssemblyTags {
     static final String WHEELS = "axion:wheels";
 
     /**
+     * La position des roues escamotables (CAP-100, ADR-228) : un compound {@code <node de la roue> : double}, de 0 (sortie)
+     * à 1 (rangée), des seules roues qui ne sont pas sorties ; absente si toutes le sont.
+     */
+    static final String RETRACTIONS = "axion:retractions";
+
+    /**
      * Le niveau suivi de chaque propulseur direct (ADR-204 D8, schéma NBT 7) : un compound {@code <nom> : double}, dans
      * [-1, 1] ; absente sans propulseur.
      */
@@ -788,13 +794,27 @@ final class AssemblyTags {
      * @param wear l'usure de chaque roue, par le nom de son node, dans [0, 1]
      */
     static void putWheels(CompoundTag stored, Map<String, Double> wear) {
-        if (wear.isEmpty()) {
-            stored.remove(WHEELS);
+        putUnits(stored, WHEELS, wear);
+    }
+
+    /**
+     * Écrit la position des roues escamotables, par nom de roue (CAP-100) ; sans aucune, la clé est retirée.
+     *
+     * @param stored les clés gardées
+     * @param retractions la position de chaque roue qui n'est pas sortie, par le nom de son node, dans [0, 1]
+     */
+    static void putRetractions(CompoundTag stored, Map<String, Double> retractions) {
+        putUnits(stored, RETRACTIONS, retractions);
+    }
+
+    private static void putUnits(CompoundTag stored, String key, Map<String, Double> values) {
+        if (values.isEmpty()) {
+            stored.remove(key);
             return;
         }
-        CompoundTag wheels = new CompoundTag();
-        wear.forEach(wheels::putDouble);
-        stored.put(WHEELS, wheels);
+        CompoundTag units = new CompoundTag();
+        values.forEach(units::putDouble);
+        stored.put(key, units);
     }
 
     /**
@@ -804,11 +824,25 @@ final class AssemblyTags {
      * @param stored les clés gardées
      */
     static Map<String, Double> wheels(CompoundTag stored) {
+        return units(stored, WHEELS);
+    }
+
+    /**
+     * {@return la position gardée des roues escamotables, par nom de roue ; vide sans {@code axion:retractions}} Bornée comme
+     * l'usure.
+     *
+     * @param stored les clés gardées
+     */
+    static Map<String, Double> retractions(CompoundTag stored) {
+        return units(stored, RETRACTIONS);
+    }
+
+    private static Map<String, Double> units(CompoundTag stored, String key) {
         Map<String, Double> saved = new java.util.LinkedHashMap<>();
-        if (!stored.contains(WHEELS, Tag.TAG_COMPOUND)) {
+        if (!stored.contains(key, Tag.TAG_COMPOUND)) {
             return saved;
         }
-        CompoundTag wheels = stored.getCompound(WHEELS);
+        CompoundTag wheels = stored.getCompound(key);
         for (String name : wheels.getAllKeys()) {
             double value = wheels.contains(name, Tag.TAG_DOUBLE) ? wheels.getDouble(name) : 0.0;
             saved.put(name, Double.isFinite(value) ? Math.max(0.0, Math.min(1.0, value)) : 0.0);
@@ -1422,6 +1456,10 @@ final class AssemblyTags {
         }
         if (stored.contains(WHEELS, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(WHEELS), nodes);
+        }
+        // CAP-100, CAP-38 : une roue renommée garde sa position.
+        if (stored.contains(RETRACTIONS, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(RETRACTIONS), nodes);
         }
         if (stored.contains(ENERGY, Tag.TAG_COMPOUND)) {
             count += renameKeys(stored.getCompound(ENERGY), migration.of("stores"));

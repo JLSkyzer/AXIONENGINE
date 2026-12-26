@@ -178,6 +178,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     private final dev.axion.physics.WaterSync waterSent = new dev.axion.physics.WaterSync();
     private final dev.axion.physics.PropellerSync propellersSent = new dev.axion.physics.PropellerSync();
     private final dev.axion.physics.GimbalSync gimbalsSent = new dev.axion.physics.GimbalSync();
+    /** Ce que le natif a reçu des roues escamotables de chaque assembly (CAP-100, ADR-228). */
+    private final dev.axion.physics.RetractSync retractsSent = new dev.axion.physics.RetractSync();
+    private final Set<String> retractSourcesIgnored = new HashSet<>();
     private final Set<String> loadSourcesIgnored = new HashSet<>();
 
     /**
@@ -705,6 +708,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             waterSent.forget(cmd.index());
             propellersSent.forget(cmd.index());
             gimbalsSent.forget(cmd.index());
+            retractsSent.forget(cmd.index());
             movingSurfacesSent.forget(cmd.index());
             legCommandsSent.forget(cmd.index());
             railsSent.forget(cmd.index());
@@ -736,6 +740,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         motors(stream);
         loads(stream);
         water(stream);
+        retractions(stream);
         movingSurfaces(stream);
         legCommands(stream);
         rails(stream);
@@ -743,6 +748,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         weather(stream, tick);
         tune(stream, tick);
         export(stream);
+        // ADR-173 D1 : au pas suivant, les sources liront l'entrée de celui-ci, véhicule endormi compris.
+        ledger.forEachBody((index, assembly) -> assembly.inputStepped());
         return stream;
     }
 
@@ -1039,6 +1046,27 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             // ADR-214 D5 : le rotor, avec la commande de ses cycliques à source quand il en a.
             List<dev.axion.definition.Rotors.Rotor> rotors = rotorOrders.remove(index);
             propellersSent.encodeRotors(Map.of(index, rotors != null ? rotors : assembly.rotors()), GENERATION, stream);
+        });
+    }
+
+    /**
+     * Pousse au natif l'escamotage des roues de chaque assembly à la création de son corps, puis ce que la source de chaque
+     * roue demande quand cela change (CAP-100, ADR-228) : {@code SET_WHEEL_RETRACTS} et {@code SET_RETRACTIONS}, qui rend
+     * aussi la position gardée par une sauvegarde ou par le corps précédent. Après les contrôleurs, comme les moteurs de
+     * joints : une variable qu'un contrôleur écrit range la roue au même tick.
+     */
+    private void retractions(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            retractsSent.geometry(stream, index, GENERATION, assembly.retracts());
+            float[] orders = assembly.retractionOrders(retractsSent.last(index), () -> assembly.sources(), source -> {
+                if (retractSourcesIgnored.add(assembly.definitionId() + ' ' + source)) {
+                    LOGGER.warn("AXION : {} — la source « {} » d'une roue escamotable ne se lit pas ou n'est pas finie ; la"
+                            + " commande précédente tient", assembly.definitionId(), source);
+                }
+            });
+            if (orders.length > 0) {
+                retractsSent.commands(stream, index, GENERATION, orders, assembly.takeRetractionPush());
+            }
         });
     }
 
@@ -1660,7 +1688,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = wheel.handleGeneration() == GENERATION ? ledger.entity(wheel.handleIndex()) : null;
             if (entity != null) {
                 entity.setWheelState(wheel.index(), wheel.onGround(), wheel.spinSpeed(), wheel.compression(),
-                        wheel.steerAngle(), wheel.slipLong(), wheel.slipLat(), wheel.wear(), wheel.material());
+                        wheel.steerAngle(), wheel.slipLong(), wheel.slipLat(), wheel.wear(), wheel.material(),
+                        wheel.retraction());
             }
         }
         // ADR-163 D1 : le motopropulseur de chaque véhicule éveillé ; un véhicule endormi garde le sien.

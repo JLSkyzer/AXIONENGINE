@@ -348,6 +348,7 @@ public final class PredictedStates {
         float[] steer = new float[count];
         boolean[] ground = new boolean[count];
         float[] wear = new float[count];
+        float[] retraction = new float[count];
         for (WheelReport wheel : reports) {
             if (wheel.handleIndex() == handle && wheel.handleGeneration() == generation && wheel.index() >= 0
                     && wheel.index() < count) {
@@ -356,9 +357,10 @@ public final class PredictedStates {
                 steer[wheel.index()] = wheel.steerAngle();
                 ground[wheel.index()] = wheel.onGround();
                 wear[wheel.index()] = wheel.wear();
+                retraction[wheel.index()] = wheel.retraction();
             }
         }
-        return AssemblyState.Wheels.of(compression, spin, steer, ground, wear);
+        return AssemblyState.Wheels.of(compression, spin, steer, ground, wear, retraction);
     }
 
     private static AssemblyState.Vehicle vehicle(List<VehicleReport> reports,

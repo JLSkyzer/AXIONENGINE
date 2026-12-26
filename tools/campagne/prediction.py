@@ -80,6 +80,10 @@ comme le serveur, `LegSync`) — mené au clavier : il part, passe du pas au tro
 ailleurs ; le verdict MARCHE dit que le monde prédit a porté les pattes comme le serveur au même pas (allure, phase du
 cycle, appuis, pieds posés, commande) et qu'aucun écart ne grandit.
 
+Avec --train (CAP-100, ADR-228), le véhicule est celui dont les quatre roues escamotables se replient à l'accélérateur
+(`axion:test/vehicule_train_pilote`) ; en plus de T-415 et T-416, le verdict TRAIN dit que le monde prédit a rangé et
+ressorti les roues comme le serveur au même pas.
+
 Avec --charge KG (ADR-217 D7, CAP-34), le véhicule est le tombereau chenillé d'exemple (ou `AXION_ESSAI_VEHICULE`), sa
 première charge portée posée à KG kilogrammes avant la montée, puis à la moitié en pleine conduite. T-415 et T-416 s'y
 jugent comme ailleurs ; le verdict CHARGE dit que le monde prédit a pesé la charge annoncée à chaque pas, et que la
@@ -210,10 +214,11 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           bras: bool = False, siege: str = "", marcheur: str = "",
           rails: bool = False, passe: int = 0, charge: int = 0,
           appui_fixe: bool = False, calage: int = 0, ecran: int = 0,
-          distances: float = 0.0, citerne: bool = False) -> dict[str, str]:
+          distances: float = 0.0, citerne: bool = False, train: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
+              else "axion:test/vehicule_train_pilote" if train
               else "axion:test/vehicule_souris" if souris
               else "axion:example/excavator" if bras
               else "axion:test/vehicule_levier" if levier else "axion:test/vehicule")
@@ -404,6 +409,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else VERDICTS + ("ENSEMBLE", "ALIMENTATION") if citerne
                 else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
                 else VERDICTS + ("CHARGE",) if charge
+                else VERDICTS + ("TRAIN",) if train
                 else VERDICTS + ("DISTANCES",) if distances
                 else VERDICTS + ("MARCHE",) if marcheur else VERDICTS)
     for test in attendus:
@@ -475,6 +481,8 @@ def main() -> int:
     parser.add_argument("--marcheur", choices=sorted(MARCHEURS), metavar="NOM",
                         help="un marcheur d'exemple mené au clavier (quadrupede, bipede, pilote) ; T-415, T-416 et le verdict "
                              "MARCHE (ADR-219 D8)")
+    parser.add_argument("--train", action="store_true",
+                        help="quatre roues escamotables repliées à l'accélérateur ; T-415, T-416 et le verdict TRAIN (CAP-100)")
     parser.add_argument("--canot", action="store_const", const="canot", default="", dest="eau",
                         help="le canot d'exemple sur un canal d'eau (ADR-213, tranche 5)")
     parser.add_argument("--sous-marin", action="store_const", const="sous_marin", dest="eau",
@@ -531,7 +539,7 @@ def main() -> int:
                              arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
                              arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
                              arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances,
-                             arguments.citerne)
+                             arguments.citerne, arguments.train)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}", flush=True)
             bilan.setdefault("passe menée au bout", []).append(False)

@@ -28,6 +28,7 @@ use ax_vehicle::energy::{Burn, EnergyState};
 use ax_vehicle::engine::EngineState;
 use ax_vehicle::motor::Motors;
 use ax_vehicle::powertrain::{self, DriveCommand, WheelDrive};
+use ax_vehicle::retract::Retract;
 use ax_vehicle::steering::{self, Geometry, Steering};
 use ax_vehicle::thermal;
 use ax_vehicle::thruster::{self, Gimbal, Propeller, Rotor, Shaft};
@@ -117,6 +118,26 @@ pub struct WheelState {
     pub reach: Vec3,
 }
 
+/// Où en est l'escamotage d'une roue (CAP-100, ADR-228) : 0 sortie, 1 rangée.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Retraction {
+    /// Sa position.
+    pub position: f32,
+    /// Ce que sa source demande.
+    pub command: f32,
+}
+
+impl Retraction {
+    /// Bornée à [0, 1], une valeur non finie comptant pour zéro.
+    fn bounded(self) -> Self {
+        let bound = |value: f32| bounded_unit(value).max(0.0);
+        Self {
+            position: bound(self.position),
+            command: bound(self.command),
+        }
+    }
+}
+
 /// Ce que le pas sait du groupe motopropulseur et de la direction d'un véhicule.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VehicleTelemetry {
@@ -189,7 +210,14 @@ pub(super) struct Vehicle {
     groups: CollisionGroups,
     /// Distance du corps racine à laquelle une tuile peut toucher un rayon.
     reach: f32,
+    /// Cette distance, toutes roues sorties : ce qu'un escamotage élargit, et ce qu'on retrouve sans lui.
+    extended_reach: f32,
     wheels: Vec<WheelState>,
+    /// L'escamotage de chaque roue (CAP-100, ADR-228, `SET_WHEEL_RETRACTS`) ; vide si aucune ne s'escamote.
+    retracts: Vec<Option<Retract>>,
+    /// La position et la commande de chaque roue, de 0 (sortie) à 1 (rangée) : un état (bloc d'état). Sans effet sur une
+    /// roue sans escamotage.
+    retractions: Vec<Retraction>,
     /// Tampon réutilisé : corps, impulsion, point.
     impulses: Vec<(RigidBodyHandle, Vec3, Vec3)>,
     /// La dernière entrée du siège `driver`, bornée (R-1110).
@@ -438,6 +466,26 @@ impl Vehicle {
         }
     }
 
+    /// L'escamotage d'une roue et sa position ; `None` pour une roue qui ne s'escamote pas.
+    fn retract(&self, index: usize) -> Option<(Retract, f32)> {
+        let spec = (*self.retracts.get(index)?)?;
+        Some((spec, self.retractions[index].position))
+    }
+
+    /// Avance l'escamotage de chaque roue d'un sous-pas ; rend vrai si l'une d'elles a bougé. Une roue ne se range pas tant
+    /// qu'une roue du véhicule touchait le sol au sous-pas précédent, sauf si sa definition le permet.
+    fn fold_wheels(&mut self, dt: f32) -> bool {
+        let held = self.wheels.iter().any(|wheel| wheel.on_ground);
+        let mut moved = false;
+        for (spec, state) in self.retracts.iter().zip(&mut self.retractions) {
+            let Some(spec) = spec else { continue };
+            let next = spec.advance(state.position, state.command, held, dt);
+            moved |= next != state.position;
+            state.position = next;
+        }
+        moved
+    }
+
     /// L'assembly du véhicule.
     pub(super) fn assembly(&self) -> Handle {
         self.assembly
@@ -608,6 +656,9 @@ impl PhysicsWorld {
             sharing,
             groups,
             reach,
+            extended_reach: reach,
+            retracts: Vec::new(),
+            retractions: vec![Retraction::default(); count],
             impulses: Vec::with_capacity(count * 4),
             wheels,
             input: VehicleInput::NONE,
@@ -735,6 +786,98 @@ impl PhysicsWorld {
             self.wake_vehicle_bodies(&woken);
         }
         Some(refused)
+    }
+
+    /// Pose l'escamotage des roues d'un véhicule (CAP-100, ADR-228, `SET_WHEEL_RETRACTS`). La liste remplace la précédente :
+    /// une roue qu'elle ne nomme pas ne s'escamote pas. Une entrée à rang inconnu ou que [`Retract::is_valid`] refuse est
+    /// ignorée et comptée. Un changement qui déplace une roue ou va en déplacer une réveille le véhicule ; un corps relu
+    /// endormi, toutes roues sorties, le reste (ADR-153 D4). `None` si l'assembly n'est pas un véhicule ; sinon le nombre de
+    /// refus.
+    pub fn set_wheel_retracts(
+        &mut self,
+        assembly: Handle,
+        retracts: &[(u16, Retract)],
+    ) -> Option<u32> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let mut posed = vec![None; vehicle.wheels.len()];
+        let mut refused = 0;
+        for (rank, retract) in retracts {
+            match posed.get_mut(usize::from(*rank)) {
+                Some(slot) if retract.is_valid() => *slot = Some(*retract),
+                _ => refused += 1,
+            }
+        }
+        if posed.iter().all(Option::is_none) {
+            posed.clear();
+        }
+        if vehicle.retracts != posed {
+            // Une roue rangée peut porter plus loin du corps que sortie : une tuile qui change là doit réveiller le véhicule.
+            vehicle.reach = posed
+                .iter()
+                .zip(&vehicle.centers)
+                .zip(&vehicle.desc.wheels)
+                .filter_map(|((spec, center), wheel)| {
+                    let spec: &Retract = spec.as_ref()?;
+                    Some(
+                        spec.reach(*center)
+                            + wheel.suspension.rest_length
+                            + suspension::ray_length(&wheel.suspension, wheel.radius),
+                    )
+                })
+                .fold(vehicle.extended_reach, f32::max);
+            vehicle.retracts = posed;
+            let extended = Retraction::default();
+            if vehicle.retractions.iter().any(|state| *state != extended) {
+                let woken = vehicle.bodies.clone();
+                self.wake_vehicle_bodies(&woken);
+            }
+        }
+        Some(refused)
+    }
+
+    /// Pose la commande de l'escamotage de chaque roue d'un véhicule (CAP-100, ADR-228, `SET_RETRACTIONS`), dans l'ordre de sa
+    /// definition, et sa position quand elle est finie : ce qu'une sauvegarde gardait. Bornées à [0, 1], une commande non
+    /// finie comptant pour zéro. Un changement réveille le véhicule si une roue n'est pas où sa commande la veut ; des roues
+    /// relues là où elles étaient le laissent endormi. `None`, sans rien changer, si l'assembly n'est pas un véhicule ou si
+    /// la liste n'a pas une entrée par roue.
+    pub fn set_retractions(&mut self, assembly: Handle, entries: &[Retraction]) -> Option<()> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        if entries.len() != vehicle.retractions.len() {
+            return None;
+        }
+        let mut changed = false;
+        for (state, entry) in vehicle.retractions.iter_mut().zip(entries) {
+            let position = if entry.position.is_finite() {
+                entry.position
+            } else {
+                state.position
+            };
+            let next = Retraction {
+                position,
+                command: entry.command,
+            }
+            .bounded();
+            changed |= *state != next && next.command != next.position;
+            *state = next;
+        }
+        if changed {
+            let woken = vehicle.bodies.clone();
+            self.wake_vehicle_bodies(&woken);
+        }
+        Some(())
+    }
+
+    /// L'escamotage de chaque roue d'un véhicule, dans l'ordre de sa definition ; `None` si l'assembly n'en est pas un.
+    #[must_use]
+    pub fn wheel_retractions(&self, assembly: Handle) -> Option<&[Retraction]> {
+        self.vehicle(assembly)
+            .map(|vehicle| vehicle.retractions.as_slice())
     }
 
     /// Pose le rotor de chaque propulseur d'un véhicule (ADR-214 D5, `SET_ROTORS`) : son cyclique (inclinaison maximale,
@@ -1403,6 +1546,9 @@ impl PhysicsWorld {
                     slip_lat: state.slip_lat,
                     wear: state.wear as f32,
                     material: state.material.unwrap_or(ax_model::dm::physics::NO_MATERIAL),
+                    retraction: WheelReport::quantize_retraction(
+                        vehicle.retract(index).map_or(0.0, |(_, position)| position),
+                    ),
                 });
             }
         }
@@ -1435,6 +1581,16 @@ impl PhysicsWorld {
                 .as_ref()
                 .map(|walker| walker.snapshot(&self.inner.bodies)),
             surfaces: vehicle.deflections[..vehicle.desc.foils.len()].to_vec(),
+            // CAP-100 : rien quand toutes les roues sont sorties et y restent, le bloc de l'écrasante majorité des véhicules.
+            retractions: if vehicle
+                .retractions
+                .iter()
+                .all(|state| *state == Retraction::default())
+            {
+                Vec::new()
+            } else {
+                vehicle.retractions.clone()
+            },
             envelopes: vehicle.temperatures[..vehicle.envelope_mounts.len()].to_vec(),
             thermals: vehicle
                 .desc
@@ -1493,8 +1649,19 @@ impl PhysicsWorld {
             || snapshot.surfaces.len() != vehicle.desc.foils.len()
             || snapshot.envelopes.len() != vehicle.envelope_mounts.len()
             || snapshot.thermals.len() != vehicle.desc.thermals.len()
+            || !(snapshot.retractions.is_empty()
+                || snapshot.retractions.len() == vehicle.wheels.len())
         {
             return false;
+        }
+        // CAP-100 : un état sans escamotage dit toutes les roues sorties.
+        for (rank, state) in vehicle.retractions.iter_mut().enumerate() {
+            *state = snapshot
+                .retractions
+                .get(rank)
+                .copied()
+                .unwrap_or_default()
+                .bounded();
         }
         // ADR-214 D6 : la température du moteur et des propulseurs, positive ; 0 la laisse prendre celle de l'air.
         for (saved, desc) in snapshot.thermals.iter().zip(&vehicle.desc.thermals) {
@@ -1944,6 +2111,8 @@ impl PhysicsWorld {
             let steering = !vehicle.desc.foils.is_empty() && self.steer_surfaces(vehicle, dt);
             // ADR-214 D7 : un brûleur qui chauffe, ou un air chaud qui n'a pas rejoint l'air, le tient éveillé.
             let heating = !vehicle.envelope_mounts.is_empty() && self.heat_envelopes(vehicle, dt);
+            // CAP-100 : une roue qui se range ou qui sort le tient éveillé ; retenue par le sol, elle ne bouge pas.
+            let folding = !vehicle.retracts.is_empty() && vehicle.fold_wheels(dt);
             // ADR-219 D7 : un marcheur dont le sol bouge se réveille avec lui — ses pieds ne touchent ce sol que par des
             // rayons, Rapier ne les relie pas, et un marcheur endormi sur une plateforme qui part resterait en place.
             let grounds = vehicle
@@ -1963,6 +2132,7 @@ impl PhysicsWorld {
                 || thrusting
                 || steering
                 || heating
+                || folding
                 || vehicle.engine.cranking()
                 // ADR-219 D3 : un marcheur qui n'a pas fini son pas reste éveillé.
                 || vehicle.walker.as_ref().is_some_and(legs::Walker::busy)
@@ -2032,14 +2202,20 @@ impl PhysicsWorld {
                 let radius = vehicle.desc.wheels[index].radius;
                 let up = (state.anchor - state.reach).normalize_or_zero();
                 let center = state.reach + up * radius;
-                rays.push(DebugSegment {
-                    a: relative(state.anchor),
-                    b: relative(state.reach),
-                });
-                springs.push(DebugSegment {
-                    a: relative(state.anchor),
-                    b: relative(center),
-                });
+                // CAP-100 : une roue rangée ne lance pas de rayon ; il ne se trace pas.
+                if vehicle
+                    .retract(index)
+                    .is_none_or(|(_, position)| position < 1.0)
+                {
+                    rays.push(DebugSegment {
+                        a: relative(state.anchor),
+                        b: relative(state.reach),
+                    });
+                    springs.push(DebugSegment {
+                        a: relative(state.anchor),
+                        b: relative(center),
+                    });
+                }
                 let forward = body.position().rotation
                     * (Quat::from_rotation_y(-state.steer_angle) * Vec3::NEG_Z);
                 let point = |step: u32| {
@@ -2785,6 +2961,7 @@ impl PhysicsWorld {
         let gravity = self.inner.gravity * ((iterations + 1.0) / (2.0 * iterations));
 
         for index in 0..vehicle.wheels.len() {
+            let retract = vehicle.retract(index);
             let wheel = &desc.wheels[index];
             let state = &mut vehicle.wheels[index];
             let drive = &mut vehicle.drives[index];
@@ -2824,6 +3001,14 @@ impl PhysicsWorld {
             } else {
                 0.0
             };
+            // CAP-100 : une roue qui se range se remet droite, et son centre suit sa jambe ; les autres gardent leur calcul.
+            let (steer, center_local) = match retract {
+                Some((spec, position)) => (
+                    steer * (1.0 - position),
+                    spec.center(center_local, position),
+                ),
+                None => (steer, center_local),
+            };
             state.steer_angle = steer;
             let pose = body.position();
             let rotation: Quat = pose.rotation;
@@ -2836,7 +3021,13 @@ impl PhysicsWorld {
             let length = suspension::ray_length(&wheel.suspension, wheel.radius);
             state.anchor = anchor;
 
-            let hit = pipeline.cast_ray_and_get_normal(&Ray::new(anchor, down), length, true);
+            // CAP-100 : rangée, la roue ne touche plus rien ; elle est en l'air, quoi qu'il y ait sous sa trappe.
+            let stowed = retract.is_some_and(|(_, position)| position >= 1.0);
+            let hit = if stowed {
+                None
+            } else {
+                pipeline.cast_ray_and_get_normal(&Ray::new(anchor, down), length, true)
+            };
             let Some((collider, hit)) = hit else {
                 // 12.2, étape 5 : en l'air, seule la traînée de rotation s'applique.
                 state.on_ground = false;

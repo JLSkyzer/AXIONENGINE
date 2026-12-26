@@ -230,7 +230,8 @@ public final class DashboardOverlay {
                     Interpolation.WheelPose wheel = shown.wheels().get(i);
                     wheels.add(new dev.axion.entity.VehicleSnapshot.Wheel(
                             declared.get(i).getAsJsonObject().get("node").getAsString(), wheel.onGround(),
-                            wheel.compression(), wheel.spin(), wheel.steer(), 0, 0, wheel.wear()));
+                            wheel.compression(), wheel.spin(), wheel.steer(), 0, 0, wheel.wear(), null,
+                            wheel.retraction()));
                 }
             }
             dev.axion.definition.Variables variables = dev.axion.definition.Variables.of(definition.root());

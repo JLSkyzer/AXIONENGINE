@@ -196,6 +196,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     private float[] wheelSlipLat = new float[0];
     private float[] wheelWear = new float[0];
+    /** CAP-100 : où en est l'escamotage de chaque roue (serveur), de 0 (sortie) à 1 (rangée). */
+    private float[] wheelRetraction = new float[0];
     /** ADR-181 : l'index du matériau que le natif a rapporté sous chaque roue (serveur). */
     private int[] wheelMaterial = new int[0];
 
@@ -225,6 +227,21 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private boolean wearInit;
     /** Vrai tant que le natif n'a pas reçu l'usure que Java tient ({@code SET_WEAR}). */
     private boolean wearPending;
+
+    /** La position des roues escamotables gardée par la sauvegarde, par nom de roue (CAP-100). */
+    private Map<String, Double> savedRetractions = Map.of();
+    /** Vrai une fois que la position de chaque roue a été lue de la sauvegarde, la definition connue. */
+    private boolean retractionInit;
+    /** Vrai tant que le natif n'a pas reçu la position que Java tient ({@code SET_RETRACTIONS}). */
+    private boolean retractionPending;
+    /** Ce que la source de chaque roue a demandé au dernier tick (serveur) : le diagnostic le dit. */
+    private float[] retractionCommands = new float[0];
+    /** L'escamotage que la definition déclare, et ce qui le commande (CAP-100), mis en cache avec elle. */
+    private List<dev.axion.definition.Retracts.Retract> declaredRetracts = List.of();
+    private List<dev.axion.definition.JointMotors.Link> retractLinks = List.of();
+    private Definition retractLinksDefinition;
+    private Definition retractsDefinition;
+    private Object retractsSummary;
 
     /** Le mouillé de la route sous le véhicule, de 0 à 1 (ADR-176 D5) ; il suit la pluie, au serveur, et ne se sauvegarde pas. */
     private double wetness;
@@ -1443,6 +1460,75 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                                     summary.anatomy()));
         }
         return declaredGimbals;
+    }
+
+    /**
+     * {@return l'escamotage des roues de la definition (CAP-100, ADR-228), dans le repère du corps qui porte chacune ; vide
+     * sans definition, sans compilation ou sans roue escamotable} Une charnière portée par un autre corps que la roue
+     * s'écarte, et se dit une fois.
+     */
+    public List<dev.axion.definition.Retracts.Retract> retracts() {
+        Definition definition = document();
+        DefinitionCompiler.Summary summary = summaryHeld();
+        if (definition != retractsDefinition || summary != retractsSummary) {
+            retractsDefinition = definition;
+            retractsSummary = summary;
+            declaredRetracts = definition == null || summary == null ? List.of()
+                    : dev.axion.definition.Retracts.of(definition.root(), summary.nodes(), summary.anatomy(),
+                            (path, message) -> LOGGER.warn("AXION : {} — {} : {}", definitionId(), path, message));
+        }
+        return declaredRetracts;
+    }
+
+    /** {@return ce qui commande l'escamotage de chaque roue} La definition suffit : la sauvegarde s'en sert (R-701). */
+    private List<dev.axion.definition.JointMotors.Link> retractLinks() {
+        Definition definition = document();
+        if (definition != retractLinksDefinition) {
+            retractLinksDefinition = definition;
+            retractLinks = definition == null ? List.of()
+                    : dev.axion.definition.Retracts.commands(definition.root());
+        }
+        return retractLinks;
+    }
+
+    /**
+     * {@return ce que la source de chaque roue escamotable demande, de 0 (sortie) à 1 (rangée), dans l'ordre des roues ; vide
+     * si aucune ne s'escamote} La même règle au serveur et au monde prédit (CAP-100).
+     *
+     * @param previous les commandes que le monde tient, {@code null} pour un corps neuf : une source illisible y laisse la
+     *     roue où elle est
+     * @param sources construit le lecteur des sources
+     * @param ignored reçoit le nom de chaque source illisible
+     */
+    public float[] retractionOrders(float[] previous,
+            java.util.function.Supplier<java.util.function.ToDoubleFunction<String>> sources,
+            java.util.function.Consumer<String> ignored) {
+        List<dev.axion.definition.JointMotors.Link> links = retractLinks();
+        if (links.isEmpty()) {
+            return new float[0];
+        }
+        float[] held = previous;
+        if (held == null) {
+            held = new float[links.size()];
+            for (int wheel = 0; wheel < held.length; wheel++) {
+                held[wheel] = wheelRetraction(wheel);
+            }
+        }
+        float[] orders = dev.axion.definition.Retracts.commands(links, held, sources, ignored);
+        retractionCommands = orders;
+        return orders;
+    }
+
+    /**
+     * {@return ce que la source d'une roue escamotable demandait au dernier tick, de 0 à 1 ; {@code NaN} pour une roue qui ne
+     * s'escamote pas} Serveur seulement.
+     *
+     * @param wheel le rang de la roue dans la definition
+     */
+    public float wheelRetractionOrder(int wheel) {
+        List<dev.axion.definition.JointMotors.Link> links = retractLinks();
+        return wheel >= 0 && wheel < links.size() && links.get(wheel) != null
+                && wheel < retractionCommands.length ? retractionCommands[wheel] : Float.NaN;
     }
 
     /** {@return le rotor et la courbe d'entrée des propulseurs de la definition (ADR-214 D5) ; vide sans}, commandes à 0 */
@@ -3672,7 +3758,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             boolean known = i < wheelCompression.length;
             wheels.add(new dev.axion.entity.VehicleSnapshot.Wheel(nodes.get(i), known && wheelGround[i],
                     known ? wheelCompression[i] : 0.0, known ? wheelSpin[i] : 0.0, known ? wheelSteer[i] : 0.0,
-                    known ? wheelSlipLong[i] : 0.0, known ? wheelSlipLat[i] : 0.0, wheelWear(i), wheelSurface(i)));
+                    known ? wheelSlipLong[i] : 0.0, known ? wheelSlipLat[i] : 0.0, wheelWear(i), wheelSurface(i),
+                    wheelRetraction(i)));
         }
         AssemblyVariables held = variables();
         List<String> variableNames = held == null ? List.of()
@@ -3731,9 +3818,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** L'angle des roues pour les sources {@code wheel.<n>.spin_angle} lues au serveur, intégré à chaque lecture. */
     private final ProceduralTracks.Spin sourceSpin = new ProceduralTracks.Spin();
 
+    /** L'entrée du conducteur au dernier pas parti au natif (serveur) ; {@code null} avant le premier. */
+    private DriverInput steppedInput;
+
+    /** Retient l'entrée du conducteur de ce pas, dont les commandes sont toutes calculées : les sources du suivant la lisent. */
+    void inputStepped() {
+        steppedInput = driverInput();
+    }
+
     /** La trame des sources au serveur : l'état répliqué du début du tick, toutes les variables, le monde ici. */
     private ProceduralTracks.Frame sourceFrame() {
         AssemblyState state = netState();
+        if (state != null && state.sleeping()) {
+            // L'état d'un véhicule endormi se rafraîchit à chaque lecture (ADR-182 D2) : l'entrée du tick même y entrerait,
+            // et la commande partirait un pas plus tôt que chez le client qui prédit, ou que s'il était éveillé.
+            state = state.withVehicle(vehicleState(steppedInput == null ? driverInput() : steppedInput));
+        }
         List<Interpolation.WheelPose> wheels = state == null ? List.of() : Interpolation.wheelsOf(state);
         Interpolation.VehiclePose vehicle = state == null ? Interpolation.VehiclePose.NONE
                 : Interpolation.vehicleOf(state);
@@ -5828,22 +5928,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param steer braquage, en radians
      * @param slipLong glissement longitudinal
      * @param slipLat glissement latéral, en radians
+     * @param wear usure du pneu, de 0 à 1
+     * @param material index du matériau touché
+     * @param retraction position de son escamotage, de 0 à 1 (CAP-100)
      */
     void setWheelState(int wheel, boolean grounded, float spin, float compression, float steer, float slipLong,
-            float slipLat, float wear, int material) {
+            float slipLat, float wear, int material, float retraction) {
         AuthoritativeThread.require();
         if (wheel < 0 || wheel >= AssemblyState.Wheels.MAX_WHEELS) {
             return;
         }
-        if (wheel >= wheelCompression.length) {
-            wheelCompression = Arrays.copyOf(wheelCompression, wheel + 1);
-            wheelSpin = Arrays.copyOf(wheelSpin, wheel + 1);
-            wheelSteer = Arrays.copyOf(wheelSteer, wheel + 1);
-            wheelGround = Arrays.copyOf(wheelGround, wheel + 1);
-            wheelSlipLong = Arrays.copyOf(wheelSlipLong, wheel + 1);
-            wheelSlipLat = Arrays.copyOf(wheelSlipLat, wheel + 1);
-            wheelWear = Arrays.copyOf(wheelWear, wheel + 1);
-        }
+        growWheels(wheel + 1);
         if (wheel >= wheelMaterial.length) {
             int known = wheelMaterial.length;
             wheelMaterial = Arrays.copyOf(wheelMaterial, wheel + 1);
@@ -5861,6 +5956,84 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (!wearPending) {
             wheelWear[wheel] = wear;
         }
+        // CAP-100 : de même la position de son escamotage.
+        initRetraction();
+        if (!retractionPending) {
+            wheelRetraction[wheel] = retraction;
+        }
+    }
+
+    /** Agrandit les tableaux de l'état des roues à {@code count} roues au moins. */
+    private void growWheels(int count) {
+        if (count > wheelCompression.length) {
+            wheelCompression = Arrays.copyOf(wheelCompression, count);
+            wheelSpin = Arrays.copyOf(wheelSpin, count);
+            wheelSteer = Arrays.copyOf(wheelSteer, count);
+            wheelGround = Arrays.copyOf(wheelGround, count);
+            wheelSlipLong = Arrays.copyOf(wheelSlipLong, count);
+            wheelSlipLat = Arrays.copyOf(wheelSlipLat, count);
+        }
+        if (count > wheelWear.length) {
+            wheelWear = Arrays.copyOf(wheelWear, count);
+        }
+        if (count > wheelRetraction.length) {
+            wheelRetraction = Arrays.copyOf(wheelRetraction, count);
+        }
+    }
+
+    /**
+     * Donne à chaque roue escamotable la position que la sauvegarde gardait pour son nom, la première fois qu'on la lit, la
+     * definition connue (CAP-100, CAP-38). Un véhicule relu endormi ne rapporte pas ses roues : leur état naît ici, pour que
+     * les clients voient le train où il était. Une roue que la sauvegarde nomme et que la definition n'a plus est gardée à la
+     * sauvegarde suivante (R-1710), et dite une fois (E-7012).
+     */
+    private void initRetraction() {
+        List<String> names = wheelNodes();
+        if (retractionInit || names.isEmpty()) {
+            return;
+        }
+        retractionInit = true;
+        if (savedRetractions.isEmpty()) {
+            return;
+        }
+        List<dev.axion.definition.JointMotors.Link> links = retractLinks();
+        growWheels(Math.min(names.size(), AssemblyState.Wheels.MAX_WHEELS));
+        for (int rank = 0; rank < names.size() && rank < wheelRetraction.length; rank++) {
+            Double saved = savedRetractions.get(names.get(rank));
+            if (saved != null && rank < links.size() && links.get(rank) != null) {
+                wheelRetraction[rank] = saved.floatValue();
+                retractionPending = true;
+            }
+        }
+        List<String> gone = savedRetractions.keySet().stream().filter(name -> !names.contains(name)).toList();
+        if (!gone.isEmpty()) {
+            LOGGER.warn("AXION : E-7012 assembly {} — escamotage gardé pour des roues que {} ne déclare plus : {}",
+                    getUUID(), definitionId, gone);
+        }
+    }
+
+    /**
+     * {@return la position de l'escamotage d'une roue, de 0 (sortie) à 1 (rangée) (CAP-100) ; 0 sans rapport} Serveur
+     * seulement.
+     *
+     * @param wheel le rang de la roue dans la definition
+     */
+    public float wheelRetraction(int wheel) {
+        initRetraction();
+        return wheel >= 0 && wheel < wheelRetraction.length ? wheelRetraction[wheel] : 0f;
+    }
+
+    /**
+     * {@return la position de chaque roue à rendre au natif, une seule fois après une lecture ou un corps refait ;
+     * {@code null} sinon}
+     */
+    float[] takeRetractionPush() {
+        initRetraction();
+        if (!retractionPending) {
+            return null;
+        }
+        retractionPending = false;
+        return Arrays.copyOf(wheelRetraction, wheelNodes().size());
     }
 
     /**
@@ -6820,6 +6993,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * stationnement est serré, comme le natif le suppose (ADR-159 D8, Q3).
      */
     private AssemblyState.Vehicle vehicleState() {
+        return vehicleState(driverInput());
+    }
+
+    /** {@return le même état, à cette entrée du conducteur ; {@code null} sans siège qui conduise} */
+    private AssemblyState.Vehicle vehicleState(DriverInput driver) {
         dev.axion.definition.EnergySpec energy = energySpec();
         if (vehicleReport == null && !energy.declared() && thrusterNames().isEmpty()) {
             return AssemblyState.Vehicle.NONE;
@@ -6834,7 +7012,6 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return AssemblyState.Vehicle.of(0f, 0f, 0, 0, 0f, 0f, 0f, 1f, ratios, (float) wetness,
                     dev.axion.net.MotorStates.NONE, thrusterLevels());
         }
-        DriverInput driver = driverInput();
         DriverInput held = driver == null ? DriverInput.ABSENT : driver;
         VehicleInput input = held.input();
         return AssemblyState.Vehicle.of(vehicleReport.rpm(), vehicleReport.load(), vehicleReport.gear(),
@@ -6852,9 +7029,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     private AssemblyState.Wheels wheelStates() {
+        initRetraction();
         return wheelCompression.length == 0
                 ? AssemblyState.Wheels.NONE
-                : AssemblyState.Wheels.of(wheelCompression, wheelSpin, wheelSteer, wheelGround, wheelWear);
+                : AssemblyState.Wheels.of(wheelCompression, wheelSpin, wheelSteer, wheelGround, wheelWear,
+                        wheelRetraction);
     }
 
     /** {@return l'état des pistes lissées de l'assembly (client, thread de rendu, ADR-163 D3)} */
@@ -6947,6 +7126,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         // De même l'usure des pneus : le corps neuf naît avec des pneus neufs.
         if (wearInit) {
             wearPending = true;
+        }
+        // CAP-100 : et ses roues escamotables : le corps neuf naît roues sorties.
+        if (retractionInit) {
+            for (float position : wheelRetraction) {
+                retractionPending |= position > 0f;
+            }
         }
         // Et le mouillé : le corps neuf naît sec.
         if (wetness > 0.0) {
@@ -8291,6 +8476,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         wheelWear = new float[0];
         wearInit = false;
         wearPending = false;
+        savedRetractions = AssemblyTags.retractions(stored);
+        wheelRetraction = new float[0];
+        retractionInit = false;
+        retractionPending = false;
         savedEnergy = AssemblyTags.energy(stored);
         stores = null;
         energyPending = false;
@@ -8571,6 +8760,23 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 }
             });
             AssemblyTags.putWheels(stored, wear);
+        }
+        // CAP-100 : la position de chaque roue escamotable, de même.
+        initRetraction();
+        if (!inert && retractionInit) {
+            Map<String, Double> retractions = new java.util.LinkedHashMap<>();
+            List<String> names = wheelNodes();
+            for (int rank = 0; rank < names.size() && rank < wheelRetraction.length; rank++) {
+                if (wheelRetraction[rank] > 0f) {
+                    retractions.put(names.get(rank), (double) wheelRetraction[rank]);
+                }
+            }
+            savedRetractions.forEach((name, value) -> {
+                if (!names.contains(name) && value > 0.0) {
+                    retractions.put(name, value);
+                }
+            });
+            AssemblyTags.putRetractions(stored, retractions);
         }
         // ADR-174 D3 : l'état des nodes, par nom, une fois relu ; sinon, celui que son NBT portait reste.
         if (!inert && nodesRestored) {

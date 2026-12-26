@@ -68,6 +68,7 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putRevision(stored, 3, "0".repeat(64));
         AssemblyTags.putEnergy(stored, java.util.Map.of("fuel", 12.5, "battery", 0.75));
         AssemblyTags.putWheels(stored, java.util.Map.of("roue_arriere_gauche", 0.5));
+        AssemblyTags.putRetractions(stored, java.util.Map.of("roue_avant", 0.5));
         AssemblyTags.putThrusters(stored, java.util.Map.of("tuyere", 0.75));
         AssemblyTags.putLoads(stored, java.util.Map.of("godet", 400.0));
         AssemblyTags.putBallasts(stored, java.util.Map.of("avant", 0.5));

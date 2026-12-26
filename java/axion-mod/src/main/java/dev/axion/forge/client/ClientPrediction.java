@@ -129,6 +129,8 @@ public final class ClientPrediction {
     private static final dev.axion.physics.GimbalSync gimbals = new dev.axion.physics.GimbalSync();
     /** Ce qui coule à travers les attaches du monde prédit (ADR-229, CAP-102). */
     private static final dev.axion.physics.FeedSync feeds = new dev.axion.physics.FeedSync();
+    /** Ce que le monde prédit a reçu des roues escamotables, par handle (CAP-100, ADR-228). */
+    private static final dev.axion.physics.RetractSync retracts = new dev.axion.physics.RetractSync();
     /** Les commandes des surfaces mobiles que le monde prédit a reçues, par handle (ADR-216 D6). */
     private static final dev.axion.physics.SurfaceSync surfaceCommands = new dev.axion.physics.SurfaceSync();
     /** Les voies que portent le véhicule et ses membres, telles que le monde prédit les a reçues (ADR-218 D9). */
@@ -347,6 +349,8 @@ public final class ClientPrediction {
             // ADR-216 D3 : la consigne des moteurs de joint, calculée comme au serveur après les contrôleurs et les
             // paramètres de ce pas ; seules celles qui changent partent.
             around.merge(jointMotors(driven));
+            // CAP-100 : les roues escamotables, commandées comme au serveur après les contrôleurs de ce pas.
+            around.merge(retractions(driven));
             // ADR-219 D9 : la commande des pattes, calculée comme au serveur après les contrôleurs de ce pas.
             around.merge(legCommands(driven));
             around.merge(proxies.carriers());
@@ -467,6 +471,7 @@ public final class ClientPrediction {
             torquesUnknown = true;
             motors.invalidate();
             surfaceCommands.invalidate();
+            retracts.invalidate();
             legCommands.invalidate();
             surfaces.restore(sequence);
             if (variables != null) {
@@ -653,6 +658,7 @@ public final class ClientPrediction {
                 water.forget(id);
                 propellers.forget(id);
                 gimbals.forget(id);
+                retracts.forget(id);
                 motors.forget(id);
                 surfaceCommands.forget(id);
                 modelRails.forget(id);
@@ -681,6 +687,7 @@ public final class ClientPrediction {
         water.forget(world.handle());
         propellers.forget(world.handle());
         gimbals.forget(world.handle());
+        retracts.forget(world.handle());
         motors.forget(world.handle());
         surfaceCommands.forget(world.handle());
         modelRails.forget(world.handle());
@@ -1095,6 +1102,7 @@ public final class ClientPrediction {
                 water.forget(gone);
                 propellers.forget(gone);
                 gimbals.forget(gone);
+                retracts.forget(gone);
                 motors.forget(gone);
                 surfaceCommands.forget(gone);
                 modelRails.forget(gone);
@@ -1306,6 +1314,7 @@ public final class ClientPrediction {
         water.clear();
         propellers.clear();
         gimbals.clear();
+        retracts.clear();
         motors.clear();
         surfaceCommands.clear();
         modelRails.clear();
@@ -1421,7 +1430,7 @@ public final class ClientPrediction {
             float wear = rank < shownWheels.size() ? shownWheels.get(rank).wear() : 0f;
             rank++;
             wheels.add(new dev.axion.net.Interpolation.WheelPose((float) wheel.compression(), (float) wheel.spin(),
-                    (float) wheel.steer(), wheel.grounded(), wear));
+                    (float) wheel.steer(), wheel.grounded(), wear, (float) wheel.retraction()));
         }
         dev.axion.net.Interpolation.VehiclePose shown = vehicle.renderPose(1f).vehicle();
         // Les sources lisent l'état du début du tick, comme au serveur (ADR-173 D1) : l'entrée du pas d'avant, et la
@@ -1681,6 +1690,35 @@ public final class ClientPrediction {
             }
         });
         return out;
+    }
+
+    /**
+     * {@return l'envoi au monde prédit de l'escamotage des roues de l'ensemble (CAP-100, ADR-228) ; vide si rien ne change}
+     * La règle du serveur : pour le véhicule, ses sources prédites ; pour chaque autre assembly de l'ensemble, ses sources
+     * telles que le client les connaît. La position vient du bloc d'état restauré, jamais d'ici.
+     */
+    private static SimCommandStream retractions(VehicleInput input) {
+        SimCommandStream out = new SimCommandStream();
+        retractions(out, world.handle(), vehicle, () -> {
+            double[] values = tickVariables();
+            dev.axion.entity.AssemblyParameters table = vehicle.predictedParameters(values);
+            dev.axion.entity.VehicleSnapshot view = table == null ? null : predictedView(values, table, input);
+            return view == null ? name -> Double.NaN
+                    : vehicle.sources(() -> predictedFrame(view, values, input));
+        });
+        members.forEach((id, member) -> {
+            AxionEntity entity = member.entity();
+            retractions(out, id, entity, () -> entity.sources(() -> memberFrame(id, entity, member.rootNode())));
+        });
+        return out;
+    }
+
+    private static void retractions(SimCommandStream out, int handle, AxionEntity assembly,
+            java.util.function.Supplier<java.util.function.ToDoubleFunction<String>> sources) {
+        retracts.geometry(out, handle, PredictedWorld.GENERATION, assembly.retracts());
+        // Une source illisible est ignorée : le serveur, lui, le dit au journal.
+        retracts.commands(out, handle, PredictedWorld.GENERATION,
+                assembly.retractionOrders(retracts.last(handle), sources, source -> { }), null);
     }
 
     private static void jointMotors(SimCommandStream out, int handle, AxionEntity assembly,

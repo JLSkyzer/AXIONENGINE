@@ -3382,6 +3382,18 @@ Pour chaque roue, à chaque sous-pas :
 - R-1052 : nombre de roues libre (0 à 32 ; zéro, un véhicule sans roue au schéma de definition 12, ADR-204 D3, amendement A90) ; aucune architecture n'est privilégiée.
 - R-1053 : **couplage avec la déformation** : l'ancrage de suspension d'une roue suit la déformation de la région qui le porte. Un impact qui enfonce un passage de roue décale l'ancrage, ce qui modifie le carrossage apparent et la géométrie de direction — sans aucune règle dédiée. L'amplitude de ce décalage est bornée par `vehicle.max_suspension_misalignment` (défaut 0.15 m) au-delà duquel la roue est déclarée `JAMMED` (elle ne tourne plus librement) puis, au seuil structurel, se détache.
 
+- R-1077 : **les roues escamotables** (ADR-228, CAP-100, amendement A382). Au schéma de definition 18, une roue peut déclarer
+  `retract` : `{ node?, axis?, angle?, offset?, time, under_load?, command }`. Sa position va de 0 (sortie) à 1 (rangée) ; le
+  centre de la roue tourne de `angle × position` (rad, [−π ; π]) autour de `axis` (+X par défaut) au node charnière `node`, puis
+  glisse de `offset × position` (blocs, 1 024 au plus par coordonnée), dans le repère de ce node. La charnière est exigée avec
+  un angle, et portée par le corps de la roue. `time` (s, [0,05 ; 600], exigé) est la durée de la course entière, à vitesse
+  constante. `command` (exigé) est une source de l'ANNEXE A.4, `× scale + offset`, bornée à [0 ; 1], lue après les contrôleurs ;
+  illisible, la précédente tient ; une variable non répliquée est refusée. `under_load: hold` (défaut) : la roue ne se range
+  pas tant qu'une roue du véhicule touche le sol ; `fold` : elle se replie en charge ; sortir n'est jamais retenu. Le braquage est
+  multiplié par `1 − position` ; rangée, la roue ne lance aucun rayon et est en l'air. À la position 0, le calcul est celui
+  d'une roue fixe au bit près. La position est dans le bloc d'état (prédite), dans le snapshot avec les roues, dans la
+  sauvegarde (`axion:retractions`), dans `WheelView.retraction()` et la source `wheel.<n>.retraction`.
+
 ## 12.3 Suspension
 
 ```json
@@ -3908,6 +3920,20 @@ T-1163 pose sur une pente en jeu (A298) : un wagonnet déraillé puis reposé pa
        montée de 45° est sur sa voie, son dessus penché de 45°
 T-1164 inverseur sauvegardé en jeu (A299) : la locomotive qui recule, arrêtée puis sauvegardée et relue, a gardé l'inverseur ;
        trois ticks d'accélérateur ne la font pas avancer
+T-1225 la loi d'escamotage (A382, R-1077, `ax-vehicle::retract`) : centre au bit près à 0, charnière et glissement, course à vitesse
+       constante arrêtée à sa cible, `hold` et `fold`, bornes ; au monde : contact, braquage, sommeil, bloc d'état 16, et une roue
+       sortie qui ne change pas un bit de la course (`cap100_*`, `crates/ax-physics/tests/vehicles.rs`)
+T-1226 l'escamotage d'une definition (A382) : lecture, repère du corps, refus nommés, commande bornée, octets de
+       `SET_WHEEL_RETRACTS` et `SET_RETRACTIONS` contre le natif, source `wheel.<n>.retraction` (`RetractsTest`)
+T-1227 la position dans le rapport d'une roue et dans le bloc d'état, et l'écart qui dément une prédiction (A382 ;
+       `WheelReportTest`, `AssemblyStateViewTest`)
+T-1228 la position au snapshot (A382) : deux octets par roue, aucun quand toutes sont sorties, forme unique (`SnapshotCodecTest`)
+T-1229 en jeu (A382) : au sol le train attend, en chute il se range et le véhicule se pose sur son ventre, puis il ressort et le
+       soulève (`VehiculesGameTests`)
+T-1230 sauvegardé rangé, relu rangé dès le premier état publié (A382 ; `VehiculesGameTests`, `AssemblyTagsTest`)
+T-1231 à deux processus (A382) : `prediction.py --train`, quatre roues repliées à l'accélérateur, T-415, T-416 et le verdict TRAIN
+T-1232 en jeu (A382, ADR-173 D1) : une source lit l'entrée du pas d'avant, véhicule endormi ou éveillé : la même commande au même
+       tick (`VehiculesGameTests`)
 T-960  moteur DISABLED par dommage -> couple nul selon la definition
 T-961  passage de roue enfoncé -> décalage d'ancrage borné puis JAMMED
 T-962  pneu endommagé -> adhérence et rayon réduits selon la definition
@@ -6051,6 +6077,8 @@ axion:energy    compound contenu de chaque réserve d'énergie déclarée, par s
                          R-1093, amendement A33)
 axion:wheels    compound usure du pneu de chaque roue, par nom de roue (le node), en double de 0 à 1 ;
                          absente si aucun pneu n'est usé (ADR-176 D4, R-1072, amendement A27)
+axion:retractions compound position de chaque roue escamotable, par nom de roue, en double de 0 à 1 ; absente si toutes
+                         sont sorties ; relue, posée au natif avant le premier pas (ADR-228, R-1077, amendement A382)
 axion:thrusters compound niveau suivi de chaque propulseur direct, par nom, en double de -1 à 1 ; absente sans
                          propulseur ; relu, posé au natif avant le premier pas (ADR-204 D8, R-1097, amendement A90)
 axion:loads     compound masse que l'API tient sur chaque charge portée, par nom, en double (kg) ; absente sans
@@ -9031,6 +9059,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A379 | 2026-12-26 | ADR-183, précision du même jour : un conducteur ne perd plus son véhicule au chargement (`adr183_leConducteurSuitSonVehiculeAuLoin` intermittent) | 5.30 : R-646 précisée ; 21.11 : T-1218 | ni ABI, ni protocole, ni schéma, ni format de sauvegarde, ni clé de configuration, ni signature d'API ; défaut du moteur mesuré : le ticket de chunks du joueur arrive jusqu'à plus de 40 ticks après une téléportation, le ticket de Minecraft expire à 5, le chunk et l'assembly se déchargent et le conducteur descend ; une assembly qui porte un joueur renouvelle un ticket de rayon 2 sur son chunk à chaque tick |
 | A380 | 2026-12-26 | ADR-229 (chantier 13 de M5b, ouvert par Killian ; choix recommandés, sous son autonomie) : le réservoir largable | 3.17 : `SET_ATTACHMENT_FEEDS`, `AttachmentFeed` ; 12.5 : R-1079, R-1084 précisée (`energy.<nom>.feed`) ; 21.11 : T-1220 à T-1223 ; 23.4 : R-1783, `energy.stores[].feed` au schéma 18 ; A.7 : CAP-102 tenue ; frontières : opcode 136, ABI 78 | ni protocole, ni `DEFN`, ni `SIM_OUT`, ni bloc d'état, ni sauvegarde, ni clé de configuration ; `max_fill_rate` borne séparément les attaches et l'API ; coût mesuré au natif (ADR-229) |
 | A381 | 2026-12-26 | ADR-211, précision du 2026-12-26 (chantier 13 de M5b) : le compte exact de CAP-107 | 21.11 : T-1224 ; A.7 : CAP-107 reste en cours, avec ce qui est prouvé, mesuré et ce qui manque | aucun contrat, format, ABI, protocole ni code du moteur changé |
+| A382 | 2026-12-26 | ADR-228 (chantier 13 de M5b, ouvert par Killian ; choix recommandés, sous son autonomie) : les roues escamotables, CAP-100 | 12.2 : R-1077 ; 12.9 : T-1225 à T-1232 ; 22.2 : `axion:retractions` ; A.4 : `wheel.<n>.retraction` ; A.7 : CAP-100 tenue ; ADR-173 D1 tenu aussi par un véhicule endormi (T-1232) | ABI 79 : opcodes `SET_WHEEL_RETRACTS` (134) et `SET_RETRACTIONS` (135) ; bloc d'état 16 ; `SIM_OUT` 24 ; protocole `AXION-40`, descripteur d'états 25 ; schéma 18 et NBT 9 vivants, clés facultatives ; aucun octet ni calcul de plus sans roue escamotable |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -9464,6 +9493,7 @@ VÉHICULE      vehicle.speed | forward_speed | throttle | brake | steer | handbr
               thruster.<n>.ingested   (schéma 18, ADR-214 D9 : entités avalées au dernier tick, serveur)
               wheel.<n>.spin_angle | steer_angle | compression | slip_long |
               slip_lat | on_ground | damage | wear   (wear : schéma 7, ADR-176 D4, de 0 à 1)
+              wheel.<n>.retraction   (schéma 18, ADR-228 : de 0, sortie, à 1, rangée)
 CORPS         body.linear_speed | angular_speed | pitch | roll | yaw |
               on_ground | in_fluid
               body.vertical_speed | altitude | immersion   (schéma 12, ADR-204 D5)
@@ -9713,7 +9743,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-97 | Un véhicule autonome charge sa trajectoire quand un mod le demande par l'API (missile, drone) : rayon et nombre bornés, réglables et refusables par le serveur, au budget du gouverneur ; prolonge CAP-35, qui ne sert que le véhicule piloté ; fait (ADR-212 Q3, A173) : `Assembly.requestTrajectoryLoading`, bail de 1 à 1 200 ticks, bornes de R-646, refusable par `world.trajectory.allow_api` ; il avance loin de tout joueur depuis A378 (T-1214 à T-1217) | M5b |
 | CAP-98 | Détacher ou lancer depuis un véhicule porteur : le véhicule libéré part avec la vitesse de son porteur, et un mod peut écarter la collision entre les deux jusqu'à ce qu'ils soient dégagés ; la trajectoire et les manœuvres restent au mod | M5b |
 | CAP-99 | Cockpit dense : des zones cliquables légères, sans volume physique, par centaines, visées une à une depuis le siège, à travers la coque du véhicule qu'on occupe ; clic, molette et glissement pour les boutons, molettes et manettes, validés au serveur | M9 |
-| CAP-100 | Roues escamotables : une roue se range et se sort à l'exécution (train d'atterrissage), sa suspension, son contact et son dessin suivant son état, prédits et sauvegardés | M5b |
+| CAP-100 | Roues escamotables : une roue se range et se sort à l'exécution (train d'atterrissage), sa suspension, son contact et son dessin suivant son état, prédits et sauvegardés. **Tenue** par ADR-228 (R-1077, A382) | M5b |
 | CAP-101 | Plusieurs poses par siège : un siège déclare des poses selon son réglage, plusieurs par réglage, que le joueur choisit ; prolonge CAP-13 et CAP-80 — poses déclarées et choisies (R-1122, amendement A134) | M5b |
 | CAP-102 | Réservoir largable : une assembly attachée peut alimenter son porteur en énergie et lui ajoute sa masse ; larguée, elle emporte ce qui lui reste ; prolonge CAP-76 — **tenue le 2026-12-26** (ADR-229, amendement A380, R-1079) : `energy.stores[].feed { socket, rate }`, versement au natif et dans le monde prédit, débit réglable par `energy.<réserve>.feed` ; masse et largage venaient de R-1093 et R-1009. Limites écrites : `max_fill_rate` borne séparément les attaches et l'API ; ni largage automatique à sec, ni redémarrage seul d'un moteur ; coût mesuré au natif, environ 1,8 µs par versement et par tick | M5b |
 | CAP-103 | Écran caméra : une vue du monde prise d'un point du véhicule, orientable et zoomable (nacelle de ciblage, caméra de recul), affichée sur un écran (CAP-54) | M9 |

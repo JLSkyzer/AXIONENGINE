@@ -3407,6 +3407,25 @@ impl SimDriver {
             .set_gimbals(handle, gimbals)
     }
 
+    /// Applique `SET_WHEEL_RETRACTS` (ADR-228, CAP-100) : l'escamotage des roues d'un véhicule ; voir
+    /// [`crate::PhysicsWorld::set_wheel_retracts`]. `None` pour une assembly inconnue ou qui n'est pas un véhicule ; sinon
+    /// le nombre de refus.
+    pub fn apply_set_wheel_retracts(
+        &mut self,
+        handle: Handle,
+        retracts: &[(u16, ax_vehicle::retract::Retract)],
+    ) -> Option<u32> {
+        self.assembly_world(handle)?
+            .set_wheel_retracts(handle, retracts)
+    }
+
+    /// Applique `SET_RETRACTIONS` (ADR-228, CAP-100) : la commande et la position de l'escamotage de chaque roue. Rend faux,
+    /// sans rien changer, si l'assembly n'est pas un véhicule de ce pilote ou si la liste n'a pas une entrée par roue.
+    pub fn apply_set_retractions(&mut self, handle: Handle, entries: &[crate::Retraction]) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_retractions(handle, entries).is_some())
+    }
+
     /// Applique `SET_TEMPERATURES` (ADR-214 D6, D7) : les températures qu'une sauvegarde a gardées ; voir
     /// [`crate::PhysicsWorld::set_temperatures`]. Sans effet pour une assembly inconnue.
     pub fn apply_set_temperatures(&mut self, handle: Handle, envelopes: &[f32], thermals: &[f32]) {

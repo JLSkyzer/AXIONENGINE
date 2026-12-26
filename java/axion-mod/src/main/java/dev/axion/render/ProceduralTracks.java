@@ -112,7 +112,7 @@ public final class ProceduralTracks {
 
     /** Ce qu'une source lit. Celles d'une roue ou d'un siège portent un rang. */
     private enum Source {
-        WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR,
+        WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR, WHEEL_RETRACTION,
         SPEED, FORWARD_SPEED, THROTTLE, BRAKE, STEER, HANDBRAKE, WET, INPUT_PITCH, INPUT_ROLL, INPUT_YAW,
         RPM, LOAD, RUNNING, ENGINE_TEMPERATURE,
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
@@ -831,6 +831,7 @@ public final class ProceduralTracks {
                 case "compression" -> Source.WHEEL_COMPRESSION;
                 case "on_ground" -> Source.WHEEL_ON_GROUND;
                 case "wear" -> Source.WHEEL_WEAR;
+                case "retraction" -> Source.WHEEL_RETRACTION;
                 default -> null;
             };
             case "seat" -> !named ? null : switch (field) {
@@ -1107,7 +1108,7 @@ public final class ProceduralTracks {
                 int slot = energy.indexOf(element(source));
                 yield slot < 0 ? null : slot;
             }
-            case WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR ->
+            case WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR, WHEEL_RETRACTION ->
                     wheels.get(element(source));
             case SEAT_OCCUPIED, SEAT_LOOK_YAW, SEAT_LOOK_PITCH -> seats.get(element(source));
             case SENSOR_COUNT -> sensors.get(element(source));
@@ -1386,7 +1387,8 @@ public final class ProceduralTracks {
     private Double raw(Reading track, Frame frame) {
         Interpolation.VehiclePose vehicle = frame.vehicle();
         return switch (track.source()) {
-            case WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR -> wheel(track, frame);
+            case WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR, WHEEL_RETRACTION ->
+                    wheel(track, frame);
             case SEAT_OCCUPIED -> track.index() < frame.seats().length ? flag(frame.seats()[track.index()]) : null;
             case SEAT_LOOK_YAW -> gaze(track, frame, 0);
             case SEAT_LOOK_PITCH -> gaze(track, frame, 1);
@@ -1505,7 +1507,7 @@ public final class ProceduralTracks {
                     Interpolation.WheelPose wheel = frame.wheels().get(i);
                     wheels.add(new VehicleSnapshot.Wheel(text(declared.get(i).getAsJsonObject(), "node"),
                             wheel.onGround(), wheel.compression(), wheel.spin(), wheel.steer(), 0.0, 0.0,
-                            wheel.wear()));
+                            wheel.wear(), null, wheel.retraction()));
                 }
             }
             return List.copyOf(wheels);
@@ -2054,9 +2056,14 @@ public final class ProceduralTracks {
             candidates.add("envelope." + envelope + ".temperature");
             candidates.add("envelope." + envelope + ".lift");
         }
+        boolean retracting = !dev.axion.definition.Retracts.commands(root).isEmpty();
         for (String wheel : ranked(ranks(root, "wheels", "node"))) {
             for (String field : List.of("spin_angle", "steer_angle", "compression", "on_ground", "wear")) {
                 candidates.add("wheel." + wheel + "." + field);
+            }
+            // CAP-100 : la position d'une roue escamotable, quand la definition en déclare une.
+            if (retracting) {
+                candidates.add("wheel." + wheel + ".retraction");
             }
         }
         List<String> bodyFields = List.of("linear_speed", "angular_speed", "yaw", "pitch", "roll", "on_ground",
@@ -2253,6 +2260,7 @@ public final class ProceduralTracks {
             case WHEEL_STEER -> (double) wheel.steer();
             case WHEEL_COMPRESSION -> (double) wheel.compression();
             case WHEEL_WEAR -> (double) wheel.wear();
+            case WHEEL_RETRACTION -> (double) wheel.retraction();
             default -> flag(wheel.onGround());
         };
     }

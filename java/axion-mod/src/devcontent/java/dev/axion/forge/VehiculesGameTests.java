@@ -1179,4 +1179,157 @@ public final class VehiculesGameTests {
         return dev.axion.api.AxionApi.get().assemblies().byEntity(vehicule).orElseThrow().vehicle().orElseThrow()
                 .state().speed();
     }
+
+    /** Le buggy aux roues escamotables : devant elles basculent, derrière elles glissent ; la variable {@code train} les mène. */
+    private static AxionEntity poserLeTrain(GameTestHelper helper, double hauteur) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        return AssembliesDeTest.poser(helper, "axion:test/vehicule_train", CENTRE.add(0, hauteur, 0), IDENTITE);
+    }
+
+    private static void train(AxionEntity vehicule, boolean range) {
+        dev.axion.entity.AssemblyVariables variables = vehicule.variables();
+        variables.set(variables.declared().indexOf("train"), range ? 1 : 0, "test");
+    }
+
+    /** Toutes les roues à cette position, au serveur comme dans l'état que les clients reçoivent. */
+    private static void toutesA(GameTestHelper helper, AxionEntity vehicule, float position) {
+        AssemblyState.Wheels roues = vehicule.netState() == null ? null : vehicule.netState().wheels();
+        helper.assertTrue(roues != null && roues.count() == 4, "les roues sont publiées");
+        for (int roue = 0; roue < 4; roue++) {
+            helper.assertTrue(vehicule.wheelRetraction(roue) == position && roues.retraction(roue) == position,
+                    "roue " + roue + " à " + vehicule.wheelRetraction(roue) + ", publiée " + roues.retraction(roue)
+                            + ", attendu " + position);
+        }
+    }
+
+    /**
+     * CAP-100 : au sol, le train commandé rangé attend ({@code hold}) et le véhicule reste sur ses roues ; en chute, il se
+     * range et le véhicule se pose sur son ventre, aucune roue au sol ; la commande levée, il ressort et soulève le
+     * véhicule à sa hauteur de repos.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 500)
+    public static void cap100_leTrainSeRangeEnVolEtSeRessortAuSol(GameTestHelper helper) {
+        AxionEntity auSol = poserLeTrain(helper, 0.1);
+        AxionEntity[] enVol = {null};
+        double[] ventre = {0};
+        helper.startSequence()
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    toutesA(helper, auSol, 0f);
+                    train(auSol, true);
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    toutesA(helper, auSol, 0f);
+                    helper.assertTrue(auSol.wheelRetractionOrder(0) == 1f, "la commande est lue, la roue attend");
+                    helper.assertTrue(Math.abs(hauteur(helper, auSol)) < 0.03, "il reste sur ses roues : "
+                            + hauteur(helper, auSol));
+                    auSol.discard();
+                    enVol[0] = poserLeTrain(helper, 10.0);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(enVol[0].variables() != null, "variables posées"))
+                .thenExecute(() -> train(enVol[0], true))
+                .thenIdle(120)
+                .thenExecute(() -> {
+                    toutesA(helper, enVol[0], 1f);
+                    ventre[0] = hauteur(helper, enVol[0]);
+                    helper.assertTrue(ventre[0] < -0.05 && ventre[0] > -0.6, "posé sur le ventre : " + ventre[0]);
+                    for (int roue = 0; roue < 4; roue++) {
+                        helper.assertTrue(!enVol[0].wheelGrounded(roue), "roue rangée " + roue + " au sol");
+                    }
+                    helper.assertTrue(ForgeAxionApi.view(enVol[0]).vehicle().orElseThrow()
+                            .state().wheels().get(0).retraction() == 1.0, "l'API publique la dit rangée");
+                    train(enVol[0], false);
+                })
+                .thenIdle(100)
+                .thenExecute(() -> {
+                    toutesA(helper, enVol[0], 0f);
+                    helper.assertTrue(Math.abs(hauteur(helper, enVol[0])) < 0.05,
+                            "ressorties, les roues le soulèvent : " + hauteur(helper, enVol[0]));
+                    helper.assertTrue(enVol[0].wheelGrounded(0) && enVol[0].wheelGrounded(3), "sur ses roues");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1232, ADR-173 D1 : une source lit l'entrée du pas d'avant, que le véhicule dorme ou non. Endormi, il lisait celle du
+     * tick même et partait un pas avant le monde prédit du conducteur : une fausse prédiction à chaque départ arrêté.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void t1232_uneSourceLitLEntreeDuPasDAvantMemeEndormi(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity endormi = AssembliesDeTest.poser(helper, "axion:test/vehicule_train_pilote", CENTRE, IDENTITE);
+        AxionEntity[] eveille = {null};
+        java.util.List<String> lus = new java.util.ArrayList<>();
+        Runnable lire = () -> lus.add(endormi.wheelRetractionOrder(0) + "/" + eveille[0].wheelRetractionOrder(0));
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(endormi.netState() != null && endormi.asleep(), "il s'endort"))
+                .thenExecute(() -> eveille[0] = AssembliesDeTest.poser(helper, "axion:test/vehicule_train_pilote",
+                        CENTRE.add(0, 40.0, 0), IDENTITE))
+                .thenWaitUntil(() -> helper.assertTrue(eveille[0].netState() != null && !eveille[0].asleep(),
+                        "l'autre tombe, éveillé"))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    helper.assertTrue(endormi.asleep(), "le premier dort toujours");
+                    endormi.drive(new dev.axion.api.vehicle.DriverInput(1.0, 0, 0, 0, 0, 1));
+                    eveille[0].drive(new dev.axion.api.vehicle.DriverInput(1.0, 0, 0, 0, 0, 1));
+                    lire.run();
+                })
+                .thenExecuteAfter(1, lire)
+                .thenExecuteAfter(1, lire)
+                .thenExecuteAfter(1, lire)
+                .thenExecuteAfter(1, () -> {
+                    lire.run();
+                    helper.assertTrue(lus.stream().allMatch(lu -> lu.equals("0.0/0.0") || lu.equals("1.0/1.0"))
+                            && lus.get(4).equals("1.0/1.0"), "endormi/éveillé, la même commande à chaque tick : " + lus);
+                    endormi.discard();
+                    eveille[0].discard();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * CAP-100, CAP-38 : sauvegardé train rangé, le véhicule relu a ses roues rangées dès son premier état publié, avant même
+     * que le natif ne rapporte une roue, et reste sur son ventre.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 500)
+    public static void cap100_leTrainRangeSurvitALaSauvegarde(GameTestHelper helper) {
+        AxionEntity vehicule = poserLeTrain(helper, 6.0);
+        AxionEntity[] relu = {null};
+        double[] ventre = {0};
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(vehicule.variables() != null, "variables posées"))
+                .thenExecute(() -> train(vehicule, true))
+                .thenIdle(120)
+                .thenExecute(() -> {
+                    toutesA(helper, vehicule, 1f);
+                    ventre[0] = hauteur(helper, vehicule);
+                    net.minecraft.nbt.CompoundTag sauvegarde = new net.minecraft.nbt.CompoundTag();
+                    helper.assertTrue(vehicule.save(sauvegarde), "sauvegarde refusée");
+                    net.minecraft.nbt.CompoundTag gardees = sauvegarde.getCompound(AssemblyTags.RETRACTIONS);
+                    helper.assertTrue(gardees.getAllKeys().size() == 4
+                            && gardees.getDouble("roue_avant_gauche") == 1.0, "par nom de roue : " + gardees);
+                    vehicule.discard();
+                    net.minecraft.world.entity.Entity entite = net.minecraft.world.entity.EntityType
+                            .loadEntityRecursive(sauvegarde, helper.getLevel(), e -> e);
+                    helper.assertTrue(entite instanceof AxionEntity, "la sauvegarde ne rend pas une assembly");
+                    relu[0] = (AxionEntity) entite;
+                    helper.assertTrue(helper.getLevel().addFreshEntity(relu[0]), "l'assembly relue n'entre pas");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(relu[0].netState() != null, "premier état publié"))
+                .thenExecute(() -> toutesA(helper, relu[0], 1f))
+                .thenIdle(60)
+                .thenExecute(() -> {
+                    toutesA(helper, relu[0], 1f);
+                    helper.assertTrue(Math.abs(hauteur(helper, relu[0]) - ventre[0]) < 0.03,
+                            "il reste sur son ventre : " + hauteur(helper, relu[0]) + " contre " + ventre[0]);
+                    train(relu[0], false);
+                })
+                .thenIdle(100)
+                .thenExecute(() -> {
+                    toutesA(helper, relu[0], 0f);
+                    helper.assertTrue(Math.abs(hauteur(helper, relu[0])) < 0.05, "ressorti : " + hauteur(helper, relu[0]));
+                })
+                .thenSucceed();
+    }
 }
