@@ -527,6 +527,8 @@ public final class ProceduralTracks {
     private final JsonObject root;
     /** Les sondes que les vues des sources d'addon ont demandées, une par nom. */
     private final Map<String, Probe> viewProbes = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Le lecteur des corps et des joints de ces vues, bâti au premier lu : il relève les noms du document une fois. */
+    private volatile SourceReader viewReader;
 
     /** Les pistes des canaux de mods (ADR-190 D2), qui ne posent rien au natif. */
     private final Track[] sinks;
@@ -549,6 +551,15 @@ public final class ProceduralTracks {
                     || track.channel() == Channel.TEXTURE_V;
         }
         this.looked = any;
+    }
+
+    private SourceReader viewReader() {
+        SourceReader reader = viewReader;
+        if (reader == null) {
+            reader = new SourceReader(root);
+            viewReader = reader;
+        }
+        return reader;
     }
 
     /**
@@ -1473,8 +1484,7 @@ public final class ProceduralTracks {
 
         @Override
         public dev.axion.api.assembly.JointView joint(String name) {
-            return SourceReader.view(root, frame.motion().get(), name).orElseThrow(() -> new IllegalArgumentException(
-                    "joint « " + name + " » inconnu de cette definition"));
+            return viewReader().joint(name, frame);
         }
 
         @Override
@@ -1560,12 +1570,12 @@ public final class ProceduralTracks {
 
         @Override
         public dev.axion.api.vehicle.BodyView body() {
-            return new SourceReader(root).body(null, frame);
+            return viewReader().body(null, frame);
         }
 
         @Override
         public dev.axion.api.vehicle.BodyView body(String name) {
-            return new SourceReader(root).body(java.util.Objects.requireNonNull(name, "name"), frame);
+            return viewReader().body(java.util.Objects.requireNonNull(name, "name"), frame);
         }
 
         @Override

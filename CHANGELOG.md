@@ -150,6 +150,9 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Un contrôleur de véhicule qui lit un corps ou un joint n'est plus désactivé pour le travail du moteur (A386, R-1770, ADR-167, T-1241) :
+  chaque lecture relisait la definition entière, 48 à 77 µs par appel sur le mini PC pour un budget de 50 ; 18 à 22 µs maintenant.
+  Le client dit aussi `E-1011` à son journal quand c'est lui qui désactive un contrôleur.
 - Prédiction : elle ne se coupe plus quand un à-coup du client emplit la file du serveur (A385, R-1683, ADR-168, T-1240).
   `net.prediction_max_ping` (inchangé, 400 ms) juge désormais la latence du lien, et plus l'attente des entrées dans la file. Sur la
   citerne, à 100 ms par sens, la prédiction se coupait dans 7 passes sur 8 ; aucune sur 28 depuis.

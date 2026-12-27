@@ -273,7 +273,8 @@ gone; a modifier on it is kept, inactive.
 
 **Its cost is measured**, call by call. A call over budget (`vehicle.controller_budget_ns`, 50 µs by default) or one
 that throws counts a fault; a sound call clears the count. After `vehicle.controller_strikes` faults in a row (20), the
-controller is **disabled for the session**, on every vehicle, and the log says so, naming your mod (`E-1011`): the
+controller is **disabled for the session**, on every vehicle, and the log says so, naming your mod (`E-1011`), on the server
+and on the predicting client alike: the
 vehicles then drive without it. An exception also discards everything the call had written.
 
 **Its rules**:

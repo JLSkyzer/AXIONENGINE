@@ -26,6 +26,11 @@ public final class SourceReader {
             + " attach.<socket>.*, socket.<socket>.*, time.seconds, var.<variable>, input.<axe>, world.*";
 
     private final JsonObject root;
+    /**
+     * Les noms que la definition déclare, relevés une fois. Relus du document à chaque corps lu, ils coûtaient de 45 à
+     * 120 µs par appel à un contrôleur qui lit deux fois son corps, et le faisaient couper ({@code E-1011}, A386).
+     */
+    private final ProceduralTracks.Names names;
     private final Map<String, ProceduralTracks.Probe> probes = new HashMap<>();
 
     /**
@@ -33,6 +38,7 @@ public final class SourceReader {
      */
     public SourceReader(JsonObject root) {
         this.root = Objects.requireNonNull(root, "root");
+        names = ProceduralTracks.Names.of(root);
     }
 
     /**
@@ -65,7 +71,7 @@ public final class SourceReader {
      * @throws IllegalStateException si la trame ne connaît pas ce corps
      */
     public dev.axion.api.vehicle.BodyView body(String name, ProceduralTracks.Frame frame) {
-        List<String> bodies = ProceduralTracks.Names.of(root).bodies();
+        List<String> bodies = names.bodies();
         int rank = name == null ? 0 : bodies.indexOf(name);
         if (rank < 0) {
             throw new IllegalArgumentException("corps « " + name + " » inconnu de cette definition ; elle déclare : "
@@ -88,9 +94,9 @@ public final class SourceReader {
      * @throws IllegalArgumentException si la definition ne déclare pas de joint de ce nom
      */
     public dev.axion.api.assembly.JointView joint(String name, ProceduralTracks.Frame frame) {
-        return view(root, frame.motion().get(), name).orElseThrow(() -> new IllegalArgumentException(
+        return view(root, names, frame.motion().get(), name).orElseThrow(() -> new IllegalArgumentException(
                 "joint « " + name + " » inconnu de cette definition ; elle déclare : " + String.join(", ",
-                        ProceduralTracks.Names.of(root).joints().stream().filter(Objects::nonNull).toList())));
+                        names.joints().stream().filter(Objects::nonNull).toList())));
     }
 
     /**
@@ -103,7 +109,12 @@ public final class SourceReader {
      */
     public static java.util.Optional<dev.axion.api.assembly.JointView> view(com.google.gson.JsonObject root,
             Motion motion, String name) {
-        int rank = ProceduralTracks.Names.of(root).joints().indexOf(Objects.requireNonNull(name, "name"));
+        return view(root, ProceduralTracks.Names.of(root), motion, name);
+    }
+
+    private static java.util.Optional<dev.axion.api.assembly.JointView> view(JsonObject root,
+            ProceduralTracks.Names names, Motion motion, String name) {
+        int rank = names.joints().indexOf(Objects.requireNonNull(name, "name"));
         if (rank < 0) {
             return java.util.Optional.empty();
         }
@@ -202,7 +213,7 @@ public final class SourceReader {
          * une grandeur que la trame ne porte pas vaut {@code NaN}
          */
         public List<dev.axion.api.vehicle.TrackView> tracks() {
-            ProceduralTracks.Names named = ProceduralTracks.Names.of(root);
+            ProceduralTracks.Names named = names;
             List<dev.axion.api.vehicle.TrackView> views = new java.util.ArrayList<>();
             for (int rank = 0; rank < named.tracks().size(); rank++) {
                 String track = named.tracks().get(rank);

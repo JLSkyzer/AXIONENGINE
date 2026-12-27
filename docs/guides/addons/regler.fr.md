@@ -279,7 +279,8 @@ paramètre disparaît ; un modificateur posé dessus est gardé, inactif.
 **Son coût est mesuré**, appel par appel. Un appel qui dépasse le budget (`vehicle.controller_budget_ns`, 50 µs par
 défaut) ou qui lève une exception compte une faute ; un appel sain efface le compte. Au bout de
 `vehicle.controller_strikes` fautes de suite (20), le contrôleur est **désactivé pour la session**, sur tous les
-véhicules, et le journal le dit en nommant ton mod (`E-1011`) : les véhicules roulent alors sans lui. Une exception
+véhicules, et le journal le dit en nommant ton mod (`E-1011`), au serveur comme chez le client qui prédit : les véhicules
+roulent alors sans lui. Une exception
 écarte aussi tout ce que l'appel avait écrit.
 
 **Ses règles** :

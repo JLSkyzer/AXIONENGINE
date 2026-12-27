@@ -129,6 +129,23 @@ class SourceReaderTest {
     }
 
     @Test
+    @DisplayName("T-1241, R-1770 : lire un corps ou un joint ne relit pas le document : le contrôleur n'en paie pas le relevé")
+    void lesNomsSeReleventUneFois() {
+        JsonObject definition = JsonParser.parseString("{\"schema\": 12, \"bodies\": [{\"name\": \"chassis\"},"
+                + " {\"name\": \"bras\"}], \"joints\": [{\"name\": \"pivot\", \"type\": \"revolute\"}]}")
+                .getAsJsonObject();
+        SourceReader.Instant instant = new SourceReader(definition).at(() -> trame().withMotion(() -> new Motion(
+                List.of(new Motion.Body(new double[3], null, null, null, 0f, 0f, 0f),
+                        new Motion.Body(new double[] {0, 7, 0}, null, null, null, 0f, 0f, 0f)),
+                List.of(), 0f, 0f), java.util.Map.of()));
+        // Un document vidé de ses corps se verrait s'il était relu : les noms seraient inconnus.
+        definition.remove("bodies");
+        assertEquals("chassis", instant.body(null).name());
+        assertEquals(7.0, instant.body("bras").altitude(), 0.0);
+        assertEquals("pivot", instant.joint("pivot").name());
+    }
+
+    @Test
     @DisplayName("ADR-173 D1 : la vue d'un contrôleur lit les sources qu'on lui donne ; sans elles, elle le dit")
     void laVueDUnControleur() {
         VehicleSnapshot vue = new VehicleSnapshot(11.0, 4200.0, 2, DriverInput.NONE, List.of(), 0.0,

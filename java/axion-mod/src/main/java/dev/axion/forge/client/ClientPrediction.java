@@ -1585,6 +1585,12 @@ public final class ClientPrediction {
         vehicle.predictView(view);
         dev.axion.entity.ControllerRunner.Outcome outcome =
                 control.run(attached, view, vehicle.declaredBodyNames(), vehicle.jointTable(), vehicle.legSpec(), vehicle.trackNames());
+        // R-1770 : un contrôleur désactivé chez ce client se nomme à son journal, comme au serveur.
+        for (String line : outcome.journal()) {
+            try (var ignored = dev.axion.diag.LogCapture.blaming(outcome.modOf(line).orElse(""))) {
+                LOGGER.warn("AXION : prédiction : {}", line);
+            }
+        }
         controllerJoints = outcome.joints();
         controllerLegs = outcome.legs();
         if (variables != null) {

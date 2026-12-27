@@ -4966,6 +4966,8 @@ les commits cités sont ceux de `master`.
       balayage du 25/12 vert ; film du train qui rentre regardé (aucune roue ne traverse la carrosserie ; roues rangées visibles à côté de la caisse)
     · [x] T-415 de la citerne, instruit et corrigé le 2026-12-27 (A385, T-1240) : la latence jugée comptait l'attente d'une rafale dans
       la file du siège ; coupures 7 passes sur 8 avant, 0 sur 28 après
+    · [x] `--luge --forces`, instruit et corrigé le 2026-12-27 (A386, T-1241) : le contrôleur payait la relecture de la definition et se
+      faisait couper (`E-1011`) ; FORCES 0 passe sur 8 avant, 16 sur 16 après. Reste : une coupure d'un seul côté ne se dit pas à l'autre
     · [ ] à instruire (aucun n'est dû au chantier 13) : T-415 de la citerne rouge 3 passes sur 14 (prédiction coupée un instant à 401 ms
       pour un plafond de 400, cause racine non prouvée) ; `--luge --forces` bimodal, rouge 3 sur 4 déjà avant le chantier (p90 0,17 à 0,27 m/s
       pour 0,05) ; GEL rouge 1 sur 4, vert au rejeu
