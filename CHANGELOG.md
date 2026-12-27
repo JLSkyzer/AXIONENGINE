@@ -150,6 +150,9 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Prédiction : elle ne se coupe plus quand un à-coup du client emplit la file du serveur (A385, R-1683, ADR-168, T-1240).
+  `net.prediction_max_ping` (inchangé, 400 ms) juge désormais la latence du lien, et plus l'attente des entrées dans la file. Sur la
+  citerne, à 100 ms par sens, la prédiction se coupait dans 7 passes sur 8 ; aucune sur 28 depuis.
 - Téléportation : un véhicule téléporté au loin avec son conducteur ne se décharge plus sous lui (ADR-183, amendement A379, R-646,
   T-1218). Le ticket de téléportation de Minecraft expire à cinq ticks, et le ticket de chunks du joueur arrive parfois plus tard
   (de 12 à plus de 40 ticks quand plusieurs joueurs arrivent ensemble) : le chunk se déchargeait, l'assembly avec lui, et le conducteur

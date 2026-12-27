@@ -131,7 +131,8 @@ La prédiction ne tourne pas :
 
 - en solo, ni chez l'hôte d'un monde ouvert : la latence y est nulle, rien à prédire ;
 - si le joueur la coupe (`net.prediction`), ou si le serveur ne la permet pas (`server.allow_client_prediction`) ;
-- au-delà de `net.prediction_max_ping` (400 ms) de latence : elle revient sous 90 % de ce seuil
+- au-delà de `net.prediction_max_ping` (400 ms) de latence du lien, l'attente des entrées dans la file du serveur non
+  comprise (une rafale d'entrées après un à-coup ne la coupe pas) : elle revient sous 90 % de ce seuil
   (`net.prediction_reenable_ratio`), pour ne pas basculer d'un état à l'autre au seuil même ;
 - si plus de `net.prediction_max_corrections` des 100 dernières corrections l'ont démentie : elle se retente d'elle-même
   100 corrections plus tard. Une correction qui n'acquitte aucune entrée neuve ne compte pas : le client figé à son

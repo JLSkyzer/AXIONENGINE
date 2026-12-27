@@ -129,7 +129,8 @@ Prediction does not run:
 
 - in single player, nor for the host of an open world: latency is zero there, there is nothing to predict;
 - if the player turns it off (`net.prediction`), or if the server does not allow it (`server.allow_client_prediction`);
-- beyond `net.prediction_max_ping` (400 ms) of latency: it comes back below 90 % of that threshold
+- beyond `net.prediction_max_ping` (400 ms) of link latency, not counting the time inputs wait in the server's queue
+  (a burst of inputs after a hitch does not cut it): it comes back below 90 % of that threshold
   (`net.prediction_reenable_ratio`), so that it does not flip back and forth at the threshold itself;
 - if more than `net.prediction_max_corrections` of the last 100 corrections contradicted it: it tries again by itself
   100 corrections later. A correction that acknowledges no new input does not count: a client frozen while loading

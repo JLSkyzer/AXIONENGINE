@@ -3,6 +3,7 @@ package dev.axion.net;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.seat.VehicleInput;
 import java.nio.ByteBuffer;
@@ -99,6 +100,107 @@ class PredictionTest {
         clock[0] += 900 * MS;
         prediction.acknowledged(3, 0, recue);
         assertEquals(120.0, prediction.latencyMillis(), 1e-9, "le gel du client ne compte pas");
+    }
+
+    /**
+     * Le démarrage d'une passe rouge à deux processus (citerne, 100 ms par sens, 2026-12-27) : le client rattrape ses ticks,
+     * la file du siège monte à six entrées. Heure de réception de chaque correction, séquence appliquée, file du tick, et
+     * heure d'envoi de cette séquence, en millisecondes. Les entrées 23 et 27, sautées à l'arrêt, sont dans {@link #SAUTEES}.
+     */
+    private static final int[][] RAFALE = {{758, 0, 1, 483}, {805, 0, 0, 483}, {856, 1, 1, 592}, {901, 2, 2, 609},
+            {957, 3, 1, 622}, {999, 4, 2, 729}, {1056, 5, 4, 741}, {1091, 6, 3, 755}, {1142, 7, 4, 770}, {1193, 8, 4, 783},
+            {1261, 9, 4, 877}, {1287, 10, 5, 892}, {1341, 11, 6, 906}, {1407, 12, 5, 994}, {1446, 13, 6, 1004},
+            {1514, 14, 6, 1012}, {1549, 15, 5, 1083}, {1604, 16, 6, 1096}, {1657, 17, 6, 1170}, {1700, 18, 5, 1184},
+            {1754, 19, 6, 1249}, {1799, 20, 5, 1318}, {1858, 21, 4, 1333}, {1897, 22, 3, 1404}, {1945, 24, 3, 1484},
+            {2001, 25, 1, 1666}, {2053, 26, 2, 1757}, {2090, 28, 3, 1819}, {2147, 29, 2, 1826}, {2191, 30, 2, 1871},
+            {2240, 31, 2, 1928}, {2292, 32, 2, 1974}, {2340, 33, 2, 2015}, {2403, 34, 2, 2100}};
+    private static final int[][] SAUTEES = {{23, 1440}, {27, 1790}};
+
+    @Test
+    @DisplayName("T-1240, R-1683 : une rafale du client emplit la file du siège, le ping du lien n'en bouge pas")
+    void rafaleHorsDuPing() {
+        Prediction prediction = new Prediction(() -> 0L, 10 * MS);
+        java.util.TreeMap<Integer, Integer> envois = new java.util.TreeMap<>();
+        for (int[] ligne : RAFALE) {
+            envois.put(ligne[1], ligne[3]);
+        }
+        for (int[] sautee : SAUTEES) {
+            envois.put(sautee[0], sautee[1]);
+        }
+        envois.forEach((sequence, heure) -> prediction.sent(sequence, heure * MS));
+        double ping = 0;
+        double latence = 0;
+        long tick = 803;
+        for (int[] ligne : RAFALE) {
+            prediction.acknowledged(tick++, ligne[1], ligne[2], ligne[0] * MS);
+            ping = Math.max(ping, prediction.pingMillis());
+            latence = Math.max(latence, prediction.latencyMillis());
+        }
+        assertTrue(latence > 400, "l'attente en file passait le plafond de 400 ms : " + latence);
+        assertTrue(ping < 330, "200 ms de lien, sa gigue et un tick de serveur : " + ping);
+    }
+
+    @Test
+    @DisplayName("T-1240 : une file vide acquitte de nouveau la même entrée ; elle ne vieillit pas dans la latence")
+    void entreeReacquittee() {
+        Prediction prediction = new Prediction(() -> 0L, 10 * MS);
+        prediction.sent(0, 0);
+        prediction.acknowledged(10, 0, 1, 250 * MS);
+        for (int tick = 1; tick <= 10; tick++) {
+            prediction.acknowledged(10 + tick, 0, 0, (250 + 50 * tick) * MS);
+        }
+        assertEquals(250.0, prediction.pingMillis(), 1e-9, "le client figé n'a rien envoyé : le lien n'a rien dit");
+        assertEquals(250.0, prediction.latencyMillis(), 1e-9);
+    }
+
+    @Test
+    @DisplayName("T-1240, D8 : un lien montant qui se bloque se voit avant même que son entrée arrive")
+    void lienBloque() {
+        Prediction prediction = new Prediction(() -> 0L, 10 * MS);
+        for (int sequence = 0; sequence < 40; sequence++) {
+            prediction.sent(sequence, sequence * 50L * MS);
+        }
+        prediction.acknowledged(10, 0, 1, 250 * MS);
+        for (int tick = 1; tick <= 30; tick++) {
+            prediction.acknowledged(10 + tick, 0, 0, (250 + 50 * tick) * MS);
+        }
+        assertTrue(prediction.pingMillis() > 400, "envoyée et jamais arrivée : " + prediction.pingMillis());
+    }
+
+    @Test
+    @DisplayName("T-1240, D8 : un lien trop lent passe le plafond, file au plus juste ou non")
+    void lienLent() {
+        for (int file : new int[] {1, 3}) {
+            Prediction prediction = new Prediction(() -> 0L, 10 * MS);
+            for (int sequence = 0; sequence < 60; sequence++) {
+                prediction.sent(sequence, sequence * 50L * MS);
+            }
+            for (int sequence = 0; sequence < 50; sequence++) {
+                prediction.acknowledged(10 + sequence, sequence, file, (sequence * 50L + 450 + 50 * (file - 1)) * MS);
+            }
+            assertEquals(450.0, prediction.pingMillis(), 5.0, "file de " + file);
+            assertEquals(450.0 + 50 * (file - 1), prediction.latencyMillis(), 1e-6, "file de " + file);
+        }
+    }
+
+    @Test
+    @DisplayName("T-1240 : les entrées qu'une file qui déborde a sautées ne se comptent pas deux fois")
+    void entreesSautees() {
+        Prediction prediction = new Prediction(() -> 0L, 10 * MS);
+        for (int sequence = 0; sequence < 40; sequence++) {
+            prediction.sent(sequence, sequence * 10L * MS);
+        }
+        prediction.acknowledged(10, -1, -1, 100 * MS);
+        // Vingt-quatre entrées d'un coup, 0 à 23 : quatorze sautées, la 14 appliquée ; la dernière arrivée est la 23.
+        prediction.acknowledged(11, 14, 24, 500 * MS);
+        assertEquals(500.0 - 230.0, prediction.pingMillis(), 1e-9);
+        assertEquals(500.0 - 140.0, prediction.latencyMillis(), 1e-9);
+        // Sans la correction du tick d'avant, seule l'entrée appliquée est sûre d'être arrivée.
+        Prediction seule = new Prediction(() -> 0L, 10 * MS);
+        seule.sent(14, 140 * MS);
+        seule.sent(37, 370 * MS);
+        seule.acknowledged(11, 14, 24, 500 * MS);
+        assertEquals(500.0 - 140.0, seule.pingMillis(), 1e-9);
     }
 
     @Test

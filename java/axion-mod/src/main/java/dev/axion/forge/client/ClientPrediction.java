@@ -255,6 +255,21 @@ public final class ClientPrediction {
     private static byte[] lastServerState;
     /** Qui regarde chaque comparaison de la boucle ; les essais y mesurent l'écart. */
     private static java.util.function.BiConsumer<byte[], byte[]> observer = (predicted, server) -> {};
+    /** Qui regarde chaque acquittement, prédiction ouverte ou coupée ; les essais y lisent d'où vient la latence. */
+    private static java.util.function.Consumer<Acknowledgement> acknowledgements = read -> {};
+
+    /**
+     * Un acquittement reçu, et ce que la latence en a fait.
+     *
+     * @param serverTick le tick du serveur de la correction
+     * @param sequence la séquence acquittée, -1 sans
+     * @param queued les entrées que la file du siège tenait à ce tick, -1 sans
+     * @param pingMillis la latence du lien, lissée, que {@code net.prediction_max_ping} juge
+     * @param latencyMillis la latence lissée, attente dans la file comprise
+     * @param receivedNanos l'heure de la réception, à {@link System#nanoTime}
+     */
+    public record Acknowledgement(long serverTick, long sequence, int queued, double pingMillis,
+            double latencyMillis, long receivedNanos) {}
 
     /** R-500, CAP-53 : ce que la prédiction fait, et le temps qu'elle prend au fil principal. */
     private static final dev.axion.net.PredictionMetrics METRICS =
@@ -518,7 +533,10 @@ public final class ClientPrediction {
         }
         Prediction prediction = loop(connection);
         // D8 : la latence se mesure avant tout, même prédiction coupée : c'est elle qui dit quand la rétablir.
-        prediction.acknowledged(correction.serverTick(), correction.appliedSequence(), received);
+        prediction.acknowledged(correction.serverTick(), correction.appliedSequence(), correction.queued(),
+                received);
+        acknowledgements.accept(new Acknowledgement(correction.serverTick(), correction.appliedSequence(),
+                correction.queued(), prediction.pingMillis(), prediction.latencyMillis(), received));
         AxionEntity assembly = level.getEntity(correction.entity()) instanceof AxionEntity found ? found : null;
         if (assembly == null || player.getVehicle() != assembly || !assembly.drivenBy(player)) {
             close();
@@ -859,6 +877,20 @@ public final class ClientPrediction {
         }
     }
 
+    /**
+     * Pose qui regarde chaque acquittement reçu du serveur, prédiction ouverte ou coupée.
+     *
+     * @param watcher appelé sur le thread du client, après la mesure de la latence
+     */
+    public static void observeAcknowledgements(java.util.function.Consumer<Acknowledgement> watcher) {
+        acknowledgements = watcher;
+    }
+
+    /** {@return le coût et l'état des contrôleurs que ce client prédit ; vide sans monde prédit} */
+    public static List<dev.axion.entity.ControllerRunner.Cost> controllerCosts() {
+        return control == null ? List.of() : control.costs();
+    }
+
     /** {@return la boucle de la connexion courante, {@code null} sans} Les essais y lisent latence et corrections. */
     public static Prediction loop() {
         return loop;
@@ -984,9 +1016,10 @@ public final class ClientPrediction {
         // marge, elle se coupait et se rouvrait au seuil même.
         boolean cutByPing = refusal.startsWith(PING_REFUSAL);
         double limit = cutByPing ? maxPing * config.getFloat("net.prediction_reenable_ratio") : maxPing;
-        if (prediction.latencyMillis() > limit) {
+        // A385 : le ping juge le lien ; l'attente d'une rafale dans la file du siège n'en est pas.
+        if (prediction.pingMillis() > limit) {
             return String.format(java.util.Locale.ROOT, PING_REFUSAL + "%.0f ms, au-delà de %s (%.0f ms)",
-                    prediction.latencyMillis(), cutByPing
+                    prediction.pingMillis(), cutByPing
                             ? "net.prediction_reenable_ratio × net.prediction_max_ping" : "net.prediction_max_ping",
                     limit);
         }

@@ -349,6 +349,33 @@ public final class EssaiPrediction {
     /** Le tick de conduite où le serveur tourne l'aiguillage. */
     private static final int AIGUILLE_A = 10;
 
+    /** Au-delà, un tick — serveur ou client — est parti en retard et se dit : un tick et demi. */
+    private static final long TICK_LONG_NANOS = 75_000_000L;
+
+    /** {@return le temps que ce processus a passé en ramasse-miettes depuis son départ, en millisecondes} */
+    private static long ramasseMiettesMs() {
+        long total = 0;
+        for (java.lang.management.GarbageCollectorMXBean collecteur
+                : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) {
+            total += Math.max(0L, collecteur.getCollectionTime());
+        }
+        return total;
+    }
+
+    /** Ajoute au relevé la durée du dernier appel de chaque contrôleur, en microsecondes, une fois par appel. */
+    private static void releverLesControleurs(List<dev.axion.entity.ControllerRunner.Cost> couts,
+            java.util.Map<String, StringBuilder> releves) {
+        for (dev.axion.entity.ControllerRunner.Cost cout : couts) {
+            Long vus = APPELS_VUS.put(cout.id(), cout.calls());
+            if (vus == null || vus != cout.calls()) {
+                releves.computeIfAbsent(cout.id(), id -> new StringBuilder())
+                        .append(String.format(Locale.ROOT, " %.0f", cout.lastNanos() / 1e3));
+            }
+        }
+    }
+
+    private static final java.util.Map<String, Long> APPELS_VUS = new java.util.HashMap<>();
+
     private EssaiPrediction() {
         throw new AssertionError("classe utilitaire, non instanciable");
     }
@@ -732,10 +759,29 @@ public final class EssaiPrediction {
         /** Le début du tick en cours du serveur : ce que coûte son travail se lit à sa fin (CAP-107). */
         @SubscribeEvent
         public static void commencerLeTick(TickEvent.ServerTickEvent event) {
-            if (SERVEUR && VITESSE > 0 && event.phase == TickEvent.Phase.START) {
-                debutDuTick = System.nanoTime();
+            if (!SERVEUR || event.phase != TickEvent.Phase.START) {
+                return;
+            }
+            long maintenant = System.nanoTime();
+            long collecte = ramasseMiettesMs();
+            if (departPrecedent != 0 && maintenant - departPrecedent > TICK_LONG_NANOS) {
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : tick %d parti %.0f ms après le précédent, dont"
+                        + " %.0f ms de travail et %d ms de ramasse-miettes, à l'heure %d", event.getServer().getTickCount(),
+                        (maintenant - departPrecedent) / 1e6, (finPrecedente - departPrecedent) / 1e6,
+                        collecte - collectePrecedente, System.currentTimeMillis()));
+            }
+            departPrecedent = maintenant;
+            collectePrecedente = collecte;
+            if (VITESSE > 0) {
+                debutDuTick = maintenant;
             }
         }
+
+        /** Le départ et la fin du tick précédent, et le temps du ramasse-miettes à son départ : l'origine d'un retard. */
+        private static final java.util.Map<String, StringBuilder> COUTS_AU_SERVEUR = new java.util.TreeMap<>();
+        private static long departPrecedent;
+        private static long finPrecedente;
+        private static long collectePrecedente;
 
         /** Chaque tick du serveur ; son nom est à elle (voir {@link Client#conduire}). */
         @SubscribeEvent
@@ -745,6 +791,8 @@ public final class EssaiPrediction {
             }
             MinecraftServer serveur = event.getServer();
             long maintenant = System.nanoTime();
+            finPrecedente = maintenant;
+            releverLesControleurs(AxionEntities.controllerCosts(), COUTS_AU_SERVEUR);
             double travailDuTick = debutDuTick == 0 ? 0.0 : (maintenant - debutDuTick) / 1e6;
             if (ECHELLE > 0 && depuisLAccelerateur >= AVANT_LE_GEL - 2 && depuisLAccelerateur <= AVANT_LE_GEL + 12) {
                 LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : tick de conduite %d, %.1f ms depuis le tick"
@@ -757,6 +805,8 @@ public final class EssaiPrediction {
             if (maintenant - debut > DUREE_SERVEUR_S * (LONGUE > 0 || VITESSE > 0 ? 3L : 1L) * 1_000_000_000L
                     || (conducteur != null && conducteur.hasDisconnected())) {
                 LOGGER.info("[essai] fin du serveur d'essai de la prédiction");
+                COUTS_AU_SERVEUR.forEach((id, releve) -> LOGGER.info("[essai] serveur : contrôleur {}, appel par appel (µs) :{}",
+                        id, releve));
                 if (VITESSE > 0) {
                     bilanDeLaVitesse();
                     SuiviDesChunks.Serveur.ecrire(serveur.getServerDirectory().toPath());
@@ -1572,6 +1622,7 @@ public final class EssaiPrediction {
 
         static {
             if (DELAI_MS >= 0) {
+                ClientPrediction.observeAcknowledgements(Client::noterLAcquittement);
                 ClientPrediction.observe((predit, serveur) -> {
                     if (predit == null) {
                         sansPrediction++;
@@ -1614,6 +1665,58 @@ public final class EssaiPrediction {
 
         private Client() {}
 
+        /** Chaque acquittement : l'heure, le tick de l'essai, puis ce que {@link ClientPrediction.Acknowledgement} porte. */
+        private static final List<String> latences = new ArrayList<>();
+        private static final java.util.ArrayDeque<String> derniersAcquittements = new java.util.ArrayDeque<>();
+        private static final int ACQUITTEMENTS_CITES = 16;
+        private static final List<String> coupures = new ArrayList<>();
+        private static final List<String> retardsDuClient = new ArrayList<>();
+        private static final java.util.Map<String, StringBuilder> coutsDesControleurs = new java.util.TreeMap<>();
+        private static String refusVu = "";
+        private static long collecteVue;
+
+        /** L'origine d'une prédiction coupée : les derniers acquittements, les ticks longs du client, le ramasse-miettes. */
+        private static void suivreLaLatence() {
+            long collecte = ramasseMiettesMs();
+            if (depuisLeTick * 1e6 > TICK_LONG_NANOS) {
+                retardsDuClient.add(String.format(Locale.ROOT, "tick %d du client (essai %d) parti %.0f ms après le"
+                        + " précédent, dont %d ms de ramasse-miettes, à l'heure %d", ticksClient, tick, depuisLeTick,
+                        collecte - collecteVue, System.currentTimeMillis()));
+            }
+            collecteVue = collecte;
+            releverLesControleurs(ClientPrediction.controllerCosts(), coutsDesControleurs);
+            String refus = ClientPrediction.refusal();
+            // Deux mesures au-dessus du seuil ne diffèrent que par leurs chiffres : une seule coupure.
+            boolean suite = !refusVu.isEmpty() && !refus.isEmpty();
+            if (!refus.equals(refusVu) && !suite) {
+                coupures.add((refus.isEmpty() ? "rétablie" : "coupée — " + refus) + " ; tick " + tick
+                        + " de l'essai, à l'heure " + System.currentTimeMillis()
+                        + (refus.isEmpty() ? "" : " ; derniers acquittements (tick serveur/séquence/file/ping/latence) :"
+                                + String.join("", derniersAcquittements)));
+            }
+            refusVu = refus;
+        }
+
+        private static void noterLAcquittement(ClientPrediction.Acknowledgement lu) {
+            latences.add(String.format(Locale.ROOT, "%d;%d;%d;%d;%d;%.1f;%.1f;%d;%d", System.currentTimeMillis()
+                    - (System.nanoTime() - lu.receivedNanos()) / 1_000_000L, tick, lu.serverTick(), lu.sequence(), lu.queued(),
+                    lu.pingMillis(), lu.latencyMillis(), ClientPrediction.predicting() ? 1 : 0,
+                    ClientPrediction.loop() == null ? -1 : ClientPrediction.loop().replays()));
+            derniersAcquittements.addLast(String.format(Locale.ROOT, " %d/%d/%d/%.0f/%.0f", lu.serverTick(), lu.sequence(),
+                    lu.queued(), lu.pingMillis(), lu.latencyMillis()));
+            if (derniersAcquittements.size() > ACQUITTEMENTS_CITES) {
+                derniersAcquittements.removeFirst();
+            }
+        }
+
+        /** {@return ce que ce client a mesuré de ses contrôleurs prédits (ADR-167 D10), une ligne par contrôleur} */
+        private static List<String> controleursPredits() {
+            return ClientPrediction.controllerCosts().stream().map(cout -> String.format(Locale.ROOT, "contrôleur prédit %s :"
+                    + " %d appel(s), moyenne %.1f µs, pire %.1f µs ; %s", cout.id(), cout.calls(), cout.meanNanos() / 1e3,
+                    cout.worstNanos() / 1e3, (cout.disabled() ? "DÉSACTIVÉ : " + cout.reason() : "actif") + " ; appel par"
+                            + " appel (µs) :" + coutsDesControleurs.getOrDefault(cout.id(), new StringBuilder()))).toList();
+        }
+
         /**
          * Les deux mondes au même pas : la séquence acquittée, la position que la prédiction lui a donnée, celle du serveur.
          * La réponse à l'appui s'y lit des deux côtés, à la même entrée, sans la latence.
@@ -1647,6 +1750,7 @@ public final class EssaiPrediction {
             long maintenant = System.nanoTime();
             depuisLeTick = tickPrecedent == 0 ? 0 : (maintenant - tickPrecedent) / 1e6;
             tickPrecedent = maintenant;
+            suivreLaLatence();
             releverLeCout();
             Minecraft minecraft = Minecraft.getInstance();
             if (!annonce) {
@@ -2610,6 +2714,10 @@ public final class EssaiPrediction {
             }
             rapport.add(String.format(Locale.ROOT, "latence mesurée par l'acquittement : %.1f ms",
                     boucle.latencyMillis()));
+            rapport.add("coupures de la prédiction : " + (coupures.isEmpty() ? "aucune" : ""));
+            coupures.forEach(ligne -> rapport.add("  " + ligne));
+            retardsDuClient.forEach(ligne -> rapport.add("  " + ligne));
+            rapport.addAll(controleursPredits());
             rapport.add(String.format(Locale.ROOT, "corrections : %d égales, %d rejouées, %d acceptées sans rejeu",
                     boucle.matches(), boucle.replays(), boucle.accepted()));
             rapport.add(String.format(Locale.ROOT, "coût lissé d'un pas rejoué : %.0f ns", boucle.stepNanos()));
@@ -2757,6 +2865,10 @@ public final class EssaiPrediction {
                             a[4], a[5], a[6], a[7]));
                 }
                 Files.write(dossier.resolve("acquittements-prediction.csv"), memesPas, StandardCharsets.UTF_8);
+                List<String> mesures = new ArrayList<>();
+                mesures.add("heure_ms;tick;tick_serveur;sequence;file;ping_ms;latence_ms;predit;rejeux_avant");
+                mesures.addAll(latences);
+                Files.write(dossier.resolve("latence-prediction.csv"), mesures, StandardCharsets.UTF_8);
             } catch (IOException faute) {
                 LOGGER.error("[essai] rapport non écrit : {}", faute.toString());
             }

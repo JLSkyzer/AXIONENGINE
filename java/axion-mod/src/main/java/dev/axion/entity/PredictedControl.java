@@ -37,6 +37,11 @@ public final class PredictedControl {
         runner = new ControllerRunner(limits, clock);
     }
 
+    /** {@return le coût mesuré de chaque contrôleur prédit, et son état chez ce client (ADR-167 D10)} */
+    public List<ControllerRunner.Cost> costs() {
+        return runner.costs();
+    }
+
     /**
      * {@return l'entrée que lisent les sources d'un pas} Les sources se lisent dans l'état répliqué du début du tick
      * (ADR-173 D1) : l'accélérateur, le frein, le frein à main et l'attitude sont ceux de l'entrée que le pas d'avant a

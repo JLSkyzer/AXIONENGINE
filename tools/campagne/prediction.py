@@ -423,9 +423,12 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         raise RuntimeError("aucun rapport : le client n'a pas conduit")
     lignes = RAPPORT.read_text("utf-8").splitlines()
     (SORTIES / f"rapport-{nom}.txt").write_text("\n".join(lignes) + "\n", encoding="utf-8")
-    for releve in ("trajectoire-prediction.csv", "images-prediction.csv", "acquittements-prediction.csv"):
+    for releve in ("trajectoire-prediction.csv", "images-prediction.csv", "acquittements-prediction.csv", "latence-prediction.csv"):
         if (ESSAI / releve).exists():
             (SORTIES / f"{releve[:-4]}-{nom}.csv").write_bytes((ESSAI / releve).read_bytes())
+    # Le journal du serveur de chaque passe : ses ticks longs et ses contrôleurs désactivés disent l'origine d'un rouge.
+    journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
+    (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
     verdicts = {}
     attendus = (("SOURIS",) if souris else ("LEVIER", "BRAS") if bras else ("LEVIER",) if levier else ("RECHARGE",) if recharge else ("ENERGIE", "MOUILLE") if energie else ("GEL",) if gel
                 else ("TP",) if tp else VERDICTS + ("ECHELLE",) if echelle

@@ -143,10 +143,15 @@ public final class Prediction {
     /** Qui regarde chaque comparaison : l'état prédit pour la séquence acquittée, puis celui du serveur. */
     private java.util.function.BiConsumer<byte[], byte[]> observer = (predicted, server) -> {};
     private double latencyMillis = -1;
+    /** La latence du lien, lissée, sans l'attente dans la file du siège (A385) ; -1 avant la première mesure. */
+    private double pingMillis = -1;
     private double stepNanos = -1;
     private long lastServerTick = -1;
     /** Le tick du serveur de la dernière latence mesurée : une correction ne compte qu'une fois. */
     private long lastMeasuredTick = -1;
+    /** La séquence la plus haute acquittée, et la plus haute que la file du serveur a montrée arrivée ; -1 avant. */
+    private long lastMeasuredSequence = -1;
+    private long lastArrivedSequence = -1;
     private long lastAppliedSequence = -1;
     private long matches;
     private long replays;
@@ -313,23 +318,60 @@ public final class Prediction {
      * @param receivedNanos l'heure de sa réception, à l'horloge de cette boucle
      */
     public void acknowledged(long serverTick, long appliedSequence, long receivedNanos) {
+        acknowledged(serverTick, appliedSequence, -1, receivedNanos);
+    }
+
+    /**
+     * Une correction acquitte une entrée, reçue à l'heure donnée, et dit la file du siège à ce tick (amendement A385).
+     * Deux mesures en sortent :
+     *
+     * <ul>
+     *   <li>{@link #latencyMillis()}, de l'envoi de l'entrée appliquée à la réception, attente dans la file comprise ;</li>
+     *   <li>{@link #pingMillis()}, de l'envoi de la dernière entrée <em>arrivée</em> au serveur à ce tick. Une rafale —
+     *       les ticks qu'un client rattrape après un à-coup — emplit la file : son attente n'est pas celle du lien, et
+     *       {@link InputPacing} la résorbe.</li>
+     * </ul>
+     *
+     * <p>Seule une entrée neuve donne une mesure. Une file vide fait acquitter de nouveau la même entrée à chaque tick :
+     * elle vieillirait d'un tick à chaque fois, sans que le lien y soit pour rien. L'entrée suivante, si elle est partie,
+     * borne alors la latence par le bas : un lien montant qui se bloque se voit.
+     *
+     * @param serverTick le tick de la correction
+     * @param appliedSequence la séquence acquittée, -1 sans entrée appliquée
+     * @param queued les entrées que la file tenait à ce tick, avant d'en prendre une ; -1 sans le savoir
+     * @param receivedNanos l'heure de sa réception, à l'horloge de cette boucle
+     */
+    public void acknowledged(long serverTick, long appliedSequence, int queued, long receivedNanos) {
         if (serverTick <= lastMeasuredTick) {
             return;
         }
+        boolean follows = serverTick == lastMeasuredTick + 1;
         lastMeasuredTick = serverTick;
-        measureLatency(appliedSequence, receivedNanos);
-    }
-
-    private void measureLatency(long appliedSequence, long now) {
         if (appliedSequence < 0) {
             return;
         }
-        long sentNanos = sentAt(appliedSequence);
+        // La file du tick commençait juste après l'entrée appliquée au tick d'avant : sautées comprises, la dernière qu'elle
+        // tenait se compte de là. Sans la correction du tick d'avant, seule l'entrée appliquée est sûre d'être arrivée.
+        long arrived = follows && queued > 0 ? Math.max(appliedSequence, lastMeasuredSequence + queued) : appliedSequence;
+        boolean fresh = queued != 0;
+        latencyMillis = measure(latencyMillis, fresh && appliedSequence > lastMeasuredSequence, appliedSequence,
+                receivedNanos);
+        pingMillis = measure(pingMillis, fresh && arrived > lastArrivedSequence, arrived, receivedNanos);
+        lastMeasuredSequence = Math.max(lastMeasuredSequence, appliedSequence);
+        lastArrivedSequence = Math.max(lastArrivedSequence, arrived);
+    }
+
+    /** {@return la mesure lissée après une correction : par l'entrée neuve, sinon par celle qui la suit et tarde} */
+    private double measure(double smoothed, boolean fresh, long sequence, long now) {
+        long sentNanos = sentAt(fresh ? sequence : sequence + 1);
         if (sentNanos < 0) {
-            return;
+            return smoothed;
         }
         double sample = (now - sentNanos) / 1e6;
-        latencyMillis = latencyMillis < 0 ? sample : latencyMillis + SMOOTHING * (sample - latencyMillis);
+        if (smoothed < 0) {
+            return fresh ? sample : smoothed;
+        }
+        return fresh || sample > smoothed ? smoothed + SMOOTHING * (sample - smoothed) : smoothed;
     }
 
     /**
@@ -358,6 +400,14 @@ public final class Prediction {
      */
     public double latencyMillis() {
         return latencyMillis;
+    }
+
+    /**
+     * {@return la latence aller-retour du lien, lissée, en millisecondes ; -1 avant la première mesure} Sans l'attente dans
+     * la file du siège : c'est elle que {@code net.prediction_max_ping} juge (R-1683, amendement A385).
+     */
+    public double pingMillis() {
+        return pingMillis;
     }
 
     /**
