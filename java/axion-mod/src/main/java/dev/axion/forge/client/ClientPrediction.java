@@ -746,6 +746,9 @@ public final class ClientPrediction {
         int count = 1;
         Interpolation.Pose shown = null;
         if (paced) {
+            if (track != null) {
+                pacing.tickShift(track.tickShift());
+            }
             count = pacing.inputsThisTick(lastSentSequence + 1, input.quietAfter(lastSent));
             if (count != 1 && track != null) {
                 shown = track.lastShown(assembly.localMillis(System.nanoTime()));

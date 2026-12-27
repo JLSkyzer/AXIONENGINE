@@ -349,6 +349,38 @@ public final class TrajectoryPlanner {
      */
     public Plan plan(Collection<Course> courses, Limits nominal, int level, long tick, Predicate<Column> ready,
             Terrain terrain) {
+        return plan(courses, nominal, level, tick, ready, terrain, (column, crossed) -> true, dimension -> false);
+    }
+
+    /** Ce qu'un chunk doit encore à un joueur à bord, une fois là. */
+    @FunctionalInterface
+    public interface Readiness {
+
+        /**
+         * @param column une colonne dont le chunk est là, devant un engin qui porte un joueur
+         * @param crossed vrai si l'engin y passera lui-même, faux dans la marge de son couloir
+         * @return vrai s'il est prêt à ce qu'on lui demande : envoyé, et pour {@code crossed} promu pour ses entités
+         */
+        boolean ready(Column column, boolean crossed);
+    }
+
+    /**
+     * @param courses les véhicules qui ont droit au chargement
+     * @param nominal les bornes du serveur
+     * @param level palier de la dégradation de la simulation, 0 à 4
+     * @param tick numéro du tick
+     * @param ready vrai si le chunk d'une colonne est là
+     * @param terrain ce qui serait vide sans son chunk (ADR-212 D6)
+     * @param promoted vrai si un chunk déjà là est prêt pour le joueur à bord. Tant qu'il ne l'est pas, il attend ses voisins,
+     *     que rien d'autre ne compte : sa colonne garde sa place dans la file d'attente, et le couloir ne part pas plus loin
+     *     devant une rangée proche inachevée (R-646)
+     * @param busy vrai si la file de tâches de chunks d'une dimension a déjà de quoi occuper le serveur : elle ne reçoit alors
+     *     qu'une colonne neuve par tick, la plus proche. Cette file se vide dans l'ordre d'arrivée, et chaque étape d'un chunk
+     *     y repasse : ce qu'on y ajoute pour une colonne lointaine retarde les étapes de la plus proche (R-646)
+     * @return le plan du tick
+     */
+    public Plan plan(Collection<Course> courses, Limits nominal, int level, long tick, Predicate<Column> ready,
+            Terrain terrain, Readiness promoted, java.util.function.LongPredicate busy) {
         double fastest = 0;
         for (Course course : courses) {
             double speed = Math.hypot(course.vx(), course.vz());
@@ -386,6 +418,7 @@ public final class TrajectoryPlanner {
         Map<Column, Long> next = new HashMap<>();
         List<Column> hold = new ArrayList<>();
         List<Long> arrivals = new ArrayList<>();
+        java.util.Set<Long> asked = new java.util.HashSet<>();
         int requested = 0;
         int deferred = 0;
         int present = 0;
@@ -405,16 +438,21 @@ public final class TrajectoryPlanner {
                 continue;
             }
             if (since == null) {
-                if (requested >= limits.requestsPerTick()) {
+                if (requested >= limits.requestsPerTick()
+                        || asked.contains(column.dimension()) && busy.test(column.dimension())) {
                     deferred++;
                     continue;
                 }
                 requested++;
+                asked.add(column.dimension());
             }
             perDimension.put(column.dimension(), count + 1);
             hold.add(column);
             if (there) {
                 present++;
+                if (shown.contains(column) && !promoted.ready(column, crossed.contains(column))) {
+                    pending.put(column.dimension(), waiting + 1);
+                }
                 if (since != null && since >= 0) {
                     arrivals.add(tick - since);
                 }

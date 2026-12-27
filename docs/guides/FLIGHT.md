@@ -35,8 +35,8 @@ Dans `axion-server.toml` :
 | Réglage | Défaut | Effet |
 |---|---|---|
 | `world.trajectory.horizon_s` | 10 | secondes de course chargées devant ; `0` coupe le chargement |
-| `world.trajectory.chunks_per_vehicle` | 64 | chunks tenus au plus devant un véhicule ; c'est lui qui borne l'avance au-delà d'environ 34 m/s |
-| `world.trajectory.chunks_per_dimension` | 256 | chunks tenus au plus par dimension, tous véhicules confondus |
+| `world.trajectory.chunks_per_vehicle` | 192 | chunks tenus au plus devant un véhicule ; c'est lui qui borne l'avance au-delà d'environ 100 m/s |
+| `world.trajectory.chunks_per_dimension` | 768 | chunks tenus au plus par dimension, tous véhicules confondus |
 | `world.trajectory.requests_per_tick` | 4 | nouveaux chunks demandés au plus par tick jusqu'à 100 m/s ; au-delà, en proportion de la vitesse (14 à 350 m/s) |
 | `world.trajectory.pending_per_dimension` | 16 | chunks demandés pas encore là au plus par dimension, les plus proches d'abord : Minecraft génère au même rang tout ce qui est demandé, et une longue file retarde le chunk que le véhicule va atteindre. Au-delà de 100 m/s, en proportion de la vitesse (56 à 350 m/s) : une file trop courte n'avance plus aussi vite que l'engin |
 | `world.trajectory.allow_api` | `true` | les mods peuvent demander le chargement d'un engin sans pilote |

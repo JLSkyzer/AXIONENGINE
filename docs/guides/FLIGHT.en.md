@@ -34,8 +34,8 @@ In `axion-server.toml`:
 | Setting | Default | Effect |
 |---|---|---|
 | `world.trajectory.horizon_s` | 10 | seconds of travel loaded ahead; `0` turns loading off |
-| `world.trajectory.chunks_per_vehicle` | 64 | most chunks held ahead of a vehicle; it is what bounds the lead above about 34 m/s |
-| `world.trajectory.chunks_per_dimension` | 256 | most chunks held per dimension, all vehicles together |
+| `world.trajectory.chunks_per_vehicle` | 192 | most chunks held ahead of a vehicle; it is what bounds the lead above about 100 m/s |
+| `world.trajectory.chunks_per_dimension` | 768 | most chunks held per dimension, all vehicles together |
 | `world.trajectory.requests_per_tick` | 4 | most new chunks requested per tick up to 100 m/s; beyond, in proportion to the speed (14 at 350 m/s) |
 | `world.trajectory.pending_per_dimension` | 16 | most requested chunks not yet there per dimension, nearest first: Minecraft generates everything requested at the same rank, and a long queue delays the chunk the vehicle is about to reach. Beyond 100 m/s, in proportion to the speed (56 at 350 m/s): too short a queue no longer advances as fast as the craft |
 | `world.trajectory.allow_api` | `true` | mods may ask for a pilotless craft's loading |

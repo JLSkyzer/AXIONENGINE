@@ -4973,7 +4973,14 @@ les commits cités sont ceux de `master`.
       `axion:test/engin_rapide`, `prediction.py --vitesse` (verdict `VITESSE`, T-1233), banc JMH `SpeedLimitCost` (T-1234),
       film `FilmDuLargage` (T-1235, jugé vert). Mesuré : la prédiction tient à 100 m/s et **se coupe de 160 à 350 m/s** faute du chunk
       chez le client (8 passes sur 8 rouges à 350 m/s, dont une à 20 ms par sens) ; le serveur tient la vitesse (tick p50 7 à 17 ms).
-    · [ ] **instruit le 2026-12-27, corrigé en partie, encore rouge : la prédiction d'un engin à 160 m/s et plus** (CAP-107 reste en cours ; A384,
+    · [ ] **350 m/s encore rouge une passe sur trois environ ; 160 et 250 m/s verts 3 sur 3 (2026-12-27, A388, branche `cap107-horloge`)**. Causes établies :
+      les 50 ms que Minecraft donne à ses chunks après chaque tick (R-2412), la cadence des entrées (R-2413), des colonnes comptées prêtes trop tôt
+      (R-646). Arrêté à 350 après plus de trois tentatives : le fil du serveur y est plein (eau d'un terrain jamais promu ≈ 50 % du temps des chunks,
+      lecture ≈ 33 %). Pistes : terrain déjà promu une fois (`--terrain-charge`, voir ADR-212), étaler l'écoulement des fluides, une
+      machine plus rapide. Rouge aussi : 160 m/s sur un terrain jamais généré (un vol).
+      Restent à mesurer : plusieurs engins rapides, champ de hauteurs, véhicule à roues contre une dalle.
+      Choix fait seul : défauts de `world.trajectory` triplés (192 et 768 chunks), à la mesure de 250 m/s
+    · [x] **instruit le 2026-12-27, corrigé en partie : la prédiction d'un engin à 160 m/s et plus** (CAP-107 reste en cours ; A384,
       branche `cap107-chunk-client`, ADR-212 précision du jour, T-1236 à T-1239). Le retard était au serveur, avant l'envoi (trois causes
       établies). Prédiction coupée 7 à 45 ticks par vol au lieu de plus de 1 100 à 250 et 350 m/s, mais `VITESSE` échoué 9 passes sur 9 à 160, 250 et
       350 m/s ; 100 m/s vert. **Arrêté après trois tentatives.** Reste : l'horloge du serveur prend 45 à 270 ms de retard entre 40 et 80 ticks après le

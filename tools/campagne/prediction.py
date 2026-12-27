@@ -230,7 +230,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           rails: bool = False, passe: int = 0, charge: int = 0,
           appui_fixe: bool = False, calage: int = 0, ecran: int = 0,
           distances: float = 0.0, citerne: bool = False, train: bool = False, vitesse: float = 0.0,
-          terrain_genere: bool = False, terrain_charge: bool = False) -> dict[str, str]:
+          terrain_genere: bool = False, terrain_charge: bool = False, profil: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -302,6 +302,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
             environnement["AXION_ESSAI_TERRAIN_GENERE"] = "2"
         elif terrain_genere:
             environnement["AXION_ESSAI_TERRAIN_GENERE"] = "1"
+    if profil:
+        environnement["AXION_ESSAI_PROFIL"] = "1"
     if siege:
         environnement["AXION_ESSAI_SIEGE"] = siege
     if eau:
@@ -419,6 +421,11 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         if sortie_regard is not None:
             sortie_regard.close()
         arreter(serveur)
+    if profil:
+        # Le serveur écrit son profil en s'arrêtant ; arrêté de force, il n'en laisse pas.
+        releve = RACINE / ".runs/server/profil.jfr"
+        if releve.exists():
+            releve.replace(SORTIES / f"profil-{nom}.jfr")
     if not RAPPORT.exists():
         raise RuntimeError("aucun rapport : le client n'a pas conduit")
     lignes = RAPPORT.read_text("utf-8").splitlines()
@@ -629,6 +636,8 @@ def main() -> int:
     parser.add_argument("--charge", type=int, default=0, metavar="KG",
                         help="le tombereau chenillé d'exemple, sa benne chargée de KG puis à moitié vidée en pleine conduite "
                              "(ADR-217 D7) ; T-415, T-416 et le verdict CHARGE")
+    parser.add_argument("--profil", action="store_true",
+                        help="enregistrer le fil du serveur (JFR, profil_serveur.jfc) : profil-<essai>.jfr dans les sorties")
     parser.add_argument("--passes", type=int, default=1, metavar="N",
                         help="jouer chaque réglage N fois : chaque passe garde ses relevés (-pK), un bilan compte les verdicts. "
                              "Un essai à deux processus sur une machine partagée ne se juge pas sur une passe")
@@ -658,7 +667,7 @@ def main() -> int:
                              arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
                              arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances,
                              arguments.citerne, arguments.train, arguments.vitesse, arguments.terrain_genere,
-                             arguments.terrain_charge)
+                             arguments.terrain_charge, arguments.profil)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}", flush=True)
             bilan.setdefault("passe menée au bout", []).append(False)

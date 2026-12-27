@@ -114,6 +114,50 @@ class InputPacingTest {
         assertEquals(0, regle.sautees, "aucune rafale ne dépasse la borne d'une file réglée");
     }
 
+    @Test
+    @DisplayName("T-1275 : la marge se prend en entrant dans la grande vitesse, puis la cadence ne bouge plus")
+    void margePriseAvantLaGrandeVitesse() {
+        InputPacing pacing = new InputPacing();
+        for (int i = 0; i < InputPacing.BASE_WINDOW; i++) {
+            pacing.onCorrection(i, 1);
+        }
+        pacing.tickShift(1.0);
+        assertEquals(1, pacing.inputsThisTick(100, true), "le seuil n'est pas passé");
+        pacing.tickShift(1.1);
+        assertEquals(2, pacing.inputsThisTick(100, true), "une entrée de marge, tant que le pas est petit");
+        for (int i = 0; i < 5 * InputPacing.BASE_WINDOW; i++) {
+            pacing.tickShift(8.0);
+            pacing.onCorrection(200 + i, i % 50 == 0 ? 0 : 4);
+            assertEquals(1, pacing.inputsThisTick(300 + i, true), "ni sonde, ni pas de plus après une file vide");
+        }
+        for (int i = 0; i < InputPacing.FAST_WINDOW; i++) {
+            pacing.onCorrection(1000 + i, 9);
+        }
+        assertEquals(0, pacing.inputsThisTick(2000, true), "un gros excédent se retient encore");
+    }
+
+    @Test
+    @DisplayName("T-1275 : une marge déjà là ne s'ajoute pas, et la cadence reprend sous la moitié du seuil")
+    void margeDejaPrise() {
+        InputPacing pacing = new InputPacing();
+        for (int i = 0; i < InputPacing.BASE_WINDOW; i++) {
+            pacing.onCorrection(i, 2);
+        }
+        pacing.tickShift(1.1);
+        assertEquals(1, pacing.inputsThisTick(100, true), "la retenue décidée juste avant s'annule");
+        assertEquals(0, pacing.added() + pacing.withheld());
+        pacing.tickShift(0.6);
+        for (int i = 0; i < InputPacing.BASE_WINDOW; i++) {
+            pacing.onCorrection(200 + i, 3);
+        }
+        assertEquals(1, pacing.inputsThisTick(300, true), "encore au-dessus de la moitié");
+        pacing.tickShift(0.4);
+        for (int i = 0; i < InputPacing.BASE_WINDOW; i++) {
+            pacing.onCorrection(300 + i, 3);
+        }
+        assertEquals(0, pacing.inputsThisTick(400, true), "la fenêtre retient de nouveau");
+    }
+
     private record Bilan(long vides, long sautees, double profondeurFinale) {}
 
     /**

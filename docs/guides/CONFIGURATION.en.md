@@ -393,8 +393,8 @@ ignored (R-1830).
 | Option | Type | Default | Domain | Hot | Server | Description |
 |---|---|---|---|---|---|---|
 | `horizon_s` | float | `10.0` | `0.0..60.0` | no | no | Horizon, in seconds of travel, of the chunks loaded ahead of a driven vehicle; 0: none. |
-| `chunks_per_vehicle` | integer | `64` | `0..1024` | no | no | Most chunks held ahead of a driven vehicle, nearest first; 0: none. |
-| `chunks_per_dimension` | integer | `256` | `0..8192` | no | no | Most chunks held per dimension, all vehicles together, nearest first; 0: none. |
+| `chunks_per_vehicle` | integer | `192` | `0..1024` | no | no | Most chunks held ahead of a driven vehicle, nearest first; 0: none. |
+| `chunks_per_dimension` | integer | `768` | `0..8192` | no | no | Most chunks held per dimension, all vehicles together, nearest first; 0: none. |
 | `requests_per_tick` | integer | `4` | `0..64` | no | no | Most new chunks requested per tick, all vehicles together, up to 100 m/s; in proportion to the speed beyond; 0: none. |
 | `pending_per_dimension` | integer | `16` | `0..8192` | no | no | Most requested chunks not yet there per dimension, nearest first, up to 100 m/s; in proportion to the speed beyond: Minecraft generates everything requested at the same rank; 0: none. |
 | `allow_api` | boolean | `true` | `true \| false` | no | no | Grants mods that ask for it the loading of a pilotless craft's trajectory (CAP-97). |

@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Conduire au-delà de 100 m/s sans que la prédiction se coupe (ADR-212 et ADR-168, précisions du 2026-12-27, CAP-107, amendement A388, R-2412,
+  R-2413, T-1270 à T-1276) : tant qu'un joueur conduit, l'horloge du serveur ne prend plus de retard sur les chunks de Minecraft ; le couloir
+  se prépare rangée par rangée, jusqu'au point où l'engin y tourne ; à grande vitesse, le client ne change plus la cadence de ses entrées. Défauts de
+  `world.trajectory.chunks_per_vehicle` 64 → 192 et `chunks_per_dimension` 256 → 768 (un fichier déjà écrit garde ses valeurs). Mesuré,
+  terrain généré d'avance : `VITESSE` réussi 3 passes sur 3 à 160 et 250 m/s, **2 sur 3 à 350 m/s**. Ni protocole, ni format, ni ABI ne changent.
 - Le terrain devant un engin rapide que conduit un joueur (ADR-212 précision du 2026-12-27, CAP-107, amendement A384, R-646, T-1236 à
   T-1239) : le serveur prépare les chunks du couloir jusqu'au point où Minecraft peut les envoyer, ceux que l'engin traverse
   jusqu'au point où il peut y tourner, et en demande plus par tick au-delà de 100 m/s ; la vue du joueur suit l'engin même quand son client se tait.

@@ -1031,24 +1031,24 @@ limite annoncée :
 | V | Terrain | Verdict | Ce que le client a vu |
 |---|---|---|---|
 | 100 m/s | généré d'avance | **réussi** (T-415, T-416, `DEPART`, `VITESSE`) | prédiction jamais coupée, 0 téléportation, écart 0,0000 m |
-| 160 m/s | généré d'avance (3 passes) | échoué | prédiction coupée 10 à 24 ticks sur 200 environ, 2 à 6 téléportations |
-| 250 m/s | généré d'avance (3 passes) | échoué | coupée 7 à 45 ticks sur 240 environ, 5 à 15 téléportations |
-| 350 m/s | généré d'avance (3 passes) | échoué | coupée 16 à 26 ticks sur 257 environ, 7 à 16 téléportations |
+| 160 m/s | généré d'avance (3 passes) | **réussi 3 sur 3** | jamais coupée, 0 téléportation |
+| 250 m/s | généré d'avance (3 passes) | **réussi 3 sur 3** | jamais coupée, 0 téléportation |
+| 350 m/s | généré d'avance (3 passes) | **réussi 2 sur 3** | jamais coupée ; 8 téléportations à la passe échouée |
 
-Ces chiffres sont d'après l'amendement A384 ; avant lui, la prédiction restait coupée plus de 1 100 ticks sur 1 241 à 250 et 350 m/s.
+Ces chiffres sont d'après l'amendement A388. Avant lui, la prédiction se coupait 7 à 45 ticks par vol de 160 à 350 m/s ; avant A384, plus de 1 100
+ticks sur 1 241 à 250 et 350 m/s.
 
-**Ce qui était en retard : le serveur, avant l'envoi.** Le client a un chunk 122 à 150 ms après son envoi, dont 100 du relais d'essai. Le
-serveur, lui, avait le terrain mais ne pouvait pas encore l'envoyer, ni y faire tourner l'engin. Depuis, un joueur à bord, il prépare
-les chunks du couloir jusqu'au point où Minecraft les envoie, ceux où l'engin passera jusqu'au point où il y tourne, et en demande d'autant
-plus par tick que l'engin va vite ([ADR-212](../decisions/ADR-212.md), précision du 2026-12-27).
+**Ce qui était en retard : le serveur.** Il avait le terrain mais ne pouvait pas encore l'envoyer, ni y faire tourner l'engin ; puis son horloge
+prenait jusqu'à 300 ms de retard, Minecraft donnant 50 ms à ses chunks après chaque tick, même en retard. Un joueur à bord, il prépare maintenant les
+chunks du couloir jusqu'au point où l'engin y tourne, rangée par rangée, et l'horloge ne les attend plus
+(R-2412, [ADR-212](../decisions/ADR-212.md), précisions du 2026-12-27). Le client, lui, ne change plus la cadence de ses entrées à ces vitesses (R-2413).
 
-**Ce qui reste.** Deux à quatre secondes après le départ, l'horloge du serveur prend 45 à 270 ms de retard ; la latence dépasse
-`net.prediction_max_ping` (400 ms) et la prédiction se coupe quelques ticks, avec une téléportation. Ce n'est pas la prédiction à ces
-vitesses : le natif la prouve à 1 000 m/s (T-1224), et neuf acquittements sur dix sont à moins de 6 mm du serveur. Le travail d'un tick du
-serveur coûte 11 à 21 ms au p50 et 34 à 56 ms au p99, de 160 à 350 m/s.
+**Ce qui reste.** À 350 m/s, le fil du serveur est plein : lire les chunks et faire couler l'eau d'un terrain jamais visité prennent tout ce que
+le tick laisse. Certains vols, l'engin rattrape une rangée inachevée, attend quelques ticks, et le client se recale d'un coup.
 
-**Ce que cela veut dire pour un créateur** : à 100 m/s le véhicule se conduit et se prédit sans coupure. De 160 à 350 m/s il se conduit, avec
-quelques saccades par vol, surtout au début ; plus la latence du joueur est basse, plus il reste de marge avant la coupure (non mesuré). C'est le travail restant de CAP-107.
+**Ce que cela veut dire pour un créateur** : jusqu'à 250 m/s le véhicule se conduit et se prédit sans coupure, sur un terrain déjà généré. À
+350 m/s il se conduit, avec quelques saccades certains vols. Ces mesures sont d'un seul engin, sur une machine et à une
+distance d'affichage de 10. C'est le travail restant de CAP-107.
 
 **Le coût de composer les bornes** (JMH, `SpeedLimitCost`, T-1234, mini PC, 2026-12-26, un seul lancement, machine partagée) : par
 assembly et par tick, de 73 ns quand personne ne règle rien (300 m/s) à 294 ns (une cause forcée), 403 ns (quatre) ou 1,3 µs

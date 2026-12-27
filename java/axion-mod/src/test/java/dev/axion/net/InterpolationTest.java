@@ -41,6 +41,18 @@ class InterpolationTest {
     }
 
     @Test
+    @DisplayName("T-1275 : le chemin d'un tick, rapporté au seuil lissé, suit la vitesse et l'échelle (R-2413)")
+    void cheminDUnTick() {
+        Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);
+        assertEquals(0.0, interpolation.tickShift(), "sans état");
+        interpolation.push(0, etat(0, 160), 0, 0);
+        assertEquals(4.0, interpolation.tickShift(), 1e-3, "8 blocs par tick pour un seuil de 2");
+        Interpolation loin = new Interpolation(EXTRAPOLATION_MS, SNAP);
+        loin.push(0, etat(0, 160), 10f, 0, 0);
+        assertEquals(0.4, loin.tickShift(), 1e-3, "à l'échelle 10, dix fois moins de blocs");
+    }
+
+    @Test
     @DisplayName("ADR-207 D5 : à l'échelle 10, l'extrapolation avance au dixième de la vitesse, et la pose garde la vitesse réelle")
     void extrapolationALEchelleDesDistances() {
         Interpolation interpolation = new Interpolation(EXTRAPOLATION_MS, SNAP);

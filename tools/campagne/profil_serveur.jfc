@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Le fil du serveur pendant un essai de prédiction (CAP-107) : où passe son temps, tick et tâches entre deux ticks. Une pile
+  par milliseconde, en Java et au natif, ses attentes et les pauses du ramasse-miettes. Posé par prediction.py avec son option de
+  profil. (Un commentaire XML ne peut pas contenir deux tirets de suite.)
+-->
+<configuration version="2.0" label="AXION profil du fil du serveur" description="Piles, attentes et pauses">
+  <event name="jdk.ExecutionSample"><setting name="enabled">true</setting><setting name="period">1 ms</setting></event>
+  <event name="jdk.NativeMethodSample"><setting name="enabled">true</setting><setting name="period">1 ms</setting></event>
+  <event name="jdk.ThreadPark"><setting name="enabled">true</setting><setting name="stackTrace">true</setting><setting name="threshold">0 ms</setting></event>
+  <event name="jdk.JavaMonitorEnter"><setting name="enabled">true</setting><setting name="stackTrace">true</setting><setting name="threshold">1 ms</setting></event>
+  <event name="jdk.FileRead"><setting name="enabled">true</setting><setting name="stackTrace">true</setting><setting name="threshold">1 ms</setting></event>
+  <event name="jdk.GCPhasePause"><setting name="enabled">true</setting><setting name="threshold">0 ms</setting></event>
+  <event name="jdk.CPULoad"><setting name="enabled">true</setting><setting name="period">100 ms</setting></event>
+</configuration>

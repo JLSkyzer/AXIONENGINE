@@ -1082,9 +1082,9 @@ pub const SERVER: &[ConfigOption] = &[
     // coupe le chargement.
     f("world.trajectory.horizon_s", 10.0, 0.0, 60.0, "Horizon, en secondes de course, des chunks chargés devant un véhicule piloté ; 0 : aucun.")
         .en("Horizon, in seconds of travel, of the chunks loaded ahead of a driven vehicle; 0: none."),
-    i("world.trajectory.chunks_per_vehicle", 64, 0, 1024, "Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun.")
+    i("world.trajectory.chunks_per_vehicle", 192, 0, 1024, "Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun.")
         .en("Most chunks held ahead of a driven vehicle, nearest first; 0: none."),
-    i("world.trajectory.chunks_per_dimension", 256, 0, 8192, "Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun.")
+    i("world.trajectory.chunks_per_dimension", 768, 0, 8192, "Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun.")
         .en("Most chunks held per dimension, all vehicles together, nearest first; 0: none."),
     i("world.trajectory.requests_per_tick", 4, 0, 64, "Nouveaux chunks demandés au plus par tick, tous véhicules confondus, jusqu'à 100 m/s ; en proportion de la vitesse au-delà ; 0 : aucun.")
         .en("Most new chunks requested per tick, all vehicles together, up to 100 m/s; in proportion to the speed beyond; 0: none."),

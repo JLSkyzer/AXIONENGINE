@@ -27,6 +27,10 @@ package dev.axion.net;
  *       de plus la creuserait d'autant.</li>
  *   <li>Une file trouvée vide après une retenue double la fenêtre suivante, jusqu'à {@link #MAX_WINDOW} : sur un lien
  *       qui tremble, le client garde sa marge au lieu d'osciller.</li>
+ *   <li><b>À grande vitesse</b> ({@link #tickShift}, R-2413), un pas de plus ou de moins se voit : 8 blocs à 160 m/s, 17,5 à
+ *       350, plus que l'écran n'en lisse. Le client prend sa marge en y entrant, quand ce pas est encore petit — une file de
+ *       {@link #FAST_KEPT} entrées au plus bas —, puis n'ajuste plus rien : ni retenue pour sonder, ni pas de plus après
+ *       une file vide, que l'entrée en retard remplit d'elle-même. Seul un gros excédent se retient encore.</li>
  * </ul>
  *
  * <p>Logique pure, sans Forge ni natif. Thread du client seul.
@@ -49,6 +53,9 @@ public final class InputPacing {
     /** Corrections de suite qui la montrent avant de retenir : un quart de seconde. */
     public static final int FAST_WINDOW = 5;
 
+    /** Ce qu'un gros excédent laisse en file, et la marge que le client prend avant la grande vitesse. */
+    static final int FAST_KEPT = 2;
+
     /** La plus longue fenêtre, en corrections : une minute. */
     public static final int MAX_WINDOW = 1200;
 
@@ -63,6 +70,10 @@ public final class InputPacing {
     /** Positif : des pas de plus à faire ; négatif : des envois à retenir ; 0 : rien. */
     private int wanted;
     private boolean lastWasWithhold;
+    /** Vrai quand le décalage d'un tick coûte trop à l'écran pour ajuster ({@link #tickShift}). */
+    private boolean steady;
+    /** La plus basse profondeur de la dernière fenêtre pleine, tenue à jour des ajustements ; une avant la première. */
+    private int floor = 1;
     private long added;
     private long withheld;
     /** Les séquences parties en retard, par leur rang modulo la taille : un à-coup ne dure pas si longtemps. */
@@ -88,6 +99,23 @@ public final class InputPacing {
     }
 
     /**
+     * Ce que le décalage d'un tick coûte à l'écran, à dire à chaque tick (R-2413).
+     *
+     * @param ratio le chemin d'un tick, rapporté à l'écart que la configuration lisse ({@link Interpolation#tickShift}) : au-delà
+     *     de 1, le client ne change plus sa cadence ; il recommence sous la moitié, pour ne pas osciller au seuil
+     */
+    public void tickShift(double ratio) {
+        if (!steady && ratio > 1.0) {
+            steady = true;
+            int lowest = Math.min(floor, smallest);
+            wanted = lowest < FAST_KEPT ? FAST_KEPT - Math.max(1, lowest) : 0;
+        } else if (steady && ratio < 0.5) {
+            steady = false;
+            restart();
+        }
+    }
+
+    /**
      * Une correction arrive.
      *
      * @param appliedSequence la séquence qu'elle acquitte, -1 sans
@@ -102,6 +130,10 @@ public final class InputPacing {
                 // L'entrée qui manquait au serveur est partie en retard : le client a tardé, pas le lien.
                 return;
             }
+            if (steady) {
+                // Le serveur a gardé l'entrée d'avant un tick de plus : celle qui a tardé attend maintenant d'avance.
+                return;
+            }
             if (lastWasWithhold) {
                 window = Math.min(MAX_WINDOW, window * 2);
             }
@@ -114,7 +146,7 @@ public final class InputPacing {
             deep++;
             deepest = Math.min(deepest, queued);
             if (deep >= FAST_WINDOW) {
-                wanted = -(deepest - 2);
+                wanted = -(deepest - FAST_KEPT);
                 return;
             }
         } else {
@@ -122,7 +154,12 @@ public final class InputPacing {
             deepest = Integer.MAX_VALUE;
         }
         if (observed >= window) {
-            if (smallest >= 2) {
+            floor = smallest;
+            if (steady) {
+                // Le compte d'un gros excédent, lui, court d'une fenêtre à l'autre.
+                observed = 0;
+                smallest = Integer.MAX_VALUE;
+            } else if (smallest >= 2) {
                 wanted = -(smallest - 1);
             } else {
                 restart();
@@ -144,11 +181,13 @@ public final class InputPacing {
         if (wanted > 0) {
             count = 2;
             wanted--;
+            floor++;
             added++;
             lastWasWithhold = false;
         } else {
             count = 0;
             wanted++;
+            floor--;
             withheld++;
             lastWasWithhold = true;
         }

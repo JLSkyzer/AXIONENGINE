@@ -147,7 +147,8 @@ replay (`.accepted`).
 
 When it is off, the vehicle is shown like the others, interpolated; switching from one display to the other is smoothed
 too. The client paces its own input queue on the server (protocol 10): it keeps it as short as it can, one input per
-tick, so as to add no latency.
+tick, so as to add no latency. Once a single tick of travel exceeds `net.snap_threshold` (40 m/s by default), it keeps two inputs
+of margin and stops adjusting: holding back or adding one input would move the vehicle by that whole distance on screen (R-2413).
 
 The first time a player takes the wheel after launching the game would otherwise pay, on the game thread, for loading
 the classes of that path. On the first connection to a remote server, a low-priority background thread loads them and

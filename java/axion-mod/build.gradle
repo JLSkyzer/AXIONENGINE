@@ -118,6 +118,10 @@ minecraft {
                 property 'axion.content.examples', 'true'
                 // Le défaut ouvert de sa connexion (précision 6c-B) : chaque lecture et écriture de socket du serveur.
                 jvmArg "-XX:StartFlightRecording=filename=${rootProject.file('.runs/server/essai-reseau.jfr')},settings=${rootProject.file('tools/ci/essai_reseau.jfc')},dumponexit=true"
+                // prediction.py --profil : où passe le temps du fil du serveur pendant l'essai.
+                if (System.getenv('AXION_ESSAI_PROFIL') != null) {
+                    jvmArg "-XX:StartFlightRecording=name=profil,filename=${rootProject.file('.runs/server/profil.jfr')},settings=${rootProject.file('tools/campagne/profil_serveur.jfc')},dumponexit=true"
+                }
             }
             // ADR-180 D5, mesure du sol (tools/campagne/mesure_sol.py) : son propre monde, les exemples chargés.
             if (System.getenv('AXION_MESURE_SOL') != null) {

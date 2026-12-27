@@ -1954,7 +1954,7 @@ public final class ConfigSchema {
             new Option(
                     "world.trajectory.chunks_per_vehicle",
                     Kind.INTEGER,
-                    64L,
+                    192L,
                     new Domain(DomainKind.INT_RANGE, 0.0, 1024.0, List.of()),
                     false,
                     false,
@@ -1962,7 +1962,7 @@ public final class ConfigSchema {
             new Option(
                     "world.trajectory.chunks_per_dimension",
                     Kind.INTEGER,
-                    256L,
+                    768L,
                     new Domain(DomainKind.INT_RANGE, 0.0, 8192.0, List.of()),
                     false,
                     false,

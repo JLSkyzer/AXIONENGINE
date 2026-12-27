@@ -149,7 +149,8 @@ sans rejeu (`.accepted`).
 
 Coupée, le véhicule s'affiche comme les autres, interpolé ; le passage d'un affichage à l'autre se lisse aussi. Le
 client règle lui-même la file de ses entrées au serveur (protocole 10) : il la tient au plus juste, une entrée par tick,
-pour n'ajouter aucune latence.
+pour n'ajouter aucune latence. Dès que le chemin d'un seul tick passe `net.snap_threshold` (40 m/s par défaut), il garde deux entrées de
+marge et n'ajuste plus : en retenir ou en ajouter une déplacerait le véhicule de tout ce chemin à l'écran (R-2413).
 
 La première prise du volant d'un lancement paierait sinon, au fil du jeu, le chargement des classes de ce chemin. À la
 première connexion à un serveur distant, un fil de fond de basse priorité les charge et répète à blanc la logique de la

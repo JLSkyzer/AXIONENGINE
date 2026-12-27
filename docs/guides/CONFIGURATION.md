@@ -393,8 +393,8 @@ alors ignorée (R-1830).
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
 |---|---|---|---|---|---|---|
 | `horizon_s` | flottant | `10.0` | `0.0..60.0` | non | non | Horizon, en secondes de course, des chunks chargés devant un véhicule piloté ; 0 : aucun. |
-| `chunks_per_vehicle` | entier | `64` | `0..1024` | non | non | Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun. |
-| `chunks_per_dimension` | entier | `256` | `0..8192` | non | non | Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun. |
+| `chunks_per_vehicle` | entier | `192` | `0..1024` | non | non | Chunks tenus au plus devant un véhicule piloté, les plus proches d'abord ; 0 : aucun. |
+| `chunks_per_dimension` | entier | `768` | `0..8192` | non | non | Chunks tenus au plus par dimension, tous véhicules confondus, les plus proches d'abord ; 0 : aucun. |
 | `requests_per_tick` | entier | `4` | `0..64` | non | non | Nouveaux chunks demandés au plus par tick, tous véhicules confondus, jusqu'à 100 m/s ; en proportion de la vitesse au-delà ; 0 : aucun. |
 | `pending_per_dimension` | entier | `16` | `0..8192` | non | non | Chunks demandés pas encore là au plus par dimension, les plus proches d'abord, jusqu'à 100 m/s ; en proportion de la vitesse au-delà : Minecraft génère au même rang tout ce qui est demandé ; 0 : aucun. |
 | `allow_api` | booléen | `true` | `true \| false` | non | non | Accorde aux mods qui le demandent le chargement de la trajectoire d'un engin sans pilote (CAP-97). |

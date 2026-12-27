@@ -328,6 +328,55 @@ class TrajectoryPlannerTest {
     }
 
     /**
+     * T-1274 : tant que la file de tâches de chunks d'une dimension occupe déjà le serveur, le couloir n'y ajoute qu'une colonne
+     * neuve par tick, la plus proche ; il garde ce qu'il tient, et les autres dimensions n'en savent rien (R-646, CAP-107).
+     */
+    @Test
+    void uneFileDeChunksPleineNeRecoitQuUneColonneParTick() {
+        Limits limites = new Limits(10.0, 192, 768, 4, 16);
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        Course ici = new Course(MONDE, 8, 250, 8, 100, 0, 0, 0, 1.0, 1.0, true);
+        List<Column> libre = planner.plan(List.of(ici), limites, 0, 0, AUCUN).hold();
+        assertEquals(4, libre.size(), "file courte : le réglage");
+        List<Column> pleine = planner.plan(List.of(ici), limites, 0, 1, AUCUN, (c, bas, haut) -> false,
+                (c, dessous) -> true, monde -> monde == MONDE).hold();
+        assertEquals(5, pleine.size(), "file pleine : une de plus");
+        assertEquals(libre, pleine.subList(0, 4), "les plus proches restent tenues");
+        Course ailleurs = new Course(MONDE + 1, 8, 250, 8, 100, 0, 0, 0, 1.0, 1.0, true);
+        List<Column> deux = new TrajectoryPlanner().plan(List.of(ici, ailleurs), limites, 0, 0, AUCUN, (c, bas, haut) -> false,
+                (c, dessous) -> true, monde -> monde == MONDE).hold();
+        assertEquals(1, deux.stream().filter(c -> c.dimension() == MONDE).count());
+        assertEquals(3, deux.stream().filter(c -> c.dimension() != MONDE).count(), "l'autre dimension prend le reste");
+    }
+
+    /**
+     * T-1276 : un chunk là, mais pas encore prêt pour le joueur à bord, garde sa place dans la file d'attente : le couloir ne part
+     * pas plus loin devant une rangée proche inachevée ; elle reste tenue, et la file avance dès qu'elle est prête (R-646, CAP-107).
+     */
+    @Test
+    void uneRangeeInacheveeRetientLeCouloir() {
+        Limits limites = new Limits(10.0, 192, 768, 64, 16);
+        Course aBord = new Course(MONDE, 8, 250, 8, 100, 0, 0, 0, 1.0, 1.0, true);
+        Course seul = new Course(MONDE, 8, 250, 8, 100, 0, 0, 0, 1.0, 1.0, false);
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        boolean[] promus = {false};
+        // Les six premières rangées sont là, le reste est à demander.
+        Predicate<Column> la = c -> c.x() <= 5;
+        for (int tick = 0; tick < 20; tick++) {
+            Plan plan = planner.plan(List.of(aBord), limites, 0, tick, la, (c, bas, haut) -> false,
+                    (c, dessous) -> promus[0], monde -> false);
+            assertTrue(plan.hold().stream().allMatch(la), "rien au-delà des rangées inachevées, tick " + tick);
+            assertTrue(plan.hold().contains(colonne(5, 0)), "elles restent tenues");
+        }
+        promus[0] = true;
+        assertEquals(16, planner.plan(List.of(aBord), limites, 0, 20, la, (c, bas, haut) -> false,
+                (c, dessous) -> promus[0], monde -> false).requested(), "prêtes, la file repart");
+        assertTrue(new TrajectoryPlanner().plan(List.of(seul), limites, 0, 0, la, (c, bas, haut) -> false,
+                (c, dessous) -> false, monde -> false).hold().stream().anyMatch(la.negate()),
+                "sans joueur à bord, rien à attendre de plus");
+    }
+
+    /**
      * T-1214 : un engin que rien d'autre ne fait charger demande, même très haut, les colonnes où il sera, que Minecraft
      * doit avoir pour le suivre (R-649), et elles seules : la marge du couloir reste au vide (CAP-97, CAP-112).
      */

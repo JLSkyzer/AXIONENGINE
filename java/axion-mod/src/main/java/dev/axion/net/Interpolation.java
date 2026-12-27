@@ -505,6 +505,16 @@ public final class Interpolation {
     }
 
     /**
+     * {@return le chemin que fait le dernier état en un tick, rapporté au seuil de la configuration (R-2413)} Au-delà de 1, un
+     * pas de plus ou de moins dans la cadence se voit : {@link InputPacing#tickShift}. 0 sans état.
+     */
+    public double tickShift() {
+        Sample last = samples.peekLast();
+        return last == null ? 0.0
+                : speed(last.velocity()) / last.scale() * (ServerClock.TICK_MILLIS / 1000.0) / snapThreshold;
+    }
+
+    /**
      * {@return la vitesse du chemin à un temps de rendu, en blocs par seconde : celle de l'état vers lequel la pose va, ou
      * du dernier reçu} Un véhicule arrêté par ce que le client vient d'apprendre n'a pas de vitesse qui explique l'écart.
      */

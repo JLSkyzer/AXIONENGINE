@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
@@ -46,6 +47,12 @@ public final class TrajectoryRuntime {
     private static final TicketType<ChunkPos> TICKET =
             TicketType.create("axion_trajectoire", Comparator.comparingLong(ChunkPos::toLong), TICKET_TICKS);
 
+    /**
+     * Les tâches de chunks en attente à partir desquelles une dimension ne reçoit plus qu'une colonne neuve par tick : de quoi
+     * occuper à peu près un tick, une lecture de chunk prenant un peu moins d'une milliseconde au thread du serveur.
+     */
+    static final int BUSY_TASKS = 64;
+
     /** Le niveau d'un chunk complet, celui d'un ticket de rayon 0. */
     private static final int FULL_LEVEL = 33;
 
@@ -54,6 +61,13 @@ public final class TrajectoryRuntime {
 
     /** Le niveau où Minecraft peut faire tourner les entités d'un chunk : ses voisins complets à deux chunks. */
     static final int ENTITY_LEVEL = FULL_LEVEL - 2;
+
+    /**
+     * Le niveau des colonnes où l'engin passera lui-même : deux de mieux qu'{@link #ENTITY_LEVEL}. Ses vingt-quatre voisins sont
+     * alors demandés à ce niveau-là, donc devant la vue des joueurs dans la file de Minecraft, qui trie par niveau ; sans quoi le
+     * chunk de l'engin les attend. Le ticket ne pose que le chargement : rien ne tourne de plus.
+     */
+    static final int CROSSED_LEVEL = ENTITY_LEVEL - 2;
 
     private static volatile TrajectoryRuntime current;
 
@@ -250,7 +264,12 @@ public final class TrajectoryRuntime {
                 },
                 // ADR-212 D6 : une colonne dont tout le couloir serait vide sans son chunk n'est pas demandée.
                 (column, minY, maxY) -> unloaded.voidSpan(levels.get(column.dimension()), column.x(), column.z(),
-                        minY, maxY));
+                        minY, maxY),
+                (column, crossed) -> promoted(levels.get(column.dimension()), column, crossed),
+                dimension -> {
+                    ServerLevel level = levels.get(dimension);
+                    return level != null && level.getChunkSource().getPendingTasksCount() >= BUSY_TASKS;
+                });
         for (Column column : plan.hold()) {
             ServerLevel level = levels.get(column.dimension());
             if (level != null) {
@@ -260,7 +279,7 @@ public final class TrajectoryRuntime {
                     // chunk où l'engin sera est promu d'avance : sans quoi il n'y tourne pas à son arrivée, et ses entrées
                     // attendent dans la file de son siège.
                     level.getChunkSource().chunkMap.getDistanceManager().addTicket(TICKET, pos,
-                            plan.crossed().contains(column) ? ENTITY_LEVEL : SENT_LEVEL, pos);
+                            plan.crossed().contains(column) ? CROSSED_LEVEL : SENT_LEVEL, pos);
                 } else {
                     level.getChunkSource().addRegionTicket(TICKET, pos, 0, pos);
                 }
@@ -276,6 +295,19 @@ public final class TrajectoryRuntime {
         reports = Map.copyOf(byVehicle);
         applied = plan.limits();
         TrajectoryMetrics.GLOBAL.tick(courses.size(), plan);
+    }
+
+    /**
+     * {@return vrai si le chunk d'une colonne est prêt pour le joueur à bord : Minecraft peut le lui envoyer, et là où l'engin
+     * passera lui-même, il y suit les entités}
+     */
+    private static boolean promoted(ServerLevel level, Column column, boolean crossed) {
+        long pos = ChunkPos.asLong(column.x(), column.z());
+        if (crossed) {
+            return level.areEntitiesLoaded(pos);
+        }
+        ChunkHolder holder = level.getChunkSource().chunkMap.getVisibleChunkIfPresent(pos);
+        return holder != null && holder.getTickingChunk() != null;
     }
 
     /** Publie le plan pour l'overlay {@code trajectory}, s'il a été lu depuis le tick précédent (R-2280). */

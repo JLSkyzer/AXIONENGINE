@@ -129,6 +129,11 @@ public final class PredictedTrack {
         return started && !Double.isNaN(lastFrameMillis) ? poses.sample(lastFrameMillis, nowMillis) : null;
     }
 
+    /** {@return le chemin d'un tick, rapporté au seuil de la configuration ({@link Interpolation#tickShift})} */
+    public double tickShift() {
+        return poses.tickShift();
+    }
+
     /** {@return les écarts de la piste téléportés au-delà de {@code net.snap_threshold}} */
     public long snaps() {
         return poses.snaps();

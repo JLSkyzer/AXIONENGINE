@@ -1014,24 +1014,24 @@ server at the same step, with the limit announced:
 | V | Terrain | Verdict | What the client saw |
 |---|---|---|---|
 | 100 m/s | generated beforehand | **passed** (T-415, T-416, `DEPART`, `VITESSE`) | prediction never cut, 0 teleports, error 0.0000 m |
-| 160 m/s | generated beforehand (3 passes) | failed | prediction cut 10 to 24 ticks of about 200, 2 to 6 teleports |
-| 250 m/s | generated beforehand (3 passes) | failed | cut 7 to 45 ticks of about 240, 5 to 15 teleports |
-| 350 m/s | generated beforehand (3 passes) | failed | cut 16 to 26 ticks of about 257, 7 to 16 teleports |
+| 160 m/s | generated beforehand (3 passes) | **passed 3 of 3** | never cut, 0 teleports |
+| 250 m/s | generated beforehand (3 passes) | **passed 3 of 3** | never cut, 0 teleports |
+| 350 m/s | generated beforehand (3 passes) | **passed 2 of 3** | never cut; 8 teleports in the failed pass |
 
-These figures come after amendment A384; before it, the prediction stayed cut more than 1,100 ticks of 1,241 at 250 and 350 m/s.
+These figures come after amendment A388. Before it, the prediction was cut 7 to 45 ticks per flight from 160 to 350 m/s; before A384, more than 1,100
+ticks of 1,241 at 250 and 350 m/s.
 
-**What was late: the server, before sending.** The client has a chunk 122 to 150 ms after it is sent, 100 of them from the test relay. The
-server had the terrain, but could not send it yet, nor tick the craft in it. Now, with a player on board, it prepares the
-chunks of the corridor up to the point where Minecraft sends them, those the craft will cross up to the point where it ticks there, and requests
-more of them per tick the faster the craft goes ([ADR-212](../decisions/ADR-212.md), note of 2026-12-27).
+**What was late: the server.** It had the terrain, but could not send it yet, nor tick the craft in it; then its clock fell up to
+300 ms behind, since Minecraft gives its chunks 50 ms after every tick, even a late one. With a player on board, it now prepares the
+chunks of the corridor up to the point where the craft ticks there, row by row, and the clock no longer waits for them
+(R-2412, [ADR-212](../decisions/ADR-212.md), notes of 2026-12-27). The client no longer changes the pace of its inputs at these speeds (R-2413).
 
-**What remains.** Two to four seconds after departure, the server clock falls 45 to 270 ms behind; the latency exceeds
-`net.prediction_max_ping` (400 ms) and the prediction is cut for a few ticks, with a teleport. It is not the prediction at these
-speeds: the native proves it at 1,000 m/s (T-1224), and nine acknowledgements out of ten are within 6 mm of the server. The work of a server
-tick costs 11 to 21 ms at the p50 and 34 to 56 ms at the p99, from 160 to 350 m/s.
+**What remains.** At 350 m/s the server thread is full: reading the chunks and letting the water of never visited terrain flow take all
+the time the tick leaves. On some flights the craft catches up with an unfinished row, waits a few ticks, and the client snaps back into place.
 
-**What this means for a creator**: at 100 m/s the vehicle is driven and predicted without a cut. From 160 to 350 m/s it can be driven, with
-a few stutters per flight, mostly at the start; the lower the player's latency, the more margin is left before the cut (not measured). That is the work left on CAP-107.
+**What this means for a creator**: up to 250 m/s the vehicle is driven and predicted without a cut, over terrain already generated. At
+350 m/s it can be driven, with a few stutters on some flights. These measurements are of a single craft, on one machine, at a
+view distance of 10. That is the work left on CAP-107.
 
 **The cost of composing the bounds** (JMH, `SpeedLimitCost`, T-1234, mini PC, 2026-12-26, a single run, shared machine): per
 assembly and per tick, from 73 ns when nobody sets anything (300 m/s) to 294 ns (one forced cause), 403 ns (four) or 1.3 µs

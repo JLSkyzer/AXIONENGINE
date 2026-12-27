@@ -87,6 +87,10 @@ public final class SuiviDesChunks {
         /** Les étapes déjà dites de chaque colonne : une seule ligne par colonne et par étape. */
         private static final Map<Long, Set<String>> dites = new HashMap<>();
         private static final Set<Long> envoyees = new HashSet<>();
+        private static final Set<Long> promues = new HashSet<>();
+        /** Les chunks entrés dans le monde depuis le dernier tick : ceux du couloir, puis les autres. */
+        private static final int[] charges = new int[2];
+        private static int colonneDeLEngin;
         private static int envoisDuTick;
         private static boolean suit;
         private static Method visible;
@@ -110,6 +114,21 @@ public final class SuiviDesChunks {
             ChunkPos centre = joueur.getLastSectionPos().chunk();
             int cx = engin.chunkPosition().x;
             int cz = engin.chunkPosition().z;
+            // Qui charge : la file du couloir (l'engin et trois colonnes de chaque côté) ou le reste de la vue du joueur.
+            colonneDeLEngin = cx;
+            int[] promus = {0, 0};
+            for (int d = -vue - 2; d <= 2 * vue; d++) {
+                for (int x = cx - vue - 2; x <= cx + vue + 2; x++) {
+                    long cle = ChunkPos.asLong(x, cz - d);
+                    if (!promues.contains(cle)) {
+                        ChunkHolder porteur = porteur(carte, cle);
+                        if (porteur != null && porteur.getTickingChunk() != null) {
+                            promues.add(cle);
+                            promus[Math.abs(x - cx) <= 3 ? 0 : 1]++;
+                        }
+                    }
+                }
+            }
             int[] devant = {0, 0, 0, 0};
             boolean[] suite = {true, true, true, true};
             for (int d = 0; d <= 2 * vue; d++) {
@@ -140,12 +159,16 @@ public final class SuiviDesChunks {
                     }
                 }
             }
-            ticks.add(String.format(Locale.ROOT, "%d,%d,%.1f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%d,%d,%d,%d", System.currentTimeMillis(),
+            ticks.add(String.format(Locale.ROOT, "%d,%d,%.1f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%d,%d,%d,%d,%.0f,%d,%d,%d,%d,%d", System.currentTimeMillis(),
                     monde.getServer().getTickCount(), vitesse, engin.getZ(), cz, joueur.chunkPosition().z, centre.z,
                     suite[0] ? 2 * vue : devant[0], devant[1], devant[2], devant[3], envoisDuTick, travail,
                     engin.tickCount, engin.driverSequence(), engin.driverQueueDepth(),
                     carte.getDistanceManager().inEntityTickingRange(engin.chunkPosition().toLong()) ? 1 : 0,
-                    entitesTournent(porteur(carte, engin.chunkPosition().toLong())) ? 1 : 0));
+                    entitesTournent(porteur(carte, engin.chunkPosition().toLong())) ? 1 : 0,
+                    // Le retard de l'horloge au début du tick : Minecraft a déjà compté ce tick dans la date du suivant.
+                    net.minecraft.Util.getMillis() - travail - (monde.getServer().getNextTickTime() - 50),
+                    monde.getChunkSource().getPendingTasksCount(), charges[0], charges[1], promus[0], promus[1]));
+            java.util.Arrays.fill(charges, 0);
             envoisDuTick = 0;
         }
 
@@ -179,6 +202,14 @@ public final class SuiviDesChunks {
             }
         }
 
+        /** @param event un chunk vient d'entrer dans le monde du serveur */
+        @SubscribeEvent
+        public static void charge(ChunkEvent.Load event) {
+            if (suit && !event.getLevel().isClientSide()) {
+                charges[Math.abs(event.getChunk().getPos().x - colonneDeLEngin) <= 3 ? 0 : 1]++;
+            }
+        }
+
         /** @param event le paquet d'un chunk vient de partir vers un joueur */
         @SubscribeEvent
         public static void envoi(ChunkWatchEvent.Watch event) {
@@ -196,7 +227,7 @@ public final class SuiviDesChunks {
         static void ecrire(Path dossier) {
             SuiviDesChunks.ecrire(dossier, TICKS, "serveur", "ms,tick,vitesse,z,engin,joueur,centre,billets_devant,complets_devant,"
                     + "tournants_devant,envoyes_devant,envois,travail_ms,"
-                    + "ticks_engin,appliquee,file,portee_entites,chunk_entites", ticks);
+                    + "ticks_engin,appliquee,file,portee_entites,chunk_entites,retard_ms,taches,charges_couloir,charges_vue,promus_couloir,promus_vue", ticks);
             SuiviDesChunks.ecrire(dossier, COLONNES, "serveur", "ms,etape,x,z", colonnes);
         }
     }
