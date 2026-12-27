@@ -1,0 +1,91 @@
+{
+  "schema": 18,
+  "asset": "axion:models/test/porteur_film.gltf",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 200.0,
+    "gravity_scale": 0.0,
+    "angular_damping": 15.0
+  },
+  "variables": {
+    "poussee": {
+      "type": "float",
+      "default": 0.0,
+      "persist": false,
+      "replicate": "all",
+      "write": "none"
+    },
+    "levage": {
+      "type": "float",
+      "default": 0.0,
+      "persist": false,
+      "replicate": "all",
+      "write": "none"
+    }
+  },
+  "sockets": [
+    {
+      "name": "avant",
+      "accepts": [
+        "rigid",
+        "magnet"
+      ]
+    }
+  ],
+  "energy": {
+    "stores": [
+      {
+        "name": "principal",
+        "carrier": "axion:kerosene",
+        "capacity": 40.0,
+        "unit_mass": 0.8
+      },
+      {
+        "name": "eau",
+        "carrier": "axion:water",
+        "capacity": 40.0
+      }
+    ]
+  },
+  "propulsion": {
+    "thrusters": [
+      {
+        "name": "tuyere",
+        "node": "tuyere",
+        "drive": "direct",
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "max_thrust": 1500.0,
+        "response": 0.1,
+        "command": "var.poussee",
+        "store": "principal",
+        "consumption": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            3600
+          ]
+        ]
+      },
+      {
+        "name": "sustentation",
+        "node": "levage",
+        "drive": "direct",
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "max_thrust": 1000.0,
+        "response": 0.1,
+        "command": "var.levage"
+      }
+    ]
+  }
+}

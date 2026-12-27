@@ -84,6 +84,21 @@ Avec --train (CAP-100, ADR-228), le véhicule est celui dont les quatre roues es
 (`axion:test/vehicule_train_pilote`) ; en plus de T-415 et T-416, le verdict TRAIN dit que le monde prédit a rangé et
 ressorti les roues comme le serveur au même pas.
 
+Avec --vitesse V (CAP-107, ADR-211 D9, T-1233), le véhicule est l'engin rapide de test (`axion:test/engin_rapide` : 160 kg, sans
+pesanteur ni roue, 12 000 N de poussée, `max_speed` de 1 200), posé sur le haut du monde, à 290 blocs de haut. Le serveur force sa
+vitesse maximale à V m/s par l'API (cause `axion:essai`) et relève au besoin le plafond de la dimension (680 m/s) ; le client le
+conduit tout droit, l'accélérateur à fond, jusqu'à V, l'y tient cent ticks (cinq secondes) puis lâche. En plus de T-415 et T-416, le
+verdict VITESSE dit que le monde prédit a tenu V, que la prédiction ne s'est pas coupée, que ses états sont restés à 5 cm de ceux du
+serveur au même pas et que la limite annoncée au client est V. Le terrain devant l'engin n'est pas jugé, il est mesuré, des deux côtés :
+le client (colonnes de chunks chargées devant lui) dans le rapport, le serveur (travail de chaque tick, chunk chargé devant lui, arrêts
+de R-648 et R-649) à la dernière ligne de son journal ; la campagne les imprime sous « MESURE ». Sans --terrain-genere, le terrain neuf se
+génère au fil du vol, comme pour un joueur ; avec, le serveur génère d'abord tout le couloir (la piste, puis la ligne droite que l'engin
+va faire, sur la distance d'affichage de chaque côté) avant d'asseoir le conducteur, mais le laisse se décharger : le serveur le relit sur
+disque au fil du vol, ce qui est le cas d'un joueur sur un monde déjà exploré. Avec --terrain-charge, ce couloir reste en plus chargé du
+début à la fin : le serveur n'a ni à le lire ni à le générer, et ce qui reste à la prédiction est ce que le client reçoit du serveur à cette
+vitesse. Un client qui n'a pas encore le chunk où se trouve son véhicule coupe sa prédiction (R-640) : la mesure du terrain vu du client dit
+combien de ticks cela a duré.
+
 Avec --charge KG (ADR-217 D7, CAP-34), le véhicule est le tombereau chenillé d'exemple (ou `AXION_ESSAI_VEHICULE`), sa
 première charge portée posée à KG kilogrammes avant la montée, puis à la moitié en pleine conduite. T-415 et T-416 s'y
 jugent comme ailleurs ; le verdict CHARGE dit que le monde prédit a pesé la charge annoncée à chaque pas, et que la
@@ -214,7 +229,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           bras: bool = False, siege: str = "", marcheur: str = "",
           rails: bool = False, passe: int = 0, charge: int = 0,
           appui_fixe: bool = False, calage: int = 0, ecran: int = 0,
-          distances: float = 0.0, citerne: bool = False, train: bool = False) -> dict[str, str]:
+          distances: float = 0.0, citerne: bool = False, train: bool = False, vitesse: float = 0.0,
+          terrain_genere: bool = False, terrain_charge: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -223,7 +239,9 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
               else "axion:example/excavator" if bras
               else "axion:test/vehicule_levier" if levier else "axion:test/vehicule")
     pose = os.environ.get("AXION_ESSAI_VEHICULE", defaut)
-    if luge:
+    if vitesse:
+        pose = "axion:test/engin_rapide"
+    elif luge:
         pose = "axion:test/luge_attelee" if remorque else "axion:example/jet_sled"
     elif moto:
         pose = "axion:example/moto"
@@ -241,7 +259,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (f"-charge{charge}" if charge else "") + ("-appuifixe" if appui_fixe else "") + (
         f"-calage{calage}" if calage else "") + (f"-ecran{ecran}" if ecran else "") + (
         f"-distances{distances:g}" if distances else "") + (
-        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager]) + (f"-p{passe}" if passe else "")
+        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager]) + (f"-vitesse{vitesse:g}" if vitesse else "") + ("-genere" if terrain_genere and not terrain_charge else "") + ("-tenu" if terrain_charge else "") + (f"-p{passe}" if passe else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
     # Un monde neuf : les véhicules d'un essai d'avant, que le journal latéral rend, heurtaient le nouveau à sa pose
@@ -275,8 +293,15 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     if sol_mixte:
         environnement["AXION_ESSAI_SOL_MIXTE"] = "1"
     for variable in ("AXION_ESSAI_SIEGE", "AXION_ESSAI_GLACE", "AXION_ESSAI_REMORQUE_DEFINITION", "AXION_ESSAI_EAU",
-                     "AXION_ESSAI_CITERNE"):
+                     "AXION_ESSAI_CITERNE", "AXION_ESSAI_VITESSE", "AXION_ESSAI_TERRAIN_GENERE"):
         environnement.pop(variable, None)
+    if vitesse:
+        environnement["AXION_ESSAI_SIEGE"] = "pilote"
+        environnement["AXION_ESSAI_VITESSE"] = f"{vitesse:g}"
+        if terrain_charge:
+            environnement["AXION_ESSAI_TERRAIN_GENERE"] = "2"
+        elif terrain_genere:
+            environnement["AXION_ESSAI_TERRAIN_GENERE"] = "1"
     if siege:
         environnement["AXION_ESSAI_SIEGE"] = siege
     if eau:
@@ -365,6 +390,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                             ["-PessaiRails", "-PessaiAttenteStable", "-PessaiProlonger=2"] if rails else []) + (
                             ["-PessaiRemorque"] if remorque else []) + (
                             ["-PessaiCiterne"] if citerne else []) + (
+                            [f"-PessaiVitesse={vitesse:g}"] if vitesse else []) + (
                             [f"-PessaiCharge={charge}"] if charge else []) + (
                             ["-PessaiAppuiFixe"] if appui_fixe else []) + (
                             [f"-PessaiCalage={calage}"] if calage else []) + (
@@ -410,6 +436,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
                 else VERDICTS + ("ENSEMBLE",) if remorque else VERDICTS + ("LONGUE",) if longue
                 else VERDICTS + ("CHARGE",) if charge
                 else VERDICTS + ("TRAIN",) if train
+                else VERDICTS + ("VITESSE",) if vitesse
                 else VERDICTS + ("DISTANCES",) if distances
                 else VERDICTS + ("MARCHE",) if marcheur else VERDICTS)
     for test in attendus:
@@ -417,6 +444,13 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         if ligne is None:
             raise RuntimeError(f"{test} absent du rapport")
         verdicts[test] = ligne
+    if vitesse:
+        journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
+        (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
+        mesure = mesure_du_serveur(journal)
+        (SORTIES / f"mesure-{nom}.txt").write_text("\n".join(mesure) + "\n", encoding="utf-8")
+        for ligne in mesure:
+            print("MESURE : " + ligne, flush=True)
     if rails:
         journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
         (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
@@ -438,6 +472,31 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         verdicts["RELIURE_VUE"] = vu[0] if vu else "RELIURE_VUE : ÉCHOUÉ — aucun rapport de l'observateur"
         (SORTIES / f"rapport-regard-{nom}.txt").write_text(verdicts["RELIURE_VUE"] + "\n", encoding="utf-8")
     return verdicts
+
+
+def mesure_du_serveur(journal: str) -> list[str]:
+    """
+    Ce que le serveur dédié a relevé du vol rapide (CAP-107) : la génération du couloir, la limite forcée, la dernière ligne
+    (« bilan de la vitesse ») et les arrêts de R-648 et de R-649. Une mesure, pas un verdict : une ligne absente se dit absente.
+    """
+    lignes = []
+    for motif, nom in (("génération du couloir de l'engin", "couloir demandé"), ("couloir (généré|PARTIEL)", "couloir"),
+                       ("vitesse maximale forcée", "limite forcée"), ("bilan de la vitesse", "bilan du serveur")):
+        trouvees = [l for l in journal.splitlines() if re.search(r"\[essai\] serveur : " + motif, l)]
+        lignes.append(f"{nom} : " + (trouvees[-1].split("serveur : ", 1)[1] if trouvees
+                                      else "absent du journal du serveur"))
+    secondes = re.findall(r"vitesse ([\d.]+) m/s, z (-?\d+), travail du tick ([\d.]+) ms \(moyenne du serveur ([\d.]+) ms, pire de la"
+                          r" seconde ([\d.]+) ms\), chunk chargé devant l'engin sur (\d+) blocs, (\d+) chunks chargés", journal)
+    if secondes:
+        pires = [float(x[4]) for x in secondes]
+        lignes.append(f"relevés à la seconde : {len(secondes)}, pire tick de la seconde {max(pires):.1f} ms, chunk chargé devant "
+                      f"l'engin de {min(int(x[5]) for x in secondes)} à {max(int(x[5]) for x in secondes)} blocs, "
+                      f"{max(int(x[6]) for x in secondes)} chunks chargés au plus")
+    arrets = len(re.findall(r"ADR-212 : l'assembly .* s'arrête devant la section", journal))
+    tenues = len(re.findall(r"R-649 : l'assembly .* est tenue en", journal))
+    lignes.append(f"arrêts devant un chunk absent (R-648) : {arrets} ligne(s) du journal, assembly tenue (R-649) : {tenues} ligne(s) "
+                  f"(le journal en dit au plus une par minute et par assembly)")
+    return lignes
 
 
 def main() -> int:
@@ -483,6 +542,14 @@ def main() -> int:
                              "MARCHE (ADR-219 D8)")
     parser.add_argument("--train", action="store_true",
                         help="quatre roues escamotables repliées à l'accélérateur ; T-415, T-416 et le verdict TRAIN (CAP-100)")
+    parser.add_argument("--vitesse", type=float, default=0.0, metavar="V",
+                        help="l'engin rapide de test conduit jusqu'à V m/s, tenue cinq secondes (CAP-107, ADR-211 D9) ; "
+                             "T-415, T-416 et le verdict VITESSE ; le terrain devant lui est mesuré")
+    parser.add_argument("--terrain-genere", action="store_true",
+                        help="avec --vitesse : le serveur génère d'abord tout le couloir de l'engin (sans, le terrain se génère au vol)")
+    parser.add_argument("--terrain-charge", action="store_true",
+                        help="avec --vitesse : le couloir est généré puis reste chargé du début à la fin du vol (le serveur n'a "
+                             "rien à lire ni à générer : reste ce que le client reçoit à cette vitesse)")
     parser.add_argument("--canot", action="store_const", const="canot", default="", dest="eau",
                         help="le canot d'exemple sur un canal d'eau (ADR-213, tranche 5)")
     parser.add_argument("--sous-marin", action="store_const", const="sous_marin", dest="eau",
@@ -523,6 +590,10 @@ def main() -> int:
         parser.error("--longue : au moins 1 350 (1 100 blocs parcourus et 250 de freinage)")
     if arguments.loin % 16:
         parser.error("--loin : un multiple de 16")
+    if arguments.vitesse < 0 or arguments.vitesse > 299792458:
+        parser.error("--vitesse : de 0 (sans) à 299 792 458 m/s (ADR-211 D1)")
+    if (arguments.terrain_genere or arguments.terrain_charge) and not arguments.vitesse:
+        parser.error("--terrain-genere et --terrain-charge accompagnent --vitesse")
     if arguments.observateur and not arguments.recharge:
         parser.error("--observateur accompagne --recharge")
     reglages = [tuple(int(x) for x in r.split(":")) for r in (arguments.reglage or ["100:20", "50:20"])]
@@ -539,7 +610,8 @@ def main() -> int:
                              arguments.souris, arguments.moto, arguments.eau, arguments.bras, arguments.siege,
                              arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
                              arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances,
-                             arguments.citerne, arguments.train)
+                             arguments.citerne, arguments.train, arguments.vitesse, arguments.terrain_genere,
+                             arguments.terrain_charge)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}", flush=True)
             bilan.setdefault("passe menée au bout", []).append(False)

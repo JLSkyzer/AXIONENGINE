@@ -270,6 +270,9 @@ minecraft {
             property 'axion.essai.remorque', project.hasProperty('essaiRemorque').toString()
             // -PessaiCiterne (prediction.py --citerne) : le client juge que son monde prédit verse la citerne (CAP-102).
             property 'axion.essai.citerne', project.hasProperty('essaiCiterne').toString()
+            // -PessaiVitesse=<m/s> (prediction.py --vitesse) : le client conduit l'engin rapide jusqu'à cette vitesse, l'y tient et juge
+            // sa prédiction et le terrain devant lui (CAP-107, ADR-211 D9).
+            property 'axion.essai.vitesse', (project.findProperty('essaiVitesse') ?: '0').toString()
             // Le serveur de l'essai charge les exemples : le client aussi, pour conduire la luge (prediction.py --luge).
             property 'axion.content.examples', 'true'
             // -PessaiAttenteStable (prediction.py --passager, --passager-temoin, --couplage) : la conduite attend une prédiction qui
@@ -520,6 +523,18 @@ minecraft {
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-porteurs')
             property 'axion.film', 'porteurs'
+            property 'axion.souris.libre', 'true'
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+
+        filmLargage {
+            // CAP-102, ADR-229 (FilmDuLargage) : le reservoir largable attache a son porteur, qui accelere, puis largue en vol et
+            // tombe avec ce qui lui reste.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-largage')
+            property 'axion.film', 'largage'
             property 'axion.souris.libre', 'true'
             property 'axion.content.examples', 'true'
             jvmArgs '-Xmx4G'
@@ -1390,7 +1405,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
-        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmBoucle': 'boucle', 'runFilmPorteurs': 'porteurs',
+        'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmBoucle': 'boucle', 'runFilmPorteurs': 'porteurs', 'runFilmLargage': 'largage',
         'runFilmExemplesRails': 'exemples-rails'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))

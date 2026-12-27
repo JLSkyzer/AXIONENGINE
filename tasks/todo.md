@@ -4967,9 +4967,15 @@ les commits cités sont ceux de `master`.
     · [ ] à instruire (aucun n'est dû au chantier 13) : T-415 de la citerne rouge 3 passes sur 14 (prédiction coupée un instant à 401 ms
       pour un plafond de 400, cause racine non prouvée) ; `--luge --forces` bimodal, rouge 3 sur 4 déjà avant le chantier (p90 0,17 à 0,27 m/s
       pour 0,05) ; GEL rouge 1 sur 4, vert au rejeu
-    · [ ] non joué faute de moyen (à bâtir, pas à mesurer à l'œil) : CAP-107 (aucun contenu au-dessus de 100 m/s, pas d'interrupteur de
-      vitesse dans `EssaiPrediction`, aucun banc pour la composition des bornes de `SpeedLimits`) ; film du largage d'un réservoir en vol
-      (aucune scène de capture) ; une session à deux joueurs réels, restée à Killian
+    · [x] les moyens bâtis le 2026-12-27 (A383, branche `cap107-essai-vitesse`, ADR-211 et ADR-229, précisions du jour) : engin
+      `axion:test/engin_rapide`, `prediction.py --vitesse` (verdict `VITESSE`, T-1233), banc JMH `SpeedLimitCost` (T-1234),
+      film `FilmDuLargage` (T-1235, jugé vert). Mesuré : la prédiction tient à 100 m/s et **se coupe de 160 à 350 m/s** faute du chunk
+      chez le client (8 passes sur 8 rouges à 350 m/s, dont une à 20 ms par sens) ; le serveur tient la vitesse (tick p50 7 à 17 ms).
+    · [ ] **ouvert, à instruire : le client reçoit ses chunks moins vite qu'un engin à 160 m/s et plus ne roule** (CAP-107 reste en
+      cours ; CAP-35). Cause immédiate établie, cause en amont non séparée entre débit d'envoi du serveur, traitement du
+      client et relais d'essai (pistes : un essai sans relais, `chunk_send_rate`, la vue du client). Pas écarté : rien n'a été élargi,
+      le verdict `VITESSE` reste rouge à ces vitesses. Non joué : champ de hauteurs et véhicule à roues contre une dalle à haute vitesse
+    · [ ] une session à deux joueurs réels, restée à Killian
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
     sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche

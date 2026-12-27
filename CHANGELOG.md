@@ -10,6 +10,15 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- La grande vitesse jouée par un vrai client, et le coût des bornes (ADR-211 précision du 2026-12-27, CAP-107, amendement A383,
+  T-1233, T-1234) : `tools/campagne/prediction.py --vitesse <m/s>` (avec `--terrain-genere` ou `--terrain-charge`) conduit
+  `axion:test/engin_rapide` à la vitesse demandée avec un client à deux processus et juge la prédiction, l'écart de position, les
+  corrections et le terrain devant l'engin (verdict `VITESSE`, variable d'environnement `AXION_ESSAI_VITESSE`) ; le banc JMH
+  `SpeedLimitCost` mesure la composition des bornes. Mesuré : **réussi à 100 m/s, échoué de 160 à 350 m/s**, faute du chunk chez le
+  client (la prédiction se coupe, R-640), le serveur tenant la vitesse ; 73 ns par assembly et par tick sans réglage, 0,4 µs avec
+  quatre causes. CAP-107 reste en cours. Ni protocole, ni format, ni ABI ne changent.
+- Le réservoir largué en vol, filmé (ADR-229 précision du 2026-12-27, CAP-102, A383, T-1235) : `./gradlew :axion-mod:runFilmLargage`
+  joue la scène et la juge (le réservoir tombe, se pose, garde son contenu).
 - Les roues escamotables (ADR-228, CAP-100, amendement A382, R-1077, schéma 18, ABI 79, protocole `AXION-40`, T-1225 à T-1232) : une
   roue déclare `retract` — charnière, angle, glissement, durée, source qui la commande — et se range ou se sort en jeu. Sa
   suspension porte où elle est, son braquage s'efface, et rangée elle ne touche plus rien. Au sol, elle attend (`hold`) ou se

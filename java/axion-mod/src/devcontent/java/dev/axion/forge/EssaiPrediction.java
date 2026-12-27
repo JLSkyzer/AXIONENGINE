@@ -80,8 +80,36 @@ public final class EssaiPrediction {
     /** Le port du relais, chez le client. */
     private static final int PORT_RELAIS = 25600;
 
-    /** Le sol : seize blocs de large, cent soixante-seize de long vers -Z, à cette hauteur. */
-    private static final int SOL_Y = 200;
+    /**
+     * CAP-107, ADR-211 D9 : sous {@code AXION_ESSAI_VITESSE=<m/s>}, le serveur force à cette valeur, par l'API (cause
+     * {@code axion:essai}), la vitesse maximale du véhicule de l'essai, relève au besoin le plafond de la dimension, et relève
+     * à chaque tick ce que coûte le terrain devant l'engin. Le client, sous {@code -Daxion.essai.vitesse=<m/s>}
+     * ({@code -PessaiVitesse}), le conduit tout droit, l'accélérateur à fond, jusqu'à cette vitesse, l'y tient
+     * {@link Client#VITESSE_TENUE_TICKS} ticks puis lâche : verdict {@code VITESSE}. Le véhicule est
+     * {@code axion:test/engin_rapide}, sans pesanteur et sans roue, posé sur le haut du monde : la mesure juge la vitesse, la
+     * prédiction et le terrain, pas la portance. 0 : rien de tout cela.
+     */
+    private static final double VITESSE = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_VITESSE", "0"));
+    private static final double VITESSE_CLIENT = Double.parseDouble(System.getProperty("axion.essai.vitesse", "0"));
+    /**
+     * Sous {@code AXION_ESSAI_TERRAIN_GENERE=1} (avec la vitesse), le serveur génère d'abord tout le couloir que l'engin va
+     * parcourir, avant d'y asseoir le conducteur : la mesure sépare alors la prédiction à cette vitesse de la génération du
+     * terrain neuf. Sans, le terrain se génère au fil du vol, comme pour un joueur.
+     */
+    private static final boolean TERRAIN_GENERE = System.getenv("AXION_ESSAI_TERRAIN_GENERE") != null
+            && !System.getenv("AXION_ESSAI_TERRAIN_GENERE").isEmpty();
+    /**
+     * {@code AXION_ESSAI_TERRAIN_GENERE=2} (prediction.py --terrain-charge) : en plus, le couloir reste chargé du début à la fin
+     * (un billet de chunk plein par chunk, jamais retiré), si bien que le serveur n'a ni à le lire sur disque ni à le générer
+     * pendant le vol : ce qui reste à la prédiction est ce que le client reçoit du serveur à cette vitesse.
+     */
+    private static final boolean TERRAIN_CHARGE = "2".equals(System.getenv("AXION_ESSAI_TERRAIN_GENERE"));
+
+    /**
+     * Le sol : seize blocs de large, cent soixante-seize de long vers -Z, à cette hauteur. Sous une vitesse (CAP-107), le haut
+     * du monde : le relief naturel est à plus de 150 blocs dessous.
+     */
+    private static final int SOL_Y = VITESSE > 0 || VITESSE_CLIENT > 0 ? 290 : 200;
     /**
      * ADR-207 tranche 5 : sous {@code AXION_ESSAI_LONGUE=<blocs>}, la piste est assez longue pour une conduite droite d'au
      * moins {@code <blocs>} moins 250 blocs — au-delà de 1 024, le monde du serveur et le monde prédit du client se
@@ -347,6 +375,41 @@ public final class EssaiPrediction {
         private static int ticksSurRails;
         private static int ticksHorsVoie;
 
+        /** CAP-107 : le début du tick en cours du serveur, en nanosecondes (0 avant le premier). */
+        private static long debutDuTick;
+        /** La génération du couloir que l'engin va parcourir (TERRAIN_GENERE) : la file des chunks, ce qui est parti, ce qui est fait. */
+        private static boolean terrainPret;
+        private static long[] couloir;
+        private static int couloirParti;
+        private static final java.util.ArrayDeque<Long> enVol = new java.util.ArrayDeque<>();
+        private static final net.minecraft.server.level.TicketType<net.minecraft.world.level.ChunkPos> BILLET_COULOIR =
+                net.minecraft.server.level.TicketType.create("axion_couloir",
+                        java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
+        private static int couloirFait;
+        private static long debutDuCouloir;
+        private static long dernierRapportDuCouloir;
+        /** Le relevé du vol rapide : la limite forcée, ce que le serveur a vu de la vitesse, du tick, du terrain devant. */
+        private static boolean limiteForcee;
+        private static double vitesseMaxServeur;
+        private static int ticksTenusAuServeur;
+        private static int ticksArretes;
+        private static int ticksDeVol;
+        private static int devantMin = Integer.MAX_VALUE;
+        private static int devantMax;
+        private static final int[] DISTANCES_DEVANT = {64, 128, 256, 512};
+        private static final int[] devantManquant = new int[DISTANCES_DEVANT.length];
+        private static final List<Double> travauxDeVol = new ArrayList<>();
+        private static double pireDeLaSeconde;
+        private static String limiteDite = "limite non lue";
+
+        /** CAP-107 : les chunks demandés à la fois pour générer le couloir, et le temps au-delà duquel on s'arrête. */
+        private static final int COULOIR_EN_VOL = 48;
+        private static final int COULOIR_MAX_S = 360;
+        /** Jusqu'où, devant l'engin, le serveur cherche où le terrain cesse d'être chargé, en blocs. */
+        private static final int DEVANT_MAX = 640;
+        /** L'accélération de {@code axion:test/engin_rapide} à fond, en m/s² : 12 000 N pour 160 kg. */
+        private static final double ACCELERATION_ENGIN = 75.0;
+
         private Serveur() {}
 
         /**
@@ -460,6 +523,152 @@ public final class EssaiPrediction {
             }
         }
 
+        /**
+         * CAP-107 : génère, avant d'y asseoir le conducteur, tout le couloir que l'engin va parcourir (la piste, puis la ligne
+         * droite vers -Z qu'il fait en accélérant et en tenant sa vitesse, sur la distance d'affichage de chaque côté). Les
+         * chunks sont demandés par lots, au plus {@link #COULOIR_EN_VOL} à la fois, pour que le tick reste court : un tick de plus
+         * de soixante secondes ferait tomber le serveur (chien de garde de Minecraft). La génération s'arrête au bout de
+         * {@link #COULOIR_MAX_S} secondes ; ce qui n'est pas fait se dit au journal.
+         */
+        private static void genererLeCouloir(MinecraftServer serveur, ServerLevel monde) {
+            long maintenant = System.nanoTime();
+            if (couloir == null) {
+                int rayon = serveur.getPlayerList().getViewDistance() + 1;
+                double longueur = VITESSE * VITESSE / (2.0 * ACCELERATION_ENGIN) + VITESSE * (Client.VITESSE_TENUE_TICKS
+                        + Client.RELACHE) / 20.0 + 250.0;
+                int x0 = (int) Math.floor((LOIN + 8.5) / 16.0);
+                int z0 = (int) Math.floor((SOL_LONGUEUR - 12.0) / 16.0);
+                int colonnes = (int) Math.ceil(longueur / 16.0) + rayon;
+                couloir = new long[colonnes * (2 * rayon + 1)];
+                int n = 0;
+                for (int rang = 0; rang < colonnes; rang++) {
+                    for (int x = x0 - rayon; x <= x0 + rayon; x++) {
+                        couloir[n++] = net.minecraft.world.level.ChunkPos.asLong(x, z0 - rang);
+                    }
+                }
+                debutDuCouloir = maintenant;
+                dernierRapportDuCouloir = maintenant;
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : génération du couloir de l'engin : %d chunks"
+                        + " (%d colonnes de %d, %.0f blocs de vol prévus, distance d'affichage %d)", couloir.length,
+                        colonnes, 2 * rayon + 1, longueur, rayon - 1));
+            }
+            // Un billet de chunk plein par chunk demandé, retiré dès que le chunk est chargé : le chunk est alors sauvegardé à son
+            // déchargement, et le vol le retrouve généré. Rien ne bloque le tick (getChunkFuture, lui, attend le résultat).
+            net.minecraft.server.level.ServerChunkCache cache = monde.getChunkSource();
+            for (java.util.Iterator<Long> it = enVol.iterator(); it.hasNext();) {
+                long chunk = it.next();
+                net.minecraft.world.level.ChunkPos pos = new net.minecraft.world.level.ChunkPos(chunk);
+                if (cache.getChunkNow(pos.x, pos.z) != null) {
+                    if (!TERRAIN_CHARGE) {
+                        cache.removeRegionTicket(BILLET_COULOIR, pos, 0, pos);
+                    }
+                    it.remove();
+                    couloirFait++;
+                }
+            }
+            while (enVol.size() < COULOIR_EN_VOL && couloirParti < couloir.length) {
+                long chunk = couloir[couloirParti++];
+                net.minecraft.world.level.ChunkPos pos = new net.minecraft.world.level.ChunkPos(chunk);
+                cache.addRegionTicket(BILLET_COULOIR, pos, 0, pos);
+                enVol.add(chunk);
+            }
+            double secondes = (maintenant - debutDuCouloir) / 1e9;
+            boolean fini = couloirParti >= couloir.length && enVol.isEmpty();
+            if (fini || secondes > COULOIR_MAX_S) {
+                terrainPret = true;
+                for (long chunk : enVol) {
+                    net.minecraft.world.level.ChunkPos pos = new net.minecraft.world.level.ChunkPos(chunk);
+                    cache.removeRegionTicket(BILLET_COULOIR, pos, 0, pos);
+                }
+                if (TERRAIN_CHARGE) {
+                    LOGGER.info("[essai] serveur : le couloir reste chargé pendant tout le vol");
+                }
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : couloir %s en %.1f s : %d chunks générés sur %d"
+                        + " (%.1f par seconde), %d demandés sans réponse, %d jamais demandés", fini ? "généré" : "PARTIEL (délai)", secondes,
+                        couloirFait, couloir.length, couloirFait / Math.max(secondes, 1e-3), enVol.size(),
+                        couloir.length - couloirParti));
+            } else if (maintenant - dernierRapportDuCouloir > 5_000_000_000L) {
+                dernierRapportDuCouloir = maintenant;
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : couloir : %d chunks sur %d après %.0f s",
+                        couloirFait, couloir.length, secondes));
+            }
+        }
+
+        /**
+         * CAP-107, après que le conducteur est assis : la vitesse maximale forcée par l'API, le plafond de la dimension relevé
+         * s'il est plus bas, et ce que la composition en dit.
+         */
+        private static void forcerLaVitesse(ServerLevel monde) {
+            dev.axion.api.physics.PhysicsService physique = dev.axion.api.AxionApi.get().physics();
+            double plafond = physique.dimensionSpeedCap(monde).metresPerSecond();
+            if (VITESSE > plafond) {
+                physique.setDimensionSpeedCap(monde.dimension(), java.util.OptionalDouble.of(VITESSE));
+            }
+            ForgeAxionApi.view(vehicule).forceMaxSpeed("axion:essai", VITESSE);
+            limiteForcee = true;
+            dev.axion.api.physics.SpeedLimit limite = ForgeAxionApi.view(vehicule).speedLimit();
+            limiteDite = String.format(Locale.ROOT, "%.1f m/s, source %s, plafond de la dimension %.1f m/s (%s)",
+                    limite.metresPerSecond(), limite.source(), physique.dimensionSpeedCap(monde).metresPerSecond(),
+                    physique.dimensionSpeedCap(monde).source());
+            LOGGER.info("[essai] serveur : vitesse maximale forcée : {}", limiteDite);
+        }
+
+        /**
+         * CAP-107 : à chaque tick de l'engin assis, relève la vitesse que le serveur lui donne, ce que le tick a coûté, et
+         * jusqu'où le terrain est chargé devant lui ; à chaque seconde, le dit au journal.
+         */
+        private static void releverLaVitesse(MinecraftServer serveur, ServerLevel monde, double travailDuTick) {
+            double vitesse = ForgeAxionApi.view(vehicule).linearVelocity().length();
+            vitesseMaxServeur = Math.max(vitesseMaxServeur, vitesse);
+            boolean tenu = vitesse >= 0.95 * VITESSE;
+            ticksTenusAuServeur += tenu ? 1 : 0;
+            // Ralenti : sous 95 % de V après l'avoir tenue, l'accélérateur tenu. Le lâcher de la fin y compte quelques ticks.
+            ticksArretes += ticksTenusAuServeur > 0 && !tenu && vehicule.seatInput(
+                    Math.max(0, vehicule.seatOf(conducteur))).throttle() > 0 ? 1 : 0;
+            if (vitesse < 0.3 * VITESSE) {
+                return;
+            }
+            ticksDeVol++;
+            travauxDeVol.add(travailDuTick);
+            pireDeLaSeconde = Math.max(pireDeLaSeconde, travailDuTick);
+            int cx = (int) Math.floor(vehicule.getX() / 16.0);
+            int devant = 0;
+            for (int d = 16; d <= DEVANT_MAX; d += 16) {
+                if (monde.getChunkSource().getChunkNow(cx, (int) Math.floor((vehicule.getZ() - d) / 16.0)) == null) {
+                    break;
+                }
+                devant = d;
+            }
+            devantMin = Math.min(devantMin, devant);
+            devantMax = Math.max(devantMax, devant);
+            for (int k = 0; k < DISTANCES_DEVANT.length; k++) {
+                int cz = (int) Math.floor((vehicule.getZ() - DISTANCES_DEVANT[k]) / 16.0);
+                devantManquant[k] += monde.getChunkSource().getChunkNow(cx, cz) == null ? 1 : 0;
+            }
+            if (serveur.getTickCount() % 20 == 0) {
+                LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : vitesse %.1f m/s, z %.0f, travail du tick %.1f ms"
+                        + " (moyenne du serveur %.1f ms, pire de la seconde %.1f ms), chunk chargé devant l'engin sur %d blocs,"
+                        + " %d chunks chargés", vitesse, vehicule.getZ(), travailDuTick, serveur.getAverageTickTime(),
+                        pireDeLaSeconde, devant, monde.getChunkSource().getLoadedChunksCount()));
+                pireDeLaSeconde = 0.0;
+            }
+        }
+
+        /** CAP-107 : la dernière ligne du serveur, que la campagne relit. */
+        private static void bilanDeLaVitesse() {
+            double[] t = travauxDeVol.stream().mapToDouble(Double::doubleValue).sorted().toArray();
+            int n = t.length;
+            LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : bilan de la vitesse : %.1f m/s demandés, %.1f atteints au"
+                    + " plus ; %d tick(s) à 95 %% ou plus ; %d tick(s) ralenti(s) sous 95 %% de V après l'avoir tenue, accélérateur tenu ; %d tick(s) de vol"
+                    + " rapide, travail du tick p50 %.1f ms, p99 %.1f ms, max %.1f ms, %d au-dessus de 50 ms ; chunk chargé"
+                    + " devant l'engin, de %d à %d blocs ; ticks où manquait le chunk à 64 blocs %d, à 128 blocs %d, à 256 blocs"
+                    + " %d, à 512 blocs %d ; limite %s", VITESSE, vitesseMaxServeur, ticksTenusAuServeur, ticksArretes, ticksDeVol,
+                    n == 0 ? Double.NaN : t[n / 2], n == 0 ? Double.NaN : t[Math.min(n - 1, n * 99 / 100)],
+                    n == 0 ? Double.NaN : t[n - 1], travauxDeVol.stream().filter(x -> x > 50.0).count(),
+                    devantMin == Integer.MAX_VALUE ? -1 : devantMin, devantMax, devantManquant[0], devantManquant[1],
+                    devantManquant[2], devantManquant[3], limiteDite));
+        }
+
         private static void recharger() {
             dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
             dev.axion.asset.AssetSource courantes = dev.axion.content.RegisteredContent.source(
@@ -514,6 +723,14 @@ public final class EssaiPrediction {
             }
         }
 
+        /** Le début du tick en cours du serveur : ce que coûte son travail se lit à sa fin (CAP-107). */
+        @SubscribeEvent
+        public static void commencerLeTick(TickEvent.ServerTickEvent event) {
+            if (SERVEUR && VITESSE > 0 && event.phase == TickEvent.Phase.START) {
+                debutDuTick = System.nanoTime();
+            }
+        }
+
         /** Chaque tick du serveur ; son nom est à elle (voir {@link Client#conduire}). */
         @SubscribeEvent
         public static void preparer(TickEvent.ServerTickEvent event) {
@@ -522,6 +739,7 @@ public final class EssaiPrediction {
             }
             MinecraftServer serveur = event.getServer();
             long maintenant = System.nanoTime();
+            double travailDuTick = debutDuTick == 0 ? 0.0 : (maintenant - debutDuTick) / 1e6;
             if (ECHELLE > 0 && depuisLAccelerateur >= AVANT_LE_GEL - 2 && depuisLAccelerateur <= AVANT_LE_GEL + 12) {
                 LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : tick de conduite %d, %.1f ms depuis le tick"
                         + " précédent", depuisLAccelerateur, (maintenant - dernierTick) / 1e6));
@@ -530,9 +748,12 @@ public final class EssaiPrediction {
             if (debut == 0) {
                 debut = maintenant;
             }
-            if (maintenant - debut > DUREE_SERVEUR_S * (LONGUE > 0 ? 3L : 1L) * 1_000_000_000L
+            if (maintenant - debut > DUREE_SERVEUR_S * (LONGUE > 0 || VITESSE > 0 ? 3L : 1L) * 1_000_000_000L
                     || (conducteur != null && conducteur.hasDisconnected())) {
                 LOGGER.info("[essai] fin du serveur d'essai de la prédiction");
+                if (VITESSE > 0) {
+                    bilanDeLaVitesse();
+                }
                 if (passager != null) {
                     passager.quitter();
                 }
@@ -543,6 +764,10 @@ public final class EssaiPrediction {
                 return;
             }
             ServerLevel monde = serveur.overworld();
+            if (VITESSE > 0 && TERRAIN_GENERE && !terrainPret) {
+                genererLeCouloir(serveur, monde);
+                return;
+            }
             if (conducteur == null) {
                 ServerPlayer premier = null;
                 for (ServerPlayer present : serveur.getPlayerList().getPlayers()) {
@@ -616,11 +841,11 @@ public final class EssaiPrediction {
                     obstacle = RAILS ? AssembliesDeTest.poser(monde, VOIE,
                             new Vec3(LOIN + 8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0), new float[] {0f, 0f, 0f, 1f})
                             : AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || !PASSAGER.isEmpty()
+                            new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || VITESSE > 0 || !PASSAGER.isEmpty()
                                     ? 14.0 : 8.5),
                             SOL_Y + (EAU ? 0.5 : 1.0),
                             // Sur la piste longue, derrière le départ : un engin large le prenait dans son aile en roulant.
-                            LONGUE > 0 ? SOL_LONGUEUR - 4.0 : SOL_LONGUEUR - 12.0 - OBSTACLE),
+                            LONGUE > 0 || VITESSE > 0 ? SOL_LONGUEUR - 4.0 : SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[essai] ÉCHEC : obstacle non posé — {}", refus.getMessage());
@@ -682,6 +907,9 @@ public final class EssaiPrediction {
                 if ("1".equals(PASSAGER)) {
                     poserLePassager(monde);
                 }
+                if (VITESSE > 0) {
+                    forcerLaVitesse(monde);
+                }
             }
             if (passager != null && passager.connecte()) {
                 passager.tick();
@@ -705,6 +933,9 @@ public final class EssaiPrediction {
             }
             if (RAILS && assis) {
                 menerSurLaVoie();
+            }
+            if (VITESSE > 0 && assis) {
+                releverLaVitesse(serveur, monde, travailDuTick);
             }
             if (assis && serveur.getTickCount() % 20 == 0) {
                 long[] corrections = dev.axion.forge.net.EssaiReseau.corrections(conducteur.getUUID());
@@ -764,7 +995,7 @@ public final class EssaiPrediction {
         private static final int TRACTION = 60;
 
         /** Ticks laissés, une fois en jeu, pour se retrouver au volant ; au-delà, l'essai échoue et s'arrête. */
-        private static final int VOLANT_MAX = 1200;
+        private static final int VOLANT_MAX = VITESSE_CLIENT > 0 ? 7200 : 1200;
         /** Le tick où l'essai attend un client prêt : avant tout ce que le conducteur touche. */
         private static final int AVANT_L_APPUI = ATTENTE - 5;
 
@@ -1485,11 +1716,15 @@ public final class EssaiPrediction {
             if (LONGUE > 0) {
                 suivreLaPisteLongue(assembly);
             }
+            if (VITESSE_CLIENT > 0) {
+                suivreLaVitesse(minecraft, assembly);
+            }
             boolean avant = RAILS_CLIENT ? tick >= ATTENTE && tick < ATTENTE + TRACTION
-                    : !LEVIER_CLIENT && (LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
+                    : !LEVIER_CLIENT && (VITESSE_CLIENT > 0 ? tick >= ATTENTE && tickFinDeVitesse < 0
+                    : LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
                     : tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE);
-            boolean gauche = !RAILS_CLIENT && !LEVIER_CLIENT && LONGUE == 0 && tick >= ATTENTE + ACCELERE
-                    && tick < ATTENTE + ACCELERE + BRAQUE;
+            boolean gauche = !RAILS_CLIENT && !LEVIER_CLIENT && LONGUE == 0 && VITESSE_CLIENT == 0
+                    && tick >= ATTENTE + ACCELERE && tick < ATTENTE + ACCELERE + BRAQUE;
             if (BASCULE < ATTENTE) {
                 minecraft.options.keyJump.setDown(tick < ATTENTE);
             }
@@ -1548,7 +1783,8 @@ public final class EssaiPrediction {
                 echec(minecraft, String.format(Locale.ROOT, "piste longue : %.0f bloc(s) parcourus en %d s, %d attendus",
                         parcouru, LONGUE_MAX_S, LONGUE - MARGE_DE_PISTE));
             }
-            int fin = LONGUE > 0 ? tickArrivee < 0 ? Integer.MAX_VALUE : tickArrivee + RELACHE + PROLONGER_S * 20
+            int fin = VITESSE_CLIENT > 0 ? tickFinDeVitesse < 0 ? Integer.MAX_VALUE : tickFinDeVitesse + RELACHE
+                    : LONGUE > 0 ? tickArrivee < 0 ? Integer.MAX_VALUE : tickArrivee + RELACHE + PROLONGER_S * 20
                     : ATTENTE + ACCELERE + BRAQUE + RELACHE + PROLONGER_S * 20;
             if (tick == fin) {
                 fini = true;
@@ -1759,6 +1995,132 @@ public final class EssaiPrediction {
         private static boolean predisaitALArrivee;
         /** Le plus grand nombre de tracés de l'overlay {@code clusters} vus à un tick du client pendant la piste longue. */
         private static int clustersTraces;
+
+        /**
+         * CAP-107 : les ticks de suite à 95 % de la vitesse demandée qu'il faut avant de lâcher l'accélérateur (cinq secondes),
+         * le temps laissé à l'engin pour y arriver (une minute : au-delà, l'essai finit et dit ce qu'il a vu), et jusqu'où
+         * le client cherche, devant l'engin, où son terrain cesse d'être chargé.
+         */
+        static final int VITESSE_TENUE_TICKS = 100;
+        private static final int VITESSE_MAX_TICKS = 1200;
+        private static final int DEVANT_CLIENT_MAX = 640;
+        /** Le rayon des tuiles de collision du monde prédit : 3 tuiles de 16 blocs (`world.tile_radius`). */
+        private static final int RAYON_DES_TUILES = 48;
+        private static int tickFinDeVitesse = -1;
+        private static int ticksVitessePredite;
+        private static double vitessePrediteMax;
+        private static double vitesseServeurMax;
+        private static int ticksSansPredictionEnVol;
+        private static int ticksArretesAuClient;
+        private static int ticksDeVol;
+        private static double vitesseServeurCourante;
+        /** La vitesse que le serveur donne à l'engin au premier tick où la prédiction se coupe alors qu'il roule (m/s), et ce tick. */
+        private static double vitesseDeLaPremiereCoupure = Double.NaN;
+        private static int tickDeLaPremiereCoupure = -1;
+        private static int ticksSansColonneSousLEngin;
+        private static int ticksSansColonneProche;
+        private static int devantMinClient = Integer.MAX_VALUE;
+        private static int devantMaxClient;
+        private static float limiteAnnoncee = Float.NaN;
+        private static Vec3 departDeVol;
+        private static double distanceDeVol;
+
+        /**
+         * CAP-107, à chaque tick du client au volant : la vitesse que le monde prédit donne à l'engin et celle que le serveur
+         * lui a donnée au dernier état reçu, la limite que le serveur a annoncée, et ce que le client a du terrain devant
+         * l'engin. Fixe aussi l'instant où l'on lâche l'accélérateur.
+         */
+        private static void suivreLaVitesse(Minecraft minecraft, AxionEntity assembly) {
+            BodyState racine = ClientPrediction.predictedRoot();
+            boolean predit = ClientPrediction.predicting() && racine != null;
+            double vitesse = 0.0;
+            if (predit) {
+                float[] v = racine.linearVelocity();
+                vitesse = Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]);
+            } else if (tick > ATTENTE) {
+                ticksSansPredictionEnVol++;
+            }
+            vitessePrediteMax = Math.max(vitessePrediteMax, vitesse);
+            ticksVitessePredite += vitesse >= 0.95 * VITESSE_CLIENT ? 1 : 0;
+            byte[] etat = ClientPrediction.lastServerState();
+            dev.axion.physics.AssemblyStateView.Root vu = etat == null ? null
+                    : dev.axion.physics.AssemblyStateView.root(etat);
+            if (vu != null) {
+                float[] v = vu.linear();
+                vitesseServeurCourante = Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]);
+                vitesseServeurMax = Math.max(vitesseServeurMax, vitesseServeurCourante);
+            }
+            if (tick > ATTENTE) {
+                ticksDeVol++;
+                // L'engin arrêté par le serveur (R-648, R-649), l'accélérateur tenu : un tick compté d'après l'état du serveur.
+                ticksArretesAuClient += vitesseServeurMax >= 0.95 * VITESSE_CLIENT
+                        && vitesseServeurCourante < 0.95 * VITESSE_CLIENT && tickFinDeVitesse < 0 ? 1 : 0;
+                if (!predit && tickDeLaPremiereCoupure < 0 && vitesseServeurCourante >= 5.0) {
+                    tickDeLaPremiereCoupure = tick;
+                    vitesseDeLaPremiereCoupure = vitesseServeurCourante;
+                }
+            }
+            limiteAnnoncee = assembly.announcedSpeedLimit();
+            departDeVol = departDeVol == null ? assembly.position() : departDeVol;
+            distanceDeVol = departDeVol.distanceTo(assembly.position());
+            net.minecraft.client.multiplayer.ClientChunkCache chunks = minecraft.level.getChunkSource();
+            int cx = (int) Math.floor(assembly.getX() / 16.0);
+            ticksSansColonneSousLEngin += chunks.hasChunk(cx, (int) Math.floor(assembly.getZ() / 16.0)) ? 0 : 1;
+            int devant = 0;
+            for (int d = 16; d <= DEVANT_CLIENT_MAX; d += 16) {
+                if (!chunks.hasChunk(cx, (int) Math.floor((assembly.getZ() - d) / 16.0))) {
+                    break;
+                }
+                devant = d;
+            }
+            if (vitesse >= 0.3 * VITESSE_CLIENT) {
+                devantMinClient = Math.min(devantMinClient, devant);
+                devantMaxClient = Math.max(devantMaxClient, devant);
+                ticksSansColonneProche += devant < RAYON_DES_TUILES ? 1 : 0;
+            }
+            if (tickFinDeVitesse < 0 && (ticksVitessePredite >= VITESSE_TENUE_TICKS
+                    || tick > ATTENTE + VITESSE_MAX_TICKS)) {
+                tickFinDeVitesse = tick;
+                LOGGER.info("[essai] client : vitesse {} m/s tenue {} tick(s) sur {} demandés, on lâche au tick {}",
+                        VITESSE_CLIENT, ticksVitessePredite, VITESSE_TENUE_TICKS, tick);
+            }
+        }
+
+        /**
+         * {@return le verdict VITESSE (CAP-107, ADR-211 D9, T-1233)} L'engin conduit par un vrai client a tenu la vitesse
+         * demandée {@link #VITESSE_TENUE_TICKS} ticks dans le monde prédit, sans que la prédiction se coupe ni qu'une correction
+         * le téléporte, le serveur lui a annoncé la limite posée, et ses états prédits sont restés à {@link #ECART_DEPART_M}
+         * près de ceux du serveur au même pas (neuf acquittements sur dix). Le reste est relevé, pas jugé : le terrain devant lui.
+         */
+        private static String vitesse() {
+            double[] ecart = ecarts.stream().mapToDouble(e -> e[0]).sorted().toArray();
+            int n = ecart.length;
+            double p50 = n == 0 ? Double.NaN : ecart[n / 2];
+            double p90 = n == 0 ? Double.NaN : ecart[Math.min(n - 1, n * 9 / 10)];
+            double maxi = n == 0 ? Double.NaN : ecart[n - 1];
+            Prediction boucle = ClientPrediction.loop();
+            double[] piste = ClientPrediction.trackCorrections();
+            boolean limiteJuste = !Float.isNaN(limiteAnnoncee) && Math.abs(limiteAnnoncee - VITESSE_CLIENT) < 0.5;
+            boolean reussi = boucle != null && ticksVitessePredite >= VITESSE_TENUE_TICKS && ticksSansPredictionEnVol == 0
+                    && piste[0] == 0 && n > 0 && p90 <= ECART_DEPART_M && limiteJuste;
+            return String.format(Locale.ROOT, "VITESSE : %s — %.0f m/s demandés ; vitesse prédite au plus %.1f m/s (celle du"
+                    + " serveur à son dernier état reçu : %.1f), %d tick(s) à 95 %% ou plus (%d demandés), %.0f blocs parcourus ;"
+                    + " limite annoncée au client %.1f m/s ; prédiction coupée %d tick(s) sur %d de vol (première coupure : %s) ; %s ; écart de position au même pas,"
+                    + " %d comparaisons : p50 %.4f m, p90 %.4f m (%.2f admis), max %.4f m ; %d tick(s) où le serveur donnait à l'engin moins de 95 %% de V après l'avoir"
+                    + " atteinte, l'accélérateur tenu ; terrain vu du client : colonne sous l'engin absente %d tick(s), chunk chargé devant l'engin de %d"
+                    + " blocs au plus près à %d au plus loin, moins de %d blocs devant (le rayon des tuiles) %d tick(s)",
+                    reussi ? "réussi" : "ÉCHOUÉ", VITESSE_CLIENT, vitessePrediteMax, vitesseServeurMax, ticksVitessePredite,
+                    VITESSE_TENUE_TICKS, distanceDeVol, limiteAnnoncee, ticksSansPredictionEnVol, ticksDeVol,
+                    tickDeLaPremiereCoupure < 0 ? "aucune" : String.format(Locale.ROOT, "à %.0f m/s, tick %d",
+                            vitesseDeLaPremiereCoupure, tickDeLaPremiereCoupure),
+                    boucle == null ? "aucune boucle" : String.format(Locale.ROOT, "%d correction(s) égale(s), %d rejouée(s),"
+                            + " %d acceptée(s), %d téléportée(s)", boucle.matches(), boucle.replays(), boucle.accepted(),
+                            (long) piste[0]),
+                    n, p50, p90, ECART_DEPART_M, maxi, ticksArretesAuClient, ticksSansColonneSousLEngin,
+                    devantMinClient == Integer.MAX_VALUE ? -1 : devantMinClient, devantMaxClient, RAYON_DES_TUILES,
+                    ticksSansColonneProche);
+        }
+
 
         /** Relève la distance horizontale parcourue depuis le départ, et dit quand la piste longue est faite. */
         private static void suivreLaPisteLongue(AxionEntity assembly) {
@@ -2282,6 +2644,9 @@ public final class EssaiPrediction {
             }
             if (TP_CLIENT) {
                 rapport.add(teleportation());
+            }
+            if (VITESSE_CLIENT > 0) {
+                rapport.add(vitesse());
             }
             if (DISTANCES_CLIENT > 0) {
                 rapport.add(distances());

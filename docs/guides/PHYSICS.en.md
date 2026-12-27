@@ -1002,8 +1002,39 @@ speed beyond 300 m/s travels whole in the snapshot (see `NETWORKING.en.md`).
 
 Measured on 2026-12-17 (desktop PC, shared machine, `cargo run --release -p ax-physics --example vitesse_haute`): a
 0.5-block ball shot at a one-block slab does not go through it from 100 to 3,400 m/s, with AXION's automatic CCD as
-with declared CCD; at 10,000 m/s, it ends up through it. A dimension cap beyond Mach 10 is set knowing this. The rest —
-other shapes, precision, terrain loading — is said unmeasured in [ADR-211](../decisions/ADR-211.md).
+with declared CCD; at 10,000 m/s, it ends up through it. A dimension cap beyond Mach 10 is set knowing this. The other shapes,
+the precision and the terrain are in [ADR-211](../decisions/ADR-211.md), which keeps the tables.
+
+**A vehicle driven at these speeds, measured on 2026-12-27** (`python tools/campagne/prediction.py --vitesse <m/s>`, two
+processes, 100 ms each way, jitter 0 to 20 ms, `axion:test/engin_rapide`: 160 kg, no gravity, 12,000 N of thrust, `max_speed`
+1,200, its speed forced to V through `forceMaxSpeed`). The client drives it up to V, holds it for a hundred ticks, lets go; the
+`VITESSE` verdict (T-1233) judges that the predicted world holds V without cutting out or teleporting, within 5 cm of the
+server at the same step, with the limit announced:
+
+| V | Terrain | Verdict | What the client saw |
+|---|---|---|---|
+| 100 m/s | generated beforehand | **passed** (T-415, T-416, `DEPART`, `VITESSE`) | prediction never cut, 0 teleports, error 0.0000 m |
+| 160 m/s | generated beforehand | failed | prediction cut 92 ticks of 261, 14 teleports |
+| 200 m/s | generated and loaded | failed | cut 1,138 ticks of 1,241, 9 teleports |
+| 250 m/s | generated beforehand | failed | cut from 238 m/s, 17 teleports |
+| 350 m/s | generated beforehand (3 passes); loaded (3 passes); new | failed (7 passes of 7) | cut from 196 to 350 m/s depending on the pass |
+
+**Established cause.** At each cut the client logs "prediction cut: the client does not have the chunk the vehicle is in yet":
+the predicted world does not simulate where it has no terrain (R-640), and a cut followed by a re-establishment gives a
+teleport. The server holds the speed (350 m/s all the way, no R-648 stop, a single R-649 hold) and has the terrain ahead of the
+engine loaded over 640 blocks when it is kept loaded: what is missing is **the chunk under the vehicle at the client**, all along
+the climb. A latency of 20 ms each way instead of 100 does not move it (cut at 290 m/s). What holds the chunks back between server
+and client has not been investigated. It is not the prediction at these speeds: while it runs, its error against the server at
+the same step is 0.0000 to 0.0008 m at the 90th percentile (17.9 m at worst, around a teleport), and the native proves it at 1,000 m/s (T-1224). The server costs 7 to
+17 ms at the p50 of a 50 ms tick at 350 m/s, 30 to 73 ms at the p99, depending on whether the terrain is new, re-read or kept.
+
+**What this means for a creator**: at 100 m/s the vehicle is driven and predicted, at 160 m/s it already stutters; the limit is
+between the two, not narrowed down. Beyond, the server makes the engine fly at the requested speed, but the client loses the
+terrain under it and driving cuts and teleports. The client's chunk loading at these speeds is the work left on CAP-107.
+
+**The cost of composing the bounds** (JMH, `SpeedLimitCost`, T-1234, mini PC, 2026-12-26, a single run, shared machine): per
+assembly and per tick, from 73 ns when nobody sets anything (300 m/s) to 294 ns (one forced cause), 403 ns (four) or 1.3 µs
+(sixteen), all four sources being present. A thousand assemblies with four causes: 0.44 ms per tick, 0.9% of a 50 ms tick.
 
 ## Degradation
 

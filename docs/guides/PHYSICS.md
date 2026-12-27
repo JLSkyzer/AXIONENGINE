@@ -1020,8 +1020,38 @@ Une vitesse au-delà de 300 m/s voyage entière dans le snapshot (voir `NETWORKI
 Mesuré le 2026-12-17 (PC fixe, machine partagée, `cargo run --release -p ax-physics --example vitesse_haute`) : une
 balle de 0,5 bloc lancée contre une dalle d'un bloc ne la traverse pas de 100 à 3 400 m/s, avec la CCD automatique
 d'AXION comme déclarée ; à 10 000 m/s, elle finit à travers. Un plafond de dimension au-delà de Mach 10 se règle en le
-sachant. Le reste — autres formes, précision, chargement du terrain — est dit non mesuré dans
-[ADR-211](../decisions/ADR-211.md).
+sachant. Les autres formes, la précision et le terrain sont dits dans [ADR-211](../decisions/ADR-211.md), qui garde les tableaux.
+
+**Un véhicule conduit à ces vitesses, mesuré le 2026-12-27** (`python tools/campagne/prediction.py --vitesse <m/s>`, deux
+processus, 100 ms par sens, gigue de 0 à 20 ms, `axion:test/engin_rapide` : 160 kg, sans pesanteur, 12 000 N de poussée,
+`max_speed` de 1 200, sa vitesse forcée à V par `forceMaxSpeed`). Le client le conduit à V, l'y tient cent ticks, lâche ; le
+verdict `VITESSE` (T-1233) juge que le monde prédit tient V sans se couper ni téléporter, à 5 cm du serveur au même pas, avec la
+limite annoncée :
+
+| V | Terrain | Verdict | Ce que le client a vu |
+|---|---|---|---|
+| 100 m/s | généré d'avance | **réussi** (T-415, T-416, `DEPART`, `VITESSE`) | prédiction jamais coupée, 0 téléportation, écart 0,0000 m |
+| 160 m/s | généré d'avance | échoué | prédiction coupée 92 ticks sur 261, 14 téléportations |
+| 200 m/s | généré et chargé | échoué | coupée 1 138 ticks sur 1 241, 9 téléportations |
+| 250 m/s | généré d'avance | échoué | coupée dès 238 m/s, 17 téléportations |
+| 350 m/s | généré d'avance (3 passes) ; chargé (3 passes) ; neuf | échoué (7 passes sur 7) | coupée dès 196 à 350 m/s selon la passe |
+
+**Cause établie.** À chaque coupure le client journalise « prédiction coupée : le client n'a pas encore le chunk où se trouve le
+véhicule » : le monde prédit ne simule pas là où il n'a pas le terrain (R-640), et une coupure puis un rétablissement donnent une
+téléportation. Le serveur, lui, tient la vitesse (350 m/s sur toute la distance, sans arrêt de R-648, une seule tenue de R-649) et
+a le terrain devant l'engin chargé sur 640 blocs quand on le lui garde chargé : ce qui manque est **le chunk de dessous chez le
+client**, tout au long de la montée. Une latence de 20 ms par sens au lieu de 100 ne la déplace pas (coupure à 290 m/s). Ce qui
+retient les chunks entre le serveur et le client n'est pas instruit. Ce n'est pas la prédiction à ces vitesses : tant qu'elle
+tourne, son écart au serveur au même pas est de 0,0000 à 0,0008 m au 90ᵉ centile (au pire 17,9 m, autour d'une téléportation), et le natif la prouve à 1 000 m/s (T-1224).
+Le serveur coûte 7 à 17 ms au p50 d'un tick de 50 ms à 350 m/s, 30 à 73 ms au p99, selon que le terrain est neuf, relu ou gardé.
+
+**Ce que cela veut dire pour un créateur** : à 100 m/s le véhicule se conduit et se prédit, à 160 m/s déjà il saccade ; la limite
+est entre les deux, non resserrée. Au-delà, le serveur fait voler l'engin à la vitesse demandée, mais le client perd le terrain
+sous lui et la conduite coupe et téléporte. Le chargement des chunks du client à ces vitesses est le travail restant de CAP-107.
+
+**Le coût de composer les bornes** (JMH, `SpeedLimitCost`, T-1234, mini PC, 2026-12-26, un seul lancement, machine partagée) : par
+assembly et par tick, de 73 ns quand personne ne règle rien (300 m/s) à 294 ns (une cause forcée), 403 ns (quatre) ou 1,3 µs
+(seize), les quatre sources étant présentes. Mille assemblies à quatre causes : 0,44 ms par tick, soit 0,9 % d'un tick de 50 ms.
 
 ## Dégradation
 
