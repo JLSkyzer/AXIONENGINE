@@ -4964,6 +4964,13 @@ les commits cités sont ceux de `master`.
     · recette jouée le 2026-12-26 sur `74260e14` (mini PC, copie `recette`, rapport en `local/recette-m5b-2026-12-26/`) : build 9 min,
       JUnit 2 479 verts, GameTests 418/418, prédiction à deux processus : train, citerne, moto, remorque, téléportation, rails 3/3,
       balayage du 25/12 vert ; film du train qui rentre regardé (aucune roue ne traverse la carrosserie ; roues rangées visibles à côté de la caisse)
+    · recette de prédiction rejouée le 2026-12-27/28 sur `995bc4ac` (mini PC, 93 passes à 100 ms par sens, gigue 20 ; rapport en `local/recette-m5b-2026-12-27/`) :
+      T-415 de la citerne 11/11 (3 rouges sur 14 le 26/12), `--luge --forces` 15/16 (rouge isolé : T-416 passe 4, 8/8 au rejeu), GEL 8/8, gigue 120:40 3/3,
+      train, moto, remorque, tp, rails, hélicoptère, luge, levier, souris, bras, marcheurs, canot, charge, longue, éloigné, loin : verts. Vitesse : 100 m/s 1/1,
+      160 m/s sur terrain neuf 5/6 (avant 0/3), 250 m/s 3/3 (avant 0/3), 350 m/s sur terrain neuf 4/5 (avant 0/3), 160 et 350 m/s terrain gardé chargé 1/1.
+      **Rouges restants : sous-marin T-415 2/4 (pas de dégagement prédit 15 ou 13 contre 18 ou 17 au serveur : le seul rouge qui semble reproductible, à instruire),
+      vitesse 350 m/s sur terrain neuf (passe 3 : 31 téléportations, 12 ticks coupés), vitesse 160 m/s sur terrain neuf (passe 2, isolé), MOUILLE de `--energie` (1 sur 2, vert au rejeu).**
+      Machine partagée avec d'autres sessions pendant les rouges ; la charge n'a été échantillonnée qu'à partir de 17:58. CAP-107 reste en cours.
     · [x] T-415 de la citerne, instruit et corrigé le 2026-12-27 (A385, T-1240) : la latence jugée comptait l'attente d'une rafale dans
       la file du siège ; coupures 7 passes sur 8 avant, 0 sur 28 après
     · [x] `--luge --forces`, instruit et corrigé le 2026-12-27 (A386, T-1241) : le contrôleur payait la relecture de la definition et se
