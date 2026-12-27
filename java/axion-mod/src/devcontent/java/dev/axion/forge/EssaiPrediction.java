@@ -3038,9 +3038,8 @@ public final class EssaiPrediction {
         /** Les ticks où la prédiction s'est fermée, puis rouverte ; -1 avant. */
         private static int gelDebut = -1;
         private static int gelFin = -1;
-        /** Les corrections rejouées à la fermeture, et pendant elle. */
-        private static long rejeuxALaFermeture;
-        private static long rejeuxPendant = -1;
+        /** Les corrections rejouées tant que la prédiction est fermée, et à sa réouverture. */
+        private static final RejeuxDuGel rejeuxDuGel = new RejeuxDuGel();
         /** La route faite avant le gel, et le plus grand écart à la place prise une fois les snapshots rejoints. */
         private static double avantLeGel;
         private static Vec3 placeFigee;
@@ -3055,22 +3054,26 @@ public final class EssaiPrediction {
             }
             boolean predit = ClientPrediction.predicting();
             Prediction boucle = ClientPrediction.loop();
+            long rejeux = boucle == null ? 0 : boucle.replays();
             if (gelDebut < 0) {
                 predisait |= predit;
                 if (predisait && !predit) {
                     gelDebut = tick;
-                    rejeuxALaFermeture = boucle == null ? 0 : boucle.replays();
+                    rejeuxDuGel.ferme(rejeux, latences.size());
                     avantLeGel = vehicule.position().distanceTo(departDuGel);
                 }
             } else if (gelFin < 0) {
                 if (predit) {
                     gelFin = tick;
-                    rejeuxPendant = boucle == null ? 0 : boucle.replays() - rejeuxALaFermeture;
-                } else if (tick >= gelDebut + 15) {
-                    if (placeFigee == null) {
-                        placeFigee = vehicule.position();
+                    rejeuxDuGel.rouvre(rejeux, latences.size());
+                } else {
+                    rejeuxDuGel.ferme(rejeux, latences.size());
+                    if (tick >= gelDebut + 15) {
+                        if (placeFigee == null) {
+                            placeFigee = vehicule.position();
+                        }
+                        derive = Math.max(derive, vehicule.position().distanceTo(placeFigee));
                     }
-                    derive = Math.max(derive, vehicule.position().distanceTo(placeFigee));
                 }
             }
         }
@@ -3085,13 +3088,15 @@ public final class EssaiPrediction {
                     .mapToDouble(e -> e[0]).toArray();
             double pire = java.util.Arrays.stream(apres).max().orElse(Double.NaN);
             int duree = gelFin < 0 ? -1 : gelFin - gelDebut;
-            boolean reussi = avantLeGel > 0.5 && duree >= GELE - 20 && duree <= GELE + 20 && rejeuxPendant <= 1
+            boolean reussi = avantLeGel > 0.5 && duree >= GELE - 20 && duree <= GELE + 20 && rejeuxDuGel.tenu()
                     && placeFigee != null && derive <= 0.1 && apres.length >= 10 && pire < 0.3;
             return String.format(Locale.ROOT, "GEL : %s — %.2f blocs parcourus avant ; prédiction fermée au tick %d,"
-                    + " rouverte au tick %d (%d ticks pour %d figés) ; %d correction(s) rejouée(s) entre les deux ;"
+                    + " rouverte au tick %d (%d ticks pour %d figés) ; %d correction(s) rejouée(s) tant qu'elle était"
+                    + " fermée (aucune), %d à sa réouverture pour %d reçue(s) ;"
                     + " véhicule figé dessiné à %.4f bloc de sa place au plus ; %d correction(s) après la reprise, pire"
                     + " écart %.4f m (au moins 10, sous 0,3 m)", reussi ? "réussi" : "ÉCHOUÉ", avantLeGel, gelDebut, gelFin,
-                    duree, GELE, rejeuxPendant, derive, apres.length, pire);
+                    duree, GELE, rejeuxDuGel.pendant(), rejeuxDuGel.aLaReouverture(),
+                    rejeuxDuGel.recuesALaReouverture(), derive, apres.length, pire);
         }
 
         /** {@return combien de sections de la piste le client coupe à plusieurs matériaux, par ses correspondances} */

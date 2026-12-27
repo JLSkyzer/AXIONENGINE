@@ -4968,9 +4968,7 @@ les commits cités sont ceux de `master`.
       la file du siège ; coupures 7 passes sur 8 avant, 0 sur 28 après
     · [x] `--luge --forces`, instruit et corrigé le 2026-12-27 (A386, T-1241) : le contrôleur payait la relecture de la definition et se
       faisait couper (`E-1011`) ; FORCES 0 passe sur 8 avant, 16 sur 16 après. Reste : une coupure d'un seul côté ne se dit pas à l'autre
-    · [ ] à instruire (aucun n'est dû au chantier 13) : T-415 de la citerne rouge 3 passes sur 14 (prédiction coupée un instant à 401 ms
-      pour un plafond de 400, cause racine non prouvée) ; `--luge --forces` bimodal, rouge 3 sur 4 déjà avant le chantier (p90 0,17 à 0,27 m/s
-      pour 0,05) ; GEL rouge 1 sur 4, vert au rejeu
+    · [x] GEL, instruit et corrigé le 2026-12-27 (A387, T-1242) : défaut du juge, pas du moteur ; 6 passes sur 8 avant, 24 sur 24 après
     · [x] les moyens bâtis le 2026-12-27 (A383, branche `cap107-essai-vitesse`, ADR-211 et ADR-229, précisions du jour) : engin
       `axion:test/engin_rapide`, `prediction.py --vitesse` (verdict `VITESSE`, T-1233), banc JMH `SpeedLimitCost` (T-1234),
       film `FilmDuLargage` (T-1235, jugé vert). Mesuré : la prédiction tient à 100 m/s et **se coupe de 160 à 350 m/s** faute du chunk

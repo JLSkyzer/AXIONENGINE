@@ -150,6 +150,7 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Essais : le verdict GEL de `prediction.py --gel` ne prend plus les corrections du dégel pour des rejeux du gel (A387, ADR-183, T-1242).
 - Un contrôleur de véhicule qui lit un corps ou un joint n'est plus désactivé pour le travail du moteur (A386, R-1770, ADR-167, T-1241) :
   chaque lecture relisait la definition entière, 48 à 77 µs par appel sur le mini PC pour un budget de 50 ; 18 à 22 µs maintenant.
   Le client dit aussi `E-1011` à son journal quand c'est lui qui désactive un contrôleur.

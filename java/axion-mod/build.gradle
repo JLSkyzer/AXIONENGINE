@@ -39,6 +39,8 @@ configurations {
 }
 dependencies {
     devcontentImplementation sourceSets.main.output
+    // Un juge d'essai à deux processus se vérifie sans jeu (RejeuxDuGelTest) : ses classes, pas les ressources.
+    testImplementation sourceSets.devcontent.output.classesDirs
 }
 
 // T-437 (R-1711) : l'audit des fichiers écrits pendant une session de GameTests. La JVM du serveur enregistre
