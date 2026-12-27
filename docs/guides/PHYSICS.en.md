@@ -1014,23 +1014,24 @@ server at the same step, with the limit announced:
 | V | Terrain | Verdict | What the client saw |
 |---|---|---|---|
 | 100 m/s | generated beforehand | **passed** (T-415, T-416, `DEPART`, `VITESSE`) | prediction never cut, 0 teleports, error 0.0000 m |
-| 160 m/s | generated beforehand | failed | prediction cut 92 ticks of 261, 14 teleports |
-| 200 m/s | generated and loaded | failed | cut 1,138 ticks of 1,241, 9 teleports |
-| 250 m/s | generated beforehand | failed | cut from 238 m/s, 17 teleports |
-| 350 m/s | generated beforehand (3 passes); loaded (3 passes); new | failed (7 passes of 7) | cut from 196 to 350 m/s depending on the pass |
+| 160 m/s | generated beforehand (3 passes) | failed | prediction cut 10 to 24 ticks of about 200, 2 to 6 teleports |
+| 250 m/s | generated beforehand (3 passes) | failed | cut 7 to 45 ticks of about 240, 5 to 15 teleports |
+| 350 m/s | generated beforehand (3 passes) | failed | cut 16 to 26 ticks of about 257, 7 to 16 teleports |
 
-**Established cause.** At each cut the client logs "prediction cut: the client does not have the chunk the vehicle is in yet":
-the predicted world does not simulate where it has no terrain (R-640), and a cut followed by a re-establishment gives a
-teleport. The server holds the speed (350 m/s all the way, no R-648 stop, a single R-649 hold) and has the terrain ahead of the
-engine loaded over 640 blocks when it is kept loaded: what is missing is **the chunk under the vehicle at the client**, all along
-the climb. A latency of 20 ms each way instead of 100 does not move it (cut at 290 m/s). What holds the chunks back between server
-and client has not been investigated. It is not the prediction at these speeds: while it runs, its error against the server at
-the same step is 0.0000 to 0.0008 m at the 90th percentile (17.9 m at worst, around a teleport), and the native proves it at 1,000 m/s (T-1224). The server costs 7 to
-17 ms at the p50 of a 50 ms tick at 350 m/s, 30 to 73 ms at the p99, depending on whether the terrain is new, re-read or kept.
+These figures come after amendment A384; before it, the prediction stayed cut more than 1,100 ticks of 1,241 at 250 and 350 m/s.
 
-**What this means for a creator**: at 100 m/s the vehicle is driven and predicted, at 160 m/s it already stutters; the limit is
-between the two, not narrowed down. Beyond, the server makes the engine fly at the requested speed, but the client loses the
-terrain under it and driving cuts and teleports. The client's chunk loading at these speeds is the work left on CAP-107.
+**What was late: the server, before sending.** The client has a chunk 122 to 150 ms after it is sent, 100 of them from the test relay. The
+server had the terrain, but could not send it yet, nor tick the craft in it. Now, with a player on board, it prepares the
+chunks of the corridor up to the point where Minecraft sends them, those the craft will cross up to the point where it ticks there, and requests
+more of them per tick the faster the craft goes ([ADR-212](../decisions/ADR-212.md), note of 2026-12-27).
+
+**What remains.** Two to four seconds after departure, the server clock falls 45 to 270 ms behind; the latency exceeds
+`net.prediction_max_ping` (400 ms) and the prediction is cut for a few ticks, with a teleport. It is not the prediction at these
+speeds: the native proves it at 1,000 m/s (T-1224), and nine acknowledgements out of ten are within 6 mm of the server. The work of a server
+tick costs 11 to 21 ms at the p50 and 34 to 56 ms at the p99, from 160 to 350 m/s.
+
+**What this means for a creator**: at 100 m/s the vehicle is driven and predicted without a cut. From 160 to 350 m/s it can be driven, with
+a few stutters per flight, mostly at the start; the lower the player's latency, the more margin is left before the cut (not measured). That is the work left on CAP-107.
 
 **The cost of composing the bounds** (JMH, `SpeedLimitCost`, T-1234, mini PC, 2026-12-26, a single run, shared machine): per
 assembly and per tick, from 73 ns when nobody sets anything (300 m/s) to 294 ns (one forced cause), 403 ns (four) or 1.3 µs

@@ -268,6 +268,66 @@ class TrajectoryPlannerTest {
     }
 
     /**
+     * T-1236 : les colonnes qu'un joueur à bord va traverser sont à envoyer à son client (R-646, CAP-107) ; celles d'un
+     * engin sans joueur ne le sont pas, et une colonne que les bornes laissent ne l'est pas non plus.
+     */
+    @Test
+    void seulesLesColonnesDUnJoueurABordSontAEnvoyer() {
+        Course aBord = new Course(MONDE, 8, 250, 8, 350, 0, 0, 0, 1.0, 1.0, true);
+        Course vide = new Course(MONDE, 8, 250, 4008, 350, 0, 0, 0, 1.0, 1.0, false);
+        Plan plan = new TrajectoryPlanner().plan(List.of(aBord, vide), LARGE, 0, 0, AUCUN);
+        assertTrue(plan.hold().contains(colonne(100, 0)) && plan.hold().contains(colonne(100, 250)), "les deux couloirs");
+        assertTrue(plan.shown().contains(colonne(100, 0)), "celui du joueur se montre");
+        assertTrue(plan.shown().stream().allMatch(c -> c.z() < 10), "pas celui de l'engin vide");
+        Course lent = new Course(MONDE, 8, 250, 8, 80, 0, 0, 0, 1.0, 1.0, true);
+        Plan borne = new TrajectoryPlanner().plan(List.of(lent), new Limits(10.0, 1000, 10000, 4), 0, 0, AUCUN);
+        assertEquals(java.util.Set.copyOf(borne.hold()), borne.shown(), "rien que ce qui est tenu");
+        assertEquals(4, borne.shown().size());
+        // Celles où l'engin sera lui-même se promeuvent d'avance ; la marge du couloir, non.
+        assertTrue(plan.crossed().contains(colonne(0, 0)) && plan.crossed().contains(colonne(100, 0)), "sa file");
+        assertTrue(plan.crossed().stream().allMatch(c -> c.z() == 0), "ni la marge, ni l'engin vide");
+        assertTrue(borne.shown().containsAll(borne.crossed()), "rien que ce qui est tenu");
+        Course biais = new Course(MONDE, 8, 250, 8, 250, 0, 180, 0, 1.0, 1.0, true);
+        Plan enBiais = new TrajectoryPlanner().plan(List.of(biais), LARGE, 0, 0, AUCUN);
+        for (double t = 0; t < 3; t += 0.001) {
+            assertTrue(enBiais.crossed().contains(colonne((int) Math.floor((8 + 250 * t) / 16), (int) Math.floor((8 + 180 * t) / 16))),
+                    "en biais, chaque colonne de la file, t = " + t);
+        }
+    }
+
+    /**
+     * T-1239 : au-delà de 100 m/s, les demandes par tick et la file d'attente croissent avec la vitesse, pour que le couloir
+     * avance aussi vite que l'engin quand un chunk met dix ticks à arriver ; en deçà, et pour les colonnes tenues, les bornes
+     * restent celles du serveur (R-646, CAP-107). Rouge avec une file fixe : à 350 m/s il ne restait rien devant l'engin.
+     */
+    @Test
+    void leCouloirAvanceAussiViteQueLEngin() {
+        Limits defaut = new Limits(10.0, 64, 256, 4, 16);
+        assertEquals(defaut, defaut.at(100.0));
+        assertEquals(defaut, defaut.at(Double.NaN));
+        assertEquals(new Limits(10.0, 64, 256, 14, 56), defaut.at(350.0));
+        assertEquals(new Limits(10.0, 64, 256, 0, 16), new Limits(10.0, 64, 256, 0, 16).at(350.0), "coupé reste coupé");
+
+        TrajectoryPlanner planner = new TrajectoryPlanner();
+        java.util.Map<Column, Integer> demandees = new java.util.HashMap<>();
+        double pas = 350.0 / 20.0;
+        for (int tick = 0; tick < 200; tick++) {
+            int maintenant = tick;
+            // Quarante ticks pour préparer le départ, puis l'engin court à 350 m/s.
+            double x = 8 + Math.max(0, tick - 40) * pas;
+            Plan plan = planner.plan(List.of(new Course(MONDE, x, 250, 8, 350, 0, 0, 0, 1.0, 1.0, true)), defaut, 0, tick,
+                    c -> maintenant - demandees.getOrDefault(c, maintenant) >= 10);
+            plan.hold().forEach(c -> demandees.putIfAbsent(c, maintenant));
+            assertTrue(plan.hold().size() <= 64, "la borne par véhicule tient");
+            if (tick > 40) {
+                int devant = (int) Math.floor(x / 16) + 4;
+                assertTrue(tick - demandees.getOrDefault(colonne(devant, 0), tick) >= 10,
+                        "quatre chunks devant l'engin, prêt au tick " + tick);
+            }
+        }
+    }
+
+    /**
      * T-1214 : un engin que rien d'autre ne fait charger demande, même très haut, les colonnes où il sera, que Minecraft
      * doit avoir pour le suivre (R-649), et elles seules : la marge du couloir reste au vide (CAP-97, CAP-112).
      */

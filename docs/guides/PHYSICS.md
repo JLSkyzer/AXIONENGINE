@@ -1031,23 +1031,24 @@ limite annoncée :
 | V | Terrain | Verdict | Ce que le client a vu |
 |---|---|---|---|
 | 100 m/s | généré d'avance | **réussi** (T-415, T-416, `DEPART`, `VITESSE`) | prédiction jamais coupée, 0 téléportation, écart 0,0000 m |
-| 160 m/s | généré d'avance | échoué | prédiction coupée 92 ticks sur 261, 14 téléportations |
-| 200 m/s | généré et chargé | échoué | coupée 1 138 ticks sur 1 241, 9 téléportations |
-| 250 m/s | généré d'avance | échoué | coupée dès 238 m/s, 17 téléportations |
-| 350 m/s | généré d'avance (3 passes) ; chargé (3 passes) ; neuf | échoué (7 passes sur 7) | coupée dès 196 à 350 m/s selon la passe |
+| 160 m/s | généré d'avance (3 passes) | échoué | prédiction coupée 10 à 24 ticks sur 200 environ, 2 à 6 téléportations |
+| 250 m/s | généré d'avance (3 passes) | échoué | coupée 7 à 45 ticks sur 240 environ, 5 à 15 téléportations |
+| 350 m/s | généré d'avance (3 passes) | échoué | coupée 16 à 26 ticks sur 257 environ, 7 à 16 téléportations |
 
-**Cause établie.** À chaque coupure le client journalise « prédiction coupée : le client n'a pas encore le chunk où se trouve le
-véhicule » : le monde prédit ne simule pas là où il n'a pas le terrain (R-640), et une coupure puis un rétablissement donnent une
-téléportation. Le serveur, lui, tient la vitesse (350 m/s sur toute la distance, sans arrêt de R-648, une seule tenue de R-649) et
-a le terrain devant l'engin chargé sur 640 blocs quand on le lui garde chargé : ce qui manque est **le chunk de dessous chez le
-client**, tout au long de la montée. Une latence de 20 ms par sens au lieu de 100 ne la déplace pas (coupure à 290 m/s). Ce qui
-retient les chunks entre le serveur et le client n'est pas instruit. Ce n'est pas la prédiction à ces vitesses : tant qu'elle
-tourne, son écart au serveur au même pas est de 0,0000 à 0,0008 m au 90ᵉ centile (au pire 17,9 m, autour d'une téléportation), et le natif la prouve à 1 000 m/s (T-1224).
-Le serveur coûte 7 à 17 ms au p50 d'un tick de 50 ms à 350 m/s, 30 à 73 ms au p99, selon que le terrain est neuf, relu ou gardé.
+Ces chiffres sont d'après l'amendement A384 ; avant lui, la prédiction restait coupée plus de 1 100 ticks sur 1 241 à 250 et 350 m/s.
 
-**Ce que cela veut dire pour un créateur** : à 100 m/s le véhicule se conduit et se prédit, à 160 m/s déjà il saccade ; la limite
-est entre les deux, non resserrée. Au-delà, le serveur fait voler l'engin à la vitesse demandée, mais le client perd le terrain
-sous lui et la conduite coupe et téléporte. Le chargement des chunks du client à ces vitesses est le travail restant de CAP-107.
+**Ce qui était en retard : le serveur, avant l'envoi.** Le client a un chunk 122 à 150 ms après son envoi, dont 100 du relais d'essai. Le
+serveur, lui, avait le terrain mais ne pouvait pas encore l'envoyer, ni y faire tourner l'engin. Depuis, un joueur à bord, il prépare
+les chunks du couloir jusqu'au point où Minecraft les envoie, ceux où l'engin passera jusqu'au point où il y tourne, et en demande d'autant
+plus par tick que l'engin va vite ([ADR-212](../decisions/ADR-212.md), précision du 2026-12-27).
+
+**Ce qui reste.** Deux à quatre secondes après le départ, l'horloge du serveur prend 45 à 270 ms de retard ; la latence dépasse
+`net.prediction_max_ping` (400 ms) et la prédiction se coupe quelques ticks, avec une téléportation. Ce n'est pas la prédiction à ces
+vitesses : le natif la prouve à 1 000 m/s (T-1224), et neuf acquittements sur dix sont à moins de 6 mm du serveur. Le travail d'un tick du
+serveur coûte 11 à 21 ms au p50 et 34 à 56 ms au p99, de 160 à 350 m/s.
+
+**Ce que cela veut dire pour un créateur** : à 100 m/s le véhicule se conduit et se prédit sans coupure. De 160 à 350 m/s il se conduit, avec
+quelques saccades par vol, surtout au début ; plus la latence du joueur est basse, plus il reste de marge avant la coupure (non mesuré). C'est le travail restant de CAP-107.
 
 **Le coût de composer les bornes** (JMH, `SpeedLimitCost`, T-1234, mini PC, 2026-12-26, un seul lancement, machine partagée) : par
 assembly et par tick, de 73 ns quand personne ne règle rien (300 m/s) à 294 ns (une cause forcée), 403 ns (quatre) ou 1,3 µs

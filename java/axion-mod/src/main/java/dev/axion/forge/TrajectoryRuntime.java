@@ -31,6 +31,10 @@ import net.minecraft.world.phys.Vec3;
  * CAP-97), et toute assembly qui atteindrait une section non prête s'arrête avant, sans choc (Q2, R-648).
  *
  * <p>Le ticket, de rayon 0, donne le chunk complet sans le faire tourner : ni ses entités ni ses blocs ne tournent.
+ * Une colonne qu'un véhicule va traverser avec un joueur à bord le reçoit un niveau plus haut (R-646, CAP-107) :
+ * Minecraft n'envoie un chunk à un client que prêt à tourner, et ne donne le ticket du joueur, qui l'y mène, qu'à
+ * quatre chunks à la fois pour tout le serveur ; à grande vitesse le client recevait alors le chunk après le passage de
+ * l'engin. Ce ticket-là ne porte que sur le chargement : ni les entités ni les blocs n'y tournent davantage.
  * La construction des tuiles, elle, ne charge toujours rien (R-640) : elle bâtit la section quand le chunk est là.
  * Seul {@code dev.axion.forge} touche Forge et Minecraft (R-401). Sur le thread du serveur seul.
  */
@@ -41,6 +45,15 @@ public final class TrajectoryRuntime {
 
     private static final TicketType<ChunkPos> TICKET =
             TicketType.create("axion_trajectoire", Comparator.comparingLong(ChunkPos::toLong), TICKET_TICKS);
+
+    /** Le niveau d'un chunk complet, celui d'un ticket de rayon 0. */
+    private static final int FULL_LEVEL = 33;
+
+    /** Le niveau où Minecraft envoie un chunk à ses joueurs : complet, ses huit voisins complets aussi. */
+    static final int SENT_LEVEL = FULL_LEVEL - 1;
+
+    /** Le niveau où Minecraft peut faire tourner les entités d'un chunk : ses voisins complets à deux chunks. */
+    static final int ENTITY_LEVEL = FULL_LEVEL - 2;
 
     private static volatile TrajectoryRuntime current;
 
@@ -242,7 +255,15 @@ public final class TrajectoryRuntime {
             ServerLevel level = levels.get(column.dimension());
             if (level != null) {
                 ChunkPos pos = new ChunkPos(column.x(), column.z());
-                level.getChunkSource().addRegionTicket(TICKET, pos, 0, pos);
+                if (plan.shown().contains(column)) {
+                    // Le chargement seul : un ticket de région y ferait aussi tourner blocs et entités, loin des joueurs. Le
+                    // chunk où l'engin sera est promu d'avance : sans quoi il n'y tourne pas à son arrivée, et ses entrées
+                    // attendent dans la file de son siège.
+                    level.getChunkSource().chunkMap.getDistanceManager().addTicket(TICKET, pos,
+                            plan.crossed().contains(column) ? ENTITY_LEVEL : SENT_LEVEL, pos);
+                } else {
+                    level.getChunkSource().addRegionTicket(TICKET, pos, 0, pos);
+                }
             }
         }
         held = plan.hold();

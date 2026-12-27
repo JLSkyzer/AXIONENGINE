@@ -1,0 +1,258 @@
+package dev.axion.forge;
+
+import dev.axion.AxionMod;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.DistanceManager;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.level.ChunkWatchEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/**
+ * CAP-107 : le chemin d'un chunk entre le serveur et le client pendant un vol rapide, tick par tick
+ * ({@code prediction.py --vitesse}, contenu de développement).
+ *
+ * <p>Le serveur et le client tournent sur la même machine : leurs lignes portent la même horloge ({@code ms}). Le serveur dit, par
+ * tick, où est l'engin, où est le joueur, où Minecraft centre sa zone de chunks, et jusqu'où, devant l'engin, la colonne a son ticket
+ * de joueur, son chunk complet, son chunk « qui tourne » (le niveau que Minecraft exige pour l'envoyer) et son paquet parti ; le
+ * client dit où il voit l'engin, où est le centre de sa zone, et jusqu'où il a le terrain. Les instants de chaque colonne de
+ * l'axe sont relevés à part. {@code prediction.py} les rapproche.
+ */
+public final class SuiviDesChunks {
+
+    /**
+     * {@return vrai si Minecraft peut envoyer ce chunk à ses joueurs : il est complet, ses huit voisins aussi}
+     *
+     * @param monde le monde
+     * @param chunk la clé du chunk
+     */
+    static boolean pretAPartir(ServerLevel monde, long chunk) {
+        ChunkHolder porteur = Serveur.porteur(monde.getChunkSource().chunkMap, chunk);
+        return porteur != null && porteur.getTickingChunk() != null;
+    }
+
+    /** Le nom du relevé d'un côté, dans son dossier de jeu ; {@code %s} : {@code serveur} ou {@code client}. */
+    private static final String TICKS = "suivi-chunks-ticks-%s.csv";
+    private static final String COLONNES = "suivi-chunks-colonnes-%s.csv";
+
+    private SuiviDesChunks() {}
+
+    private static void ecrire(Path dossier, String nom, String cote, String entete, List<String> lignes) {
+        List<String> tout = new ArrayList<>(lignes.size() + 1);
+        tout.add(entete);
+        tout.addAll(lignes);
+        try {
+            Files.write(dossier.resolve(String.format(Locale.ROOT, nom, cote)), tout, StandardCharsets.UTF_8);
+        } catch (IOException faute) {
+            throw new java.io.UncheckedIOException(faute);
+        }
+    }
+
+    private static Object lire(Class<?> classe, String champ, Object objet) {
+        try {
+            Field f = classe.getDeclaredField(champ);
+            f.setAccessible(true);
+            return f.get(objet);
+        } catch (ReflectiveOperationException faute) {
+            throw new IllegalStateException(faute);
+        }
+    }
+
+    /** Le côté serveur, sur son thread. */
+    @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+    public static final class Serveur {
+
+        private static final List<String> ticks = new ArrayList<>();
+        private static final List<String> colonnes = new ArrayList<>();
+        /** Les étapes déjà dites de chaque colonne : une seule ligne par colonne et par étape. */
+        private static final Map<Long, Set<String>> dites = new HashMap<>();
+        private static final Set<Long> envoyees = new HashSet<>();
+        private static int envoisDuTick;
+        private static boolean suit;
+        private static Method visible;
+
+        private Serveur() {}
+
+        /**
+         * Un tick du vol, une fois l'état du pas appliqué.
+         *
+         * @param monde le monde
+         * @param joueur le conducteur
+         * @param engin son véhicule, qui va vers -Z
+         * @param vitesse sa vitesse, en m/s
+         * @param travail le travail du tick, en ms
+         */
+        static void tick(ServerLevel monde, ServerPlayer joueur, AxionEntity engin, double vitesse, double travail) {
+            suit = true;
+            ChunkMap carte = monde.getChunkSource().chunkMap;
+            int vue = monde.getServer().getPlayerList().getViewDistance();
+            Map<?, ?> billets = (Map<?, ?>) lire(DistanceManager.class, "tickets", carte.getDistanceManager());
+            ChunkPos centre = joueur.getLastSectionPos().chunk();
+            int cx = engin.chunkPosition().x;
+            int cz = engin.chunkPosition().z;
+            int[] devant = {0, 0, 0, 0};
+            boolean[] suite = {true, true, true, true};
+            for (int d = 0; d <= 2 * vue; d++) {
+                for (int x = cx - 1; x <= cx + 1; x++) {
+                    long cle = ChunkPos.asLong(x, cz - d);
+                    ChunkHolder porteur = porteur(carte, cle);
+                    boolean dansLaVue = ChunkMap.isChunkInRange(x, cz - d, centre.x, centre.z, vue);
+                    boolean[] etats = {billetDeJoueur(billets, cle),
+                            monde.getChunkSource().getChunkNow(x, cz - d) != null,
+                            porteur != null && porteur.getTickingChunk() != null, envoyees.contains(cle)};
+                    if (dansLaVue) {
+                        dire(cle, "vue");
+                    }
+                    String[] noms = {"billet", "complet", "tourne"};
+                    for (int k = 0; k < noms.length; k++) {
+                        if (etats[k]) {
+                            dire(cle, noms[k]);
+                        }
+                    }
+                    if (d == 0) {
+                        dire(cle, "engin");
+                    }
+                    if (x == cx) {
+                        for (int k = 0; k < suite.length; k++) {
+                            suite[k] &= etats[k];
+                            devant[k] = suite[k] ? d : devant[k];
+                        }
+                    }
+                }
+            }
+            ticks.add(String.format(Locale.ROOT, "%d,%d,%.1f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%d,%d,%d,%d", System.currentTimeMillis(),
+                    monde.getServer().getTickCount(), vitesse, engin.getZ(), cz, joueur.chunkPosition().z, centre.z,
+                    suite[0] ? 2 * vue : devant[0], devant[1], devant[2], devant[3], envoisDuTick, travail,
+                    engin.tickCount, engin.driverSequence(), engin.driverQueueDepth(),
+                    carte.getDistanceManager().inEntityTickingRange(engin.chunkPosition().toLong()) ? 1 : 0,
+                    entitesTournent(porteur(carte, engin.chunkPosition().toLong())) ? 1 : 0));
+            envoisDuTick = 0;
+        }
+
+        /** {@return vrai si les entités de ce chunk tournent : il est complet, ses voisins à deux chunks aussi} */
+        private static boolean entitesTournent(ChunkHolder porteur) {
+            return porteur != null && porteur.getEntityTickingChunkFuture()
+                    .getNow(ChunkHolder.UNLOADED_LEVEL_CHUNK).left().isPresent();
+        }
+
+        private static void dire(long cle, String etape) {
+            if (dites.computeIfAbsent(cle, k -> new HashSet<>()).add(etape)) {
+                colonnes.add(System.currentTimeMillis() + "," + etape + "," + ChunkPos.getX(cle) + "," + ChunkPos.getZ(cle));
+            }
+        }
+
+        private static boolean billetDeJoueur(Map<?, ?> billets, long cle) {
+            return billets.get(cle) instanceof Iterable<?> pile && java.util.stream.StreamSupport.stream(pile.spliterator(), false)
+                    .anyMatch(b -> ((net.minecraft.server.level.Ticket<?>) b).getType()
+                            == net.minecraft.server.level.TicketType.PLAYER);
+        }
+
+        private static ChunkHolder porteur(ChunkMap carte, long cle) {
+            try {
+                if (visible == null) {
+                    visible = ChunkMap.class.getDeclaredMethod("getVisibleChunkIfPresent", long.class);
+                    visible.setAccessible(true);
+                }
+                return (ChunkHolder) visible.invoke(carte, cle);
+            } catch (ReflectiveOperationException faute) {
+                throw new IllegalStateException(faute);
+            }
+        }
+
+        /** @param event le paquet d'un chunk vient de partir vers un joueur */
+        @SubscribeEvent
+        public static void envoi(ChunkWatchEvent.Watch event) {
+            long cle = event.getPos().toLong();
+            if (suit) {
+                envoisDuTick++;
+                envoyees.add(cle);
+                dire(cle, "envoi");
+            } else if (EssaiPrediction.suitLesChunks()) {
+                envoyees.add(cle);
+            }
+        }
+
+        /** @param dossier le dossier du serveur, où s'écrit le relevé */
+        static void ecrire(Path dossier) {
+            SuiviDesChunks.ecrire(dossier, TICKS, "serveur", "ms,tick,vitesse,z,engin,joueur,centre,billets_devant,complets_devant,"
+                    + "tournants_devant,envoyes_devant,envois,travail_ms,"
+                    + "ticks_engin,appliquee,file,portee_entites,chunk_entites", ticks);
+            SuiviDesChunks.ecrire(dossier, COLONNES, "serveur", "ms,etape,x,z", colonnes);
+        }
+    }
+
+    /** Le côté client, sur le thread du jeu. */
+    @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
+    public static final class Client {
+
+        private static final List<String> ticks = new ArrayList<>();
+        private static final List<String> colonnes = new ArrayList<>();
+        private static int recusDuTick;
+
+        private Client() {}
+
+        /**
+         * Un tick du client au volant.
+         *
+         * @param minecraft le client
+         * @param engin son véhicule, qui va vers -Z
+         * @param predit vrai si la prédiction tourne
+         */
+        static void tick(Minecraft minecraft, AxionEntity engin, boolean predit) {
+            ClientChunkCache chunks = minecraft.level.getChunkSource();
+            Object garde = lire(ClientChunkCache.class, "storage", chunks);
+            int centre = (int) lire(garde.getClass(), "viewCenterZ", garde);
+            int cx = engin.chunkPosition().x;
+            int cz = engin.chunkPosition().z;
+            int devant = -1;
+            while (devant < 40 && chunks.hasChunk(cx, cz - devant - 1)) {
+                devant++;
+            }
+            net.minecraft.core.BlockPos joueur = minecraft.player.blockPosition();
+            dev.axion.net.Prediction boucle = dev.axion.forge.client.ClientPrediction.loop();
+            ticks.add(String.format(Locale.ROOT, "%d,%.2f,%d,%d,%d,%d,%d,%d,%d,%.0f,%d,%d,%d", System.currentTimeMillis(), engin.getZ(), cz,
+                    joueur.getZ() >> 4, centre, devant, minecraft.level.hasChunkAt(joueur.getX(), joueur.getZ()) ? 1 : 0,
+                    predit ? 1 : 0, recusDuTick, boucle == null ? -1.0 : boucle.latencyMillis(),
+                    boucle == null ? -1L : boucle.lastAppliedSequence(), dev.axion.forge.client.ClientPrediction.lastQueued(),
+                    dev.axion.forge.client.ClientPrediction.lastSentSequence()));
+            recusDuTick = 0;
+        }
+
+        /** @param event un chunk vient d'entrer dans le monde du client : il est utilisable */
+        @SubscribeEvent
+        public static void recu(ChunkEvent.Load event) {
+            if (event.getLevel().isClientSide() && EssaiPrediction.suitLesChunks()) {
+                recusDuTick++;
+                ChunkPos pos = event.getChunk().getPos();
+                colonnes.add(System.currentTimeMillis() + ",recu," + pos.x + "," + pos.z);
+            }
+        }
+
+        /** @param dossier le dossier du client, où s'écrit le relevé */
+        static void ecrire(Path dossier) {
+            SuiviDesChunks.ecrire(dossier, TICKS, "client",
+                    "ms,z,engin,joueur,centre,devant,chunk_du_joueur,predit,recus,latence,sequence,file,envoyee", ticks);
+            SuiviDesChunks.ecrire(dossier, COLONNES, "client", "ms,etape,x,z", colonnes);
+        }
+    }
+}

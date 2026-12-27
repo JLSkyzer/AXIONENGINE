@@ -91,6 +91,12 @@ public final class EssaiPrediction {
      */
     private static final double VITESSE = Double.parseDouble(System.getenv().getOrDefault("AXION_ESSAI_VITESSE", "0"));
     private static final double VITESSE_CLIENT = Double.parseDouble(System.getProperty("axion.essai.vitesse", "0"));
+
+    /** {@return vrai si ce processus relève le chemin des chunks d'un vol rapide (CAP-107)} */
+    static boolean suitLesChunks() {
+        return VITESSE > 0 || VITESSE_CLIENT > 0;
+    }
+
     /**
      * Sous {@code AXION_ESSAI_TERRAIN_GENERE=1} (avec la vitesse), le serveur génère d'abord tout le couloir que l'engin va
      * parcourir, avant d'y asseoir le conducteur : la mesure sépare alors la prédiction à cette vitesse de la génération du
@@ -753,6 +759,7 @@ public final class EssaiPrediction {
                 LOGGER.info("[essai] fin du serveur d'essai de la prédiction");
                 if (VITESSE > 0) {
                     bilanDeLaVitesse();
+                    SuiviDesChunks.Serveur.ecrire(serveur.getServerDirectory().toPath());
                 }
                 if (passager != null) {
                     passager.quitter();
@@ -936,6 +943,8 @@ public final class EssaiPrediction {
             }
             if (VITESSE > 0 && assis) {
                 releverLaVitesse(serveur, monde, travailDuTick);
+                SuiviDesChunks.Serveur.tick(monde, conducteur, vehicule,
+                        ForgeAxionApi.view(vehicule).linearVelocity().length(), travailDuTick);
             }
             if (assis && serveur.getTickCount() % 20 == 0) {
                 long[] corrections = dev.axion.forge.net.EssaiReseau.corrections(conducteur.getUUID());
@@ -1718,6 +1727,7 @@ public final class EssaiPrediction {
             }
             if (VITESSE_CLIENT > 0) {
                 suivreLaVitesse(minecraft, assembly);
+                SuiviDesChunks.Client.tick(minecraft, assembly, ClientPrediction.predicting());
             }
             boolean avant = RAILS_CLIENT ? tick >= ATTENTE && tick < ATTENTE + TRACTION
                     : !LEVIER_CLIENT && (VITESSE_CLIENT > 0 ? tick >= ATTENTE && tickFinDeVitesse < 0
@@ -2726,6 +2736,9 @@ public final class EssaiPrediction {
             Path dossier = minecraft.gameDirectory.toPath();
             try {
                 Files.write(dossier.resolve("rapport-prediction.txt"), rapport, StandardCharsets.UTF_8);
+                if (VITESSE_CLIENT > 0) {
+                    SuiviDesChunks.Client.ecrire(dossier);
+                }
                 List<String> csv = new ArrayList<>();
                 csv.add("tick;avant;gauche;predit;px;py;pz;ix;iy;iz;latence_ms;en_attente;egales;rejouees;acceptees;pas_lisse_ns;file;deux;aucune"
                         + ";sequence;niveau;depuis_le_tick_ms;entree_avant;ecran");

@@ -24,6 +24,9 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
   (R-649), un `FakePlayer` de mod compris : il suit son siège, sans que les chunks se mettent à le suivre. Et devant un chunk où Minecraft ne suivrait pas encore le véhicule, même très haut où rien ne l'arrêterait, il
   attend, avec le même message, puis reprend sa vitesse. Pendant l'attente, il ne recule ni ne tourne. Les métriques
   `axion.entity.carried_without_tick` et `axion.world.trajectory.follow_hold_ticks` comptent les deux cas.
+- **Le terrain arrive à temps chez son pilote.** Un joueur à bord, les chunks du couloir sont préparés jusqu'au point où
+  Minecraft peut les envoyer, et ceux où l'engin passera lui-même jusqu'au point où il peut y tourner, avant qu'il n'arrive ;
+  ils ne font tourner ni entité ni bloc de plus. La vue du joueur suit l'engin même quand son client se tait.
 
 ## Régler un serveur
 
@@ -34,8 +37,8 @@ Dans `axion-server.toml` :
 | `world.trajectory.horizon_s` | 10 | secondes de course chargées devant ; `0` coupe le chargement |
 | `world.trajectory.chunks_per_vehicle` | 64 | chunks tenus au plus devant un véhicule ; c'est lui qui borne l'avance au-delà d'environ 34 m/s |
 | `world.trajectory.chunks_per_dimension` | 256 | chunks tenus au plus par dimension, tous véhicules confondus |
-| `world.trajectory.requests_per_tick` | 4 | nouveaux chunks demandés au plus par tick |
-| `world.trajectory.pending_per_dimension` | 16 | chunks demandés pas encore là au plus par dimension, les plus proches d'abord : Minecraft génère au même rang tout ce qui est demandé, et une longue file retarde le chunk que le véhicule va atteindre |
+| `world.trajectory.requests_per_tick` | 4 | nouveaux chunks demandés au plus par tick jusqu'à 100 m/s ; au-delà, en proportion de la vitesse (14 à 350 m/s) |
+| `world.trajectory.pending_per_dimension` | 16 | chunks demandés pas encore là au plus par dimension, les plus proches d'abord : Minecraft génère au même rang tout ce qui est demandé, et une longue file retarde le chunk que le véhicule va atteindre. Au-delà de 100 m/s, en proportion de la vitesse (56 à 350 m/s) : une file trop courte n'avance plus aussi vite que l'engin |
 | `world.trajectory.allow_api` | `true` | les mods peuvent demander le chargement d'un engin sans pilote |
 | `world.terrain.ground_estimate` | `true` | au-dessus du sol estimé plus la marge, une section non chargée est vide |
 | `world.terrain.ground_margin` | 96 | marge au-dessus du sol estimé, en blocs ; à monter sur un serveur aux tours hautes |

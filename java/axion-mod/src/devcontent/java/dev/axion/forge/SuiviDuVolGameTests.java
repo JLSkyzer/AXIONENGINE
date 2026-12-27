@@ -28,6 +28,8 @@ public final class SuiviDuVolGameTests {
     /** Un lot par essai : chacun tient tous les fils du serveur. */
     static final String LOT_LANCE = "adr212_chunk_qui_ne_suit_pas_lance";
     static final String LOT_PEDALE = "adr212_chunk_qui_ne_suit_pas_pedale";
+    static final String LOT_ENVOI = "adr211_chunk_pret_a_envoyer";
+    static final String LOT_VITE = "adr211_entites_promues_d_avance";
 
     private static final TicketType<ChunkPos> COULOIR =
             TicketType.create("axion_essai_suivi", Comparator.comparingLong(ChunkPos::toLong), 40);
@@ -39,6 +41,8 @@ public final class SuiviDuVolGameTests {
     /** Au-dessus du sol estimé et de sa marge (R-647) : une section sans chunk y est vide. */
     private static final double TRES_HAUT = 300.0;
     private static final double VITESSE = 40.0;
+    /** Presque un chunk par tick. */
+    private static final double TRES_VITE = 250.0;
     /** La longueur du couloir complet, en chunks : au-delà de la zone qui tourne, et du rayon de simulation. */
     private static final int LONGUEUR = 30;
     /** La distance du vol, en blocs : bien au-delà du rayon de simulation de 128 blocs (R-612), en deçà du couloir. */
@@ -185,6 +189,153 @@ public final class SuiviDuVolGameTests {
     @GameTest(template = "test/plancher", batch = LOT_PEDALE, timeoutTicks = 1200)
     public static void laPedaleNeLePoussePasDansLeChunk(GameTestHelper helper) {
         attendre(helper, "attente_pedale", 68_008, true);
+    }
+
+    @BeforeBatch(batch = LOT_ENVOI)
+    public static void avantEnvoi(ServerLevel monde) {
+        avant(monde);
+    }
+
+    @BeforeBatch(batch = LOT_VITE)
+    public static void avantVite(ServerLevel monde) {
+        avant(monde);
+    }
+
+    @AfterBatch(batch = LOT_VITE)
+    public static void apresVite(ServerLevel monde) {
+        apres(monde);
+    }
+
+    @AfterBatch(batch = LOT_ENVOI)
+    public static void apresEnvoi(ServerLevel monde) {
+        apres(monde);
+    }
+
+    /**
+     * T-1237 : devant un véhicule qui porte un joueur, une colonne de la trajectoire est prête à partir vers son client avant
+     * même d'entrer dans sa vue, là où aucun billet de joueur ne l'a encore demandée, et rien n'y tourne pour autant
+     * (R-646, CAP-107). Et la vue du joueur suit l'engin sans un seul paquet de son client, qui n'en envoie plus dès que le
+     * chunk sous lui lui manque. Rouge sans l'un ou l'autre : la colonne restait au niveau d'un chunk complet, que Minecraft
+     * n'envoie pas, et la vue restait au départ.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_ENVOI, timeoutTicks = 1200)
+    public static void leChunkEstPretAPartirAvantLaVue(GameTestHelper helper) {
+        ServerLevel monde = helper.getLevel();
+        int departZ = 72_008;
+        JoueurSimule[] pilote = new JoueurSimule[1];
+        AxionEntity[] vehicule = new AxionEntity[1];
+        int[] pretes = new int[1];
+        int[] tournent = new int[1];
+        int[] retard = new int[1];
+        helper.startSequence()
+                .thenExecute(() -> pilote[0] = JoueurSimule.rejoindre(monde, "chunk_pret",
+                        new Vec3(DEPART_X, HAUTEUR, departZ)))
+                .thenWaitUntil(() -> {
+                    pilote[0].tick();
+                    pilote[0].joueur().teleportTo(monde, DEPART_X, HAUTEUR, departZ, 0f, 0f);
+                    helper.assertTrue(monde.isPositionEntityTicking(new ChunkPos(DEPART_X >> 4, departZ >> 4)
+                            .getWorldPosition()), "le départ tourne");
+                })
+                .thenExecute(() -> vehicule[0] = AssembliesDeTest.poser(monde, VEHICULE,
+                        new Vec3(DEPART_X, HAUTEUR, departZ), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(vehicule[0].hasPhysicalBounds(), "simulé"))
+                .thenExecute(() -> helper.assertTrue(vehicule[0].sit(pilote[0].joueur(), 0), "assis au volant"))
+                .thenWaitUntil(() -> {
+                    ForgeAxionApi.view(vehicule[0]).setLinearVelocity(new Vec3(VITESSE, 0, 0));
+                    pilote[0].tick();
+                    ChunkPos joueur = pilote[0].joueur().chunkPosition();
+                    retard[0] = Math.max(retard[0],
+                            Math.abs(joueur.x - pilote[0].joueur().getLastSectionPos().x()));
+                    // Au-delà de la vue (5) et du rang de voisins que son billet complète : seule la trajectoire y demande.
+                    for (dev.axion.world.TrajectoryPlanner.Column colonne : TrajectoryRuntime.current().held()) {
+                        long cle = ChunkPos.asLong(colonne.x(), colonne.z());
+                        if (Math.abs(colonne.z() - joueur.z) <= 2 && colonne.x() > joueur.x + 8
+                                && colonne.x() < joueur.x + LONGUEUR && SuiviDesChunks.pretAPartir(monde, cle)) {
+                            pretes[0]++;
+                            tournent[0] += monde.shouldTickBlocksAt(cle) ? 1 : 0;
+                        }
+                    }
+                    helper.assertTrue(vehicule[0].getX() - DEPART_X > 160.0, "assez loin du départ : "
+                            + (vehicule[0].getX() - DEPART_X) + " blocs");
+                })
+                .thenExecute(() -> {
+                    vehicule[0].discard();
+                    pilote[0].quitter();
+                    helper.assertTrue(pretes[0] > 0, "des colonnes prêtes à partir avant la vue : " + pretes[0]);
+                    helper.assertTrue(tournent[0] == 0, "aucune ne fait tourner ses blocs : " + tournent[0]);
+                    helper.assertTrue(retard[0] <= 1, "la vue suit l'engin sans paquet : " + retard[0] + " chunks de retard");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1238 : sur un terrain complet, un véhicule piloté qui change de chunk presque à chaque tick tourne à chaque tick, et
+     * applique donc chaque entrée de son conducteur au tick où elle l'attend (R-646, CAP-107). Rouge sans la promotion d'avance :
+     * Minecraft ne promeut un chunk au niveau de ses entités qu'au moins un tick après la demande, l'engin n'y tournait pas à
+     * son arrivée, et les entrées gonflaient la file du siège jusqu'à couper la prédiction par sa latence.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_VITE, timeoutTicks = 2400)
+    public static void lEnginTourneAChaqueTickATresGrandeVitesse(GameTestHelper helper) {
+        ServerLevel monde = helper.getLevel();
+        int departZ = 76_008;
+        ChunkPos base = new ChunkPos(DEPART_X >> 4, departZ >> 4);
+        JoueurSimule[] pilote = new JoueurSimule[1];
+        AxionEntity[] vehicule = new AxionEntity[1];
+        int[] retard = new int[1];
+        double[] auPlus = new double[1];
+        helper.startSequence()
+                .thenExecute(() -> pilote[0] = JoueurSimule.rejoindre(monde, "vite",
+                        new Vec3(DEPART_X, HAUTEUR, departZ)))
+                .thenWaitUntil(() -> {
+                    largeCouloir(monde, base);
+                    pilote[0].tick();
+                    pilote[0].joueur().teleportTo(monde, DEPART_X, HAUTEUR, departZ, 0f, 0f);
+                    helper.assertTrue(monde.isPositionEntityTicking(base.getWorldPosition()), "le départ tourne");
+                    for (int x = 0; x <= LONGUEUR; x++) {
+                        for (int z = -2; z <= 2; z++) {
+                            helper.assertTrue(monde.getChunkSource().getChunkNow(base.x + x, base.z + z) != null,
+                                    "complet : " + x + ", " + z);
+                        }
+                    }
+                })
+                .thenExecute(() -> vehicule[0] = AssembliesDeTest.poser(monde, VEHICULE,
+                        new Vec3(DEPART_X, HAUTEUR, departZ), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> {
+                    largeCouloir(monde, base);
+                    client(pilote[0]);
+                    helper.assertTrue(vehicule[0].hasPhysicalBounds(), "simulé");
+                })
+                .thenExecute(() -> {
+                    helper.assertTrue(vehicule[0].sit(pilote[0].joueur(), 0), "assis au volant");
+                    retard[0] = monde.getServer().getTickCount() - vehicule[0].tickCount;
+                })
+                .thenWaitUntil(() -> {
+                    largeCouloir(monde, base);
+                    client(pilote[0]);
+                    // Il accélère, comme un engin : la trajectoire se prédit de sa vitesse, qu'un saut d'un tick ne lui montre pas.
+                    double vitesse = Math.min(TRES_VITE, vehicule[0].currentVelocity(false).x + 10.0);
+                    auPlus[0] = Math.max(auPlus[0], vehicule[0].currentVelocity(false).x);
+                    ForgeAxionApi.view(vehicule[0]).setLinearVelocity(new Vec3(vitesse, 0, 0));
+                    helper.assertTrue(vehicule[0].getX() - DEPART_X > (LONGUEUR - 6) * 16.0, "en vol : à "
+                            + (vehicule[0].getX() - DEPART_X) + " blocs");
+                })
+                .thenExecute(() -> {
+                    int manques = monde.getServer().getTickCount() - vehicule[0].tickCount - retard[0];
+                    vehicule[0].discard();
+                    pilote[0].quitter();
+                    helper.assertTrue(auPlus[0] > 0.9 * TRES_VITE, "vite : au plus " + auPlus[0] + " m/s");
+                    helper.assertTrue(manques == 0, "ticks où l'engin n'a pas tourné : " + manques);
+                })
+                .thenSucceed();
+    }
+
+    private static void largeCouloir(ServerLevel monde, ChunkPos base) {
+        for (int x = -2; x <= LONGUEUR + 2; x++) {
+            for (int z = -3; z <= 3; z++) {
+                ChunkPos pos = new ChunkPos(base.x + x, base.z + z);
+                monde.getChunkSource().addRegionTicket(COULOIR, pos, 0, pos);
+            }
+        }
     }
 
     private static void attendre(GameTestHelper helper, String nom, int departZ, boolean pedale) {

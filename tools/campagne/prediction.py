@@ -447,7 +447,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     if vitesse:
         journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
         (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
-        mesure = mesure_du_serveur(journal)
+        mesure = mesure_du_serveur(journal) + chemin_des_chunks(nom)
         (SORTIES / f"mesure-{nom}.txt").write_text("\n".join(mesure) + "\n", encoding="utf-8")
         for ligne in mesure:
             print("MESURE : " + ligne, flush=True)
@@ -496,6 +496,50 @@ def mesure_du_serveur(journal: str) -> list[str]:
     tenues = len(re.findall(r"R-649 : l'assembly .* est tenue en", journal))
     lignes.append(f"arrêts devant un chunk absent (R-648) : {arrets} ligne(s) du journal, assembly tenue (R-649) : {tenues} ligne(s) "
                   f"(le journal en dit au plus une par minute et par assembly)")
+    return lignes
+
+
+def chemin_des_chunks(nom: str) -> list[str]:
+    """
+    CAP-107 : où un chunk prend du retard entre le serveur et le client (relevés de `SuiviDesChunks`, même horloge des deux
+    côtés). Pour chaque colonne de l'axe du vol : ce qu'il s'écoule de son entrée dans la vue du joueur à son ticket de joueur, à son
+    chunk complet, à son chunk qui tourne, à son paquet, puis à son arrivée dans le monde du client ; et sa marge, du paquet
+    parti à l'entrée de l'engin (négative : parti après que l'engin y est entré).
+    """
+    lignes = []
+    releves = {}
+    for cote, dossier in (("serveur", RACINE / ".runs/server"), ("client", ESSAI)):
+        for genre in ("ticks", "colonnes"):
+            source = dossier / f"suivi-chunks-{genre}-{cote}.csv"
+            if not source.exists():
+                return [f"chemin des chunks : {source.name} absent"]
+            texte = source.read_text("utf-8")
+            (SORTIES / f"{source.stem}-{nom}.csv").write_text(texte, encoding="utf-8")
+            tete, *corps = [ligne.split(",") for ligne in texte.splitlines()]
+            releves[genre, cote] = [dict(zip(tete, ligne)) for ligne in corps]
+    etapes: dict[tuple[int, int], dict[str, int]] = {}
+    for cote in ("serveur", "client"):
+        for ligne in releves["colonnes", cote]:
+            etapes.setdefault((int(ligne["x"]), int(ligne["z"])), {}).setdefault(ligne["etape"], int(ligne["ms"]))
+    vol = [t for t in releves["ticks", "serveur"] if float(t["vitesse"]) >= 100.0]
+    if not vol:
+        return ["chemin des chunks : aucun tick à 100 m/s ou plus"]
+    debut, fin = int(vol[0]["ms"]), int(vol[-1]["ms"])
+    survolees = [e for e in etapes.values() if "engin" in e and debut <= e["engin"] <= fin]
+
+    def ecarts(de: str, a: str) -> str:
+        valeurs = sorted(e[a] - e[de] for e in survolees if de in e and a in e)
+        if not valeurs:
+            return f"{de} -> {a} : jamais (sur {len(survolees)})"
+        return (f"{de} -> {a} : p50 {valeurs[len(valeurs) // 2]} ms, p90 {valeurs[min(len(valeurs) - 1, len(valeurs) * 9 // 10)]} ms, "
+                f"de {valeurs[0]} à {valeurs[-1]} ({len(valeurs)} colonnes sur {len(survolees)})")
+
+    lignes += ["chemin des chunks, " + ecarts(de, a) for de, a in (
+        ("vue", "billet"), ("vue", "complet"), ("vue", "tourne"), ("vue", "envoi"), ("envoi", "recu"), ("envoi", "engin"),
+        ("vue", "engin"))]
+    retard = [abs(int(t["engin"]) - int(t["centre"])) for t in vol]
+    lignes.append(f"centre de la vue du serveur derrière l'engin : de {min(retard)} à {max(retard)} chunks ; "
+                  f"{sum(int(t['envois']) for t in vol)} chunks envoyés en {len(vol)} ticks à 100 m/s ou plus")
     return lignes
 
 

@@ -1974,7 +1974,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, 64.0, List.of()),
                     false,
                     false,
-                    "Nouveaux chunks demandés au plus par tick, tous véhicules confondus ; 0 : aucun."),
+                    "Nouveaux chunks demandés au plus par tick, tous véhicules confondus, jusqu'à 100 m/s ; en proportion de la vitesse au-delà ; 0 : aucun."),
             new Option(
                     "world.trajectory.pending_per_dimension",
                     Kind.INTEGER,
@@ -1982,7 +1982,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 0.0, 8192.0, List.of()),
                     false,
                     false,
-                    "Chunks demandés pas encore là au plus par dimension, les plus proches d'abord : Minecraft génère au même rang tout ce qui est demandé ; 0 : aucun."),
+                    "Chunks demandés pas encore là au plus par dimension, les plus proches d'abord, jusqu'à 100 m/s ; en proportion de la vitesse au-delà : Minecraft génère au même rang tout ce qui est demandé ; 0 : aucun."),
             new Option(
                     "world.trajectory.allow_api",
                     Kind.BOOLEAN,

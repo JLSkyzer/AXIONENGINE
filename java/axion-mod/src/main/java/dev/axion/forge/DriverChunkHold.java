@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -33,6 +34,10 @@ import net.minecraftforge.fml.common.Mod;
  * départ du dernier joueur ; tant qu'un joueur est à bord il se renouvelle, et le ticket du joueur, quand il vient, ne
  * change rien. Sans ce ticket, rien n'est tenu de plus que ce que Minecraft tient sous le joueur : une assembly sans
  * joueur à bord n'en reçoit aucun.
+ *
+ * <p>Il y fait aussi suivre au joueur sa vue (R-646) : Minecraft ne déplace le centre des chunks qu'il envoie qu'à la
+ * réception d'un paquet de mouvement, qu'un client n'émet plus dès que le chunk sous lui lui manque. L'engin s'éloignait
+ * alors d'une vue figée, et le chunk manquant n'arrivait jamais.
  *
  * <p>Seul {@code dev.axion.forge} touche Forge et Minecraft (R-401). Sur le thread du serveur seul.
  */
@@ -86,6 +91,7 @@ public final class DriverChunkHold {
         for (ServerPlayer player : level.players()) {
             if (player.getRootVehicle() instanceof AxionEntity assembly && !assembly.isRemoved()) {
                 chunks.add(assembly.chunkPosition());
+                followView(level, player);
             }
         }
         if (chunks.isEmpty()) {
@@ -96,6 +102,20 @@ public final class DriverChunkHold {
             level.getChunkSource().addRegionTicket(TICKET, pos, TICKET_RADIUS, pos);
         }
         HELD.put(level, new ArrayList<>(chunks));
+    }
+
+    /**
+     * Déplace la vue d'un joueur à bord si ses paquets ne l'ont pas fait : rien à faire tant que son client parle.
+     *
+     * @param level le monde
+     * @param player un joueur à bord
+     */
+    private static void followView(ServerLevel level, ServerPlayer player) {
+        SectionPos seen = player.getLastSectionPos();
+        ChunkPos at = player.chunkPosition();
+        if (seen.x() != at.x || seen.z() != at.z) {
+            level.getChunkSource().move(player);
+        }
     }
 
     /**

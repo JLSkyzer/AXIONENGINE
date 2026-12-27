@@ -180,6 +180,27 @@ public final class TrajectoryPlanner {
                     : Math.max(1, (int) Math.floor(requestsPerTick * share));
             return new Limits(horizonSeconds * share, perVehicle, perDimension, requests, pendingPerDimension);
         }
+
+        /**
+         * {@return les bornes à une vitesse : les demandes par tick et la file d'attente croissent avec elle au-delà de
+         * {@link #PACE_SPEED}} Une file de tant de colonnes, chacune prête tant de ticks après sa demande, n'en livre pas
+         * plus de l'une divisée par l'autre par tick ; un engin en traverse d'autant plus qu'il va vite, et une file fixe
+         * le laissait rattraper la fin de son couloir (R-646, CAP-107). Les colonnes tenues, elles, gardent leurs bornes.
+         *
+         * @param speed la vitesse de l'engin le plus rapide, en m/s
+         */
+        public Limits at(double speed) {
+            if (off() || !(speed > PACE_SPEED) || !Double.isFinite(speed)) {
+                return this;
+            }
+            double pace = speed / PACE_SPEED;
+            return new Limits(horizonSeconds, perVehicle, perDimension, grown(requestsPerTick, pace),
+                    grown(pendingPerDimension, pace));
+        }
+
+        private static int grown(int bound, double pace) {
+            return (int) Math.min(Integer.MAX_VALUE, Math.ceil(bound * pace));
+        }
     }
 
     /**
@@ -194,9 +215,22 @@ public final class TrajectoryPlanner {
      * @param limits les bornes appliquées, palier compris
      * @param emptied les colonnes de couloir laissées parce que tout ce qu'il y traverse serait vide (ADR-212 D6)
      * @param reports ce que chaque course a obtenu, dans l'ordre des courses
+     * @param shown les colonnes tenues qu'une course avec un joueur à bord va traverser : le client de ce joueur les
+     *     attend, et Minecraft ne lui envoie un chunk que prêt à tourner, ses huit voisins complets (R-646)
+     * @param crossed celles des précédentes où l'engin lui-même sera, et non la marge de son couloir : Minecraft ne fait
+     *     tourner une entité que dans un chunk promu à ce niveau, ses voisins complets à deux chunks, et la promotion lui
+     *     prend au moins un tick. À plus d'un chunk par tick, demandée à l'arrivée, elle vient toujours trop tard (R-646)
      */
     public record Plan(List<Column> hold, int requested, int deferred, int ready, List<Long> arrivals,
-            Limits limits, List<Column> emptied, List<Report> reports) {
+            Limits limits, List<Column> emptied, List<Report> reports, java.util.Set<Column> shown,
+            java.util.Set<Column> crossed) {
+
+        /** Un plan sans joueur à bord : aucune colonne n'est à envoyer. */
+        public Plan(List<Column> hold, int requested, int deferred, int ready, List<Long> arrivals, Limits limits,
+                List<Column> emptied, List<Report> reports) {
+            this(hold, requested, deferred, ready, arrivals, limits, emptied, reports, java.util.Set.of(),
+                    java.util.Set.of());
+        }
 
         /** {@return le nombre de colonnes laissées, vides par D6} */
         public int voided() {
@@ -219,6 +253,9 @@ public final class TrajectoryPlanner {
 
     /** La marge de chaque côté de l'emprise, en blocs : ce que la course prédite a d'incertain à courte distance. */
     static final double MARGIN_BLOCKS = 8.0;
+
+    /** La vitesse, en m/s, jusqu'où les demandes et la file d'attente réglées valent telles quelles. */
+    static final double PACE_SPEED = 100.0;
 
     /** L'écart entre deux points de la course, en blocs : la moitié de la marge, sans trou entre leurs carrés. */
     static final double STEP_BLOCKS = 4.0;
@@ -246,6 +283,8 @@ public final class TrajectoryPlanner {
         private double minY;
         private double maxY;
         private boolean empty;
+        /** Vrai si l'engin lui-même y passe. */
+        private boolean crossed;
 
         Touched(double time, double minY, double maxY) {
             this.time = time;
@@ -254,8 +293,30 @@ public final class TrajectoryPlanner {
         }
     }
 
-    /** Le couloir d'une course : ses colonnes tenables par temps d'arrivée, et le compte des colonnes vides. */
-    private record Corridor(Map<Column, Double> columns, List<Column> empty) {}
+    /**
+     * Le couloir d'une course : ses colonnes tenables par temps d'arrivée, les colonnes vides, et celles des premières où
+     * passe l'engin lui-même.
+     */
+    private record Corridor(Map<Column, Double> columns, List<Column> empty, java.util.Set<Column> crossed) {
+
+        /** Les colonnes parcourues, départagées : au plus {@code most} tenables, les premières touchées. */
+        static Corridor of(Map<Column, Touched> touched, int most) {
+            Map<Column, Double> columns = new LinkedHashMap<>();
+            List<Column> empty = new ArrayList<>();
+            java.util.Set<Column> crossed = new java.util.HashSet<>();
+            touched.forEach((column, how) -> {
+                if (how.empty) {
+                    empty.add(column);
+                } else if (columns.size() < most) {
+                    columns.put(column, how.time);
+                    if (how.crossed) {
+                        crossed.add(column);
+                    }
+                }
+            });
+            return new Corridor(columns, empty, crossed);
+        }
+    }
 
     private static final Comparator<Reached> NEAREST = Comparator.comparingDouble(Reached::time)
             .thenComparingLong(reached -> reached.column().dimension())
@@ -288,7 +349,12 @@ public final class TrajectoryPlanner {
      */
     public Plan plan(Collection<Course> courses, Limits nominal, int level, long tick, Predicate<Column> ready,
             Terrain terrain) {
-        Limits limits = nominal.degraded(level);
+        double fastest = 0;
+        for (Course course : courses) {
+            double speed = Math.hypot(course.vx(), course.vz());
+            fastest = Double.isFinite(speed) ? Math.max(fastest, speed) : fastest;
+        }
+        Limits limits = nominal.degraded(level).at(fastest);
         if (limits.off()) {
             held = new HashMap<>();
             List<Report> none = new ArrayList<>();
@@ -298,11 +364,17 @@ public final class TrajectoryPlanner {
         Map<Column, Double> wanted = new LinkedHashMap<>();
         List<Corridor> corridors = new ArrayList<>(courses.size());
         java.util.Set<Column> emptied = new java.util.LinkedHashSet<>();
+        java.util.Set<Column> shown = new java.util.HashSet<>();
+        java.util.Set<Column> crossed = new java.util.HashSet<>();
         for (Course course : courses) {
             // Un joueur à bord : Minecraft génère de toute façon sa distance d'affichage ; rien ne se retire (ADR-212 Q5).
             Corridor corridor = corridor(course, limits, course.aboard() ? Terrain.SOLID : terrain);
             corridors.add(corridor);
             emptied.addAll(corridor.empty());
+            if (course.aboard()) {
+                shown.addAll(corridor.columns().keySet());
+                crossed.addAll(corridor.crossed());
+            }
             corridor.columns().forEach((column, time) -> wanted.merge(column, time, Math::min));
         }
         List<Reached> nearest = new ArrayList<>(wanted.size());
@@ -369,8 +441,11 @@ public final class TrajectoryPlanner {
             reports.add(new Report(mine, there, corridor.empty().size()));
         }
         emptied.removeAll(wanted.keySet());
+        shown.retainAll(holding);
+        crossed.retainAll(holding);
         return new Plan(List.copyOf(hold), requested, deferred, present, List.copyOf(arrivals), limits,
-                List.copyOf(emptied), List.copyOf(reports));
+                List.copyOf(emptied), List.copyOf(reports), java.util.Set.copyOf(shown),
+                java.util.Set.copyOf(crossed));
     }
 
     /**
@@ -378,9 +453,8 @@ public final class TrajectoryPlanner {
      * colonne dont tout ce que le couloir y traverse serait vide sans son chunk est laissée et comptée.
      */
     private Corridor corridor(Course course, Limits limits, Terrain terrain) {
-        Map<Column, Double> columns = new LinkedHashMap<>();
         if (!Double.isFinite(course.x()) || !Double.isFinite(course.z())) {
-            return new Corridor(columns, List.of());
+            return Corridor.of(Map.of(), 0);
         }
         double vx = Double.isFinite(course.vx()) ? course.vx() : 0;
         double vz = Double.isFinite(course.vz()) ? course.vz() : 0;
@@ -418,15 +492,7 @@ public final class TrajectoryPlanner {
                 break;
             }
         }
-        List<Column> empty = new ArrayList<>();
-        for (Map.Entry<Column, Touched> entry : touched.entrySet()) {
-            if (entry.getValue().empty) {
-                empty.add(entry.getKey());
-            } else if (columns.size() < most) {
-                columns.put(entry.getKey(), entry.getValue().time);
-            }
-        }
-        return new Corridor(columns, empty);
+        return Corridor.of(touched, most);
     }
 
     /**
@@ -436,7 +502,6 @@ public final class TrajectoryPlanner {
      */
     private Corridor routeCorridor(Course course, double[] route, Limits limits, Terrain terrain, double half,
             double halfHeight) {
-        Map<Column, Double> columns = new LinkedHashMap<>();
         double speed = Math.sqrt(sq(course.vx()) + sq(course.vy()) + sq(course.vz()));
         speed = Double.isFinite(speed) ? speed : 0;
         double reachLength = Math.min(speed * limits.horizonSeconds(), MAX_SAMPLES * STEP_BLOCKS);
@@ -480,15 +545,7 @@ public final class TrajectoryPlanner {
                         heightKnown, terrain, most - kept, seen);
             }
         }
-        List<Column> empty = new ArrayList<>();
-        for (Map.Entry<Column, Touched> entry : touched.entrySet()) {
-            if (entry.getValue().empty) {
-                empty.add(entry.getKey());
-            } else if (columns.size() < most) {
-                columns.put(entry.getKey(), entry.getValue().time);
-            }
-        }
-        return new Corridor(columns, empty);
+        return Corridor.of(touched, most);
     }
 
     private static int addRoutePoint(Map<Column, Touched> touched, Course course, double x, double y, double z,
@@ -560,6 +617,7 @@ public final class TrajectoryPlanner {
                     known.empty = !taken && terrain.voidSpan(column, known.minY, known.maxY);
                     added += known.empty ? 0 : 1;
                 }
+                known.crossed |= within(cx, x, STEP_BLOCKS / 2) && within(cz, z, STEP_BLOCKS / 2);
             }
         }
         return added;

@@ -10,6 +10,11 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Le terrain devant un engin rapide que conduit un joueur (ADR-212 précision du 2026-12-27, CAP-107, amendement A384, R-646, T-1236 à
+  T-1239) : le serveur prépare les chunks du couloir jusqu'au point où Minecraft peut les envoyer, ceux que l'engin traverse
+  jusqu'au point où il peut y tourner, et en demande plus par tick au-delà de 100 m/s ; la vue du joueur suit l'engin même quand son client se tait.
+  Mesuré à 250 et 350 m/s : la prédiction, coupée plus de 1 100 ticks par vol, ne l'est plus que 7 à 45. **`VITESSE` reste échoué de 160 à
+  350 m/s** (neuf passes sur neuf). Ni protocole, ni format, ni ABI ne changent.
 - La grande vitesse jouée par un vrai client, et le coût des bornes (ADR-211 précision du 2026-12-27, CAP-107, amendement A383,
   T-1233, T-1234) : `tools/campagne/prediction.py --vitesse <m/s>` (avec `--terrain-genere` ou `--terrain-charge`) conduit
   `axion:test/engin_rapide` à la vitesse demandée avec un client à deux processus et juge la prédiction, l'écart de position, les

@@ -23,6 +23,9 @@ recommended, **measured** and stated with its conditions. The detail of the rule
   (R-649), a mod's `FakePlayer` included: it follows its seat, and chunks do not start tracking it. And ahead of a chunk where Minecraft would not track the vehicle yet, even high up where nothing would stop it,
   it waits, with the same message, then gets its speed back. While waiting it neither reverses nor turns. The
   `axion.entity.carried_without_tick` and `axion.world.trajectory.follow_hold_ticks` metrics count the two cases.
+- **The terrain reaches its pilot in time.** With a player on board, the chunks of the corridor are prepared up to the point
+  where Minecraft can send them, and those the craft itself will cross up to the point where it can tick there, before it
+  arrives; they tick no extra entity or block. The player's view follows the craft even when their client goes silent.
 
 ## Setting up a server
 
@@ -33,8 +36,8 @@ In `axion-server.toml`:
 | `world.trajectory.horizon_s` | 10 | seconds of travel loaded ahead; `0` turns loading off |
 | `world.trajectory.chunks_per_vehicle` | 64 | most chunks held ahead of a vehicle; it is what bounds the lead above about 34 m/s |
 | `world.trajectory.chunks_per_dimension` | 256 | most chunks held per dimension, all vehicles together |
-| `world.trajectory.requests_per_tick` | 4 | most new chunks requested per tick |
-| `world.trajectory.pending_per_dimension` | 16 | most requested chunks not yet there per dimension, nearest first: Minecraft generates everything requested at the same rank, and a long queue delays the chunk the vehicle is about to reach |
+| `world.trajectory.requests_per_tick` | 4 | most new chunks requested per tick up to 100 m/s; beyond, in proportion to the speed (14 at 350 m/s) |
+| `world.trajectory.pending_per_dimension` | 16 | most requested chunks not yet there per dimension, nearest first: Minecraft generates everything requested at the same rank, and a long queue delays the chunk the vehicle is about to reach. Beyond 100 m/s, in proportion to the speed (56 at 350 m/s): too short a queue no longer advances as fast as the craft |
 | `world.trajectory.allow_api` | `true` | mods may ask for a pilotless craft's loading |
 | `world.terrain.ground_estimate` | `true` | above the estimated ground plus the margin, an unloaded section is empty |
 | `world.terrain.ground_margin` | 96 | margin above the estimated ground, in blocks; raise it on a server with tall towers |

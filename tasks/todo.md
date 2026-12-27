@@ -4971,10 +4971,12 @@ les commits cités sont ceux de `master`.
       `axion:test/engin_rapide`, `prediction.py --vitesse` (verdict `VITESSE`, T-1233), banc JMH `SpeedLimitCost` (T-1234),
       film `FilmDuLargage` (T-1235, jugé vert). Mesuré : la prédiction tient à 100 m/s et **se coupe de 160 à 350 m/s** faute du chunk
       chez le client (8 passes sur 8 rouges à 350 m/s, dont une à 20 ms par sens) ; le serveur tient la vitesse (tick p50 7 à 17 ms).
-    · [ ] **ouvert, à instruire : le client reçoit ses chunks moins vite qu'un engin à 160 m/s et plus ne roule** (CAP-107 reste en
-      cours ; CAP-35). Cause immédiate établie, cause en amont non séparée entre débit d'envoi du serveur, traitement du
-      client et relais d'essai (pistes : un essai sans relais, `chunk_send_rate`, la vue du client). Pas écarté : rien n'a été élargi,
-      le verdict `VITESSE` reste rouge à ces vitesses. Non joué : champ de hauteurs et véhicule à roues contre une dalle à haute vitesse
+    · [ ] **instruit le 2026-12-27, corrigé en partie, encore rouge : la prédiction d'un engin à 160 m/s et plus** (CAP-107 reste en cours ; A384,
+      branche `cap107-chunk-client`, ADR-212 précision du jour, T-1236 à T-1239). Le retard était au serveur, avant l'envoi (trois causes
+      établies). Prédiction coupée 7 à 45 ticks par vol au lieu de plus de 1 100 à 250 et 350 m/s, mais `VITESSE` échoué 9 passes sur 9 à 160, 250 et
+      350 m/s ; 100 m/s vert. **Arrêté après trois tentatives.** Reste : l'horloge du serveur prend 45 à 270 ms de retard entre 40 et 80 ticks après le
+      départ, quand l'engin quitte les chunks déjà tenus (ticks de 60 ms pour 7 à 29 ms de travail) ; reprendre par un profil JFR de
+      cette fenêtre, puis étaler ou avancer la première demande du couloir. Non joué : champ de hauteurs et véhicule à roues contre une dalle à haute vitesse
     · [ ] une session à deux joueurs réels, restée à Killian
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
