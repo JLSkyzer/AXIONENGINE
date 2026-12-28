@@ -957,6 +957,10 @@ vaisseau.clearDistanceScale("monmod:croisiere"); // vrai si cette cause en posai
   qui la suivent (le monde prédit du conducteur l'applique comme le serveur) et fait compter le relief des chunks chargés
   de sa dimension, comme une dimension à l'échelle. Un rejeu de prédiction applique le réglage du moment ; un changement
   se rattrape à la correction suivante.
+- **Le retrait** : `clearDistanceScale` (ou l'exemption par `DistanceScale.NONE`) qui laisse l'ensemble sans échelle rend 1 à
+  `Assembly.distanceScale()` dès le tick suivant, même dans une dimension où plus aucune assembly ne porte de réglage, et même
+  si l'assembly dort (amendement A392). Si sa dimension a une échelle, l'assembly la retrouve au prochain jugement ; une
+  assembly endormie la retrouve à son réveil.
 - `/axion info <cible>` dit l'échelle propre qui l'emporte et la cause de chaque réglage.
 
 ### Ce que cela coûte

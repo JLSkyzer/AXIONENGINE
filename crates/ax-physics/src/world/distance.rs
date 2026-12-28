@@ -79,9 +79,35 @@ impl PhysicsWorld {
     pub fn set_distance_scale(&mut self, scale: DistanceScale) {
         self.distance_scale = scale;
         if scale.is_none() {
-            let own = &self.assembly_scales;
-            self.effective_scales.retain(|key, _| own.contains_key(key));
+            let judged: Vec<Handle> = self
+                .members
+                .iter()
+                .filter(|(key, _)| self.effective_scales.contains_key(*key))
+                .filter_map(|(_, members)| self.identity.get(members.first()?))
+                .map(|identity| identity.assembly)
+                .collect();
+            self.forget_unscaled_judgments(&judged);
         }
+    }
+
+    /// Oublie le dernier jugement des ensembles d'`assemblies` que plus aucune échelle ne touche : un ensemble dont un
+    /// membre est sans échelle (ni propre, ni de dimension) vaut 1, et rien ne le rejugera si le monde n'a plus aucun
+    /// réglage (`scale_start` rend `None`) ou si l'ensemble dort (il garde alors son dernier jugement). L'absence du
+    /// rapport vaut 1 : [`assembly_distance_scale`](Self::assembly_distance_scale). `effective_scales` ne se lit que pour
+    /// ce rapport : aucun pas n'en dépend.
+    fn forget_unscaled_judgments(&mut self, assemblies: &[Handle]) {
+        let mut unscaled: BTreeSet<u64> = BTreeSet::new();
+        for assembly in assemblies {
+            if unscaled.contains(&handle_key(*assembly)) {
+                continue;
+            }
+            let ensemble = self.ensemble_assemblies(*assembly);
+            if self.ensemble_scale_settings(&ensemble).is_none() {
+                unscaled.extend(ensemble.iter().map(|member| handle_key(*member)));
+            }
+        }
+        self.effective_scales
+            .retain(|key, _| !unscaled.contains(key));
     }
 
     /// L'échelle des distances de ce monde.
@@ -109,6 +135,9 @@ impl PhysicsWorld {
                 self.assembly_scales.remove(&key);
             }
         }
+        // Un réglage qui laisse l'ensemble sans échelle (le retrait dans un monde qui n'en a pas, l'exemption) rend 1 tout
+        // de suite : le monde ne le jugerait plus, ou l'ensemble dort.
+        self.forget_unscaled_judgments(&[assembly]);
         true
     }
 

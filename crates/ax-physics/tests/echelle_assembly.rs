@@ -390,3 +390,116 @@ fn la_bande_de_l_assembly_voit_les_autres_grappes() {
         "B, à moins de near, est vu d'une autre grappe"
     );
 }
+
+/// Un ensemble de `ticks` ticks, rend l'échelle effective rapportée de `handle` et sa position.
+fn jouer(
+    driver: &mut SimDriver,
+    assemblies: &[Handle],
+    handle: Handle,
+    ticks: usize,
+) -> (DVec3, f32) {
+    for _ in 0..ticks {
+        tick(driver, assemblies);
+    }
+    etat(driver, handle)
+}
+
+#[test]
+fn le_retrait_de_la_derniere_echelle_propre_rend_1_dans_une_dimension_sans_echelle() {
+    // T-1292 (A392) : dans une dimension sans échelle, la dernière assembly qui portait la sienne la retire. Le
+    // monde ne juge plus rien (`scale_start` rend `None`) : le dernier jugement ne doit pas rester au rapport.
+    let mut driver = pilote(None, SimMode::Server);
+    lancer(
+        &mut driver,
+        A,
+        DVec3::new(0.5, 500.0, 0.5),
+        Vec3::new(30.0, 0.0, 0.0),
+    );
+    assert!(driver.set_assembly_distance_scale(A, Some(echelle(10.0))));
+    let (avant, ea) = jouer(&mut driver, &[A], A, 20);
+    assert!((ea - 10.0).abs() < 1e-3, "A est à 10 : {ea}");
+    assert!(driver.set_assembly_distance_scale(A, None));
+    assert_eq!(driver.assembly_own_distance_scale(A), None);
+    let (apres, ea) = jouer(&mut driver, &[A], A, 20);
+    assert_eq!(ea, 1.0, "le réglage est retiré : l'échelle rapportée est 1");
+    assert!(
+        (apres.x - avant.x - 30.0).abs() < 0.1,
+        "un bloc par mètre : {}",
+        apres.x - avant.x
+    );
+}
+
+#[test]
+fn le_retrait_d_une_echelle_propre_laisse_celle_des_autres_assemblies() {
+    // T-1293 (A392) : A et B, à 200 blocs l'une de l'autre, portent chacune la leur ; A la retire. B garde son échelle et son jugement.
+    let mut driver = pilote(None, SimMode::Server);
+    lancer(
+        &mut driver,
+        A,
+        DVec3::new(0.5, 500.0, 0.5),
+        Vec3::new(30.0, 0.0, 0.0),
+    );
+    lancer(
+        &mut driver,
+        B,
+        DVec3::new(0.5, 500.0, 200.5),
+        Vec3::new(30.0, 0.0, 0.0),
+    );
+    assert!(driver.set_assembly_distance_scale(A, Some(echelle(10.0))));
+    assert!(driver.set_assembly_distance_scale(B, Some(echelle(10.0))));
+    jouer(&mut driver, &[A, B], A, 20);
+    assert!(driver.set_assembly_distance_scale(A, None));
+    let (_, ea) = jouer(&mut driver, &[A, B], A, 1);
+    let (_, eb) = etat(&driver, B);
+    assert_eq!(ea, 1.0, "A n'a plus de réglage");
+    assert!((eb - 10.0).abs() < 1e-3, "B garde le sien : {eb}");
+}
+
+#[test]
+fn l_exemption_d_une_assembly_endormie_rend_1_dans_une_dimension_sans_echelle() {
+    // T-1294 (A392) : une assembly au repos s'endort et garde son dernier jugement : l'exemption (échelle 1) et le retrait du réglage le
+    // rendent faux, et rien ne la réveille. Ni la balle exemptée ni celle dont le réglage est retiré ne garde 10.
+    for exemption in [true, false] {
+        let mut driver = pilote(None, SimMode::Server);
+        lancer(&mut driver, A, DVec3::new(0.5, 500.0, 0.5), Vec3::ZERO);
+        lancer(&mut driver, B, DVec3::new(0.5, 500.0, 200.5), Vec3::ZERO);
+        assert!(driver.set_assembly_distance_scale(A, Some(echelle(10.0))));
+        assert!(driver.set_assembly_distance_scale(B, Some(echelle(10.0))));
+        let (_, ea) = jouer(&mut driver, &[A, B], A, 120);
+        assert!((ea - 10.0).abs() < 1e-3, "A est à 10 : {ea}");
+        let reglage = exemption.then_some(DistanceScale::NONE);
+        assert!(driver.set_assembly_distance_scale(A, reglage));
+        let (_, ea) = jouer(&mut driver, &[A, B], A, 5);
+        assert_eq!(ea, 1.0, "exemption {exemption} : A est à 1");
+        assert!((etat(&driver, B).1 - 10.0).abs() < 1e-3, "B garde le sien");
+    }
+}
+
+#[test]
+fn le_retrait_d_un_membre_d_un_ensemble_attache_rend_1_aux_deux() {
+    // T-1295 (A392) : A et B attachées, chacune avec son réglage, dans une dimension sans échelle ; A retire le sien : l'ensemble entier
+    // tombe à 1 (un membre sans échelle le tient), B comprise, même quand plus aucun réglage ne reste dans le monde.
+    let mut driver = pilote(None, SimMode::Server);
+    lancer(
+        &mut driver,
+        A,
+        DVec3::new(0.5, 500.0, 0.5),
+        Vec3::new(30.0, 0.0, 0.0),
+    );
+    lancer(
+        &mut driver,
+        B,
+        DVec3::new(3.5, 500.0, 0.5),
+        Vec3::new(30.0, 0.0, 0.0),
+    );
+    attacher(&mut driver);
+    assert!(driver.set_assembly_distance_scale(A, Some(echelle(10.0))));
+    assert!(driver.set_assembly_distance_scale(B, Some(echelle(10.0))));
+    let (_, ea) = jouer(&mut driver, &[A], A, 20);
+    assert!((ea - 10.0).abs() < 1e-3, "A : {ea}");
+    assert!(driver.set_assembly_distance_scale(A, None));
+    assert!(driver.set_assembly_distance_scale(B, None));
+    jouer(&mut driver, &[A], A, 2);
+    assert_eq!(etat(&driver, A).1, 1.0, "A");
+    assert_eq!(etat(&driver, B).1, 1.0, "B");
+}

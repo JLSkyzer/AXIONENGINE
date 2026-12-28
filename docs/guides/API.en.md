@@ -102,7 +102,7 @@ assembly is simulated). `speedLimit()` and `massProperties()` are read on the se
 `assembly.setDistanceScale(DistanceScale, cause)` gives an assembly its own distance scale, which replaces its
 dimension's for it (`DistanceScale.NONE` exempts it); `clearDistanceScale(cause)` removes it, `ownDistanceScale()` tells
 the one that wins (the smallest of the causes), `distanceScaleCauses()` what each cause sets. An attached group takes the
-smallest scale of its members. Saved, announced to clients; see `PHYSICS.en.md`, "An assembly's own scale".
+smallest scale of its members. Saved, announced to clients; see `PHYSICS.en.md`, "An assembly's own scale". Once the last own scale is cleared in a dimension without a scale, `distanceScale()` reports 1 on the next tick.
 
 **Loading a pilotless craft's trajectory** (CAP-97, [ADR-212](../decisions/ADR-212.md) Q3). A vehicle driven by a player
 has the chunks of its course loaded ahead; a pilotless craft — autonomous vehicle, missile, drone — asks for it:

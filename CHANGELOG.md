@@ -162,6 +162,10 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- `Assembly.distanceScale()` retombe à 1 quand le réglage propre d'une assembly est retiré ou exempté (ADR-207 précision du 2026-12-28, CAP-117, amendement
+  A392, R-102, T-1292 à T-1295) : dans une dimension sans échelle, après le retrait de la dernière échelle propre, l'engin parcourait bien un bloc par mètre
+  mais l'échelle rapportée (et annoncée aux clients) gardait l'ancienne valeur ; une assembly endormie, exemptée, la gardait de même. Ni protocole, ni
+  format, ni ABI ne changent ; le pas n'est pas touché.
 - Essais : T-415 d'un engin que l'eau balance (sous-marin, canot) ne compare plus deux instants et ne prend plus le balancement pour
   une réponse (A390, ADR-168, T-1280 à T-1282). Aucun seuil ni code du moteur ne change.
 - Essais : le verdict GEL de `prediction.py --gel` ne prend plus les corrections du dégel pour des rejeux du gel (A387, ADR-183, T-1242).

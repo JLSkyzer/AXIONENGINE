@@ -104,7 +104,7 @@ serveur sur le thread autoritatif.
 elle celle de sa dimension (`DistanceScale.NONE` l'en exempte) ; `clearDistanceScale(cause)` la retire,
 `ownDistanceScale()` dit celle qui l'emporte (la plus petite des causes), `distanceScaleCauses()` ce que pose chaque cause.
 Un ensemble attaché prend la plus petite échelle de ses membres. Sauvegardée, annoncée aux clients ; voir `PHYSICS.md`,
-« L'échelle propre à une assembly ».
+« L'échelle propre à une assembly ». Une fois la dernière échelle propre retirée dans une dimension sans échelle, `distanceScale()` rend 1 au tick suivant.
 
 **Charger la trajectoire d'un engin sans pilote** (CAP-97, [ADR-212](../decisions/ADR-212.md) Q3). Un véhicule piloté par
 un joueur fait charger devant lui les chunks de sa course ; un engin sans pilote — véhicule autonome, missile, drone —

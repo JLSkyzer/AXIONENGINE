@@ -940,6 +940,10 @@ ship.clearDistanceScale("mymod:cruise"); // true if that cause had set one
   the clients that track it (the driver's predicted world applies it like the server) and makes the relief of its
   dimension's loaded chunks count, like a scaled dimension. A prediction replay applies the setting of the moment; a
   change is caught up by the next correction.
+- **Removal**: `clearDistanceScale` (or an exemption through `DistanceScale.NONE`) that leaves the group without a scale makes
+  `Assembly.distanceScale()` report 1 from the next tick, even in a dimension where no assembly carries a setting any more, and
+  even if the assembly is asleep (amendment A392). If its dimension has a scale, the assembly gets it back at the next
+  judgment; a sleeping assembly gets it back when it wakes.
 - `/axion info <target>` tells the own scale that wins and the cause of each setting.
 
 ### What it costs
