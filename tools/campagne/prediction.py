@@ -515,7 +515,8 @@ def chemin_des_chunks(nom: str) -> list[str]:
     CAP-107 : où un chunk prend du retard entre le serveur et le client (relevés de `SuiviDesChunks`, même horloge des deux
     côtés). Pour chaque colonne de l'axe du vol : ce qu'il s'écoule de son entrée dans la vue du joueur à son ticket de joueur, à son
     chunk complet, à son chunk qui tourne, à son paquet, puis à son arrivée dans le monde du client ; et sa marge, du paquet
-    parti à l'entrée de l'engin (négative : parti après que l'engin y est entré).
+    parti à l'entrée de l'engin (négative : parti après que l'engin y est entré) ; puis, de son chunk complet à ses entités
+    chargées, la durée de chaque étape (ADR-212) : médiane, p90 et max par colonne.
     """
     lignes = []
     releves = {}
@@ -543,11 +544,42 @@ def chemin_des_chunks(nom: str) -> list[str]:
         if not valeurs:
             return f"{de} -> {a} : jamais (sur {len(survolees)})"
         return (f"{de} -> {a} : p50 {valeurs[len(valeurs) // 2]} ms, p90 {valeurs[min(len(valeurs) - 1, len(valeurs) * 9 // 10)]} ms, "
-                f"de {valeurs[0]} à {valeurs[-1]} ({len(valeurs)} colonnes sur {len(survolees)})")
+                f"max {valeurs[-1]} ms, de {valeurs[0]} à {valeurs[-1]} ({len(valeurs)} colonnes sur {len(survolees)})")
 
     lignes += ["chemin des chunks, " + ecarts(de, a) for de, a in (
         ("vue", "billet"), ("vue", "complet"), ("vue", "tourne"), ("vue", "envoi"), ("envoi", "recu"), ("envoi", "engin"),
-        ("vue", "engin"))]
+        ("vue", "engin"), ("complet", "entites"))]
+    # Le chemin des entités d'un chunk complet (R-649 attend `areEntitiesLoaded`), sur 48 chunks devant l'engin : chunk complet
+    # (plein), section d'entités visible et lecture demandée (notifie), lecture revenue (boite), entités chargées (charge) ; entre
+    # le chunk complet et la section visible, les promotions du chunk : accessible (statut FULL), qui tourne (tourne_b), dont les
+    # entités tournent (tourne_e), et le premier instant où le billet atteint 33, 32, 31 et 29 (n33 à n29).
+    lignes += ["chemin des entités, " + ecarts(de, a) for de, a in (
+        ("plein", "accessible"), ("accessible", "tourne_b"), ("tourne_b", "tourne_e"), ("tourne_e", "notifie"),
+        ("tourne_b", "notifie"), ("plein", "notifie"), ("notifie", "boite"), ("boite", "charge"), ("notifie", "charge"),
+        ("plein", "charge"), ("n33", "notifie"), ("n32", "notifie"), ("n31", "notifie"), ("n29", "notifie"))]
+    # Minecraft ne fait tourner les entités d'un chunk que ses voisins à deux chunks complets (statut FULL) : l'instant où ses
+    # vingt-cinq chunks l'étaient (le dernier `plein`) et le délai que la promotion y met ensuite.
+    voisinage = []
+    for (x, z), e in etapes.items():
+        if "tourne_e" in e and "engin" in e and debut <= e["engin"] <= fin:
+            pleins = [etapes.get((x + dx, z + dz), {}).get("plein") for dx in range(-2, 3) for dz in range(-2, 3)]
+            if all(p is not None for p in pleins):
+                voisinage.append((e["tourne_e"] - max(pleins), e.get("notifie", e["tourne_e"]) - max(pleins)))
+    if voisinage:
+        promotion = sorted(v[0] for v in voisinage)
+        annonce = sorted(v[1] for v in voisinage)
+        lignes.append(f"chemin des entités, dernier voisin complet (5 x 5) -> tourne_e : p50 {promotion[len(promotion) // 2]} ms, "
+                      f"p90 {promotion[len(promotion) * 9 // 10]} ms, max {promotion[-1]} ms, min {promotion[0]} ms ; -> notifie : "
+                      f"p50 {annonce[len(annonce) // 2]} ms, p90 {annonce[len(annonce) * 9 // 10]} ms, max {annonce[-1]} ms "
+                      f"({len(voisinage)} colonnes)")
+    if "releve_us" in vol[0]:
+        def centiles(nom: str) -> str:
+            valeurs = sorted(int(t[nom]) for t in vol)
+            return (f"p50 {valeurs[len(valeurs) // 2]}, p90 {valeurs[len(valeurs) * 9 // 10]}, "
+                    f"p99 {valeurs[len(valeurs) * 99 // 100]}, max {valeurs[-1]}")
+        lignes.append(f"relevé des entités, par tick de vol rapide ({len(vol)}) : coût du relevé en µs {centiles('releve_us')} ; "
+                      f"tâches en attente du fil du serveur {centiles('taches_serveur')} ; "
+                      f"tâches de chunks {centiles('taches')} ; lectures d'entités revenues en attente {centiles('boite')}")
     retard = [abs(int(t["engin"]) - int(t["centre"])) for t in vol]
     lignes.append(f"centre de la vue du serveur derrière l'engin : de {min(retard)} à {max(retard)} chunks ; "
                   f"{sum(int(t['envois']) for t in vol)} chunks envoyés en {len(vol)} ticks à 100 m/s ou plus")
