@@ -5006,6 +5006,10 @@ les commits cités sont ceux de `master`.
     · [ ] reste d'A389 : des engins conduits à 250 m/s sur un terrain jamais généré arrêtent encore l'engin sans pilote quand le serveur tourne plus
       vite que 20 ticks par seconde (à 20, non). Piste non essayée : partager les colonnes en attente par engin plutôt que par dimension
     · [ ] une session à deux joueurs réels, restée à Killian
+    · bilan de la nuit du 27 au 28/12 (master `9d3bd062`, CI verte, snapshot Maven republié) : défauts anciens corrigés (T-415 citerne, `--luge --forces`, GEL, T-415 sous-marin),
+      CAP-107 en partie (160 et 250 m/s tenus, 350 m/s sur terrain neuf 4/5), engin sans pilote perdu corrigé (A391, cause trouvée par mesure). **Restes avant que Killian
+      prononce M5b : 350 m/s sur terrain neuf (fil du serveur plein), un rouge T-415 du sous-marin 1 passe sur 20 (pas prédit lent, non instruit), `DEPART` d'un engin endormi,
+      T-975 à la limite, le cas des engins conduits à 250 m/s ci-dessus, la session à deux joueurs réels.** Budgets de chunks 192/768 gardés par défaut (choix recommandé, coût non mesuré).
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
     sans chunks (T-1205), véhicule arrêté avec passager qui tressautait (T-1206), bande de chenille qui butait à toute marche
