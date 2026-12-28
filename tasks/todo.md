@@ -4971,6 +4971,11 @@ les commits cités sont ceux de `master`.
       **Rouges restants : sous-marin T-415 2/4 (pas de dégagement prédit 15 ou 13 contre 18 ou 17 au serveur : le seul rouge qui semble reproductible, à instruire),
       vitesse 350 m/s sur terrain neuf (passe 3 : 31 téléportations, 12 ticks coupés), vitesse 160 m/s sur terrain neuf (passe 2, isolé), MOUILLE de `--energie` (1 sur 2, vert au rejeu).**
       Machine partagée avec d'autres sessions pendant les rouges ; la charge n'a été échantillonnée qu'à partir de 17:58. CAP-107 reste en cours.
+    · [x] T-415 du sous-marin, instruit et corrigé le 2026-12-28 (A390, T-1280 à T-1282) : défaut du juge, pas du moteur ; 6 passes sur 10 avant,
+      19 sur 20 après, 0 sur 3 pour un témoin en retard d'un pas
+    · [ ] **prédiction trop lente par moments sur le mini PC** (sous-marin, 1 passe sur 20 le 2026-12-28) : pas prédit à 3,8 ms au p50 au lieu de 1,5,
+      rejeu au-delà de son budget (R-1682), prédiction coupée par D8 ; cause non instruite. Et `DEPART` d'un engin endormi peut manquer
+      d'acquittements (hélicoptère, 2 sur 10 demandés)
     · [x] T-415 de la citerne, instruit et corrigé le 2026-12-27 (A385, T-1240) : la latence jugée comptait l'attente d'une rafale dans
       la file du siège ; coupures 7 passes sur 8 avant, 0 sur 28 après
     · [x] `--luge --forces`, instruit et corrigé le 2026-12-27 (A386, T-1241) : le contrôleur payait la relecture de la definition et se

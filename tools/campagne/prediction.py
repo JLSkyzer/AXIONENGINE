@@ -110,7 +110,8 @@ tick fixe : ensemble, ils sont le témoin de cette attente, et T-415 doit y éch
 
 Avec --canot ou --sous-marin (ADR-213, tranche 5), le véhicule est le canot ou le sous-marin d'exemple, sur un canal de
 quatre blocs d'eau, l'obstacle garé de côté : il flotte et avance à l'hélice dans le monde prédit comme au serveur ; T-415
-et T-416 s'y jugent comme ailleurs. L'eau entre dans le monde prédit par les tuiles du client.
+et T-416 s'y jugent comme ailleurs, T-415 à la montée du propulseur prédit et à l'écart au serveur au même pas quand l'eau balance
+déjà l'engin à l'appui (A390). L'eau entre dans le monde prédit par les tuiles du client.
 
 Avec --remorque, un véhicule en tire un autre à la corde — avec --luge, une luge tire une luge (ADR-204, CAP-37) — et le
 verdict ENSEMBLE dit que le monde prédit a porté les deux.

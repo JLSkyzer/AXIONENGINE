@@ -1195,9 +1195,16 @@ public final class EssaiPrediction {
         private static double premierPas = -1;
         /** Le niveau prédit du premier propulseur au tick qui suit l'appui ; NaN sans propulseur. */
         private static float niveauPremierPas = Float.NaN;
+        /** Le même au dernier tick admis (deux pour une hélice d'arbre), celui de l'appui, et les ticks jusqu'à sa montée. */
+        private static float niveauAttendu = Float.NaN;
+        private static float niveauAppui = Float.NaN;
+        private static int montee = -1;
+        /** Vrai si l'engin bougeait déjà le long de sa poussée à l'appui ({@link ReponsePredite#bougeDeja}). */
+        private static boolean bougeDeja;
         /** T-415 : l'orientation à l'appui, et le plus grand déplacement horizontal d'un tick au suivant, au repos. */
         private static float[] rotationAppui;
         private static double[] poseRepos;
+        private static final List<double[]> posesRepos = new ArrayList<>();
         private static double bruitRepos;
         /** Un engin sans roue se juge le long de sa poussée ({@link ReponsePredite#aPousse}). */
         private static boolean sansRoue;
@@ -2507,12 +2514,14 @@ public final class EssaiPrediction {
                 // non plus : ses pattes le poussent au sol, au premier tick, comme des roues motrices (ADR-219 D2).
                 axeAppui = axeDeLaPoussee(assembly);
                 sequenceAppui = ClientPrediction.lastSentSequence() + 1;
-                byte[] etat = ClientPrediction.lastServerState();
-                serveurAppui = etat == null ? null : dev.axion.physics.AssemblyStateView.position(etat);
                 sansRoue = assembly.wheelNodes().isEmpty() && assembly.trackNames().isEmpty()
                         && !assembly.legSpec().declared();
                 commandeParSource = assembly.legSpec().declared() && assembly.legSpec().linked();
                 pousseParArbre = sansRoue && premierPropulseurParArbre(assembly);
+                niveauAppui = niveau(assembly);
+                byte[] etat = ClientPrediction.lastServerState();
+                recuAppui = etat == null ? null : dev.axion.physics.AssemblyStateView.position(etat);
+                bougeDeja = sansRoue && !RAILS_CLIENT && ReponsePredite.bougeDeja(posesRepos, axeAppui);
             }
             // Le bruit au repos des vingt ticks qui précèdent l'appui : ce que le seuil doit dépasser.
             if (tick > ATTENTE - 20 && tick <= ATTENTE && racine != null) {
@@ -2520,6 +2529,7 @@ public final class EssaiPrediction {
                     bruitRepos = Math.max(bruitRepos, ReponsePredite.horizontal(poseRepos, predite));
                 }
                 poseRepos = predite.clone();
+                posesRepos.add(poseRepos);
             }
             if (tick > ATTENTE && tick <= ATTENTE + 20 && !ClientPrediction.predicting()) {
                 predictionTenueApresAppui = false;
@@ -2527,8 +2537,15 @@ public final class EssaiPrediction {
             if (tick == ATTENTE + 1 && poseAppui != null && racine != null) {
                 premierPas = sansRoue && !RAILS_CLIENT ? ReponsePredite.selonLAxe(poseAppui, predite, axeAppui)
                         : ReponsePredite.horizontal(poseAppui, predite);
-                float[] niveaux = assembly.renderPose(1f).vehicle().thrusters();
-                niveauPremierPas = niveaux.length == 0 ? Float.NaN : niveaux[0];
+                niveauPremierPas = niveau(assembly);
+            }
+            if (tick > ATTENTE && poseAppui != null && racine != null) {
+                if (tick == ATTENTE + ticksMax()) {
+                    niveauAttendu = niveau(assembly);
+                }
+                if (montee < 0 && niveau(assembly) > niveauAppui) {
+                    montee = tick - ATTENTE;
+                }
             }
             if (FORCES_CLIENT && !assembly.controllerForces().isEmpty()) {
                 ticksAvecForce++;
@@ -2566,10 +2583,10 @@ public final class EssaiPrediction {
                     Minecraft.getInstance().screen == null ? "" : Minecraft.getInstance().screen.getClass().getSimpleName()));
         }
 
-        /** L'axe du premier propulseur au monde à l'appui, la séquence de l'appui, et la place du véhicule au serveur alors. */
+        /** L'axe du premier propulseur au monde à l'appui, la séquence de l'appui, et la place du dernier état reçu alors. */
         private static double[] axeAppui = {0, 0, -1};
         private static long sequenceAppui = -1;
-        private static double[] serveurAppui;
+        private static double[] recuAppui;
         /** Les pas prédits en direct depuis l'appui : rang depuis l'appui, x, y, z, tick du client où la pose se lit. */
         private static final List<double[]> pasPredits = new ArrayList<>();
 
@@ -2609,6 +2626,19 @@ public final class EssaiPrediction {
         /** Ce que T-415 lit d'un engin que sa poussée ne libère pas au pas de l'appui ({@link ReponsePredite#aReponduRetenu}). */
         private record Retenu(boolean serveurRetenu, int predit, int serveur, int avance) {}
 
+        /** {@return les ticks admis pour répondre : le pas de la source ou de l'arbre s'ajoute à celui de l'appui} */
+        private static int ticksMax() {
+            return commandeParSource ? ReponsePredite.TICKS_MAX_PAR_SOURCE
+                    : pousseParArbre ? ReponsePredite.TICKS_MAX_PAR_ARBRE : ReponsePredite.TICKS_MAX;
+        }
+
+        /** {@return les ticks du client entre la montée prédite du propulseur et l'arrivée du pas de l'appui, 0 sans} */
+        private static int avanceDeLaMontee() {
+            int recu = acquittements.stream().filter(a -> a[1] >= sequenceAppui).mapToInt(a -> (int) a[0]).findFirst()
+                    .orElse(0);
+            return montee < 0 || recu == 0 ? 0 : recu - (ATTENTE + montee);
+        }
+
         /** {@return le plus grand écart de position au serveur, aux mêmes pas, de l'appui à {@code pas} pas après, en mètres} */
         private static double ecartDesPremiersPas(int pas) {
             double[] ecarts = acquittements.stream()
@@ -2619,6 +2649,8 @@ public final class EssaiPrediction {
         }
 
         private static Retenu retenu() {
+            // La place de l'engin du serveur au pas d'avant l'appui, celui de poseAppui : pas le dernier état reçu (A390).
+            double[] serveurAppui = ReponsePredite.auServeur(acquittements, sequenceAppui - 1, recuAppui);
             if (serveurAppui == null || poseAppui == null) {
                 return new Retenu(false, -1, -1, 0);
             }
@@ -3245,15 +3277,17 @@ public final class EssaiPrediction {
          * serveur, et la prédiction tient de l'appui jusqu'à une seconde après.
          */
         private static String t415(Prediction boucle) {
-            int ticksMax = commandeParSource ? ReponsePredite.TICKS_MAX_PAR_SOURCE
-                    : pousseParArbre ? ReponsePredite.TICKS_MAX_PAR_ARBRE : ReponsePredite.TICKS_MAX;
+            int ticksMax = ticksMax();
             double ecartAuServeur = pousseParArbre ? ecartDesPremiersPas(ticksMax) : 0.0;
             boolean immediate = reponsePredite >= 0 && reponsePredite <= ticksMax
                     && ecartAuServeur <= ReponsePredite.SEUIL_POUSSEE_M;
-            Retenu retenu = sansRoue && !RAILS_CLIENT && !immediate ? retenu() : null;
-            boolean reussi = poseAppui != null && predictionTenueApresAppui && (immediate || retenu != null
-                    && ReponsePredite.aReponduRetenu(niveauPremierPas, retenu.serveurRetenu(), retenu.predit(),
-                            retenu.serveur(), retenu.avance()));
+            Retenu retenu = sansRoue && !RAILS_CLIENT && !immediate && !bougeDeja ? retenu() : null;
+            double[] ecartsApres = ReponsePredite.ecartsApresAppui(acquittements, sequenceAppui);
+            boolean repondu = bougeDeja
+                    ? ReponsePredite.aReponduEnMouvement(montee, ticksMax, ecartsApres, avanceDeLaMontee())
+                    : immediate || retenu != null && ReponsePredite.aReponduRetenu(niveauAttendu, retenu.serveurRetenu(),
+                            retenu.predit(), retenu.serveur(), retenu.avance());
+            boolean reussi = poseAppui != null && predictionTenueApresAppui && repondu;
             String detail = poseAppui == null ? "la prédiction ne tournait pas à l'appui"
                     : String.format(Locale.ROOT, "le véhicule prédit répond %s après l'appui (%.2f mm %s au"
                             + " tick suivant, %.2f demandés) ; sans prédiction, il attendrait l'aller-retour mesuré de %.0f ms, soit %.1f ticks ; prédiction %s pendant la"
@@ -3274,6 +3308,14 @@ public final class EssaiPrediction {
             if (!Float.isNaN(niveauPremierPas)) {
                 detail += String.format(Locale.ROOT, " ; premier propulseur prédit au niveau %.3f au tick suivant",
                         niveauPremierPas);
+            }
+            if (bougeDeja) {
+                detail += String.format(Locale.ROOT, " ; engin déjà en mouvement le long de sa poussée à l'appui, son"
+                        + " déplacement ne dit pas la réponse, il se juge à son propulseur : niveau prédit monté %s après l'appui"
+                        + " (%d au plus), %d tick(s) avant que le serveur n'acquitte ce pas ; la seconde d'après au même pas que le"
+                        + " serveur : écart p90 %.4f mm sur %d acquittements (%.2f admis, %d au moins)", montee < 0 ? "jamais"
+                        : montee + " tick(s)", ticksMax, avanceDeLaMontee(), ReponsePredite.p90(ecartsApres) * 1000,
+                        ecartsApres.length, ReponsePredite.SEUIL_POUSSEE_M * 1000, ReponsePredite.PAS_COMPARES_MIN);
             }
             if (retenu != null && poseAppui != null) {
                 detail += String.format(Locale.ROOT, " ; %s, il se juge à son départ : dégagé (%.0f mm le long de la poussée)"

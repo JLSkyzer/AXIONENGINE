@@ -6024,6 +6024,11 @@ T-1278 un engin sans joueur, rapide, avance sur un terrain neuf pendant que des 
        (`EnginSansPiloteGameTests`)
 T-1279 le ticket d'une colonne absente, devant un engin lent conduit, reste au niveau d'un chunk complet (A389, R-646), en jeu
        (`EnginSansPiloteGameTests`)
+T-1280 T-415 : la place du serveur avant l'appui est celle du même pas, pas du dernier état reçu (A390, `ReponsePrediteTest`)
+T-1281 T-415 : un engin que l'eau balance se juge à son propulseur et au serveur, pas à la phase du balancement (A390,
+       `ReponsePrediteTest`)
+T-1282 T-415 : une entrée prédite un pas trop tard se voit sur un engin que l'eau balance ; un seul pas sauté, non (A390,
+       `ReponsePrediteTest`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -6040,6 +6045,12 @@ T-1279 le ticket d'une colonne absente, devant un engin lent conduit, reste au n
 - T-415 d'une hélice menée par un arbre (`drive: shaft`, amendement A370) : au pas de l'appui le moteur lance l'arbre, et l'hélice
   ne pousse qu'au pas suivant, au serveur comme au monde prédit. Deux ticks au plus, à condition que les deux mondes soient à
   0,04 mm l'un de l'autre à chacun de ces pas.
+- T-415 d'un engin à propulseur **déjà en mouvement** le long de sa poussée à l'appui, de 0,04 mm par tick ou plus dans les
+  vingt ticks d'avant — l'eau le balance — (amendement A390) : son déplacement dit la phase du balancement, pas la réponse. Il
+  a répondu si le niveau prédit de son premier propulseur monte dans les ticks admis (un, deux pour une hélice d'arbre), avant
+  que le serveur n'acquitte ce pas, et si les deux mondes sont, au même pas, à 0,04 mm l'un de l'autre au p90 de la seconde qui
+  suit, sur dix acquittements au moins. Partout, la place du serveur « avant l'appui » est celle du pas d'avant l'appui ; le
+  dernier état reçu, vieux de l'aller-retour, ne la remplace que pour un engin endormi, dont ce pas n'est pas acquitté.
 - T-416 (amendement A366) : ce que D5 permet d'une image à l'autre se calcule du seuil de 21.7 à la vitesse horizontale du
   véhicule, au plus sa vitesse ; inchangé jusqu'à 20 m/s.
 - L'appui de T-415 (amendement A352) attend un client prêt : aucun écran ouvert, la prédiction tenue et aucun arrêt de 250 ms
@@ -9110,6 +9121,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A387 | 2026-12-27 | ADR-183, précision du 2026-12-27 : le juge du verdict GEL confondait les rejeux du gel et ceux de la réouverture | 21.11 : T-1242 | aucun code du moteur changé ; le verdict exige maintenant zéro rejeu pendant le gel, au lieu d'un admis |
 | A388 | 2026-12-27 | ADR-212 et ADR-168, précisions du 2026-12-27 (l'horloge du serveur et la cadence des entrées à grande vitesse) ; ADR-211, précision : CAP-107 | 5.30 : R-2412, R-646 précisée ; 21.8 : R-2413 ; 21.11 : T-1233 (résultats), T-1270 à T-1276 ; A.3 : défauts de `world.trajectory.chunks_per_vehicle` (64 → 192) et `chunks_per_dimension` (256 → 768) ; A.7 : CAP-107 reste en cours, 350 m/s ne tenant pas à chaque passe | ni format, ni ABI, ni protocole, ni schéma, ni signature d'API ; un fichier `axion-server.toml` déjà écrit garde ses valeurs ; deux ouvertures d'accès à des membres de Minecraft, sans rien y modifier |
 | A389 | 2026-12-28 | ADR-212, précision du 2026-12-28 : un engin lent conduit par un joueur ne prend plus la génération aux autres engins | 5.30 : R-646 précisée, tests ; T-487 précisé (il attend tous les voisins de son départ avant de relever le bord du terrain) ; 21.11 : T-1277 à T-1279 ; A.7 : CAP-97 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration, ni signature d'API ; au-delà de 100 m/s, les tickets d'un engin conduit ne changent pas (CAP-107) ; défaut corrigé, introduit par A384 ou A388 (non départagé) : ces niveaux se demandaient d'avance même pour un engin arrêté |
+| A390 | 2026-12-28 | ADR-168, précision du 2026-12-28 : le juge de T-415 comparait deux mondes à deux instants, et lisait le balancement de l'eau comme une réponse (défaut intermittent T-415 du sous-marin) | 21.11 : T-415 précisé, T-1280 à T-1282 | aucun code du moteur changé ; aucun seuil changé (0,04 mm, 5 mm, un pas d'écart, un et deux ticks) ; un engin que l'eau balance est jugé sur vingt pas au lieu de deux |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

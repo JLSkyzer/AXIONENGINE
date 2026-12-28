@@ -47,7 +47,85 @@ public final class ReponsePredite {
     /** L'écart admis entre le pas où l'engin se dégage dans le monde prédit et celui du serveur, à la même entrée. */
     public static final int PAS_D_ECART = 1;
 
+    /** Les pas qui suivent l'appui où les deux mondes d'un engin déjà en mouvement se comparent : une seconde. */
+    public static final int PAS_COMPARES = 20;
+
+    /** Les acquittements qu'il faut parmi eux pour juger. */
+    public static final int PAS_COMPARES_MIN = 10;
+
     private ReponsePredite() {}
+
+    /**
+     * {@return la position du serveur au pas {@code sequence}, {@code recu} s'il ne l'a pas acquitté} Le dernier état reçu ne la
+     * donne pas pour un engin qui bouge : il est vieux de l'aller-retour, cinq à onze pas à 100 ms par sens, et l'eau
+     * déplace l'engin de plusieurs centimètres entre-temps (amendement A390). Un engin endormi, lui, ne reçoit aucune correction
+     * avant que l'appui ne le réveille : son dernier état reçu est encore sa place.
+     *
+     * @param acquittements dans l'ordre d'arrivée : tick du client, séquence, position prédite x, y, z, position du serveur x, y, z
+     * @param sequence la séquence du pas cherché
+     * @param recu la position du dernier état reçu à l'appui
+     */
+    public static double[] auServeur(java.util.List<double[]> acquittements, long sequence, double[] recu) {
+        for (double[] a : acquittements) {
+            if ((long) a[1] == sequence) {
+                return new double[] {a[5], a[6], a[7]};
+            }
+        }
+        return recu;
+    }
+
+    /**
+     * {@return si l'engin avançait ou reculait déjà le long de sa poussée avant l'appui, de plus que la réponse demandée} Un
+     * engin que l'eau balance : son déplacement au pas suivant dit la phase du balancement, pas la poussée.
+     *
+     * @param repos la position prédite à chacun des ticks qui précèdent l'appui, dans l'ordre : un tick seul ne suffit pas, le
+     *     monde prédit n'avance pas à celui où la cadence retient une entrée
+     * @param axe l'axe du propulseur au monde à l'appui, unitaire
+     */
+    public static boolean bougeDeja(java.util.List<double[]> repos, double[] axe) {
+        for (int i = 1; i < repos.size(); i++) {
+            if (Math.abs(selonLAxe(repos.get(i - 1), repos.get(i), axe)) >= SEUIL_POUSSEE_M) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return l'écart de position des deux mondes, au même pas, à chaque pas acquitté de la seconde qui suit l'appui, en blocs}
+     *
+     * @param acquittements comme {@link #auServeur}
+     * @param sequenceAppui la séquence de l'appui
+     */
+    public static double[] ecartsApresAppui(java.util.List<double[]> acquittements, long sequenceAppui) {
+        return acquittements.stream().filter(a -> a[1] >= sequenceAppui && a[1] <= sequenceAppui + PAS_COMPARES)
+                .mapToDouble(a -> Math.sqrt(Math.pow(a[2] - a[5], 2) + Math.pow(a[3] - a[6], 2) + Math.pow(a[4] - a[7], 2)))
+                .toArray();
+    }
+
+    /** {@return le neuvième décile d'écarts, infini sans assez de relevés} */
+    public static double p90(double[] ecarts) {
+        if (ecarts.length < PAS_COMPARES_MIN) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double[] tries = ecarts.clone();
+        java.util.Arrays.sort(tries);
+        return tries[Math.min(tries.length - 1, tries.length * 9 / 10)];
+    }
+
+    /**
+     * {@return si un engin déjà en mouvement a répondu ({@link #bougeDeja})} Son propulseur est monté au monde prédit dans les
+     * ticks admis, avant que le serveur ait pu le dire, et la seconde qui suit est celle du serveur au même pas : une entrée
+     * prédite un seul pas trop tard, ou une poussée absente, écarte les deux mondes de plus que le seuil en quelques pas.
+     *
+     * @param montee les ticks entre l'appui et la montée du niveau prédit du premier propulseur, -1 sans
+     * @param ticksMax les ticks admis
+     * @param ecarts {@link #ecartsApresAppui}
+     * @param avance les ticks du client entre cette montée et l'arrivée du pas de l'appui, acquitté par le serveur
+     */
+    public static boolean aReponduEnMouvement(int montee, int ticksMax, double[] ecarts, int avance) {
+        return montee >= 0 && montee <= ticksMax && avance > 0 && p90(ecarts) <= SEUIL_POUSSEE_M;
+    }
 
     /**
      * {@return si un engin sans roue a répondu} Son premier propulseur est prédit allumé, et lui a avancé le long de l'axe
@@ -90,7 +168,8 @@ public final class ReponsePredite {
      * propulseur, prédit allumé au tick qui suit, et son départ se juge contre celui du serveur à la même entrée. Une
      * entrée prédite en retard, un niveau de propulseur mal repris le décaleraient d'autant de pas.
      *
-     * @param niveau le niveau prédit du premier propulseur au tick qui suit l'appui
+     * @param niveau le niveau prédit du premier propulseur au tick qui suit l'appui, au suivant pour une hélice que mène un
+     *     arbre ({@link #TICKS_MAX_PAR_ARBRE})
      * @param serveurRetenu vrai si l'engin du serveur n'a pas répondu non plus au pas qui suit l'appui
      * @param predit le pas où l'engin prédit s'est dégagé, -1 sans
      * @param serveur celui de l'engin du serveur, -1 sans
