@@ -4737,7 +4737,7 @@ les commits cités sont ceux de `master`.
     · **tranche 5 faite** le 2026-12-17 (grille D7, `axes[].label`, propulseur lisant un regard, exemple
       `axion:example/control_post`, guides, film ; A115, T-637)
     · [x] ADR-223 (A360, A362, T-1180 à T-1188) : compensation `trim`, manette et manche du joueur lus par le client
-      (`[input]`) ; **reste** : aucune manette réelle branchée, un essai à la main par Killian
+      (`[input]`) ; **reste, repoussé (Killian, 2026-12-29, pas important)** : la lecture d'un vrai périphérique par GLFW (`AnalogDevice`) n'a jamais été essayée sur du matériel ; la conversion des axes est testée avec des valeurs simulées (T-1180 à T-1188). Non bloquant pour M5b ; à reprendre quand un joueur a une manette ou un manche. Idée à part, non ouverte comme capacité : un écran de configuration du périphérique dans le jeu (affecter un axe en le bougeant, calibrer, aperçu des valeurs) à la place du fichier `[input]` d'`axion-client.toml`
     · [ ] vu pendant ADR-223, non expliqué : dix avions roulant ensemble à 55 m/s, serveur jusqu'à 518 ticks en retard, quatre
       secoués au sol (une roue à −0,15 m, un renversé) ; jamais seul (15 vols). Hypothèse : sol de collision en retard sous
       cette charge ; à mesurer (date d'arrivée des colliders de terrain contre la position des roues)
