@@ -7117,6 +7117,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Son corps natif est retiré (fin de suivi) : jusqu'à son prochain état, ses corps n'existent plus. */
     void forgetSimulation() {
         simulated = false;
+        imposedVelocity.forgetEngine();
         // Le prochain corps natif naît dynamique : le gel lui est redit.
         frozenPending = frozen;
         // Le prochain corps natif naît plein : l'énergie que Java tient lui est rendue.
@@ -7681,11 +7682,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return ready;
     }
 
-    /** La vitesse linéaire imposée par l'API pour le prochain pas (ADR-211 D10), en m/s ; {@code null} sans. */
-    private float[] imposedLinear;
-
-    /** La vitesse angulaire imposée par l'API pour le prochain pas (ADR-211 D10), en rad/s ; {@code null} sans. */
-    private float[] imposedAngular;
+    /** La vitesse imposée au prochain pas, par l'API (ADR-211 D10) ou par l'attente de R-649. */
+    private final dev.axion.world.ImposedVelocity imposedVelocity = new dev.axion.world.ImposedVelocity();
 
     /**
      * Impose une vitesse au prochain pas (serveur, ADR-211 D10, CAP-114) ; une imposition du même tick remplace la
@@ -7695,23 +7693,32 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param angular la vitesse angulaire, en rad/s, ou {@code null}
      */
     void imposeVelocity(float[] linear, float[] angular) {
-        if (linear != null) {
-            imposedLinear = linear.clone();
-        }
-        if (angular != null) {
-            imposedAngular = angular.clone();
-        }
+        imposedVelocity.ask(linear, angular);
+    }
+
+    /** L'arrête au prochain pas (R-649) : une vitesse que l'API impose d'ici là ne la relance pas (A391). */
+    void holdVelocity() {
+        imposedVelocity.hold();
+    }
+
+    /**
+     * Lui rend sa course au prochain pas, l'attente de R-649 finie.
+     *
+     * @param linear la vitesse linéaire, en m/s
+     * @param angular la vitesse angulaire, en rad/s
+     */
+    void giveBackVelocity(float[] linear, float[] angular) {
+        imposedVelocity.giveBack(linear, angular);
+    }
+
+    /** {@return la vitesse que l'API a demandée pendant l'attente, linéaire puis angulaire, et l'oublie ; {@code null} sans} */
+    float[][] takeRefusedVelocity() {
+        return imposedVelocity.takeRefused();
     }
 
     /** {@return la vitesse imposée en attente, linéaire puis angulaire, et l'oublie ; {@code null} sans} */
     float[][] takeImposedVelocity() {
-        if (imposedLinear == null && imposedAngular == null) {
-            return null;
-        }
-        float[][] taken = {imposedLinear, imposedAngular};
-        imposedLinear = null;
-        imposedAngular = null;
-        return taken;
+        return imposedVelocity.take();
     }
 
     /** {@return les impulsions en attente, et les oublie} */

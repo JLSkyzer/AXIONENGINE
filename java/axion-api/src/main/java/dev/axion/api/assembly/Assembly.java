@@ -520,6 +520,9 @@ public interface Assembly {
      * joueurs dans le snapshot suivant, et la prédiction du conducteur la reçoit comme une correction. Une imposition qui
      * attend le corps de l'assembly part avec lui.
      *
+     * <p>Une assembly que le serveur tient devant un chunk pas encore prêt (R-649) reste arrêtée : la dernière vitesse
+     * imposée pendant l'attente, si elle l'avance, devient celle qu'elle reprend. La redire à chaque tick est sans danger.
+     *
      * <p>Thread : autoritatif uniquement (R-1755), au serveur.
      *
      * @param velocity la vitesse, en m/s
@@ -533,7 +536,7 @@ public interface Assembly {
     /**
      * Impose sa vitesse angulaire au prochain pas physique, en rad/s dans le repère du monde (CAP-114, ADR-211 D10). Ses
      * corps tournent ensemble autour du centre de masse du corps racine, dont la vitesse linéaire est gardée. Elle reste
-     * bornée à 100 rad/s (R-180).
+     * bornée à 100 rad/s (R-180). Pendant l'attente d'un chunk (R-649), elle suit la règle de {@link #setLinearVelocity}.
      *
      * <p>Thread : autoritatif uniquement (R-1755), au serveur.
      *

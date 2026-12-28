@@ -21,7 +21,8 @@ recommended, **measured** and stated with its conditions. The detail of the rule
   give it back; a craft launched in one go, with no driver accelerating, stays stopped.
 - **It does not vanish.** Where the terrain is loaded but its entities do not tick, AXION carries the passengers itself
   (R-649), a mod's `FakePlayer` included: it follows its seat, and chunks do not start tracking it. And ahead of a chunk where Minecraft would not track the vehicle yet, even high up where nothing would stop it,
-  it waits, with the same message, then gets its speed back. While waiting it neither reverses nor turns. The
+  it waits, with the same message, then gets its speed back. While waiting it neither reverses nor turns, even if a mod imposes a
+  velocity on it: that is the one it will take when it moves off. The
   `axion.entity.carried_without_tick` and `axion.world.trajectory.follow_hold_ticks` metrics count the two cases.
 - **The terrain reaches its pilot in time.** With a player on board, the chunks of the corridor are prepared up to the point
   where Minecraft can send them, and those the craft itself will cross up to the point where it can tick there, before it

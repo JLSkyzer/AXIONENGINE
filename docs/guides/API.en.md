@@ -93,7 +93,8 @@ and `all(level)` lists those of a world (CAP-114, [ADR-211](../decisions/ADR-211
 `assembly.setLinearVelocity(velocity)` and `setAngularVelocity(rotation)` impose its velocity on the next step, in world
 frame; it stays bounded by `assembly.speedLimit()` — the effective top speed, which `forceMaxSpeed(cause, m/s)` sets on
 behalf of a mod (see `PHYSICS.en.md`, "Top speed") — and by 100 rad/s for rotation. Players receive it in the next
-snapshot. `assembly.massProperties()` reads what the engine simulates at the last step, its dynamic bodies together: the
+snapshot. A craft held in front of a chunk that is not ready yet (R-649) stays stopped whatever is imposed on it: the last requested
+velocity that moves it becomes the one it resumes with; repeating it every tick is safe. `assembly.massProperties()` reads what the engine simulates at the last step, its dynamic bodies together: the
 mass in kg, the centre of mass in world coordinates and the inertia tensor about it, in the world frame (empty until the
 assembly is simulated). `speedLimit()` and `massProperties()` are read on the server, on the authoritative thread.
 

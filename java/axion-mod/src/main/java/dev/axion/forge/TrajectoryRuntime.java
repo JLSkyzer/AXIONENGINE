@@ -422,7 +422,8 @@ public final class TrajectoryRuntime {
      * (R-649) : Minecraft le cacherait, son corps serait retiré, sa trajectoire ne serait plus demandée, et le chunk, faute de
      * ticket, se déchargerait en l'emportant et en faisant descendre son joueur. Ses vitesses lui sont rendues quand le chunk
      * est prêt, sauf si R-648 l'arrêtait aussi devant une section pleine : il est alors tenu de même, sans quoi son conducteur, qui
-     * garde la pédale, y entrerait par à-coups, mais il repart de l'arrêt, comme R-648 le veut.
+     * garde la pédale, y entrerait par à-coups, mais il repart de l'arrêt, comme R-648 le veut. Une vitesse qu'un mod impose pendant
+     * l'attente ne la rompt pas : c'est la course à reprendre (amendement A391).
      */
     private void holdWhereFollowed(java.util.Set<AxionEntity> stopped, long now) {
         java.util.Set<UUID> alive = new java.util.HashSet<>();
@@ -437,7 +438,7 @@ public final class TrajectoryRuntime {
                 return;
             }
             alive.add(id);
-            Hold hold = before != null ? before : new Hold(velocities(assembly, level), !stopped.contains(assembly));
+            Hold hold = before != null ? asked(before, level) : new Hold(velocities(assembly, level), !stopped.contains(assembly));
             boolean blocked = eligible(assembly) && hold.group().stream().anyMatch(member ->
                     level.getEntity(member.assembly()) instanceof AxionEntity entity
                             && dev.axion.world.TerrainGuard.leavesFollowed(entity.getX(), entity.getZ(),
@@ -445,8 +446,8 @@ public final class TrajectoryRuntime {
             if (!blocked) {
                 if (before != null) {
                     kept.remove(id);
-                    if (before.giveBack()) {
-                        impose(level, before.group(), true);
+                    if (hold.giveBack()) {
+                        impose(level, hold.group(), true);
                     }
                 }
                 return;
@@ -490,11 +491,35 @@ public final class TrajectoryRuntime {
         return out;
     }
 
+    /** {@return l'attente, ses vitesses remplacées par celles qu'un mod a demandées depuis (A391)} */
+    private static Hold asked(Hold hold, ServerLevel level) {
+        List<Kept> group = new ArrayList<>(hold.group().size());
+        boolean giveBack = hold.giveBack();
+        for (Kept member : hold.group()) {
+            float[][] refused = level.getEntity(member.assembly()) instanceof AxionEntity entity
+                    ? entity.takeRefusedVelocity() : null;
+            if (refused == null) {
+                group.add(member);
+                continue;
+            }
+            float[] kept = floats(member.linear());
+            float[] linear = dev.axion.world.ImposedVelocity.linear(kept, refused[0]);
+            giveBack |= linear != kept;
+            group.add(new Kept(member.assembly(), vector(linear),
+                    vector(dev.axion.world.ImposedVelocity.angular(floats(member.angular()), refused[1]))));
+        }
+        return new Hold(List.copyOf(group), giveBack);
+    }
+
     /** Impose à un groupe ses vitesses gardées, ou l'arrêt. */
     private static void impose(ServerLevel level, List<Kept> group, boolean back) {
         for (Kept member : group) {
             if (level.getEntity(member.assembly()) instanceof AxionEntity entity) {
-                entity.imposeVelocity(back ? floats(member.linear()) : ZERO, back ? floats(member.angular()) : ZERO);
+                if (back) {
+                    entity.giveBackVelocity(floats(member.linear()), floats(member.angular()));
+                } else {
+                    entity.holdVelocity();
+                }
             }
         }
     }
@@ -503,6 +528,10 @@ public final class TrajectoryRuntime {
 
     private static float[] floats(Vec3 v) {
         return new float[] {(float) v.x, (float) v.y, (float) v.z};
+    }
+
+    private static Vec3 vector(float[] v) {
+        return new Vec3(v[0], v[1], v[2]);
     }
 
     /** La course d'un véhicule à ses vitesses du dernier pas. */

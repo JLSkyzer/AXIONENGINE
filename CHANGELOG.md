@@ -10,6 +10,9 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Un mod qui impose sa vitesse à un engin à chaque tick ne le perd plus devant un chunk absent (ADR-212 précision du 2026-12-28, CAP-97, amendement
+  A391, R-649, T-1290, T-1291) : l'attente du terrain l'emporte sur `setLinearVelocity` et `setAngularVelocity`, et la vitesse demandée devient celle que
+  l'engin reprend. Avant, il entrait dans le chunk absent et y restait figé. Ni protocole, ni format, ni ABI ne changent.
 - Un engin sans pilote n'est plus arrêté par des engins lents conduits ailleurs dans sa dimension (ADR-212 précision du 2026-12-28, CAP-97,
   amendement A389, R-646, T-1277 à T-1279) : jusqu'à 100 m/s, le couloir d'un engin conduit ne fait plus générer d'avance les voisins de ses
   chunks. Au-delà de 100 m/s, rien ne change ; des engins conduits à 250 m/s sur un terrain jamais généré peuvent encore l'arrêter quand le serveur

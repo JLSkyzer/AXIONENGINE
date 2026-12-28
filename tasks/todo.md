@@ -5000,6 +5000,9 @@ les commits cités sont ceux de `master`.
       cette fenêtre, puis étaler ou avancer la première demande du couloir. Non joué : champ de hauteurs et véhicule à roues contre une dalle à haute vitesse
     · [x] **un engin sans pilote privé de chunks par des engins lents conduits ailleurs** : corrigé le 2026-12-28 (A389, branche
       `regress-engin-sans-pilote`, ADR-212 précision du jour, T-1277 à T-1279). Vol à 160 m/s rejoué, un seul, vert ; 250 et 350 m/s non rejoués.
+    · [x] **T-1278 rouge à la CI en suite complète** : corrigé le 2026-12-28 (A391, T-1290, T-1291) : une vitesse qu'un mod redit annulait l'attente de
+      R-649, l'engin se perdait dans un chunk absent ; l'essai se joue aussi à 20 ticks par seconde, seuil inchangé ; deux suites complètes 424/424
+    · [ ] T-975 (`lagranderouedemarreetsarrete`) rouge 1 suite complète sur 4 le 2026-12-28 : 0,0218 rad/s pour un seuil de 0,02 ; non instruit
     · [ ] reste d'A389 : des engins conduits à 250 m/s sur un terrain jamais généré arrêtent encore l'engin sans pilote quand le serveur tourne plus
       vite que 20 ticks par seconde (à 20, non). Piste non essayée : partager les colonnes en attente par engin plutôt que par dimension
     · [ ] une session à deux joueurs réels, restée à Killian

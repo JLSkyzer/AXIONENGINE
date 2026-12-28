@@ -4,6 +4,7 @@ import dev.axion.forge.net.JoueurSimule;
 import dev.axion.world.DimensionId;
 import dev.axion.world.TrajectoryPlanner.Column;
 import net.minecraft.gametest.framework.AfterBatch;
+import net.minecraft.gametest.framework.BeforeBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ChunkHolder;
@@ -25,6 +26,7 @@ public final class EnginSansPiloteGameTests {
     /** Un lot par essai : le premier dépend de tout ce que le serveur génère. */
     static final String LOT_RAPIDE = "a389_engin_sans_pilote";
     static final String LOT_NIVEAU = "a389_niveau_du_couloir";
+    static final String LOT_REDIT = "a391_vitesse_redite";
 
     private static final String VEHICULE = "axion:test/vehicule";
     private static final int DEPART_X = 40_008;
@@ -43,8 +45,18 @@ public final class EnginSansPiloteGameTests {
 
     private EnginSansPiloteGameTests() {}
 
+    /**
+     * À 20 ticks par seconde, comme un vrai serveur : la génération avance en temps réel. Au rythme des GameTests, 120 ticks durent de
+     * une à trois secondes selon la charge, et l'essai chronométrait la machine (98,3 blocs une fois dans une suite complète).
+     */
+    @BeforeBatch(batch = LOT_RAPIDE)
+    public static void avantRapide(ServerLevel monde) {
+        RythmeDeTest.imposer();
+    }
+
     @AfterBatch(batch = LOT_RAPIDE)
     public static void apresRapide(ServerLevel monde) {
+        RythmeDeTest.rendre();
         JoueurSimule.quitterLesRestants();
     }
 
@@ -55,8 +67,8 @@ public final class EnginSansPiloteGameTests {
 
     /**
      * T-1278 : un engin sans joueur lancé une fois à très grande vitesse sur un terrain jamais généré, deux engins lents conduits
-     * par des joueurs dans la même dimension, avance (R-646, R-649). Rouge avant A389 : tenu au bord du premier chunk absent,
-     * 43,7 blocs en 120 ticks, ses colonnes demandées et presque aucune arrivée.
+     * par des joueurs dans la même dimension, avance (R-646, R-649). Rouge avant A389 : 43,7 blocs en 120 ticks. Ses
+     * colonnes n'arrivaient pas à temps, et la vitesse que le mod redit rompait son attente : il se perdait dans un chunk absent (A391).
      */
     @GameTest(template = "test/plancher", batch = LOT_RAPIDE, timeoutTicks = 1200)
     public static void t1278_IlAvancePendantQueDesJoueursConduisentAilleurs(GameTestHelper helper) {
@@ -128,6 +140,39 @@ public final class EnginSansPiloteGameTests {
                 .thenExecute(() -> {
                     scene.finir();
                     helper.assertTrue(plusPressant[0] >= COMPLET, "le chunk seul, pas ses voisins : niveau " + plusPressant[0]);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1291 : un mod qui redit sa vitesse à chaque tick n'annule pas l'attente de R-649 (A391). Rouge avant : l'arrêt et la
+     * demande du mod s'écrivaient au même endroit, la demande gagnait, l'engin entrait dans un chunk où Minecraft ne le suit pas,
+     * y perdait son corps et ne demandait plus rien.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_REDIT, timeoutTicks = 1200)
+    public static void t1291_UneVitesseReditePendantLAttenteNeLaRomptPas(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 180_008, 1, 0);
+        int[] tenus = new int[1];
+        int[] perdus = new int[1];
+        helper.startSequence()
+                .thenWaitUntil(scene::departPret)
+                .thenExecute(() -> scene.poser("a391_redit"))
+                .thenWaitUntil(scene::simules)
+                .thenExecuteFor(20, () -> scene.conduire(0.0))
+                .thenExecute(() -> helper.assertTrue(
+                        ForgeAxionApi.view(scene.engins[0]).requestTrajectoryLoading(1200), "accordé"))
+                .thenWaitUntil(() -> {
+                    AxionEntity engin = scene.engins[0];
+                    perdus[0] += scene.monde.getEntity(engin.getId()) == engin ? 0 : 1;
+                    tenus[0] += engin.currentVelocity(false).x == 0.0 ? 1 : 0;
+                    ForgeAxionApi.view(engin).setLinearVelocity(new Vec3(RAPIDE, HAUTEUR - engin.getY(), 0));
+                    helper.assertTrue(scene.fait(0) > DISTANCE, "il avance quand le terrain arrive : " + scene.fait(0) + " blocs, perdu "
+                            + perdus[0] + " ticks");
+                })
+                .thenExecute(() -> {
+                    scene.finir();
+                    helper.assertTrue(perdus[0] == 0, "le monde l'a toujours suivi : perdu " + perdus[0] + " ticks");
+                    helper.assertTrue(tenus[0] > 1, "il a attendu le terrain, sinon l'essai ne juge rien : " + tenus[0]);
                 })
                 .thenSucceed();
     }
