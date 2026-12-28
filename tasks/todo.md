@@ -5005,6 +5005,10 @@ les commits cités sont ceux de `master`.
     · [ ] T-975 (`lagranderouedemarreetsarrete`) rouge 1 suite complète sur 4 le 2026-12-28 : 0,0218 rad/s pour un seuil de 0,02 ; non instruit
     · [ ] reste d'A389 : des engins conduits à 250 m/s sur un terrain jamais généré arrêtent encore l'engin sans pilote quand le serveur tourne plus
       vite que 20 ticks par seconde (à 20, non). Piste non essayée : partager les colonnes en attente par engin plutôt que par dimension
+    · [x] **échelle de distance restée après retrait** (défaut signalé par un projet utilisateur, confirmé par test rouge puis vert) : corrigé le 2026-12-28 (A392, T-1292 à T-1295, `f96f9acb`) ;
+      `Assembly.distanceScale()` retombe à 1 au retrait ou à l'exemption, aussi pour une assembly endormie et un ensemble attaché à membre sans échelle. Reste : une assembly endormie dont l'échelle
+      change sans devenir nulle (10 → 4) garde son dernier jugement jusqu'au réveil (comportement existant, écrit dans ADR-207)
+    · [ ] essai d'un mod de génération de chunks parallèle de Killian sur le vol à 350 m/s sur terrain neuf (A/B, hors dépôt, `local/eriperf/`), lancé le 2026-12-28, rapport attendu
     · [ ] une session à deux joueurs réels, restée à Killian
     · bilan de la nuit du 27 au 28/12 (master `9d3bd062`, CI verte, snapshot Maven republié) : défauts anciens corrigés (T-415 citerne, `--luge --forces`, GEL, T-415 sous-marin),
       CAP-107 en partie (160 et 250 m/s tenus, 350 m/s sur terrain neuf 4/5), engin sans pilote perdu corrigé (A391, cause trouvée par mesure). **Restes avant que Killian
