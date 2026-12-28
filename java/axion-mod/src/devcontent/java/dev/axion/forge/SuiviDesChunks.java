@@ -159,7 +159,20 @@ public final class SuiviDesChunks {
                     }
                 }
             }
-            ticks.add(String.format(Locale.ROOT, "%d,%d,%.1f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%d,%d,%d,%d,%.0f,%d,%d,%d,%d,%d", System.currentTimeMillis(),
+            // Ce qui tient l'engin (R-649) : devant lui, chunk par chunk, le chunk est-il complet, ses entités chargées ?
+            int masqueSuit = 0;
+            int masqueEntites = 0;
+            int suitDevant = 0;
+            boolean suiteSuit = true;
+            for (int d = 1; d <= 20; d++) {
+                boolean complet = monde.getChunkSource().getChunkNow(cx, cz - d) != null;
+                boolean entites = monde.areEntitiesLoaded(ChunkPos.asLong(cx, cz - d));
+                masqueEntites |= entites ? 1 << (d - 1) : 0;
+                masqueSuit |= complet && entites ? 1 << (d - 1) : 0;
+                suiteSuit &= complet && entites;
+                suitDevant = suiteSuit ? d : suitDevant;
+            }
+            ticks.add(String.format(Locale.ROOT, "%d,%d,%.1f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%d,%d,%d,%d,%.0f,%d,%d,%d,%d,%d,%d,%d,%d", System.currentTimeMillis(),
                     monde.getServer().getTickCount(), vitesse, engin.getZ(), cz, joueur.chunkPosition().z, centre.z,
                     suite[0] ? 2 * vue : devant[0], devant[1], devant[2], devant[3], envoisDuTick, travail,
                     engin.tickCount, engin.driverSequence(), engin.driverQueueDepth(),
@@ -167,7 +180,8 @@ public final class SuiviDesChunks {
                     entitesTournent(porteur(carte, engin.chunkPosition().toLong())) ? 1 : 0,
                     // Le retard de l'horloge au début du tick : Minecraft a déjà compté ce tick dans la date du suivant.
                     net.minecraft.Util.getMillis() - travail - (monde.getServer().getNextTickTime() - 50),
-                    monde.getChunkSource().getPendingTasksCount(), charges[0], charges[1], promus[0], promus[1]));
+                    monde.getChunkSource().getPendingTasksCount(), charges[0], charges[1], promus[0], promus[1],
+                    suitDevant, masqueSuit, masqueEntites));
             java.util.Arrays.fill(charges, 0);
             envoisDuTick = 0;
         }
@@ -227,7 +241,7 @@ public final class SuiviDesChunks {
         static void ecrire(Path dossier) {
             SuiviDesChunks.ecrire(dossier, TICKS, "serveur", "ms,tick,vitesse,z,engin,joueur,centre,billets_devant,complets_devant,"
                     + "tournants_devant,envoyes_devant,envois,travail_ms,"
-                    + "ticks_engin,appliquee,file,portee_entites,chunk_entites,retard_ms,taches,charges_couloir,charges_vue,promus_couloir,promus_vue", ticks);
+                    + "ticks_engin,appliquee,file,portee_entites,chunk_entites,retard_ms,taches,charges_couloir,charges_vue,promus_couloir,promus_vue,suit_devant,masque_suit,masque_entites", ticks);
             SuiviDesChunks.ecrire(dossier, COLONNES, "serveur", "ms,etape,x,z", colonnes);
         }
     }

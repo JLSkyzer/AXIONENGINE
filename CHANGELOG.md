@@ -10,6 +10,7 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Le suivi des chunks du vol à grande vitesse dit ce qui tient l'engin (ADR-212 précision du 2026-12-28, R-649) : trois colonnes par tick du serveur, jusqu'où l'axe du vol est complet et suivi, et le masque des chunks complets et des entités chargées devant l'engin. Aucun comportement du moteur ne change ; ni protocole, ni format, ni ABI. Cause du rouge à 350 m/s sur terrain neuf instruite : le retard des entités, non la génération (95 % des ticks tenus ont le chunk complet).
 - Un mod qui impose sa vitesse à un engin à chaque tick ne le perd plus devant un chunk absent (ADR-212 précision du 2026-12-28, CAP-97, amendement
   A391, R-649, T-1290, T-1291) : l'attente du terrain l'emporte sur `setLinearVelocity` et `setAngularVelocity`, et la vitesse demandée devient celle que
   l'engin reprend. Avant, il entrait dans le chunk absent et y restait figé. Ni protocole, ni format, ni ABI ne changent.
