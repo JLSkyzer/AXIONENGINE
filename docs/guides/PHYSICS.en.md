@@ -56,7 +56,9 @@ moves off on the pedal if R-648 was stopping it. See [FLIGHT.en.md](FLIGHT.en.md
 **A pilotless craft** — autonomous vehicle, missile — has its trajectory loaded if its mod asks for it
 (`Assembly.requestTrajectoryLoading(ticks)`, see [API.en.md](API.en.md)), under the same limits, and stays simulated far
 from any player while the request runs; the administrator
-refuses it to mods with `world.trajectory.allow_api = false`.
+refuses it to mods with `world.trajectory.allow_api = false`. Chunk generation is shared by the whole dimension: the craft
+waits (R-649) when generation falls behind. A craft driven at 100 m/s or less only takes the chunks of its corridor from it, not
+their neighbours; several craft driven faster over terrain never generated before can still delay it.
 
 **Flying without terrain** (R-647, ADR-212 D6). An unloaded section is **empty**, not full, in three cases:
 

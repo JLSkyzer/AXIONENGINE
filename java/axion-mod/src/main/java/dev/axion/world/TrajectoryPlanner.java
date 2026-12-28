@@ -203,6 +203,16 @@ public final class TrajectoryPlanner {
         }
     }
 
+    /** Jusqu'où un chunk se demande (R-646). */
+    public enum Stage {
+        /** Complet : le terrain est là, rien de plus. */
+        FULL,
+        /** Prêt à partir vers un joueur : ses huit voisins complets. */
+        SENT,
+        /** Promu pour ses entités avant que l'engin n'y soit. */
+        CROSSED
+    }
+
     /**
      * Le plan d'un tick.
      *
@@ -219,17 +229,34 @@ public final class TrajectoryPlanner {
      *     attend, et Minecraft ne lui envoie un chunk que prêt à tourner, ses huit voisins complets (R-646)
      * @param crossed celles des précédentes où l'engin lui-même sera, et non la marge de son couloir : Minecraft ne fait
      *     tourner une entité que dans un chunk promu à ce niveau, ses voisins complets à deux chunks, et la promotion lui
-     *     prend au moins un tick. À plus d'un chunk par tick, demandée à l'arrivée, elle vient toujours trop tard (R-646)
+     *     prend au moins un tick. À plus d'un chunk par tick, demandée à l'arrivée, elle vient toujours trop tard (R-646) ;
+     *     seules celles d'un engin plus rapide que {@link #PACE_SPEED} : plus lent, le billet du joueur y suffit
+     * @param swift celles de {@code shown} qu'un engin plus rapide que {@link #PACE_SPEED} va traverser
      */
     public record Plan(List<Column> hold, int requested, int deferred, int ready, List<Long> arrivals,
             Limits limits, List<Column> emptied, List<Report> reports, java.util.Set<Column> shown,
-            java.util.Set<Column> crossed) {
+            java.util.Set<Column> crossed, java.util.Set<Column> swift) {
 
         /** Un plan sans joueur à bord : aucune colonne n'est à envoyer. */
         public Plan(List<Column> hold, int requested, int deferred, int ready, List<Long> arrivals, Limits limits,
                 List<Column> emptied, List<Report> reports) {
             this(hold, requested, deferred, ready, arrivals, limits, emptied, reports, java.util.Set.of(),
-                    java.util.Set.of());
+                    java.util.Set.of(), java.util.Set.of());
+        }
+
+        /**
+         * {@return jusqu'où demander une colonne tenue} Chaque rang de mieux fait générer les voisins, donc plusieurs fois plus de
+         * chunks, au même rang que ceux de tous les autres engins : un engin lent ne les demande qu'une fois son chunk là,
+         * sans quoi un engin sans joueur attend sans fin derrière eux (R-646, amendement A389).
+         *
+         * @param column la colonne
+         * @param there vrai si son chunk est là
+         */
+        public Stage stage(Column column, boolean there) {
+            if (crossed.contains(column)) {
+                return Stage.CROSSED;
+            }
+            return swift.contains(column) || there && shown.contains(column) ? Stage.SENT : Stage.FULL;
         }
 
         /** {@return le nombre de colonnes laissées, vides par D6} */
@@ -254,7 +281,10 @@ public final class TrajectoryPlanner {
     /** La marge de chaque côté de l'emprise, en blocs : ce que la course prédite a d'incertain à courte distance. */
     static final double MARGIN_BLOCKS = 8.0;
 
-    /** La vitesse, en m/s, jusqu'où les demandes et la file d'attente réglées valent telles quelles. */
+    /**
+     * La vitesse, en m/s, jusqu'où les demandes et la file d'attente réglées valent telles quelles, et où les billets du joueur
+     * à bord suffisent à promouvoir les chunks devant lui.
+     */
     static final double PACE_SPEED = 100.0;
 
     /** L'écart entre deux points de la course, en blocs : la moitié de la marge, sans trou entre leurs carrés. */
@@ -398,6 +428,7 @@ public final class TrajectoryPlanner {
         java.util.Set<Column> emptied = new java.util.LinkedHashSet<>();
         java.util.Set<Column> shown = new java.util.HashSet<>();
         java.util.Set<Column> crossed = new java.util.HashSet<>();
+        java.util.Set<Column> swift = new java.util.HashSet<>();
         for (Course course : courses) {
             // Un joueur à bord : Minecraft génère de toute façon sa distance d'affichage ; rien ne se retire (ADR-212 Q5).
             Corridor corridor = corridor(course, limits, course.aboard() ? Terrain.SOLID : terrain);
@@ -405,7 +436,10 @@ public final class TrajectoryPlanner {
             emptied.addAll(corridor.empty());
             if (course.aboard()) {
                 shown.addAll(corridor.columns().keySet());
-                crossed.addAll(corridor.crossed());
+                if (Math.hypot(course.vx(), course.vz()) > PACE_SPEED) {
+                    swift.addAll(corridor.columns().keySet());
+                    crossed.addAll(corridor.crossed());
+                }
             }
             corridor.columns().forEach((column, time) -> wanted.merge(column, time, Math::min));
         }
@@ -481,9 +515,10 @@ public final class TrajectoryPlanner {
         emptied.removeAll(wanted.keySet());
         shown.retainAll(holding);
         crossed.retainAll(holding);
+        swift.retainAll(holding);
         return new Plan(List.copyOf(hold), requested, deferred, present, List.copyOf(arrivals), limits,
                 List.copyOf(emptied), List.copyOf(reports), java.util.Set.copyOf(shown),
-                java.util.Set.copyOf(crossed));
+                java.util.Set.copyOf(crossed), java.util.Set.copyOf(swift));
     }
 
     /**

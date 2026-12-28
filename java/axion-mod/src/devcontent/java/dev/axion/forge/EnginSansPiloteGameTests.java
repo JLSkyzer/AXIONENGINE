@@ -1,0 +1,221 @@
+package dev.axion.forge;
+
+import dev.axion.forge.net.JoueurSimule;
+import dev.axion.world.DimensionId;
+import dev.axion.world.TrajectoryPlanner.Column;
+import net.minecraft.gametest.framework.AfterBatch;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * R-646, amendement A389 : un engin sans joueur, rapide, pendant que des joueurs conduisent ailleurs dans la même dimension.
+ * La génération des chunks est commune à tous : ce que le couloir d'un engin lent demande de trop, l'autre l'attend.
+ */
+@GameTestHolder("axion")
+@PrefixGameTestTemplate(false)
+public final class EnginSansPiloteGameTests {
+
+    /** Un lot par essai : le premier dépend de tout ce que le serveur génère. */
+    static final String LOT_RAPIDE = "a389_engin_sans_pilote";
+    static final String LOT_NIVEAU = "a389_niveau_du_couloir";
+
+    private static final String VEHICULE = "axion:test/vehicule";
+    private static final int DEPART_X = 40_008;
+    private static final double HAUTEUR = 100.0;
+    /** L'écart entre deux engins, en blocs : leurs couloirs et leurs voisins ne se touchent pas. */
+    private static final int ECART = 256;
+    /** Demandée ; le plafond par défaut d'une definition la ramène à 300 m/s (R-180). */
+    private static final double RAPIDE = 600.0;
+    private static final int TICKS = 120;
+    /** Bien au-delà du pas qu'il fait avant d'être tenu (15 blocs), bien en deçà de ce qu'il fait ensuite. */
+    private static final double DISTANCE = 100.0;
+    /** Le niveau d'un chunk complet, sans rien de ses voisins. */
+    private static final int COMPLET = 33;
+    /** Les relevés de colonnes absentes à juger : assez pour voir l'axe et la marge, sur plusieurs ticks. */
+    private static final int COLONNES = 40;
+
+    private EnginSansPiloteGameTests() {}
+
+    @AfterBatch(batch = LOT_RAPIDE)
+    public static void apresRapide(ServerLevel monde) {
+        JoueurSimule.quitterLesRestants();
+    }
+
+    @AfterBatch(batch = LOT_NIVEAU)
+    public static void apresNiveau(ServerLevel monde) {
+        JoueurSimule.quitterLesRestants();
+    }
+
+    /**
+     * T-1278 : un engin sans joueur lancé une fois à très grande vitesse sur un terrain jamais généré, deux engins lents conduits
+     * par des joueurs dans la même dimension, avance (R-646, R-649). Rouge avant A389 : tenu au bord du premier chunk absent,
+     * 43,7 blocs en 120 ticks, ses colonnes demandées et presque aucune arrivée.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_RAPIDE, timeoutTicks = 1200)
+    public static void t1278_IlAvancePendantQueDesJoueursConduisentAilleurs(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 160_008, 1, 2);
+        helper.startSequence()
+                .thenWaitUntil(scene::departPret)
+                .thenExecute(() -> scene.poser("a389_rapide"))
+                .thenWaitUntil(scene::simules)
+                .thenExecute(scene::asseoir)
+                .thenExecuteFor(20, () -> scene.conduire(0.0))
+                .thenExecute(() -> {
+                    helper.assertTrue(ForgeAxionApi.view(scene.engins[0]).requestTrajectoryLoading(TICKS * 2), "accordé");
+                    ForgeAxionApi.view(scene.engins[0]).setLinearVelocity(new Vec3(RAPIDE, 0, 0));
+                })
+                .thenExecuteFor(TICKS, () -> {
+                    scene.conduire(20.0);
+                    // Le mod ne tient que la hauteur ; tenu, l'engin n'est pas relancé vers l'avant.
+                    Vec3 vitesse = scene.engins[0].currentVelocity(false);
+                    if (vitesse.x > 1.0) {
+                        ForgeAxionApi.view(scene.engins[0]).setLinearVelocity(new Vec3(vitesse.x,
+                                HAUTEUR - scene.engins[0].getY(), 0));
+                    }
+                })
+                .thenExecute(() -> {
+                    double fait = scene.fait(0);
+                    double lents = Math.min(scene.fait(1), scene.fait(2));
+                    String etat = fait + " blocs, " + scene.engins[0].currentVelocity(false);
+                    org.slf4j.LoggerFactory.getLogger("axion").info("T-1278, mesure : l'engin sans joueur a fait {}", etat);
+                    scene.finir();
+                    helper.assertTrue(lents > 1.0, "les engins conduits roulent, sinon l'essai ne juge rien : " + lents);
+                    helper.assertTrue(fait > DISTANCE, "l'engin sans joueur avance : " + etat);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1279 : la même règle, sans rien mesurer du temps. Une colonne du couloir d'un engin lent que conduit un joueur, tant que
+     * son chunk n'est pas là, se demande au niveau d'un chunk complet, sans ses voisins (R-646, A389). Rouge avant : niveau 29
+     * là où l'engin passera, 32 dans la marge. Ne se jugent que les colonnes au-delà de ce que la vue du joueur demande.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_NIVEAU, timeoutTicks = 1200)
+    public static void t1279_UnEnginLentNeDemandePasLesVoisinsDUnChunkAbsent(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 170_008, 0, 1);
+        ServerLevel monde = scene.monde;
+        long dimension = DimensionId.of(monde.dimension().location().toString());
+        int auDela = monde.getServer().getPlayerList().getViewDistance() + 4;
+        int[] jugees = new int[1];
+        int[] plusPressant = {Integer.MAX_VALUE};
+        helper.startSequence()
+                .thenWaitUntil(scene::departPret)
+                .thenExecute(() -> scene.poser("a389_niveau"))
+                .thenWaitUntil(scene::simules)
+                .thenExecute(scene::asseoir)
+                .thenWaitUntil(() -> {
+                    scene.conduire(80.0);
+                    for (Column colonne : TrajectoryRuntime.current().held()) {
+                        ChunkHolder porteur = monde.getChunkSource().chunkMap.getVisibleChunkIfPresent(
+                                ChunkPos.asLong(colonne.x(), colonne.z()));
+                        if (colonne.dimension() == dimension && porteur != null
+                                && colonne.x() > scene.engins[0].chunkPosition().x + auDela
+                                && monde.getChunkSource().getChunkNow(colonne.x(), colonne.z()) == null) {
+                            jugees[0]++;
+                            plusPressant[0] = Math.min(plusPressant[0], porteur.getTicketLevel());
+                        }
+                    }
+                    helper.assertTrue(jugees[0] >= COLONNES, "des colonnes demandées et pas encore là, au-delà de la vue : "
+                            + jugees[0]);
+                })
+                .thenExecute(() -> {
+                    scene.finir();
+                    helper.assertTrue(plusPressant[0] >= COMPLET, "le chunk seul, pas ses voisins : niveau " + plusPressant[0]);
+                })
+                .thenSucceed();
+    }
+
+    /** Des engins côte à côte sur un terrain jamais généré : d'abord ceux sans joueur, puis ceux qu'un joueur conduit. */
+    private static final class Scene {
+
+        private final GameTestHelper helper;
+        private final ServerLevel monde;
+        private final int departZ;
+        private final int seuls;
+        private final AxionEntity[] engins;
+        private final JoueurSimule[] pilotes;
+
+        Scene(GameTestHelper helper, int departZ, int seuls, int conduits) {
+            this.helper = helper;
+            this.monde = helper.getLevel().getServer().getLevel(Level.OVERWORLD);
+            this.departZ = departZ;
+            this.seuls = seuls;
+            this.engins = new AxionEntity[seuls + conduits];
+            this.pilotes = new JoueurSimule[seuls + conduits];
+            for (int i = 0; i < engins.length; i++) {
+                monde.setChunkForced(chunk(i).x, chunk(i).z, true);
+                ObservateursDeTest.declarer(monde, depart(i));
+            }
+        }
+
+        private Vec3 depart(int i) {
+            return new Vec3(DEPART_X, HAUTEUR, departZ + ECART * i);
+        }
+
+        private ChunkPos chunk(int i) {
+            return new ChunkPos(DEPART_X >> 4, (departZ + ECART * i) >> 4);
+        }
+
+        void departPret() {
+            for (int i = 0; i < engins.length; i++) {
+                helper.assertTrue(monde.getChunkSource().getChunkNow(chunk(i).x, chunk(i).z) != null
+                        && monde.isPositionEntityTicking(chunk(i).getWorldPosition()), "le départ est chargé : " + i);
+            }
+        }
+
+        void poser(String nom) {
+            for (int i = 0; i < engins.length; i++) {
+                engins[i] = AssembliesDeTest.poser(monde, VEHICULE, depart(i), new float[] {0f, 0f, 0f, 1f});
+                if (i >= seuls) {
+                    pilotes[i] = JoueurSimule.rejoindre(monde, nom + i, depart(i));
+                }
+            }
+        }
+
+        void simules() {
+            for (int i = 0; i < engins.length; i++) {
+                if (pilotes[i] != null) {
+                    pilotes[i].tick();
+                }
+                helper.assertTrue(engins[i].hasPhysicalBounds(), "simulé : " + i);
+            }
+        }
+
+        void asseoir() {
+            for (int i = seuls; i < engins.length; i++) {
+                helper.assertTrue(engins[i].sit(pilotes[i].joueur(), 0), "assis au volant : " + i);
+            }
+        }
+
+        /** Tient chaque engin conduit à cette vitesse, et l'engin sans joueur là où il est tant qu'il n'est pas lancé. */
+        void conduire(double vitesse) {
+            for (int i = vitesse > 0 ? seuls : 0; i < engins.length; i++) {
+                ForgeAxionApi.view(engins[i]).setLinearVelocity(new Vec3(vitesse, 0, 0));
+                if (pilotes[i] != null) {
+                    pilotes[i].tick();
+                }
+            }
+        }
+
+        double fait(int i) {
+            return engins[i].getX() - DEPART_X;
+        }
+
+        void finir() {
+            for (int i = 0; i < engins.length; i++) {
+                engins[i].discard();
+                if (pilotes[i] != null) {
+                    pilotes[i].quitter();
+                }
+                monde.setChunkForced(chunk(i).x, chunk(i).z, false);
+            }
+        }
+    }
+}

@@ -377,6 +377,40 @@ class TrajectoryPlannerTest {
     }
 
     /**
+     * T-1277 : jusqu'à 100 m/s, un joueur à bord ne fait demander les voisins d'une colonne qu'une fois son chunk là, et jamais sa
+     * promotion ; plus vite, d'emblée. Un engin sans joueur ne demande que le chunk (R-646, A389). Rouge avant : un
+     * engin arrêté avec son conducteur faisait générer les voisins de tout son couloir devant ceux des autres engins.
+     */
+    @Test
+    void unEnginLentNeFaitPasGenererLesVoisinsDAvance() {
+        Course lent = new Course(MONDE, 8, 250, 8, 100, 0, 0, 0, 1.0, 1.0, true);
+        Course rapide = new Course(MONDE, 8, 250, 4008, 101, 0, 0, 0, 1.0, 1.0, true);
+        Course vide = new Course(MONDE, 8, 250, 8008, 350, 0, 0, 0, 1.0, 1.0, false);
+        Plan plan = new TrajectoryPlanner().plan(List.of(lent, rapide, vide), LARGE, 0, 0, AUCUN);
+        for (Column c : plan.hold()) {
+            TrajectoryPlanner.Stage absent = plan.stage(c, false);
+            TrajectoryPlanner.Stage present = plan.stage(c, true);
+            if (c.z() < 10) {
+                assertEquals(TrajectoryPlanner.Stage.FULL, absent, "lent, pas encore là : " + c);
+                assertEquals(TrajectoryPlanner.Stage.SENT, present, "lent, là : " + c);
+            } else if (c.z() < 260) {
+                // La marge, à côté comme derrière l'engin, s'envoie sans se promouvoir.
+                TrajectoryPlanner.Stage attendu = plan.crossed().contains(c) ? TrajectoryPlanner.Stage.CROSSED : TrajectoryPlanner.Stage.SENT;
+                assertEquals(attendu, absent, "rapide : " + c);
+                assertEquals(attendu, present, "rapide : " + c);
+            } else {
+                assertEquals(TrajectoryPlanner.Stage.FULL, present, "sans joueur : " + c);
+            }
+        }
+        assertTrue(plan.crossed().contains(colonne(3, 250)), "sous la course rapide");
+        assertTrue(plan.crossed().stream().allMatch(c -> c.z() == 250), "rien d'autre ne se promeut d'avance");
+        // Une colonne que les deux traversent suit le plus rapide.
+        Course croise = new Course(MONDE, 8, 250, 8, 101, 0, 0, 0, 1.0, 1.0, true);
+        assertEquals(TrajectoryPlanner.Stage.CROSSED, new TrajectoryPlanner().plan(List.of(lent, croise), LARGE, 0, 0, AUCUN)
+                .stage(colonne(3, 0), false));
+    }
+
+    /**
      * T-1214 : un engin que rien d'autre ne fait charger demande, même très haut, les colonnes où il sera, que Minecraft
      * doit avoir pour le suivre (R-649), et elles seules : la marge du couloir reste au vide (CAP-97, CAP-112).
      */

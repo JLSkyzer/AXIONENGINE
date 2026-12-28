@@ -10,6 +10,10 @@ Definition of Done (PARTIE 37.3).
 
 ### Ajoute
 
+- Un engin sans pilote n'est plus arrêté par des engins lents conduits ailleurs dans sa dimension (ADR-212 précision du 2026-12-28, CAP-97,
+  amendement A389, R-646, T-1277 à T-1279) : jusqu'à 100 m/s, le couloir d'un engin conduit ne fait plus générer d'avance les voisins de ses
+  chunks. Au-delà de 100 m/s, rien ne change ; des engins conduits à 250 m/s sur un terrain jamais généré peuvent encore l'arrêter quand le serveur
+  tourne plus vite que 20 ticks par seconde. Ni protocole, ni format, ni ABI ne changent.
 - Conduire au-delà de 100 m/s sans que la prédiction se coupe (ADR-212 et ADR-168, précisions du 2026-12-27, CAP-107, amendement A388, R-2412,
   R-2413, T-1270 à T-1276) : tant qu'un joueur conduit, l'horloge du serveur ne prend plus de retard sur les chunks de Minecraft ; le couloir
   se prépare rangée par rangée, jusqu'au point où l'engin y tourne ; à grande vitesse, le client ne change plus la cadence de ses entrées. Défauts de

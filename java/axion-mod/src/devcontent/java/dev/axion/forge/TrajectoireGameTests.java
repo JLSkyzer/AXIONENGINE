@@ -610,13 +610,15 @@ public final class TrajectoireGameTests {
         }
         ObservateursDeTest.declarer(end, new Vec3(departX, HAUTEUR - 60, departZ));
         // Un chunk forcé porte ses voisins complets à deux chunks de lui (niveau 33), et d'autres tickets peuvent en
-        // tenir plus loin : le bord est le premier chunk absent devant le départ, cherché quand le départ est là.
+        // tenir plus loin : le bord est le premier chunk absent devant le départ, cherché quand le dernier de ces voisins
+        // est là. Cherché dès le départ, il pouvait être un voisin en retard, qui arrivait avant le véhicule (A389).
         double[] bord = new double[1];
         AxionEntity[] vehicule = new AxionEntity[1];
         long[] avant = new long[1];
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(end.getChunkSource().getChunkNow(base.x, base.z) != null
-                        && end.isPositionEntityTicking(base.getWorldPosition()), "le départ est chargé"))
+                        && end.isPositionEntityTicking(base.getWorldPosition())
+                        && end.getChunkSource().getChunkNow(base.x + 3, base.z) != null, "le départ est chargé"))
                 .thenExecute(() -> {
                     int absent = base.x + 1;
                     while (absent < base.x + 32 && end.getChunkSource().getChunkNow(absent, base.z) != null) {

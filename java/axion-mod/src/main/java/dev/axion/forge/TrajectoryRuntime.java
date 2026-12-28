@@ -35,7 +35,9 @@ import net.minecraft.world.phys.Vec3;
  * Une colonne qu'un véhicule va traverser avec un joueur à bord le reçoit un niveau plus haut (R-646, CAP-107) :
  * Minecraft n'envoie un chunk à un client que prêt à tourner, et ne donne le ticket du joueur, qui l'y mène, qu'à
  * quatre chunks à la fois pour tout le serveur ; à grande vitesse le client recevait alors le chunk après le passage de
- * l'engin. Ce ticket-là ne porte que sur le chargement : ni les entités ni les blocs n'y tournent davantage.
+ * l'engin. Ce ticket-là ne porte que sur le chargement : ni les entités ni les blocs n'y tournent davantage. Jusqu'à
+ * {@code 100 m/s}, elle ne le reçoit qu'une fois son chunk là : il fait générer ses voisins, et la génération est commune à
+ * tous les engins (amendement A389).
  * La construction des tuiles, elle, ne charge toujours rien (R-640) : elle bâtit la section quand le chunk est là.
  * Seul {@code dev.axion.forge} touche Forge et Minecraft (R-401). Sur le thread du serveur seul.
  */
@@ -274,12 +276,14 @@ public final class TrajectoryRuntime {
             ServerLevel level = levels.get(column.dimension());
             if (level != null) {
                 ChunkPos pos = new ChunkPos(column.x(), column.z());
-                if (plan.shown().contains(column)) {
+                TrajectoryPlanner.Stage stage = plan.stage(column,
+                        level.getChunkSource().getChunkNow(column.x(), column.z()) != null);
+                if (stage != TrajectoryPlanner.Stage.FULL) {
                     // Le chargement seul : un ticket de région y ferait aussi tourner blocs et entités, loin des joueurs. Le
-                    // chunk où l'engin sera est promu d'avance : sans quoi il n'y tourne pas à son arrivée, et ses entrées
-                    // attendent dans la file de son siège.
+                    // chunk où un engin rapide sera est promu d'avance : sans quoi il n'y tourne pas à son arrivée, et ses
+                    // entrées attendent dans la file de son siège.
                     level.getChunkSource().chunkMap.getDistanceManager().addTicket(TICKET, pos,
-                            plan.crossed().contains(column) ? CROSSED_LEVEL : SENT_LEVEL, pos);
+                            stage == TrajectoryPlanner.Stage.CROSSED ? CROSSED_LEVEL : SENT_LEVEL, pos);
                 } else {
                     level.getChunkSource().addRegionTicket(TICKET, pos, 0, pos);
                 }

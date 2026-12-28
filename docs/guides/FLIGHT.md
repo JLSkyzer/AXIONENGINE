@@ -26,7 +26,8 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
   `axion.entity.carried_without_tick` et `axion.world.trajectory.follow_hold_ticks` comptent les deux cas.
 - **Le terrain arrive à temps chez son pilote.** Un joueur à bord, les chunks du couloir sont préparés jusqu'au point où
   Minecraft peut les envoyer, et ceux où l'engin passera lui-même jusqu'au point où il peut y tourner, avant qu'il n'arrive ;
-  ils ne font tourner ni entité ni bloc de plus. La vue du joueur suit l'engin même quand son client se tait.
+  ils ne font tourner ni entité ni bloc de plus. Jusqu'à 100 m/s, cette préparation ne commence qu'une fois le chunk généré, pour ne
+  pas retarder les autres engins de la dimension. La vue du joueur suit l'engin même quand son client se tait.
 
 ## Régler un serveur
 

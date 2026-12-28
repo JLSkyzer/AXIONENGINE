@@ -4993,6 +4993,10 @@ les commits cités sont ceux de `master`.
       350 m/s ; 100 m/s vert. **Arrêté après trois tentatives.** Reste : l'horloge du serveur prend 45 à 270 ms de retard entre 40 et 80 ticks après le
       départ, quand l'engin quitte les chunks déjà tenus (ticks de 60 ms pour 7 à 29 ms de travail) ; reprendre par un profil JFR de
       cette fenêtre, puis étaler ou avancer la première demande du couloir. Non joué : champ de hauteurs et véhicule à roues contre une dalle à haute vitesse
+    · [x] **un engin sans pilote privé de chunks par des engins lents conduits ailleurs** : corrigé le 2026-12-28 (A389, branche
+      `regress-engin-sans-pilote`, ADR-212 précision du jour, T-1277 à T-1279). Vol à 160 m/s rejoué, un seul, vert ; 250 et 350 m/s non rejoués.
+    · [ ] reste d'A389 : des engins conduits à 250 m/s sur un terrain jamais généré arrêtent encore l'engin sans pilote quand le serveur tourne plus
+      vite que 20 ticks par seconde (à 20, non). Piste non essayée : partager les colonnes en attente par engin plutôt que par dimension
     · [ ] une session à deux joueurs réels, restée à Killian
   - [x] **recette de M5b, jouée le 2026-12-25** (A370, copie `recette`) : GameTests complets, prédiction à deux processus sur
     toutes les familles, films regardés. Corrigés, chacun avec son essai : sol cassé sous un marcheur (T-1204), conducteur factice
