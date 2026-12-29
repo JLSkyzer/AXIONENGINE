@@ -132,6 +132,7 @@ impl PhysicsWorld {
                 report: CouplingReport::default(),
             },
         );
+        self.refresh_chain_iterations();
         Ok(id)
     }
 

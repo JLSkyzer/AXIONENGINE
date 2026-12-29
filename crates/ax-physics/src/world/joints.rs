@@ -103,6 +103,9 @@ impl PhysicsWorld {
         );
         let id = JointId(self.next_joint);
         self.next_joint += 1;
+        if spec.motor.is_some() {
+            self.raise_chain_iterations([body_a, body_b]);
+        }
         self.joints.insert(
             id.0,
             JointEntry {
@@ -124,6 +127,59 @@ impl PhysicsWorld {
             },
         );
         Ok(id)
+    }
+
+    /// Les itérations de solveur que rapier ajoute à celles du monde pour les corps d'une chaîne à moteur : de quoi
+    /// atteindre `motor_chain_iterations` au total, aucune au palier 1 de la dégradation ou si le monde les
+    /// atteint déjà.
+    fn chain_extra_iterations(&self) -> usize {
+        if self.solver_degraded {
+            0
+        } else {
+            self.config
+                .motor_chain_iterations
+                .saturating_sub(self.solver_iterations()) as usize
+        }
+    }
+
+    /// Tient les itérations de la chaîne sur les corps dynamiques de ce joint (rapier résout ensemble tout ce que
+    /// ces corps touchent, au nombre le plus haut de ses membres).
+    fn raise_chain_iterations(&mut self, bodies: [BodyId; 2]) {
+        let extra = self.chain_extra_iterations();
+        for id in bodies {
+            if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
+                if body.is_dynamic() {
+                    body.set_additional_solver_iterations(extra);
+                }
+            }
+        }
+    }
+
+    /// Rend à tous les corps des chaînes à moteur le compte que le palier de dégradation courant demande. Un couplage
+    /// (ADR-188) lie deux joints que rapier ne voit pas ensemble — leurs corps tiennent à un même ancrage fixe, qui
+    /// ne relie rien — et il se résout au pas de ses corps : si l'un des deux joints est à moteur, les corps des deux
+    /// tiennent le même compte, sans quoi le couplage laisserait un corps hors de son groupe de sous-pas.
+    pub(super) fn refresh_chain_iterations(&mut self) {
+        let mut chains: Vec<[BodyId; 2]> = self
+            .joints
+            .values()
+            .filter(|entry| entry.spec.motor.is_some())
+            .map(|entry| entry.bodies)
+            .collect();
+        for coupling in self.couplings.values() {
+            let tied: Vec<[BodyId; 2]> = coupling
+                .joints
+                .iter()
+                .filter_map(|key| self.joints.get(key))
+                .map(|entry| entry.bodies)
+                .collect();
+            if tied.len() == 2 && tied.iter().any(|bodies| chains.contains(bodies)) {
+                chains.extend(tied);
+            }
+        }
+        for bodies in chains {
+            self.raise_chain_iterations(bodies);
+        }
     }
 
     /// Oublie les joints d'une assembly et retire de rapier ceux qui y sont encore ; ses attaches

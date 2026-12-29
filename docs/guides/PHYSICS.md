@@ -264,6 +264,9 @@ grue, un godet, une roue de fête foraine.
   où l'activité l'a endormie. Un joint rompu ne se commande plus ; grippé, son grippage gagne.
 - Dans un couplage, on commande le joint qui mène. Une variable lue comme consigne doit être répliquée.
 - La rampe ou la position tenue se sauve avec l'assembly, par nom de joint.
+- Les corps d'une **chaîne à moteur** (tout joint qui déclare un moteur, et ce qu'un couplage lui lie) tiennent au moins huit itérations de solveur, même si
+  `physics.velocity_iterations` en demande moins : une roue lourde chargée de nacelles pendues s'arrête et s'endort, au lieu de trembler de quelques millièmes de radian par seconde
+  à quatre itérations. Le surcoût ne porte que sur ces corps ; le palier 1 de la dégradation le retire.
 
 **Par l'API.** Au serveur, `assembly.joints()` commande le même moteur, sans rien de plus dans la fiche :
 

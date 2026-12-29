@@ -204,6 +204,81 @@ public final class ExemplesCommandesGameTests {
     }
 
     /**
+     * La grande roue posée, personne à la manette : elle ne tremble pas, puis elle s'endort. Le test précédent juge
+     * « arrêtée » la vitesse lue 40 ticks après la pose, sous 0,02 rad/s ; à quatre itérations de solveur la roue
+     * tremblait de 0,008 rad/s efficaces avec des pointes au-delà de 0,02, et un tick sur quelques dizaines le rougissait
+     * au hasard. Ici chaque tick d'une fenêtre ouverte 30 ticks après la pose est lu — sous 0,01 rad/s, la moitié du
+     * seuil —, et la fenêtre se ferme quand la roue s'endort, une condition qu'on attend, pas un nombre de ticks.
+     * Six copies dans un même lot, chacune à sa place du monde.
+     */
+    private static void laGrandeRoueArreteeNeTremblePas(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity roue = AssembliesDeTest.poser(helper, "axion:example/ferris_wheel",
+                new Vec3(6.0, DESSUS_DALLE + 0.05, 8.0), IDENTITE);
+        Assembly api = AxionApi.get().assemblies().byEntity(roue).orElseThrow();
+        int[] depuis = {-1};
+        double[] pointe = {0.0};
+        helper.onEachTick(() -> {
+            if (depuis[0] < 0) {
+                if (roue.hasPhysicalBounds() && roue.seatingKnown() && roue.netState() != null
+                        && roue.netState().bodies().size() == 5) {
+                    depuis[0] = 0;
+                }
+                return;
+            }
+            depuis[0]++;
+            if (depuis[0] >= 30 && !roue.netState().sleeping()) {
+                pointe[0] = Math.max(pointe[0], Math.abs(joint(api, "roue").velocity()));
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(depuis[0] >= 30, "la roue est simulée depuis 30 ticks");
+                    helper.assertTrue(roue.netState().sleeping(), "la roue s'endort ; plus grande vitesse lue "
+                            + pointe[0] + " rad/s, " + joint(api, "roue"));
+                })
+                .thenExecute(() -> helper.assertTrue(pointe[0] < 0.01,
+                        "à l'arrêt, la roue ne tremble pas : " + pointe[0] + " rad/s au plus, en " + depuis[0] + " ticks"))
+                .thenSucceed();
+    }
+
+    /** Une copie de {@link #laGrandeRoueArreteeNeTremblePas} : n°1. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600, batch = "adr216_roue_repetee")
+    public static void t975_laGrandeRoueArreteeNeTremblePas1(GameTestHelper helper) {
+        laGrandeRoueArreteeNeTremblePas(helper);
+    }
+
+    /** Une copie de {@link #laGrandeRoueArreteeNeTremblePas} : n°2. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600, batch = "adr216_roue_repetee")
+    public static void t975_laGrandeRoueArreteeNeTremblePas2(GameTestHelper helper) {
+        laGrandeRoueArreteeNeTremblePas(helper);
+    }
+
+    /** Une copie de {@link #laGrandeRoueArreteeNeTremblePas} : n°3. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600, batch = "adr216_roue_repetee")
+    public static void t975_laGrandeRoueArreteeNeTremblePas3(GameTestHelper helper) {
+        laGrandeRoueArreteeNeTremblePas(helper);
+    }
+
+    /** Une copie de {@link #laGrandeRoueArreteeNeTremblePas} : n°4. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600, batch = "adr216_roue_repetee")
+    public static void t975_laGrandeRoueArreteeNeTremblePas4(GameTestHelper helper) {
+        laGrandeRoueArreteeNeTremblePas(helper);
+    }
+
+    /** Une copie de {@link #laGrandeRoueArreteeNeTremblePas} : n°5. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600, batch = "adr216_roue_repetee")
+    public static void t975_laGrandeRoueArreteeNeTremblePas5(GameTestHelper helper) {
+        laGrandeRoueArreteeNeTremblePas(helper);
+    }
+
+    /** Une copie de {@link #laGrandeRoueArreteeNeTremblePas} : n°6. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 600, batch = "adr216_roue_repetee")
+    public static void t975_laGrandeRoueArreteeNeTremblePas6(GameTestHelper helper) {
+        laGrandeRoueArreteeNeTremblePas(helper);
+    }
+
+    /**
      * Le convoyeur : un item posé sur la bande la suit vers −z, à 2 blocs/s ; le clic sur le bouton « stop » met la
      * variable à 0, la bande s'arrête et l'item avec elle ; « recule » l'inverse.
      */

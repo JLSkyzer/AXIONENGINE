@@ -5008,7 +5008,7 @@ les commits cités sont ceux de `master`.
       `regress-engin-sans-pilote`, ADR-212 précision du jour, T-1277 à T-1279). Vol à 160 m/s rejoué, un seul, vert ; 250 et 350 m/s non rejoués.
     · [x] **T-1278 rouge à la CI en suite complète** : corrigé le 2026-12-28 (A391, T-1290, T-1291) : une vitesse qu'un mod redit annulait l'attente de
       R-649, l'engin se perdait dans un chunk absent ; l'essai se joue aussi à 20 ticks par seconde, seuil inchangé ; deux suites complètes 424/424
-    · [ ] T-975 (`lagranderouedemarreetsarrete`) rouge 1 suite complète sur 4 le 2026-12-28 : 0,0218 rad/s pour un seuil de 0,02 ; non instruit
+    · [x] T-975 (`lagranderouedemarreetsarrete`) rouge 1 suite complète sur 4 le 2026-12-28 : 0,0218 rad/s pour un seuil de 0,02 ; instruit et corrigé le 2026-12-29 (le défaut est celui du solveur, voir « Rouge intermittent de la grande roue » plus bas)
     · [ ] reste d'A389 : des engins conduits à 250 m/s sur un terrain jamais généré arrêtent encore l'engin sans pilote quand le serveur tourne plus
       vite que 20 ticks par seconde (à 20, non). Piste non essayée : partager les colonnes en attente par engin plutôt que par dimension
     · [x] **échelle de distance restée après retrait** (défaut signalé par un projet utilisateur, confirmé par test rouge puis vert) : corrigé le 2026-12-28 (A392, T-1292 à T-1295, `f96f9acb`) ;
@@ -5148,15 +5148,20 @@ Chantiers :
       [x] **Fait le 2026-12-29** (branche `fix/vitesse-verticale`, ADR-212 précision du 2026-12-29 (suite), A391 précisé, R-649, T-1290) : la composante verticale demandée, finie et non nulle, est gardée avec
       l'horizontale d'avant ; `ImposedVelocity.linear` rend `kept` lui-même quand rien ne compte (l'identité que lit `TrajectoryRuntime.asked`) ; essais sans jeu dans `ImposedVelocityTest`. **Non traité** :
       une demande seulement verticale reçue quand R-648 arrêtait aussi l'engin au même tick reste perdue (l'engin repart de l'arrêt). **Non joué en jeu** : l'arrivée d'un engin avec la vitesse rendue.
-      **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (dont la grande roue) ; instruire l'objet anguleux rapide qui traverse un
+      **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (la grande roue : faite le 2026-12-29, voir plus bas ; restent déclarés instables, non instruits : `unGroupeTiersNeHeurteQueCeQueSonFichierNomme` (ADR-192, cause inconnue, trois passages verts au commit où il avait échoué), le pas prédit lent du sous-marin sur le mini PC (T-415, 1 passe sur 20) et les acquittements de `DEPART` d'un engin endormi) ; instruire l'objet anguleux rapide qui traverse un
       sol d'un bloc ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
       mesurées ; débit réseau d'une scène à dix véhicules ; prédiction mesurée au calme avant celle du chantier 7 ; lot d'essais avion et remorque ; braquage du buggy et de ses
       variantes ; pages publiques dépassées ; plafond de la taille sauvegardée (chantier 8) ; régime de l'hélice affiché (natif de M6).
-- [ ] **Rouge intermittent à instruire à la recette de M6** : GameTest `t975_laGrandeRoueDemarreEtSArrete` (batch `adr216_exemples`), CI du
+- [x] **Rouge intermittent de la grande roue, instruit et corrigé le 2026-12-29 (lot « zéro essai instable », branche `fix/essais-instables`, ADR-216 précision du jour)** : GameTest `t975_laGrandeRoueDemarreEtSArrete` (batch `adr216_exemples`), CI du
       2026-12-29 sur `77abd709` (commit de documentation seule) : « à l'arrêt, la roue ne tourne pas », vitesse lue 0,0218 rad/s pour un seuil
       de 0,02, 40 ticks après la pose ; rejoué dans la foulée sur le même commit, vert (GameTests et job macOS). Cause non établie (réglage
       lent de la roue chargée, ou dérive du moteur à consigne nulle). À faire : rejouer l'essai dix fois dans un même lot avec un témoin
       saboté (méthode de la base de connaissances), lire une passe rouge, et ne jamais élargir le seuil.
+      **Cause établie, ni l'une ni l'autre des deux pistes** : quatre itérations de solveur laissent la chaîne raide (roue de 1,5 t, quatre nacelles, socle de 8 t, moteur rigide qui tient
+      la position) trembler à 0,008 rad/s efficaces, sans s'endormir ; douze copies dans un lot : onze lectures sur 852 à 0,02 ou plus, témoin saboté rouge à chaque tick ; masses, couples
+      et freins sans effet, huit itérations : 0,0017 et la roue s'endort. **Corrigé dans le moteur** : les corps d'une chaîne à moteur (couplages compris) tiennent au moins huit itérations
+      (`PhysicsConfig::motor_chain_iterations`), ôtées au palier 1 de la dégradation ; seuil de 0,02 et assertion intacts ; essais natifs `joint_chain_iterations` (témoin sans correctif
+      rouge) et GameTests `t975_laGrandeRoueArreteeNeTremblePas1` à `6`. Non mesuré : le coût sur un monde chargé de chaînes à moteur ; non joués : la suite complète des GameTests et la CI.
 - [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7.
 - [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons choisis par AXION selon sa propre logique, jamais avancés ni déplacés pour une demande (Killian, 2026-12-29), à confirmer à l'audit de chaque jalon :
       - D5 : lecture du contact au sol sur toute `Assembly` (pas seulement le genre `vehicle`) → **fait au chantier 10 de M6** (`Assembly#touchingGround`, ADR-243 D13).

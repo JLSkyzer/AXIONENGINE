@@ -262,6 +262,9 @@ a crane arm, a bucket, a fairground wheel.
   to sleep. A broken joint can no longer be commanded; when jammed, the jamming wins.
 - In a coupling, command the driving joint. A variable read as a command must be replicated.
 - The ramp or held position is saved with the assembly, by joint name.
+- The bodies of a **motor chain** (any joint that declares a motor, and whatever a coupling ties to it) run at least eight solver iterations, even if
+  `physics.velocity_iterations` asks for fewer: a heavy wheel loaded with hanging gondolas comes to rest and falls asleep, instead of trembling by a few thousandths of a
+  radian per second at four iterations. The extra cost falls on those bodies only; degradation tier 1 removes it.
 
 **Through the API.** On the server, `assembly.joints()` commands the same motor, with nothing more in the definition:
 

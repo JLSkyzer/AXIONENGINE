@@ -65,6 +65,14 @@ pub struct PhysicsConfig {
     pub sleep_angular_threshold: f32,
     /// Délai d'immobilité avant sommeil, en s (fiche 5.23), défaut 0.5.
     pub sleep_time: f32,
+    /// Le plus bas total d'itérations de solveur que tiennent les corps qu'un joint à moteur relie (ADR-216, précision
+    /// du 2026-12-29), défaut 8 ; un total au plus égal à `velocity_iterations`, ou 0, n'ajoute rien.
+    ///
+    /// Mesuré sur la grande roue de démonstration à l'arrêt (quatre nacelles pendues à une roue de 1,5 t sur un socle
+    /// de 8 t), à 4 itérations la vitesse relative de la roue ne s'éteint pas : 0,008 rad/s efficaces, des pointes à
+    /// 0,02 et au-delà, et la roue ne s'endort pas ; à 8, 0,002 et 0,005 au plus, et elle s'endort. Le surcoût est
+    /// celui de la seule chaîne, jamais celui du monde.
+    pub motor_chain_iterations: u32,
 }
 
 impl PhysicsConfig {
@@ -119,6 +127,7 @@ impl PhysicsConfig {
             sleep_linear_threshold: 0.05,
             sleep_angular_threshold: 0.05,
             sleep_time: 0.5,
+            motor_chain_iterations: 8,
         }
     }
 

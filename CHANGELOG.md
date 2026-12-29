@@ -265,6 +265,10 @@ Definition of Done (PARTIE 37.3).
 - Une vitesse seulement verticale demandée par un mod pendant l'attente d'un chunk n'est plus perdue (ADR-212 précision du 2026-12-29, amendement A391 précisé, CAP-97, R-649, T-1290) :
   un engin qui arrive et reçoit `setLinearVelocity(0, -35, 0)` repartait de zéro ; il garde maintenant la composante verticale demandée, avec son horizontale d'avant. La garde du terrain ne
   change pas : une demande horizontale vers un chunk absent reste arrêtée. Ni protocole, ni format, ni ABI ne changent. Pas joué en jeu.
+- La grande roue d'exemple, arrêtée, ne tremble plus au ras de son seuil (lot « zéro essai instable » avant la recette de M6, ADR-216, précision du 2026-12-29, T-975) : à quatre itérations de
+  solveur, une chaîne à moteur — une roue de 1,5 t, quatre nacelles, un socle de 8 t — gardait une vitesse relative de 0,008 rad/s efficace avec des pointes à 0,02, ce qui rougissait au hasard
+  `t975_laGrandeRoueDemarreEtSArrete` (0,0218 lu pour 0,02 à la CI du 2026-12-29). Les corps qu'un joint à moteur relie tiennent maintenant huit itérations au total, leur couplage avec ; le palier 1
+  de la dégradation les rend à la configuration. Mesuré : 0,0017 rad/s efficace, et la roue s'endort. Le seuil de 0,02 n'est pas touché. Le coût n'est pas mesuré à l'échelle.
 - L'audit des écritures (T-437, R-1711) admet le dossier `axion/` du monde (M6, chantier 8, ADR-241 D14, amendement A410, T-1592) : le journal latéral y vit depuis A404, qui avait élargi R-1711 sans que l'audit suive ;
   `runGameTestServer` sortait en code 1 une fois les GameTests passés. Rien d'autre dans le monde n'est admis ; l'audit a ses essais (`tools/ci/test_audit_ecritures.py`), rejoués par la CI et `local_ci.py`.
 - Deux défauts de la sauvegarde, vus par la CI sur les GameTests du chantier 8 (ADR-241 D13, T-1591) : une assembly rechargée puis sauvegardée le tick où son corps naît

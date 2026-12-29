@@ -3417,6 +3417,16 @@ impl PhysicsWorld {
     pub fn set_degraded_solver(&mut self, degraded: bool) {
         self.solver_degraded = degraded;
         self.inner.integration_parameters.num_solver_iterations = self.solver_iterations() as usize;
+        self.refresh_chain_iterations();
+    }
+
+    /// Itérations de solveur que rapier applique à ce corps : celles du monde ([`solver_iterations`](Self::solver_iterations)),
+    /// plus celles qu'une chaîne de joints à moteur ajoute (ADR-216, précision du 2026-12-29) ; `None` pour un corps
+    /// inconnu.
+    #[must_use]
+    pub fn body_solver_iterations(&self, id: BodyId) -> Option<u32> {
+        let body = self.inner.bodies.get(id.handle())?;
+        Some(self.solver_iterations() + body.additional_solver_iterations() as u32)
     }
 
     /// Itérations du solveur appliquées : `physics.velocity_iterations` (au moins 1), une
