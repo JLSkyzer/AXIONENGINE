@@ -5172,6 +5172,7 @@ Chantiers :
       - D11 (gravité centrée en 1/r², lue par `VehicleView.environment()`), D12 (air par points hauteur/densité, probablement ABI), D13 (plafond de
         zones réglable ; zone accrochée à un assembly « sauf lui »), D15 (poser un champ sans remplacer ceux des autres mods : règle de composition par
         champ à trancher, modèle « par cause » de `forceMaxSpeed`) → M13, avec CAP-63, 66, 70 ; à trancher à l'audit d'ouverture de M13.
+      - D17 : zone d'environnement dont les conditions varient selon le point (points interpolés ou fonction du repère local, au lieu d'une valeur unique par champ) → même famille que D11/D12 : M13, à trancher à l'audit d'ouverture, sans engagement ; jamais avancé sur demande (2026-12-30).
 - [ ] Definition of Done : prononcée par Killian seul.
 
 ---
