@@ -2503,6 +2503,10 @@ impl SetEntityProxies {
 /// bit de poids faible du premier octet. Le `material` d'une région est son rang dans la table de `SET_PHYSICS_MATERIALS`.
 /// Une région refusée fait refuser toute la commande (`E-8010`) : l'assembly reste sans déformation. La redonner remplace
 /// tout, champ compris. `REMOVE_ASSEMBLY` rend le champ.
+///
+/// Avec [`deform_regions_flags::FROM_DEFINITION`], ni région ni sommet : le corps est l'empreinte `u64` d'une definition
+/// compilée, dont les régions sont reprises (ADR-240 D1). Le champ est alors **tenu** : `CREATE_ASSEMBLY` le garde,
+/// `REMOVE_ASSEMBLY` ne l'oublie pas. L'empreinte `0` le rend.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetDeformRegions {
@@ -2528,8 +2532,14 @@ pub mod deform_regions_flags {
     /// Les impacts de cette assembly arrivent d'un serveur : `axion_deform_replay` fait avancer son temps, pas le pas de
     /// simulation.
     pub const REPLAYED: u32 = 1 << 0;
+    /// Le corps est l'empreinte d'une definition : un client tient le champ d'un engin que son monde physique n'a pas toujours.
+    /// Seulement avec [`REPLAYED`].
+    pub const FROM_DEFINITION: u32 = 1 << 1;
+    /// Le serveur déchire (`deformation.tear_enabled`, lu chez lui) : le champ tenu déchire les mêmes cellules, quoi que dise le
+    /// réglage d'ici. Seulement avec [`FROM_DEFINITION`].
+    pub const TEARS: u32 = 1 << 2;
     /// Tous les drapeaux connus.
-    pub const ALL: u32 = REPLAYED;
+    pub const ALL: u32 = REPLAYED | FROM_DEFINITION | TEARS;
 }
 
 /// Un sommet qui peut porter un résidu aux niveaux `Q-3` et `Q-4` (ADR-237) : régions croissantes, puis sommets croissants.

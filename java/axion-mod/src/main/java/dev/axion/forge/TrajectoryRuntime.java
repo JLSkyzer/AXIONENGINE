@@ -366,7 +366,7 @@ public final class TrajectoryRuntime {
 
     /**
      * Le véhicule qui devance le terrain (ADR-212 Q2, R-648) : une assembly qui atteindrait d'ici deux ticks une section
-     * pleine faute de chunk s'arrête avant, son ensemble avec elle, sans choc ; son conducteur en est prévenu, et le
+     * pleine faute de chunk s'arrête avant, son ensemble avec elle, sans choc ; son état le dit aux clients (ADR-240 D10), et le
      * journal le dit au plus une fois par minute et par assembly.
      */
     private void guard() {
@@ -403,11 +403,6 @@ public final class TrajectoryRuntime {
                 LOGGER.info("ADR-212 : l'assembly {} s'arrête devant la section ({}, {}, {}) de {}, dont le chunk n'est"
                         + " pas encore là, à {} m/s", assembly.getUUID(), wall.x(), wall.y(), wall.z(),
                         level.dimension().location(), String.format(java.util.Locale.ROOT, "%.1f", velocity.length()));
-            }
-            net.minecraft.server.level.ServerPlayer driver = assembly.driverPlayer();
-            if (driver != null) {
-                driver.displayClientMessage(
-                        net.minecraft.network.chat.Component.translatable("axion.trajectory.terrain_not_ready"), true);
             }
         });
         for (AxionEntity assembly : stopped) {
@@ -456,11 +451,6 @@ public final class TrajectoryRuntime {
             hold.group().forEach(member -> inHold.add(member.assembly()));
             impose(level, hold.group(), false);
             TrajectoryMetrics.GLOBAL.followHold();
-            net.minecraft.server.level.ServerPlayer driver = assembly.driverPlayer();
-            if (driver != null) {
-                driver.displayClientMessage(
-                        net.minecraft.network.chat.Component.translatable("axion.trajectory.terrain_not_ready"), true);
-            }
             if (before == null && journaled.putIfAbsent(id, now) == null) {
                 LOGGER.info("R-649 : l'assembly {} est tenue en ({}, {}) de {} : le chunk devant elle ne suit pas encore"
                         + " d'entité ; elle allait à {} m/s", id, assembly.getBlockX(), assembly.getBlockZ(),
@@ -469,6 +459,9 @@ public final class TrajectoryRuntime {
             }
         });
         kept.keySet().retainAll(alive);
+        // ADR-240 D10 : l'état de chacune le dit, à son conducteur et au monde prédit.
+        assemblies.forEachBody((assembly, speed) ->
+                assembly.setHeldByTerrain(inHold.contains(assembly.getUUID()) || stopped.contains(assembly)));
     }
 
     /**

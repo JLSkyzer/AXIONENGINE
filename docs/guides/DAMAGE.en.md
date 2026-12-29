@@ -62,8 +62,9 @@ assembly shares the shapes of its definition and costs nothing; fully repaired, 
   declared in the definition stays untouched.
 
 `/axion metrics` gives `axion.refit.*` (rebuilt, straightened, failed, waiting, duration) and `axion.deform.collider_lag_um`, the largest pending lag, in
-micrometres. On the client, a player is still stopped by the former shape: prediction will follow in another M6 work package. Details are in
-[ADR-238](../decisions/ADR-238.md).
+micrometres. For a remote player, the same shape is rebuilt from the hits received: they walk into the dent, and their predicted vehicle rests on
+it. Details are in [ADR-238](../decisions/ADR-238.md) and [ADR-240](../decisions/ADR-240.md); what travels is in
+[Networking](NETWORKING.en.md).
 ## Damage: the health of parts
 
 Each impact is split, once per tick, between four uses: **deformation**, **structure** (what breakage will read in M7), **surface wear**

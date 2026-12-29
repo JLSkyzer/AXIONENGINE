@@ -19,7 +19,7 @@ class HandshakeMessagesTest {
 
     private static ServerHandshake serveur(float dt, int sousPas, float gravite, int frequence, int retard) {
         return new ServerHandshake(NetProtocol.PROTOCOL_VERSION, dt, sousPas, gravite, frequence, retard,
-                true, true, 0, 11L, RegistryContent.EMPTY_DIGEST, 22L, VALIDEE, List.of());
+                true, true, 0, 40, 11L, RegistryContent.EMPTY_DIGEST, 22L, VALIDEE, List.of());
     }
 
     @Test
@@ -104,7 +104,7 @@ class HandshakeMessagesTest {
                 () -> ClientHandshake.decode(Arrays.copyOf(client, client.length - 1)));
 
         ServerHandshake autreVersion = new ServerHandshake(NetProtocol.PROTOCOL_VERSION + 1, 0.05f, 4,
-                -9.81f, 10, 100, true, true, 0, 0L, 0L, 0L, VALIDEE, List.of());
+                -9.81f, 10, 100, true, true, 0, 40, 0L, 0L, 0L, VALIDEE, List.of());
         assertThrows(MalformedPacketException.class, () -> ServerHandshake.decode(autreVersion.encode()));
         ClientHandshake clientAutreVersion = new ClientHandshake(NetProtocol.PROTOCOL_VERSION + 1, VALIDEE, List.of());
         assertThrows(MalformedPacketException.class, () -> ClientHandshake.decode(clientAutreVersion.encode()));

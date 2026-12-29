@@ -724,7 +724,7 @@ class SnapshotCodecTest {
         assertEquals(Short.MAX_VALUE * (float) AssemblyState.Vehicle.RPM_STEP, borne.rpm(), 1e-3f, "régime borné");
         assertEquals(1f, borne.load(), 1e-6f);
         assertEquals(Byte.MAX_VALUE, borne.gear(), "rapport borné à l'octet signé");
-        assertEquals(7, borne.flags(), "un drapeau inconnu n'est pas émis");
+        assertEquals(15, borne.flags(), "un drapeau inconnu n'est pas émis");
         assertEquals(0f, borne.throttle(), 1e-6f);
         assertEquals(0f, borne.brake(), 1e-6f, "non fini : zéro");
         assertEquals(-1f, borne.steer(), 1e-6f);
@@ -745,11 +745,11 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-211 D7 : une vitesse au-delà de 300 m/s traverse le codec entière, une vitesse ordinaire sans un octet de plus")
     void adr211VitessesLarges() throws MalformedPacketException {
-        assertEquals(41, NetProtocol.PROTOCOL_VERSION,
+        assertEquals(42, NetProtocol.PROTOCOL_VERSION,
                 "ADR-219 D5 : la pose des pattes, ADR-212 D7 le terrain, A181 l'échelle propre, la phase et l'allure"
                         + " des pattes (ADR-219 tranche 6), la rotation sur 48 bits (ADR-150 D6), l'azimut des occupants"
                         + " debout (ADR-209, tranche 7), puis le registre des sources de dommage (ADR-236), montent le protocole");
-        assertEquals(25, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(26, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         double[] lieu = {10.0, 64.0, -3.0};
         float[] repos = {0f, 0f, 0f, 1f};
         float[] mach10 = {3400.25f, -12.5f, 0.125f};
@@ -826,9 +826,9 @@ class SnapshotCodecTest {
     @Test
     @DisplayName("ADR-208 D3 : tangage, roulis et lacet du conducteur se répliquent au 1/127, bornés, NaN à zéro")
     void adr208TangageRoulisLacetRepliques() throws MalformedPacketException {
-        assertEquals(41, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
+        assertEquals(42, NetProtocol.PROTOCOL_VERSION, "ADR-208 : D3 à 27, D4 à 28 ; ADR-214 D1 à 29 ; ADR-216 à 30, le"
                 + " bloc d'état 10 ; ADR-213 D3 : 31, les densités de fluide ; ADR-211 D7 et ADR-214 D2 : 32, les vitesses larges et les rafales ; ADR-219 : 33, la pose des pattes ; ADR-212 D7 : 34, le terrain ; A181 : 35, l'échelle propre ; ADR-219 tranche 6 : 36, la phase et l'allure des pattes ; ADR-150 D6 : 37, la rotation sur 48 bits ; ADR-209 tranche 7 : 38, l'azimut des occupants debout ; ADR-219 tranche 10 : 39, la cible et le sol de chaque patte ; ADR-228 : 40, l'escamotage des roues ; ADR-236 : 41, le registre des sources de dommage");
-        assertEquals(25, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
+        assertEquals(26, SnapshotMessage.DESCRIPTOR_VERSION, "et le descripteur d'états");
         AssemblyState.Vehicle pilote = AssemblyState.Vehicle.of(0f, 0f, 0, AssemblyState.Vehicle.DRIVER, 0f, 0f, 0f, 0f,
                 new float[4], 0f, MotorStates.NONE, new float[] {0.5f}, -1f, 7f, Float.NaN);
         assertEquals(-1f, pilote.pitch(), 0f);
@@ -879,7 +879,7 @@ class SnapshotCodecTest {
         regime[debut + 1] = 0;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(regime), "régime -32768");
         byte[] drapeau = sain.clone();
-        drapeau[debut + 4] = (byte) 0x08;
+        drapeau[debut + 4] = (byte) 0x10;
         assertThrows(MalformedPacketException.class, () -> SnapshotMessage.decode(drapeau), "drapeau inconnu");
         byte[] direction = sain.clone();
         direction[debut + 7] = Byte.MIN_VALUE;

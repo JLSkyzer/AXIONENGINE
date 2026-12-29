@@ -853,6 +853,13 @@ pub const CLIENT: &[ConfigOption] = &[
         "Temps qu'un widget du tableau de bord peut prendre à chaque image, en nanosecondes ; vingt dépassements ou exceptions de suite le désactivent pour la session.",
     ))
     .en("Time a dashboard widget may take each frame, in nanoseconds; twenty overruns or exceptions in a row disable it for the session."),
+    // ADR-240 D10 : le serveur ne dit qu'un bit, « retenu » ; le message est à ce client.
+    hot(b(
+        "hud.terrain_hold_message",
+        true,
+        "Dit au conducteur, dans la barre d'action, que le serveur retient son véhicule devant un terrain pas encore prêt.",
+    ))
+    .en("Tells the driver, in the action bar, that the server is holding their vehicle in front of terrain that is not ready yet."),
     // [camera] — ADR-209 D1 : le confort du joueur passe avant l'assiette que les vues déclarent.
     hot(b(
         "camera.level_horizon",

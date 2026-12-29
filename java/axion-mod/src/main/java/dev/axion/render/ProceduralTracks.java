@@ -113,7 +113,7 @@ public final class ProceduralTracks {
     /** Ce qu'une source lit. Celles d'une roue ou d'un siège portent un rang. */
     private enum Source {
         WHEEL_SPIN, WHEEL_STEER, WHEEL_COMPRESSION, WHEEL_ON_GROUND, WHEEL_WEAR, WHEEL_RETRACTION,
-        SPEED, FORWARD_SPEED, THROTTLE, BRAKE, STEER, HANDBRAKE, WET, INPUT_PITCH, INPUT_ROLL, INPUT_YAW,
+        SPEED, FORWARD_SPEED, THROTTLE, BRAKE, STEER, HANDBRAKE, WET, HELD, INPUT_PITCH, INPUT_ROLL, INPUT_YAW,
         RPM, LOAD, RUNNING, ENGINE_TEMPERATURE,
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
@@ -876,6 +876,8 @@ public final class ProceduralTracks {
                 case "steer" -> Source.STEER;
                 case "handbrake" -> Source.HANDBRAKE;
                 case "wet" -> Source.WET;
+                // ADR-240 D10 : le serveur la retient devant un terrain pas encore prêt.
+                case "held" -> Source.HELD;
                 // ADR-208 D3 : ce que le conducteur commande en tangage, roulis et lacet, non l'attitude du corps.
                 case "pitch" -> Source.INPUT_PITCH;
                 case "roll" -> Source.INPUT_ROLL;
@@ -1436,6 +1438,7 @@ public final class ProceduralTracks {
             case STEER -> (double) vehicle.steer();
             case HANDBRAKE -> (double) vehicle.handbrake();
             case WET -> (double) vehicle.wet();
+            case HELD -> flag((vehicle.flags() & AssemblyState.Vehicle.HELD) != 0);
             case INPUT_PITCH -> (double) vehicle.pitch();
             case INPUT_ROLL -> (double) vehicle.roll();
             case INPUT_YAW -> (double) vehicle.yaw();
@@ -2056,7 +2059,7 @@ public final class ProceduralTracks {
     public static List<String> available(JsonObject root) {
         List<String> candidates = new ArrayList<>();
         for (String field : List.of("speed", "forward_speed", "throttle", "brake", "steer", "handbrake", "wet", "pitch",
-                "roll", "yaw")) {
+                "roll", "yaw", "held")) {
             candidates.add("vehicle." + field);
         }
         for (String field : List.of("rpm", "load", "running")) {

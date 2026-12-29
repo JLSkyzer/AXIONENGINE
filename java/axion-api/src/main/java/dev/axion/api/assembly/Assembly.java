@@ -596,6 +596,16 @@ public interface Assembly {
         throw new UnsupportedOperationException("terrainAhead : cette assembly ne dit pas son terrain");
     }
 
+    /**
+     * {@return vrai si le serveur retient l'assembly devant un terrain pas encore prêt (R-649, CAP-130)} Lisible des deux côtés :
+     * le client lit ce que le serveur lui a dit. AXION affiche déjà un message discret au conducteur, que le joueur éteint par
+     * {@code hud.terrain_hold_message} ; un tableau de bord lit la source {@code vehicle.held}. Thread : autoritatif au serveur, celui
+     * du client chez un client.
+     */
+    default boolean heldByTerrain() {
+        return false;
+    }
+
     /** Les ticks au plus d'une demande de chargement de trajectoire : une minute ; un mod la renouvelle. */
     int MAX_TRAJECTORY_LOADING_TICKS = 1200;
 

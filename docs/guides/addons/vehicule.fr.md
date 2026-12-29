@@ -1059,6 +1059,9 @@ if (!devant.ready() && devant.distance() < freinage + 30) {
 
 La loi de freinage est celle du mod ; R-649 reste le filet si le chunk tarde plus que prévu. Un serveur plus puissant génère plus vite ; ce n'est pas mesuré.
 
+Quand le serveur retient quand même l'engin, le conducteur lit un message discret. Un tableau de bord le montre à sa façon par la source `vehicle.held`
+(schéma 19 : 1 tant qu'il est retenu, 0 sinon), et un mod par `assembly.heldByTerrain()`, au serveur comme chez un client ([ADR-240](../../decisions/ADR-240.md) D10).
+
 ## 8. Les sièges, les commandes, les variables
 
 | `seats[]` | Sans déclaration | Ce que c'est |

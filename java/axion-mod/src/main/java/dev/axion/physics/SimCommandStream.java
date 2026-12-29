@@ -1554,6 +1554,44 @@ public final class SimCommandStream {
         return this;
     }
 
+    /** Opcode {@code SET_DEFORM_REGIONS} (ADR-237), miroir de {@code opcode::SET_DEFORM_REGIONS}. */
+    public static final int OP_SET_DEFORM_REGIONS = 153;
+
+    /** Drapeau : le champ ne se nourrit que de ce qui est rejoué ({@code deform_regions_flags::REPLAYED}). */
+    private static final int DEFORM_REPLAYED = 1;
+
+    /** Drapeau : les régions sont celles d'une definition compilée ({@code deform_regions_flags::FROM_DEFINITION}). */
+    private static final int DEFORM_FROM_DEFINITION = 1 << 1;
+
+    /** Drapeau : ses cellules se déchirent ({@code deform_regions_flags::TEARS}). */
+    private static final int DEFORM_TEARS = 1 << 2;
+
+    /** L'en-tête de la commande, puis l'empreinte de la definition. */
+    private static final int HOLD_DEFORMATION_BYTES = 32;
+
+    /**
+     * Tient chez un client le champ d'une assembly d'un serveur distant, avec les régions de sa definition (ADR-240 D1) : il
+     * naît à plat, se nourrit des seuls impacts reçus, et survit au corps que le monde prédit lui crée ou lui retire.
+     *
+     * @param handleIndex index du handle de l'assembly
+     * @param handleGeneration génération du handle
+     * @param definition l'empreinte de sa definition compilée ; {@code 0} rend le champ
+     * @param tears vrai si le serveur laisse les cellules se déchirer
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream holdDeformation(int handleIndex, int handleGeneration, long definition, boolean tears) {
+        ByteBuffer command = beginCommand(OP_SET_DEFORM_REGIONS, HOLD_DEFORMATION_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putInt(0); // aucune région : la definition les porte
+        command.putInt(0); // aucun sommet de résidu
+        command.putInt(Long.BYTES); // le corps : l'empreinte
+        command.putInt(DEFORM_REPLAYED | DEFORM_FROM_DEFINITION | (tears ? DEFORM_TEARS : 0));
+        command.putLong(definition);
+        commands.add(command.array());
+        return this;
+    }
+
     /** Index de matériau d'un en-tête de tuile : {@code u16}, puis 6 octets réservés (ADR-149). */
     private static void putMaterial(ByteBuffer command, int material) {
         putMaterial(command, material, 0);

@@ -64,8 +64,9 @@ Une assembly intacte partage les formes de sa definition et ne coûte rien ; ré
   déclarée dans la definition reste entière.
 
 `/axion metrics` donne `axion.refit.*` (refaits, rendus droits, échoués, en attente, durée) et `axion.deform.collider_lag_um`, le plus grand retard en
-attente, en micromètres. Côté client, un joueur est encore arrêté par la forme d'avant : la prédiction suivra dans un chantier de M6. Le détail
-est dans [ADR-238](../decisions/ADR-238.md).
+attente, en micromètres. Chez un joueur distant, la même forme se refait à partir des chocs reçus : il marche dans le creux, et son véhicule
+prédit s'y appuie. Le détail est dans [ADR-238](../decisions/ADR-238.md) et [ADR-240](../decisions/ADR-240.md) ; ce qui voyage, dans
+[Réseau](NETWORKING.md).
 ## Le dommage : la santé des parts
 
 Chaque impact est réparti, une fois par tick, entre quatre usages : **déformation**, **structure** (ce que la casse lira en M7), **usure de

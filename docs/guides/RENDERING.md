@@ -134,10 +134,9 @@ la géométrie reste partagée entre les instances (R-1240), et seules les **pag
   triangles. Limites : la couleur de sommet, le mode de fusion et l'émission du bord restent ceux du matériau d'origine ; au
   vanilla, un bord translucide se dessine après les autres parties translucides. Sans `tole_torn`, rien ne change.
 - **Le rendu lit le champ** : une fois par tick, le client rejoue le natif sans impact et confie les pages au magasin du
-  rendu (solo et serveur intégré) ; il dit aussi au natif le niveau et la distance de chaque assembly. Un client distant, sans
-  assemblage natif, ne reçoit pas de pages avant le chantier 7.
-- **Ce qui n'est pas là** : le chemin compute des résidus (H-05, M12) ; le branchement du réseau, qui fait entrer les pages
-  dans le magasin d'un client distant (chantier 7) ; les cellules retournées côté GPU, que seul le CPU compte
+  rendu (solo et serveur intégré) ; il dit aussi au natif le niveau et la distance de chaque assembly. Chez un
+  client distant, c'est le même pont, sur le champ que le réseau nourrit ([Réseau](NETWORKING.md)).
+- **Ce qui n'est pas là** : le chemin compute des résidus (H-05, M12) ; les cellules retournées côté GPU, que seul le CPU compte
   (`axion.render.deform_cpu_inverted_cells`). Sans les tampons de texture que demande le champ (`GL_MAX_TEXTURE_BUFFER_SIZE`
   et `GL_MAX_UNIFORM_BLOCK_SIZE` de 64 Kio), le natif dessine les meshes déformables au repos et le dit au journal.
 - **Mesures** : `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,

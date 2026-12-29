@@ -232,6 +232,11 @@ public final class AxionNetwork {
                 clientEvents.accept(events);
             }
             // ADR-219 D8 : la pose des pattes des marcheurs, après le snapshot qu'elle accompagne.
+            // ADR-240 D9 : l'état des parts abîmées.
+            List<dev.axion.net.DamageStateMessage.Entry> damage = session.drainDamage();
+            if (!damage.isEmpty()) {
+                clientDamage.accept(damage);
+            }
             List<dev.axion.net.LegsMessage> legs = session.drainLegs();
             if (!legs.isEmpty()) {
                 clientLegs.accept(legs);
@@ -468,6 +473,130 @@ public final class AxionNetwork {
         clientLegs = sink;
     }
 
+    /** Ce que le client fait des états de dommage reçus (ADR-240 D9) ; rien tant que son code ne l'a pas posé. */
+    private static volatile java.util.function.Consumer<List<dev.axion.net.DamageStateMessage.Entry>> clientDamage =
+            entries -> { };
+
+    /**
+     * Pose ce que le client fait des états de dommage reçus (ADR-240 D9). Appelé par le code du client, à son démarrage.
+     *
+     * @param sink appelé sur le thread de Netty, avec les entrées d'un message
+     */
+    public static void installClientDamage(
+            java.util.function.Consumer<List<dev.axion.net.DamageStateMessage.Entry>> sink) {
+        clientDamage = sink;
+    }
+
+    /**
+     * Chez le client : les messages de déformation reçus depuis le dernier appel, dans l'ordre (ADR-240).
+     *
+     * @param connection connexion du client
+     * @return les messages ; vide sans session AXION
+     */
+    public static List<ClientSession.Deform> drainDeformation(Connection connection) {
+        ClientSession session = connection.channel().attr(CLIENT_SESSION).get();
+        return session == null ? List.of() : session.drainDeform();
+    }
+
+    /**
+     * Chez le client : envoie les empreintes de ses champs de déformation (R-1677) ; rien sans session AXION.
+     *
+     * @param connection connexion du client
+     * @param digests les empreintes
+     */
+    public static void sendDigests(Connection connection, dev.axion.net.AckMessage.Digests digests) {
+        ClientSession session = connection.channel().attr(CLIENT_SESSION).get();
+        if (session != null) {
+            AxionChannel.CHANNEL.sendTo(new ChannelFrames.PlayToServer(session.digestsFrame(digests)), connection,
+                    NetworkDirection.PLAY_TO_SERVER);
+        }
+    }
+
+    /** Les impacts que les champs ont pris depuis le dernier envoi, par assembly (ADR-240 D3). Thread du serveur. */
+    private static final Map<Integer, List<dev.axion.net.DeformSync.Block>> IMPACTS = new java.util.LinkedHashMap<>();
+
+    private static final dev.axion.forge.DeformFields FIELDS = new dev.axion.forge.DeformFields();
+
+    /**
+     * Pose des impacts qu'un champ vient de prendre : ils partent à la fin de ce tick (ADR-240 D3). Thread du serveur.
+     *
+     * @param block le bloc du natif, d'une assembly de la session
+     */
+    public static void queueImpacts(dev.axion.physics.DeformNetBlock block) {
+        if (!SYNCS.isEmpty()) {
+            IMPACTS.computeIfAbsent(block.handleIndex(), key -> new ArrayList<>())
+                    .add(new dev.axion.net.DeformSync.Block(block.region(), block.impacts(), block.bytes()));
+        }
+    }
+
+    /**
+     * Le champ d'une assembly a changé sans impact — réparé, relu d'une sauvegarde, refait : chaque joueur qui la suit le
+     * recevra en entier (ADR-240 D3). Thread du serveur.
+     *
+     * @param handle identifiant réseau de l'assembly
+     */
+    public static void deformationChanged(int handle) {
+        IMPACTS.remove(handle);
+        for (PlayerSync sync : SYNCS.values()) {
+            if (sync.deformation() != null) {
+                sync.deformation().changed(handle);
+            }
+        }
+    }
+
+    /**
+     * Décide, une fois sa connexion connue, si ce joueur reçoit le champ de déformation (ADR-240 D1, D7) : pas s'il partage le
+     * natif du serveur (R-450), ni si son client n'en a pas.
+     */
+    private static void decideDeformation(ServerPlayer player, PlayerSync sync, AxionConfig config) {
+        Connection connection = player.connection.connection;
+        ServerPeer peer = connection.channel() == null ? null : connection.channel().attr(SERVER_PEER).get();
+        ClientHandshake client = peer == null ? null : peer.client().orElse(null);
+        if (connection.isMemoryConnection() || client == null || client.det().kernelVersion() == 0
+                || !config.getBoolean("deformation.enabled")) {
+            sync.replicateDeformation(null);
+            return;
+        }
+        ServerSnapshot snapshot = RuntimeAccess.get().netSnapshot();
+        DetProfile own = snapshot != null ? snapshot.handshake().det() : RuntimeAccess.get().detProfile();
+        sync.replicateDeformation(new dev.axion.net.DeformSync(new dev.axion.net.DeformSync.Settings(
+                (int) Math.min(Integer.MAX_VALUE, config.getInt("net.max_impacts_per_packet")),
+                (int) Math.min(Integer.MAX_VALUE, config.getInt("net.max_deform_snapshots_per_second")),
+                (int) Math.min(Integer.MAX_VALUE, config.getInt("net.max_deform_snapshots_per_second_fallback")),
+                (int) config.getInt("net.divergence_tolerance"),
+                (int) Math.min(Integer.MAX_VALUE, config.getInt("net.digest_interval_ticks"))),
+                peer.mode().orElse(dev.axion.net.ReplicationMode.SNAPSHOT),
+                String.format(java.util.Locale.ROOT, "profils déterministes : serveur %016x, client %016x",
+                        own.profile(), client.det().profile())));
+    }
+
+    /** Les étapes de dommage puis le champ de déformation de ce tick vers un joueur, en dernier dans son débit (D11). */
+    private static void sendDeformation(ServerPlayer player, PlayerSync sync, long tick, double syncRadius,
+            AxionConfig config) {
+        if (!sync.deformationDecided()) {
+            decideDeformation(player, sync, config);
+        }
+        List<byte[]> frames = new ArrayList<>(sync.damageFrames(
+                handle -> player.serverLevel().getEntity(handle) instanceof AxionEntity assembly
+                        ? assembly.partStates().shared() : null,
+                SEQUENCE.getAndIncrement() & Integer.MAX_VALUE));
+        dev.axion.net.DeformSync deform = sync.deformation();
+        if (deform != null) {
+            IMPACTS.forEach((handle, blocks) -> deform.impacts(tick, handle, blocks));
+            dev.axion.net.DeformSync.Counters sent = deform.counters();
+            long[] before = NetworkMetrics.deform(sent);
+            frames.addAll(sync.deformFrames(tick, handle -> {
+                Entity entity = player.serverLevel().getEntity(handle);
+                double distance = entity == null ? Double.NaN : player.distanceTo(entity);
+                return distance <= syncRadius ? distance : Double.NaN;
+            }, FIELDS, () -> SEQUENCE.getAndIncrement() & Integer.MAX_VALUE));
+            NetworkMetrics.GLOBAL.deform(before, sent);
+        }
+        for (byte[] frame : frames) {
+            AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new ChannelFrames.PlayToClient(frame));
+        }
+    }
+
     /** Ce que le client fait des données de mods reçues (ADR-190 D3) ; rien tant que son code ne l'a pas posé. */
     private static volatile java.util.function.Consumer<List<dev.axion.net.CustomDataMessage.Entry>> clientCustomData =
             entries -> { };
@@ -593,10 +722,12 @@ public final class AxionNetwork {
         }
         if (SYNCS.isEmpty()) {
             CHANGED_DATA.clear();
+            IMPACTS.clear();
             NetworkMetrics.GLOBAL.tick(new NetworkMetrics.Tick(0, 0, 0, 0, 0, 0, 0, 0));
             return;
         }
         queueChangedData();
+        FIELDS.begin(runtime.outcome().context());
         long start = System.nanoTime();
         int players = 0;
         int tracked = 0;
@@ -679,6 +810,8 @@ public final class AxionNetwork {
                     AxionChannel.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                             new ChannelFrames.PlayToClient(frame));
                 }
+                // ADR-240 D11 : les étapes de dommage, puis le champ, dans ce que le reste laisse du débit.
+                sendDeformation(player, sync, tick, syncRadius, runtime.outcome().config());
                 tracked += sync.tracked().size();
                 snapshots += frames.isEmpty() ? 0 : 1;
                 bytes += sync.lastTickBytes();
@@ -694,6 +827,7 @@ public final class AxionNetwork {
                         failure.toString());
             }
         }
+        IMPACTS.clear();
         NetworkMetrics.GLOBAL.tick(new NetworkMetrics.Tick(
                 players, tracked, snapshots, bytes, delayed, busiest, System.nanoTime() - start, limited));
         // Après le parcours : un joueur qui part en retire un de la liste parcourue (R-1690).
@@ -815,6 +949,7 @@ public final class AxionNetwork {
     /** À l'arrêt du serveur : les synchronisations de ses joueurs s'oublient. */
     public static void onServerStopping() {
         SYNCS.clear();
+        IMPACTS.clear();
     }
 
     /**

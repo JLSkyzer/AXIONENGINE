@@ -368,6 +368,12 @@ public final class ClientPrediction {
             around.merge(retractions(driven));
             // ADR-219 D9 : la commande des pattes, calculée comme au serveur après les contrôleurs de ce pas.
             around.merge(legCommands(driven));
+            // ADR-240 D10 : le serveur retient l'ensemble devant un terrain pas prêt ; le monde prédit l'arrête comme lui.
+            if (vehicle.heldByTerrain()) {
+                float[] still = {0f, 0f, 0f};
+                around.setAssemblyVelocity(world.handle(), PredictedWorld.GENERATION, still, still);
+                members.keySet().forEach(id -> around.setAssemblyVelocity(id, PredictedWorld.GENERATION, still, still));
+            }
             around.merge(proxies.carriers());
             // Les proxies au tick du serveur où s'applique l'entrée de ce pas, rejeu compris.
             long stepTick = loop.serverTickOf(sequence);
@@ -411,6 +417,9 @@ public final class ClientPrediction {
                     rootNode, driven, variables == null ? vehicle.receivedVariables()
                             : AssemblyState.VariableValues.of(variables.values()), vehicle.energySpec(),
                     vehicle.receivedWet());
+            if (pose != null) {
+                pose = pose.withVehicle(pose.vehicle().held(vehicle.heldByTerrain()));
+            }
             boolean afterAcceptance = liveStep && acceptedSinceStep;
             double now = vehicle.localMillis(System.nanoTime());
             if (pose != null) {

@@ -7,7 +7,7 @@ use ax_deform::tear::{
 };
 use ax_deform::{
     Clock, DeformDefinition, DeformLevel, DeformMaterial, DeformSettings, DeformStore, RegionDef,
-    RegionError, Rupture, RuptureCause, Sample, Serial,
+    RegionError, Rupture, RuptureCause, Sample, Serial, SnapshotError,
 };
 use ax_det::Step3;
 use ax_model::dm::deform::{field_flags, DeformLayer, DeformPage};
@@ -651,47 +651,166 @@ fn t1543_reparer_referme_ce_qui_est_revenu() {
     assert!(store.memory().is_balanced());
 }
 
-/// T-1543 — un instantané dit qu'une région est déchirée, pas où : qui a son masque le garde, qui n'en a pas reste sans, et un
-/// instantané intact l'efface.
+/// T-1440 — un instantané rend chaque fente à sa place, seule ou avec sa bosse, et un instantané intact l'efface.
 #[test]
-fn t1543_un_instantane_garde_ou_efface_la_fente() {
+fn t1440_un_instantane_rend_la_fente() {
     let fresh = || store_with(settings(true), region(true, &[], Vec::new()));
+    let snapshot = |store: &DeformStore, only: Option<&[u16]>| {
+        let mut out = Vec::new();
+        assert!(store.write_snapshot(handle(0), only, &mut out));
+        out
+    };
     let mut server = fresh();
-    let mut blank = Vec::new();
-    assert!(server.write_snapshot(handle(0), None, &mut blank));
+    let blank = snapshot(&server, None);
     strike(&mut server, 1, 1.0e5, 1.0e9);
-    let mut blob = Vec::new();
-    assert!(server.write_snapshot(handle(0), None, &mut blob));
     let mask = server.torn(handle(0), 0);
-    server.apply_snapshot(handle(0), &blob).expect("instantané");
-    assert_eq!(server.torn(handle(0), 0), mask);
-    assert_ne!(flags(&server) & field_flags::TORN, 0);
+    assert!(!mask.is_empty());
+    for only in [None, Some(&[0u16][..])] {
+        let blob = snapshot(&server, only);
+        assert_eq!(blob[0], 2);
+        let mut late = fresh();
+        late.apply_snapshot(handle(0), &blob).expect("instantané");
+        assert_eq!(late.digest(handle(0)), server.digest(handle(0)));
+        assert_eq!(late.torn(handle(0), 0), mask);
+        assert_ne!(flags(&late) & field_flags::TORN, 0);
+        assert_eq!(snapshot(&late, only), blob);
+        // La suite est la même des deux côtés.
+        let mut other = fresh();
+        strike(&mut other, 1, 1.0e5, 1.0e9);
+        for store in [&mut late, &mut other] {
+            strike_wide(store, 2, 2.0e5, 1.0e10);
+        }
+        assert_eq!(late.torn(handle(0), 0), other.torn(handle(0), 0));
+        assert!(torn_count(&late.torn(handle(0), 0)) > torn_count(&mask));
+        late.apply_snapshot(handle(0), &blank).expect("instantané");
+        assert!(late.torn(handle(0), 0).is_empty());
+        assert_eq!(flags(&late) & field_flags::TORN, 0);
+        late.clear();
+        assert!(late.memory().is_balanced());
+    }
+    // Une fente sans bosse voyage aussi, et l'empreinte n'en dit rien.
+    let mut flat = fresh();
+    strike(&mut flat, 1, 0.0, 1.0e10);
+    assert_eq!(flat.digest(handle(0)), Some(Vec::new()));
     let mut late = fresh();
-    late.apply_snapshot(handle(0), &blob).expect("instantané");
-    assert_eq!(late.digest(handle(0)), server.digest(handle(0)));
-    assert!(late.torn(handle(0), 0).is_empty());
-    // Déchirée on ne sait où : réparée à plat, elle ne l'est plus.
-    assert_ne!(flags(&late) & field_flags::TORN, 0);
-    late.repair(handle(0), None, 1.0).expect("réparation");
-    assert_eq!(
-        late.info(handle(0), 0).map_or(0, |i| i.header.flags) & field_flags::TORN,
-        0
-    );
-    // Une région intacte dans l'instantané : plus de fente.
+    late.apply_snapshot(handle(0), &snapshot(&flat, None))
+        .expect("instantané");
+    assert_eq!(late.torn(handle(0), 0), flat.torn(handle(0), 0));
+    assert!(!late.torn(handle(0), 0).is_empty());
+}
+
+/// T-1442 (ADR-240 D1) — un engin tenu se déchire comme le serveur le dit, quel que soit le réglage de la session.
+#[test]
+fn t1442_la_dechirure_se_decide_par_engin() {
+    for (session, told) in [(true, false), (false, true)] {
+        let mut store = store_with(settings(session), region(true, &[], Vec::new()));
+        assert!(store.set_tears(handle(0), told));
+        strike(&mut store, 1, 1.0e5, 1.0e9);
+        assert_eq!(flags(&store) & field_flags::TORN != 0, told);
+    }
+}
+
+/// T-1440 — l'ordre des octets est fixé, et un masque que la déchirure n'écrit jamais se refuse sans rien changer.
+#[test]
+fn t1440_un_masque_impossible_est_refuse() {
+    let mut store = store_with(settings(true), region(true, &[], Vec::new()));
+    strike(&mut store, 1, 1.0e5, 1.0e9);
+    let mask = store.torn(handle(0), 0);
+    let mut blob = Vec::new();
+    store.write_snapshot(handle(0), None, &mut blob);
+    assert_eq!(blob[13], field_flags::TORN as u8);
+    let raw = ax_asset::compression::decompress_bounded(&blob[22..], 1 << 16).expect("trame");
+    assert_eq!(raw.len(), 729 * 3 + 64);
+    assert_eq!(&raw[729 * 3..], &mask[..]);
+    let with = |torn: &[u8]| {
+        let raw = [&raw[..729 * 3], torn].concat();
+        let frame = ax_asset::compression::compress(&raw, 3).expect("zstd");
+        let mut bytes = blob[..18].to_vec();
+        bytes.extend((frame.len() as u32).to_le_bytes());
+        bytes.extend(frame);
+        bytes
+    };
+    for (torn, error) in [
+        (vec![0; 64], SnapshotError::Torn),
+        (vec![1; 63], SnapshotError::Frame),
+        (vec![1; 65], SnapshotError::Frame),
+        (Vec::new(), SnapshotError::Frame),
+    ] {
+        assert_eq!(store.apply_snapshot(handle(0), &with(&torn)), Err(error));
+        assert_eq!(store.torn(handle(0), 0), mask);
+    }
+    // Une région qui ne se déchire pas n'a pas de fente.
     let mut whole = store_with(settings(true), region(false, &[], Vec::new()));
-    strike(&mut whole, 1, 1.0e5, 1.0e9);
-    let mut intact = Vec::new();
-    assert!(whole.write_snapshot(handle(0), None, &mut intact));
-    server
-        .apply_snapshot(handle(0), &intact)
-        .expect("instantané");
-    assert!(server.torn(handle(0), 0).is_empty());
-    assert_eq!(flags(&server) & field_flags::TORN, 0);
-    strike(&mut server, 2, 1.0e5, 1.0e9);
-    server
-        .apply_snapshot(handle(0), &blank)
-        .expect("instantané");
-    assert!(server.torn(handle(0), 0).is_empty());
+    assert_eq!(
+        whole.apply_snapshot(handle(0), &blob),
+        Err(SnapshotError::Torn)
+    );
+    // La version d'avant ne disait pas où.
+    let mut old = blob.clone();
+    old[0] = 1;
+    assert_eq!(
+        store.apply_snapshot(handle(0), &old),
+        Err(SnapshotError::Version)
+    );
+    // Une grille de 3 x 3 x 4 a 12 cellules : quatre bits du second octet n'en désignent aucune.
+    let mut desc = desc([3, 3, 4], [0.0; 3], [1.0; 3]);
+    desc.flags = region_flags::ALLOW_TEAR;
+    let small = || {
+        let region = RegionDef::new(&desc, &STEEL, &[0; 5]).expect("région saine");
+        store_with(settings(true), region)
+    };
+    let mut source = small();
+    let mut bytes = Vec::new();
+    source.write_snapshot(handle(0), Some(&[0]), &mut bytes);
+    let craft = |torn: [u8; 2]| {
+        let raw = [&[0u8; 36 * 3][..], &torn].concat();
+        let frame = ax_asset::compression::compress(&raw, 3).expect("zstd");
+        let mut out = bytes[..18].to_vec();
+        out[13] = field_flags::TORN as u8;
+        out.extend((frame.len() as u32).to_le_bytes());
+        out.extend(frame);
+        out
+    };
+    assert_eq!(source.apply_snapshot(handle(0), &craft([0, 8])), Ok(()));
+    assert_eq!(
+        source.apply_snapshot(handle(0), &craft([1, 16])),
+        Err(SnapshotError::Torn)
+    );
+    assert_eq!(source.torn(handle(0), 0), [0, 8]);
+}
+
+/// T-1440 — des instantanés altérés au hasard, comme un client en recevrait d'un serveur hostile : lus ou refusés, jamais une panique,
+/// et un refus ne change ni le champ ni la fente.
+#[test]
+fn t1440_un_instantane_altere_ne_fait_rien_tomber() {
+    let mut store = store_with(settings(true), region(true, &[], Vec::new()));
+    strike(&mut store, 1, 1.0e5, 1.0e9);
+    let mut blob = Vec::new();
+    store.write_snapshot(handle(0), None, &mut blob);
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut draw = |bound: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % bound as u64) as usize
+    };
+    let mut refused = 0;
+    for _ in 0..5000 {
+        let mut bytes = blob.clone();
+        for _ in 0..=draw(3) {
+            let at = draw(bytes.len());
+            bytes[at] = draw(256) as u8;
+        }
+        bytes.truncate(bytes.len() - draw(4) * draw(8));
+        let before = (store.digest(handle(0)), store.torn(handle(0), 0));
+        if store.apply_snapshot(handle(0), &bytes).is_err() {
+            refused += 1;
+            assert_eq!(before, (store.digest(handle(0)), store.torn(handle(0), 0)));
+        }
+    }
+    assert!(refused > 2500, "{refused} refus");
+    store.clear();
+    assert!(store.memory().is_balanced());
 }
 
 /// T-1547 — un choc au bord d'une tuile touche ses voisines que sa portée atteint, la sienne comprise, et elles seules.

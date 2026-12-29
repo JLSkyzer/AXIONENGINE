@@ -1050,6 +1050,9 @@ if (!ahead.ready() && ahead.distance() < braking + 30) {
 
 The braking law is the mod's; R-649 stays the safety net if the chunk is later than expected. A more powerful server generates faster; this is not measured.
 
+When the server holds the craft all the same, its driver reads a discreet message. A dashboard can show it its own way through the source `vehicle.held`
+(schema 19: 1 while it is held, 0 otherwise), and a mod through `assembly.heldByTerrain()`, on the server and on a client ([ADR-240](../../decisions/ADR-240.md) D10).
+
 ## 8. Seats, commands, variables
 
 | `seats[]` | When absent | What it is |

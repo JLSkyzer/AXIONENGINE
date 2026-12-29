@@ -721,6 +721,10 @@ public final class AxionRuntime {
             if (!result.damage().reports().isEmpty() || !result.impacts().reports().isEmpty()) {
                 stateSink.applyDamage(tick, result.damage(), result.impacts());
             }
+            // ADR-240 D3 : les impacts que les champs ont pris, pour les clients distants.
+            if (!simulation.deformNet().isEmpty()) {
+                stateSink.applyDeformNet(tick, simulation.deformNet());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

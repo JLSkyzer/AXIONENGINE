@@ -588,6 +588,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private AssemblyState.Modifiers mirroredParameters;
     /** La masse du carburant sur laquelle le miroir a été composé (ADR-176 D3). */
     private double mirroredFuelMass = Double.NaN;
+    private int[] mirroredDamage;
+    private int[] predictedDamage;
     private double predictedFuelMass = Double.NaN;
 
     /** Les variables du plus récent snapshot reçu (client), et celles dont le miroir est fait (ADR-167 D4). */
@@ -3098,8 +3100,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
     }
 
-    /** Les étapes que les parts ont atteintes, par rang du {@code DEFN} (serveur, ADR-236 D7) ; vide jusqu'au premier coup. */
-    private int[] partStages = new int[0];
+    /** L'étape et la santé des parts (ADR-236 D7) ; chez un client, celles que le serveur a dites (ADR-240 D9). */
+    private final dev.axion.entity.PartStates partStates = new dev.axion.entity.PartStates();
     /** La definition dont on a lu les règles de dommage, et ces règles. */
     private Definition damageRulesOf;
     private dev.axion.definition.Damage.EntityRule entityRule;
@@ -3142,12 +3144,13 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * {@return l'étape de la part de ce rang du {@code DEFN}, {@code 0} (intacte) tant qu'aucun coup ne l'a touchée (serveur)}
+     * {@return l'étape de la part de ce rang du {@code DEFN}, {@code 0} (intacte) tant qu'aucun coup ne l'a touchée} Chez un client, la
+     * dernière que le serveur a dite (ADR-240 D9).
      *
      * @param rank le rang de la part
      */
     public int partStage(int rank) {
-        return rank >= 0 && rank < partStages.length ? partStages[rank] : 0;
+        return partStates.stage(rank);
     }
 
     /**
@@ -3163,10 +3166,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             if (report.part() < 0 || report.part() >= dev.axion.definition.Damage.MAX_ZONES) {
                 continue;
             }
-            if (report.part() >= partStages.length) {
-                partStages = java.util.Arrays.copyOf(partStages, report.part() + 1);
-            }
-            partStages[report.part()] = report.to();
+            partStates.set(report.part(), report.to(), report.health());
             if (report.from() != report.to()) {
                 changes.add(new int[] {report.part(), report.from(), report.to()});
             }
@@ -3177,36 +3177,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         runStageChanges(changes);
     }
 
-    /**
-     * Pose la cause {@code axion:damage} de chaque paramètre que {@code damage.parameters} nomme (CAP-39, ADR-236 D12) : par
-     * part, le facteur de la plus haute étape déclarée que la part a atteinte ; le produit sur les parts donne le facteur du
-     * paramètre, et la cause ajoute {@code base × (produit − 1)}. Sans effet sur un paramètre que l'assembly n'a pas.
-     */
+    /** Pose la cause {@code axion:damage} des paramètres que {@code damage.parameters} nomme (CAP-39, ADR-236 D12). */
     private void syncDamageParameters() {
-        if (parameterFactors.isEmpty() || level().isClientSide()) {
-            return;
+        dev.axion.entity.AssemblyParameters held = parameterFactors.isEmpty() ? null : parameters();
+        if (held != null) {
+            partStates.drive(held, parameterFactors, damagedPartNames);
         }
-        dev.axion.entity.AssemblyParameters held = parameters();
-        if (held == null) {
-            return;
-        }
-        Map<String, Double> products = new java.util.TreeMap<>();
-        for (Map.Entry<String, Map<String, Map<Integer, Double>>> part : parameterFactors.entrySet()) {
-            int rank = damagedPartNames.indexOf(part.getKey());
-            int stage = partStage(rank);
-            for (Map.Entry<String, Map<Integer, Double>> parameter : part.getValue().entrySet()) {
-                products.merge(parameter.getKey(), dev.axion.definition.Damage.factor(parameter.getValue(), stage),
-                        (a, b) -> a * b);
-            }
-        }
-        for (Map.Entry<String, Double> product : products.entrySet()) {
-            int index = held.tuning().indexOf(product.getKey());
-            if (index < 0) {
-                continue;
-            }
-            double base = held.tuning().get(index).base();
-            held.engineCause(dev.axion.definition.Damage.CAUSE, product.getKey(), base * (product.getValue() - 1.0));
-        }
+    }
+
+    /** {@return l'étape et la santé des parts, ce que le réseau en envoie (ADR-240 D9)} */
+    public dev.axion.entity.PartStates partStates() {
+        return partStates;
+    }
+
+    /**
+     * Pose l'étape et la santé que le serveur a envoyées (client, ADR-240 D9) : le miroir des paramètres se recompose avec
+     * elles.
+     *
+     * @param parts les parts changées
+     */
+    public void receiveDamage(List<dev.axion.net.DamageStateMessage.Part> parts) {
+        partStates.receive(parts);
     }
 
     /** {@return vrai si une étape de part a condamné ce siège (ADR-236 D12)} */
@@ -3739,7 +3730,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (level().isClientSide()) {
             double fuelMass = receivedFuelMass();
             if (parameters == null || parameters.tuning() != tuning || mirroredParameters != receivedParameters
-                    || mirroredVariables != receivedVariables || mirroredFuelMass != fuelMass) {
+                    || mirroredVariables != receivedVariables || mirroredFuelMass != fuelMass
+                    || mirroredDamage != partStates.shared()) {
                 double[] variables = new double[receivedVariables.count()];
                 for (int i = 0; i < variables.length; i++) {
                     variables[i] = receivedVariables.value(i);
@@ -3750,6 +3742,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 mirroredParameters = receivedParameters;
                 mirroredVariables = receivedVariables;
                 mirroredFuelMass = fuelMass;
+                mirroredDamage = partStates.shared();
+                readDamageRules();
+                partStates.drive(parameters, parameterFactors, damagedPartNames);
             }
             return parameters;
         }
@@ -3808,13 +3803,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         double fuelMass = receivedFuelMass();
         if (predictedParameters == null || predictedParameters.tuning() != tuning
                 || predictedModifiers != receivedParameters || !Arrays.equals(predictedVariables, variables)
-                || predictedFuelMass != fuelMass) {
+                || predictedFuelMass != fuelMass || predictedDamage != partStates.shared()) {
             predictedParameters = dev.axion.entity.AssemblyParameters.mirror(tuning, receivedParameters, variables);
             predictedParameters.engineCause(dev.axion.definition.EnergySpec.MASS_CAUSE,
                     dev.axion.api.assembly.Parameters.MASS, fuelMass);
             predictedModifiers = receivedParameters;
             predictedVariables = variables.clone();
             predictedFuelMass = fuelMass;
+            predictedDamage = partStates.shared();
+            readDamageRules();
+            partStates.drive(predictedParameters, parameterFactors, damagedPartNames);
         }
         return predictedParameters;
     }
@@ -7225,6 +7223,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** {@return le même état, à cette entrée du conducteur ; {@code null} sans siège qui conduise} */
     private AssemblyState.Vehicle vehicleState(DriverInput driver) {
+        return powertrainState(driver).held(heldByTerrain);
+    }
+
+    private AssemblyState.Vehicle powertrainState(DriverInput driver) {
         dev.axion.definition.EnergySpec energy = energySpec();
         if (vehicleReport == null && !energy.declared() && thrusterNames().isEmpty()) {
             return AssemblyState.Vehicle.NONE;
@@ -7245,6 +7247,22 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 vehicleReport.flags(), input.throttle(), input.brake(), vehicleReport.steer(),
                 held.present() ? input.handbrake() : 1f, ratios, (float) wetness, vehicleReport.motors(),
                 thrusterLevels(), input.pitch(), input.roll(), input.yaw());
+    }
+
+    /** Le serveur retient cette assembly devant un terrain pas encore prêt (R-649). */
+    private boolean heldByTerrain;
+
+    /**
+     * {@return vrai si le serveur retient cette assembly devant un terrain pas encore prêt (R-649, ADR-240 D10)} Au client, ce que
+     * le dernier état reçu en dit.
+     */
+    public boolean heldByTerrain() {
+        return level().isClientSide() ? (receivedVehicle.flags() & AssemblyState.Vehicle.HELD) != 0 : heldByTerrain;
+    }
+
+    /** Dit qu'elle est retenue ou relâchée (serveur). */
+    void setHeldByTerrain(boolean held) {
+        heldByTerrain = held;
     }
 
     /**

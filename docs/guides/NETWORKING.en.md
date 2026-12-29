@@ -7,7 +7,7 @@ must have to join, what the server sends it, what can be tuned, and where to rea
 
 ## What a client must have to join
 
-1. **AXION, with the same protocol version.** Forge compares the channel version during login (`AXION-10`
+1. **AXION, with the same protocol version.** Forge compares the channel version during login (`AXION-42`
    today). A client without AXION, or with another protocol version, is refused by Forge, with Forge's message
    (R-1630). The protocol version does not follow the mod's: it only goes up when the format changes.
 2. **Each of the server's content addons, in the same version.** The server requires from the client every mod
@@ -92,6 +92,30 @@ descriptor 22) —, its x step carries the mark −32,768 (which clamping never 
 three components follow as `f32`: 12 more bytes for that entry only. The interpolation and extrapolation of other clients take that whole velocity. An assembly's
 **effective top speed** goes in its entity data; the driver's predicted world receives it through `SET_SPEED_LIMIT`
 and bounds its vehicle as the server does.
+
+### Deformation and damage
+
+The server alone decides on a hit, on what it breaks and on what tears; the client shows and touches the same metal
+([ADR-240](../decisions/ADR-240.md), protocol 42). Its predicted vehicle brakes against the obstacle without waiting; the dent
+arrives with the server's answer.
+
+- **A hit** leaves in the same tick through `S2C_Impacts`: a few dozen bytes, which the client replays with the same computation. No
+  per-vertex data travels. At most `net.max_impacts_per_packet` per tick, the nearest machines first.
+- **The whole field** leaves through `S2C_DeformSnapshot`: to whoever arrives in front of an already damaged machine, after a repair, or
+  when a gap shows. In front of a scrapyard, the wrecks arrive one by one, nearest first, at
+  `net.max_deform_snapshots_per_second` (4); until then a wreck shows its original shape. Everything its damage stage changes
+  (parameters, sources) is there from the first tick, through `S2C_DamageState`.
+- **The check**: every `net.digest_interval_ticks` (40), the client sends back one digest per region. A missing region is sent again.
+  A region that differs at the same hit is a **divergence**: it is counted (`axion.det.divergences`), logged and sent again; at
+  `net.divergence_tolerance` (3), this machine switches to snapshots for this player.
+- **Two modes.** `RECONSTRUCT` (hits, replayed) when client and server share the same validated deterministic profile; otherwise
+  `SNAPSHOT`: only the regions that were hit are sent, at `net.max_deform_snapshots_per_second_fallback` (16). The game is the same, the
+  bandwidth higher. A client without the native library receives the damage stages only.
+- **The player's bandwidth** is shared in this order: the correction of the vehicle they drive, movement, stages, hits, snapshots. What
+  is held back stays owed; nothing is lost.
+
+`/axion metrics` gives `axion.net.deform_bytes`, `deform_impacts_sent`, `deform_snapshots_sent`, `deform_digests_compared` and
+`deform_resends`.
 
 ### Per-seat variables
 

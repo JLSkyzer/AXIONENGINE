@@ -39,6 +39,7 @@ public final class ClientNetworkEvents {
         if (!event.getLevel().isClientSide() || !(event.getEntity() instanceof AxionEntity)) {
             return;
         }
+        ClientDeformation.forget(event.getEntity().getId());
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
         if (connection != null) {
             AxionNetwork.forgetClientEntity(connection.getConnection(), event.getEntity().getId());
@@ -53,6 +54,7 @@ public final class ClientNetworkEvents {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientSnapshots.reset();
         ClientPrediction.reset();
+        ClientDeformation.reset();
         AxionRuntime runtime = RuntimeAccess.get();
         if (runtime != null) {
             runtime.onRemoteDisconnect();
@@ -92,6 +94,8 @@ public final class ClientNetworkEvents {
             return;
         }
         ClientPrediction.tick(player);
+        ClientDeformation.tick(player, connection.getConnection());
+        TerrainHoldNotice.tick(player);
         if (!(player.getVehicle() instanceof AxionEntity assembly)) {
             GEAR.reset();
             SeatCommands.forget();

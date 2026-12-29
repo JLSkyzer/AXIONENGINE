@@ -377,14 +377,13 @@ public final class AxionEntities {
     }
 
     /**
-     * {@return le balayage d'une boîte contre une assembly posée} (ADR-178 D1, ADR-238 D6) Au serveur, contre les formes que sa
-     * déformation a refaites ; chez un client, contre celles de sa definition, que son monde prédit partage.
+     * {@return le balayage d'une boîte contre une assembly posée} (ADR-178 D1, ADR-238 D6) Contre les formes que sa déformation a
+     * refaites, au serveur comme chez un client, qui tient le même champ (ADR-240 D2) ; contre celles de sa definition sans cela.
      *
      * @param assembly l'assembly
      */
     static Collider collider(AxionEntity assembly) {
-        return assembly.level().isClientSide() ? collider
-                : instanceCollider.of(AssemblyRuntime.handleIndexOf(assembly));
+        return instanceCollider.of(AssemblyRuntime.handleIndexOf(assembly));
     }
 
     /** {@return vrai si les entités sont arrêtées par les assemblies, {@code physics.player_carry}} */

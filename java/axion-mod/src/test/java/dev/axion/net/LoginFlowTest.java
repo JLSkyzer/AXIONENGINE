@@ -312,7 +312,7 @@ class LoginFlowTest {
     @DisplayName("Un handshake du serveur refusé laisse quand même la connexion aboutir : le client répond par le sien")
     void unHandshakeRefuseObtientQuandMemeUneReponse() {
         ServerHandshake fautif = new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0f, 4, -9.81f, 10, 100,
-                true, true, 0, 0L, 0L, 0L, VALIDEE, List.of());
+                true, true, 0, 40, 0L, 0L, 0L, VALIDEE, List.of());
         Client client = new Client(VALIDEE);
         ServerPeer pair = new ServerPeer(VALIDEE);
         pair.onLoginReply(client.session.onLoginFrame(Fragments.split(fautif.encode(), 0).get(0)));
@@ -442,7 +442,7 @@ class LoginFlowTest {
                 List.of(), List.of());
 
         assertEquals(new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0.0333333f, 3, -4.5f, 15, 250, false, true,
-                ServerHandshake.DEFORM_QUANT_POLICY, registre.definitionsHash(), RegistryContent.EMPTY_DIGEST,
+                0, 40, registre.definitionsHash(), RegistryContent.EMPTY_DIGEST,
                 registre.materialsHash(), VALIDEE, List.of()), instantane.handshake());
         assertTrue(registre.definitionsHash() != registre.materialsHash());
 

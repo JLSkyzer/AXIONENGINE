@@ -61,7 +61,8 @@ pub struct DeformSettings {
     /// Ce côté affiche : il tient l'élastique et les résidus, et prépare des pages. Faux au serveur, que personne ne
     /// regarde.
     pub shown: bool,
-    /// Retient les impacts appliqués, pour les envoyer ([`DeformStore::take_applied`]). Vrai au serveur.
+    /// Retient les impacts que le pas de simulation applique, pour les envoyer ([`DeformStore::take_applied`]). Un rejeu, qui les a
+    /// reçus, n'en retient jamais.
     pub record: bool,
 }
 
@@ -186,8 +187,6 @@ impl Field {
 #[derive(Debug)]
 struct Kept {
     region: u16,
-    /// Le masque des cellules déchirées ; vide sans.
-    torn: Vec<u8>,
     excess: f32,
     peak: f32,
     energy: f32,
@@ -207,6 +206,8 @@ struct Dormant {
 struct Assembly {
     definition: Arc<DeformDefinition>,
     clock: Clock,
+    /// Se déchire-t-elle, quand ce n'est pas le réglage d'ici qui le dit.
+    tears: Option<bool>,
     level: Option<DeformLevel>,
     /// Dernier tick où elle a été vue ou frappée, et sa distance d'alors.
     seen: u64,
@@ -411,6 +412,11 @@ impl Scratch {
     }
 }
 
+/// Pages qu'une région d'instantané peut prendre.
+fn blob_pages(blob: &RegionBlob) -> usize {
+    blob.nodes.len().div_ceil(PLASTIC_PER_PAGE) + usize::from(!blob.torn.is_empty())
+}
+
 fn key(handle: Handle) -> (u32, u32) {
     (handle.index, handle.generation)
 }
@@ -448,6 +454,7 @@ impl DeformStore {
         let assembly = Assembly {
             definition,
             clock,
+            tears: None,
             level: None,
             seen: self.tick,
             distance: 0.0,
@@ -461,6 +468,13 @@ impl DeformStore {
         };
         self.moved.push(handle);
         self.assemblies.insert(key(handle), assembly);
+    }
+
+    /// Dit si une assembly se déchire, à la place du réglage de ce côté : un client suit celui de son serveur. Faux si elle est
+    /// inconnue.
+    pub fn set_tears(&mut self, handle: Handle, tears: bool) -> bool {
+        let assembly = self.assemblies.get_mut(key(handle));
+        assembly.map(|a| a.tears = Some(tears)).is_some()
     }
 
     /// Oublie une assembly et rend toutes ses pages. Faux si elle n'était pas déclarée.
@@ -772,7 +786,7 @@ impl DeformStore {
                 Transients::default()
             };
             let cap = residual_cap(share, region);
-            let tears = self.settings.tear && region.tearable();
+            let tears = assembly.tears.unwrap_or(self.settings.tear) && region.tearable();
             let base_seq = assembly.field(rank).map_or(0, |f| f.last_seq);
             let work = task.next();
             work.region = rank;
@@ -855,7 +869,7 @@ impl DeformStore {
                 );
             }
         }
-        if self.settings.record {
+        if self.settings.record && assembly.clock == Clock::Simulation {
             let handle = Handle::new(key.0, key.1);
             for impact in &assembly.queue {
                 let codes = impact.codes();
@@ -1097,15 +1111,8 @@ impl DeformStore {
         let mut kept = Vec::new();
         for (rank, slot) in assembly.fields.iter_mut().enumerate() {
             if let Some(mut field) = slot.take() {
-                let mut torn = Vec::new();
-                if field.torn.held() > 0 {
-                    let region = &assembly.definition.regions()[rank];
-                    torn.resize(mask_bytes(region.lattice.res()), 0);
-                    field.torn.load_mask(&self.arena, &mut torn);
-                }
                 kept.push(Kept {
                     region: rank as u16,
-                    torn,
                     excess: field.excess,
                     peak: field.peak,
                     energy: field.energy,
@@ -1130,11 +1137,7 @@ impl DeformStore {
         };
         let (_, blobs) =
             snapshot::read(&dormant.blob, &assembly.definition).expect("instantané écrit ici");
-        let needed: usize = blobs
-            .iter()
-            .map(|b| b.nodes.len().div_ceil(PLASTIC_PER_PAGE))
-            .sum::<usize>()
-            + dormant.kept.iter().filter(|k| !k.torn.is_empty()).count();
+        let needed: usize = blobs.iter().map(blob_pages).sum();
         if !self.make_room(pinned, reserved + needed) {
             return false;
         }
@@ -1160,13 +1163,10 @@ impl DeformStore {
                     .plastic
                     .store_steps(&mut self.arena, &blob.nodes)
                     .expect("place faite");
-            }
-            if !kept.torn.is_empty() {
                 field
                     .torn
-                    .store_mask(&mut self.arena, &kept.torn)
+                    .store_mask(&mut self.arena, &blob.torn)
                     .expect("place faite");
-                field.set_flag(field_flags::TORN, true);
             }
             assembly.fields[usize::from(kept.region)] = Some(field);
         }
@@ -1174,7 +1174,7 @@ impl DeformStore {
         true
     }
 
-    /// Les régions dont un nœud au moins a bougé, champs endormis compris.
+    /// Les régions dont un nœud au moins a bougé ou une cellule cédé, champs endormis compris.
     fn blobs(&self, assembly: &Assembly) -> Vec<RegionBlob> {
         if let Some(dormant) = &assembly.dormant {
             return snapshot::read(&dormant.blob, &assembly.definition)
@@ -1183,15 +1183,24 @@ impl DeformStore {
         }
         let mut blobs = Vec::new();
         for (rank, field) in assembly.fields.iter().enumerate() {
-            if let Some(field) = field.as_ref().filter(|f| f.plastic.held() > 0) {
+            if let Some(field) = field
+                .as_ref()
+                .filter(|f| f.plastic.held() + f.torn.held() > 0)
+            {
                 let region = &assembly.definition.regions()[rank];
                 let mut nodes = vec![[0; 3]; region.lattice.node_count()];
                 field.plastic.load_steps(&self.arena, &mut nodes);
+                let mut torn = Vec::new();
+                if field.torn.held() > 0 {
+                    torn.resize(mask_bytes(region.lattice.res()), 0);
+                    field.torn.load_mask(&self.arena, &mut torn);
+                }
                 blobs.push(RegionBlob {
                     region: rank as u16,
                     flags: (field.flags & !field_flags::HAS_RESIDUAL) as u8,
                     last_seq: field.last_seq,
                     nodes,
+                    torn,
                 });
             }
         }
@@ -1206,6 +1215,8 @@ impl DeformStore {
         Some(
             self.blobs(assembly)
                 .iter()
+                // Une fente sans bosse n'est pas dans l'empreinte : elle ne dit que le plastique.
+                .filter(|blob| blob.nodes.iter().any(|q| *q != [0; 3]))
                 .map(|blob| RegionDigest {
                     region: blob.region,
                     last_seq: blob.last_seq,
@@ -1240,9 +1251,10 @@ impl DeformStore {
         let Some(assembly) = self.assemblies.get(key(handle)) else {
             return Vec::new();
         };
-        if let Some(dormant) = &assembly.dormant {
-            let kept = dormant.kept.iter().find(|k| k.region == region);
-            return kept.map_or_else(Vec::new, |k| k.torn.clone());
+        if assembly.dormant.is_some() {
+            let mut blobs = self.blobs(assembly).into_iter();
+            let found = blobs.find(|b| b.region == region);
+            return found.map_or_else(Vec::new, |b| b.torn);
         }
         let mut mask = Vec::new();
         if let Some(field) = assembly
@@ -1291,7 +1303,9 @@ impl DeformStore {
         out.iter_mut().for_each(Vec::clear);
         if let Some(dormant) = &assembly.dormant {
             for blob in self.blobs(assembly) {
-                out[usize::from(blob.region)] = blob.nodes;
+                if blob.nodes.iter().any(|q| *q != [0; 3]) {
+                    out[usize::from(blob.region)] = blob.nodes;
+                }
             }
             return Some(dormant.kept.iter().map(|kept| kept.energy).sum());
         }
@@ -1406,6 +1420,7 @@ impl DeformStore {
                         flags: 0,
                         last_seq: assembly.field(usize::from(*rank)).map_or(0, |f| f.last_seq),
                         nodes: vec![[0; 3]; region.lattice.node_count()],
+                        torn: Vec::new(),
                     });
                 }
             }
@@ -1418,7 +1433,7 @@ impl DeformStore {
     /// Remplace un champ par un instantané autoritatif, tel quel, sans rejeu (R-1721). Les impacts en attente qu'il compte
     /// déjà seront écartés par leur rang.
     ///
-    /// L'instantané dit qu'une région est déchirée, pas où : un champ qui a son masque le garde, un autre n'en a pas.
+    /// Le masque des cellules déchirées en vient aussi : une région intacte dans l'instantané n'a plus de fente.
     ///
     /// # Erreurs
     ///
@@ -1438,10 +1453,7 @@ impl DeformStore {
         bytes: &[u8],
     ) -> Result<(), SnapshotError> {
         let (whole, blobs) = snapshot::read(bytes, &assembly.definition)?;
-        let needed: usize = blobs
-            .iter()
-            .map(|b| b.nodes.len().div_ceil(PLASTIC_PER_PAGE))
-            .sum();
+        let needed: usize = blobs.iter().map(blob_pages).sum();
         if !self.wake(assembly, &[], 0) || !self.make_room(&[], needed) {
             return Err(SnapshotError::Memory);
         }
@@ -1458,9 +1470,7 @@ impl DeformStore {
             let field = slot.get_or_insert_with(Box::default);
             field.release_transients(&mut self.arena);
             field.plastic.release(&mut self.arena);
-            if blob.is_none_or(|b| u32::from(b.flags) & field_flags::TORN == 0) {
-                field.torn.release(&mut self.arena);
-            }
+            field.torn.release(&mut self.arena);
             field.excess = 0.0;
             field.peak = 0.0;
             field.energy = 0.0;
@@ -1477,6 +1487,10 @@ impl DeformStore {
                 field
                     .plastic
                     .store_steps(&mut self.arena, &blob.nodes)
+                    .expect("place faite");
+                field
+                    .torn
+                    .store_mask(&mut self.arena, &blob.torn)
                     .expect("place faite");
             }
         }

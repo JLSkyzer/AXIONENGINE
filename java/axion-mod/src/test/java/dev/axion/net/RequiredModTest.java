@@ -63,7 +63,7 @@ class RequiredModTest {
     @DisplayName("ADR-165 D2 : les addons exigés et les versions du client se relisent à l'identique")
     void lesMessagesFontLAllerRetour() throws MalformedPacketException {
         ServerHandshake serveur = new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0.05f, 4, -9.81f, 10, 100,
-                true, true, 0, 1L, 2L, 3L, VALIDEE, EXIGES);
+                true, true, 0, 40, 1L, 2L, 3L, VALIDEE, EXIGES);
         assertEquals(serveur, ServerHandshake.decode(serveur.encode()));
         ClientHandshake client = new ClientHandshake(NetProtocol.PROTOCOL_VERSION, VALIDEE,
                 List.of("1.0.0", "", "1.3.2"));
@@ -74,7 +74,7 @@ class RequiredModTest {
     @DisplayName("R-1650 : un addon exigé mal formé dans le handshake est refusé, sans lever ailleurs")
     void unAddonMalFormeEstRefuse() {
         byte[] sain = new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0.05f, 4, -9.81f, 10, 100,
-                true, true, 0, 1L, 2L, 3L, VALIDEE, List.of(new RequiredMod("policemod", "2.1.0"))).encode();
+                true, true, 0, 40, 1L, 2L, 3L, VALIDEE, List.of(new RequiredMod("policemod", "2.1.0"))).encode();
         // « policemod » est la dernière chaîne avant la version : sa première lettre devient une majuscule.
         byte[] fautif = sain.clone();
         int lettre = indexOf(fautif, "policemod".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -86,7 +86,7 @@ class RequiredModTest {
     @DisplayName("ADR-165 D2 : la réponse du client donne la version qu'il a de chaque addon exigé, dans l'ordre du serveur")
     void leClientRepondSesVersions() throws MalformedPacketException {
         ServerHandshake serveur = new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0.05f, 4, -9.81f, 10, 100,
-                true, true, 0, 1L, 2L, 3L, VALIDEE, EXIGES);
+                true, true, 0, 40, 1L, 2L, 3L, VALIDEE, EXIGES);
         Map<String, String> installes = Map.of("axion", "1.0.0", "tracteurs", "1.3.2", "autre", "9");
         ClientSession session = new ClientSession(null, VALIDEE, registre -> List.of(), etats -> { },
                 installes::get);

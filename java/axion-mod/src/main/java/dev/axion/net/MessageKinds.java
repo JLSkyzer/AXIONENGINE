@@ -23,7 +23,7 @@ public final class MessageKinds {
     /** {@code S2C_Snapshot} (21.5, ADR-150 D6). */
     public static final int SNAPSHOT = 5;
 
-    /** {@code C2S_Ack} (21.4) : le dernier snapshot reçu, et les entités à renvoyer en entier. */
+    /** {@code C2S_Ack} (21.4) : le dernier snapshot reçu, et les entités à renvoyer en entier, et les empreintes de déformation. */
     public static final int ACK = 6;
 
     /** {@code C2S_Input} (21.4, ADR-158 D4) : les entrées d'un joueur assis. */
@@ -79,6 +79,15 @@ public final class MessageKinds {
      * Ajouté par le protocole 38.
      */
     public static final int AZIMUTH = 18;
+
+    /** {@code S2C_Impacts} (21.6, ADR-240 D3) : les impacts arrondis d'un tick. Ajouté par le protocole 42. */
+    public static final int IMPACTS = 15;
+
+    /** {@code S2C_DeformSnapshot} (21.6, ADR-240 D4) : le champ d'un engin. Ajouté par le protocole 42. */
+    public static final int DEFORM_SNAPSHOT = 16;
+
+    /** {@code S2C_DamageState} (21.4, ADR-240 D9) : l'étape et la santé des parts changées. Ajouté par le protocole 42. */
+    public static final int DAMAGE_STATE = 19;
 
     private MessageKinds() {
         throw new AssertionError("classe de constantes, non instanciable");

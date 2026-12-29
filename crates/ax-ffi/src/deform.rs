@@ -5,7 +5,7 @@ use ax_deform::{
     Clock, CompiledRegions, DeformDefinition, DeformLevel, DeformMaterial, DeformSettings,
     DeformStats, DeformStore, Pool, RegionDef, RegionError, Sample,
 };
-use ax_det::DentMaterial;
+use ax_det::{DentMaterial, QuantizedImpact};
 use ax_jobs::JobSystem;
 use ax_model::dm::commands::{
     deform_regions_flags, DeformSample, ObserveDeform, SetDeformLevel, SetDeformRegions,
@@ -22,6 +22,9 @@ use std::time::Duration;
 
 /// Impacts d'un bloc au plus : ceux d'une assembly sur un tick. Le même plafond que sa file.
 const MAX_BLOCK_IMPACTS: usize = ax_deform::store::MAX_QUEUE;
+
+/// Impacts d'un bloc de `DEFORM_NET` au plus : le plus grand `net.max_impacts_per_packet`, un paquet ne coupe pas un bloc.
+const MAX_SENT_BLOCK: usize = 64;
 
 /// Ce qui fait refuser des régions de déformation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +107,10 @@ pub(crate) struct Deformation {
     refused_regions: u64,
     /// Blocs d'impacts refusés (R-1693).
     refused_blocks: u64,
+    /// Les assemblies dont un client tient le champ, et leur definition (ADR-240 D1) : ni `CREATE_ASSEMBLY` ni
+    /// `REMOVE_ASSEMBLY` n'y touchent.
+    held: BTreeMap<(u32, u32), u64>,
+    applied: Vec<(Handle, QuantizedImpact)>,
 }
 
 impl Deformation {
@@ -116,7 +123,93 @@ impl Deformation {
             max_pages,
             refused_regions: 0,
             refused_blocks: 0,
+            held: BTreeMap::new(),
+            applied: Vec::new(),
         }
+    }
+
+    /// Le champ de cette assembly est tenu, avec les régions de `definition`.
+    pub(crate) fn holds(&self, handle: Handle, definition: u64) -> bool {
+        self.held.get(&(handle.index, handle.generation)) == Some(&definition)
+    }
+
+    /// Un champ au moins est tenu : le refit suit le rejeu, pas la simulation (ADR-240 D2).
+    pub(crate) fn holds_any(&self) -> bool {
+        !self.held.is_empty()
+    }
+
+    /// Tient le champ d'une assembly : neuf, avec les régions de `definition`.
+    pub(crate) fn hold(
+        &mut self,
+        handle: Handle,
+        definition: u64,
+        regions: &Arc<DefinitionRegions>,
+        tears: bool,
+    ) -> Result<(), RegionsError> {
+        self.declare_definition(handle, definition, regions, Clock::Replay)?;
+        self.store.set_tears(handle, tears);
+        self.held
+            .insert((handle.index, handle.generation), definition);
+        Ok(())
+    }
+
+    /// Rend un champ tenu. Faux s'il ne l'était pas.
+    pub(crate) fn release(&mut self, handle: Handle) -> bool {
+        let held = self
+            .held
+            .remove(&(handle.index, handle.generation))
+            .is_some();
+        if held {
+            self.store.forget(handle);
+        }
+        held
+    }
+
+    /// Oublie le champ d'une assembly retirée, sauf s'il est tenu.
+    pub(crate) fn forget(&mut self, handle: Handle) -> bool {
+        let held = self.held.contains_key(&(handle.index, handle.generation));
+        if !held {
+            self.store.forget(handle);
+        }
+        !held
+    }
+
+    /// Écrit à la fin de `out` les impacts que les champs ont appliqués depuis le dernier appel (R-292) : un bloc par assembly et
+    /// par région, car un même choc porte le même rang dans chaque tuile qu'il touche ; l'ordre d'une région est gardé.
+    pub(crate) fn write_net(&mut self, out: &mut Vec<u8>) {
+        self.store.take_applied(&mut self.applied);
+        // Le tri est stable : dans une région, l'ordre d'application reste.
+        self.applied.sort_by_key(|(assembly, impact)| {
+            (assembly.index, assembly.generation, impact.codes().region)
+        });
+        let mut impacts = Vec::new();
+        let mut bytes = Vec::new();
+        for same in self
+            .applied
+            .chunk_by(|(a, i), (b, j)| a == b && i.codes().region == j.codes().region)
+        {
+            impacts.clear();
+            for (_, impact) in same {
+                // Un rang déjà vu : le champ l'a écarté, le réseau aussi.
+                if impacts
+                    .last()
+                    .is_none_or(|last: &QuantizedImpact| last.codes().seq < impact.codes().seq)
+                {
+                    impacts.push(*impact);
+                }
+            }
+            for part in impacts.chunks(MAX_SENT_BLOCK) {
+                bytes.clear();
+                ax_net::impact::write_block(part, &mut bytes).expect("rangs croissants");
+                DeformBlock {
+                    assembly: same[0].0,
+                    impact_count: part.len() as u32,
+                    bytes: &bytes,
+                }
+                .write_le(out);
+            }
+        }
+        self.applied.clear();
     }
 
     /// Retient la table des matériaux de la session. Les régions déjà données gardent leur loi : la changer sous un champ
@@ -208,7 +301,7 @@ impl Deformation {
             + regions as u64 * DeformRegionDesc::BYTES as u64
             + samples as u64 * DeformSample::BYTES as u64
             + anchor_bytes as u64;
-        if payload.len() as u64 != expected || flags & !deform_regions_flags::ALL != 0 {
+        if payload.len() as u64 != expected || flags & !deform_regions_flags::REPLAYED != 0 {
             return Err(RegionsError::Layout);
         }
         let body = &payload[SetDeformRegions::BYTES..];
@@ -249,6 +342,33 @@ impl Deformation {
             Clock::Replay
         };
         Ok((handle, definition, clock))
+    }
+
+    /// Lit la forme « par definition » d'un `SET_DEFORM_REGIONS` : l'assembly, l'empreinte, et si le serveur déchire ; `None` si
+    /// c'est l'autre forme.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn parse_held(
+        &mut self,
+        payload: &[u8],
+    ) -> Option<Result<(Handle, u64, bool), RegionsError>> {
+        let flags = word(payload, 20)?;
+        if flags & deform_regions_flags::FROM_DEFINITION == 0 {
+            return None;
+        }
+        let id = payload
+            .get(SetDeformRegions::BYTES..)
+            .and_then(|body| Some(u64::from_le_bytes(body.try_into().ok()?)));
+        let counts = [8, 12, 16].map(|at| word(payload, at));
+        let tears = flags & deform_regions_flags::TEARS != 0;
+        let clean = counts == [Some(0), Some(0), Some(8)]
+            && flags | deform_regions_flags::TEARS == deform_regions_flags::ALL;
+        Some(match (handle(payload), id.filter(|_| clean)) {
+            (Some(handle), Some(id)) => Ok((handle, id, tears)),
+            _ => {
+                self.refused_regions += 1;
+                Err(RegionsError::Layout)
+            }
+        })
     }
 
     /// Applique un `SET_DEFORM_LEVEL` ; un niveau inconnu ou un payload tronqué est ignoré.
@@ -516,6 +636,101 @@ mod tests {
             Err(RegionsError::Region(0, RegionError::Law))
         ));
         assert_eq!(deform.refused_regions, 2);
+    }
+
+    /// T-1441 — un bloc par région, car un choc porte le même rang dans chaque tuile ; dans une région, un rang ne part qu'une fois.
+    #[test]
+    fn t1441_un_bloc_par_region_et_chaque_rang_une_fois() {
+        use ax_det::ImpactCodes;
+        let settings = DeformSettings {
+            enabled: true,
+            max_bytes: 1 << 20,
+            max_assembly_bytes: 1 << 18,
+            max_deformed: 8,
+            max_residuals: 16,
+            elastic_release_s: 5.0,
+            tear: false,
+            tear_max_share: 0.08,
+            shown: false,
+            record: true,
+        };
+        let mut deform = Deformation::new(settings, 16);
+        deform.set_materials(&table(2.5e8));
+        let source = Arc::new(DefinitionRegions {
+            compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
+            owners: vec![(0, 0), (1, 0)],
+        });
+        let assembly = Handle::new(0, 1);
+        deform
+            .declare_definition(assembly, 77, &source, Clock::Simulation)
+            .expect("régions");
+        let compact = |value: f32| value.to_bits() >> 8;
+        for (seq, region) in [(1, 0), (1, 1), (1, 1), (2, 0), (2, 1)] {
+            let impact = QuantizedImpact::from_codes(ImpactCodes {
+                seq,
+                region,
+                flags: 0,
+                author: 0,
+                point: [102, 205, 307],
+                normal: [0, 0],
+                shear: 0,
+                tangent: [0, 0],
+                deform_energy: compact(1.0e4),
+                stress: compact(1.0e9),
+                indenter_radius: compact(0.05),
+                contact_area: compact(0.01),
+            })
+            .expect("impact sain");
+            assert!(deform.store.queue(assembly, impact));
+        }
+        deform
+            .store
+            .step(Clock::Simulation, 0.05, None, &ax_deform::Serial);
+        let mut out = Vec::new();
+        deform.write_net(&mut out);
+        let mut rest = &out[..];
+        let mut sent = Vec::new();
+        while !rest.is_empty() {
+            let (block, used) = DeformBlock::read_le(rest).expect("bloc entier");
+            let impacts = ax_net::impact::read_block(block.bytes, 64, 2).expect("bloc du réseau");
+            let codes = impacts.iter().map(|i| (i.codes().region, i.codes().seq));
+            sent.push(codes.collect::<Vec<_>>());
+            rest = &rest[used..];
+        }
+        assert_eq!(sent, [[(0, 1), (0, 2)], [(1, 1), (1, 2)]]);
+    }
+
+    /// T-1442 — la déchirure d'un engin tenu se lit dans sa commande.
+    #[test]
+    fn t1442_la_commande_dit_si_l_engin_se_dechire() {
+        let settings = DeformSettings {
+            enabled: true,
+            max_bytes: 1 << 20,
+            max_assembly_bytes: 1 << 18,
+            max_deformed: 8,
+            max_residuals: 16,
+            elastic_release_s: 5.0,
+            tear: false,
+            tear_max_share: 0.08,
+            shown: false,
+            record: false,
+        };
+        let mut deform = Deformation::new(settings, 16);
+        for (flags, tears) in [
+            (deform_regions_flags::ALL, true),
+            (
+                deform_regions_flags::ALL & !deform_regions_flags::TEARS,
+                false,
+            ),
+        ] {
+            let mut payload: Vec<u8> = [3, 1, 0, 0, 8, flags]
+                .iter()
+                .flat_map(|word: &u32| word.to_le_bytes())
+                .collect();
+            payload.extend_from_slice(&77u64.to_le_bytes());
+            let parsed = deform.parse_held(&payload).expect("la forme courte");
+            assert_eq!(parsed.expect("saine"), (Handle::new(3, 1), 77, tears));
+        }
     }
 
     /// T-1372 (ADR-236 D5) — ce que C-35 rend au champ y entre : une assembly qui a ses régions reçoit l'impact, une autre, rien

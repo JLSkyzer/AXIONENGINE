@@ -251,6 +251,7 @@ public final class NativeSimulation {
         int eventCount = (int) collectScratch[NativeBridge.SIM_EVENT_COUNT];
         SimOut simOut = readSimOut(stateCount);
         List<PhysicsEvent> events = readEvents(eventCount);
+        deformNet = readDeformNet((int) collectScratch[NativeBridge.SIM_NET_BYTES]);
 
         return new CollectResult(
                 NativeBridge.OK,
@@ -281,6 +282,31 @@ public final class NativeSimulation {
                 simOut.impacts(),
                 simOut.damage(),
                 events);
+    }
+
+    /** Les impacts appliqués au dernier {@code collect}, à transmettre (ADR-240 D3). */
+    private List<DeformNetBlock> deformNet = List.of();
+
+    /** {@return les impacts que les champs ont appliqués au dernier {@code collect}, à transmettre aux clients (ADR-240 D3)} */
+    public List<DeformNetBlock> deformNet() {
+        return deformNet;
+    }
+
+    private List<DeformNetBlock> readDeformNet(int bytes) {
+        if (bytes <= 0) {
+            return List.of();
+        }
+        ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.DEFORM_NET, 0);
+        if (buffer == null) {
+            return List.of();
+        }
+        int generation = buffer.getInt(GENERATION_OFFSET);
+        try {
+            return buffer.getInt(SCHEMA_OFFSET) == BufferKinds.DEFORM_NET_SCHEMA
+                    ? DeformNetBlock.decode(buffer, BufferKinds.HEADER_BYTES, bytes) : List.of();
+        } finally {
+            NativeBridge.release(context, BufferKinds.DEFORM_NET, generation);
+        }
     }
 
     /**

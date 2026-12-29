@@ -709,6 +709,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     stream.resumeLegs(cmd.index(), GENERATION, cmd.legs());
                 }
                 animationSent.put(cmd.index(), AnimationLayers.NONE);
+                // ADR-240 D3 : un corps neuf naît à plat, ou avec le champ qu'on lui rend ; les clients le reçoivent en entier.
+                dev.axion.forge.net.AxionNetwork.deformationChanged(cmd.index());
             } else {
                 stream.removeAssembly(cmd.index(), GENERATION);
                 animationSent.remove(cmd.index());
@@ -1720,6 +1722,16 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = impact.handleGeneration() == GENERATION ? ledger.entity(impact.handleIndex()) : null;
             if (entity != null) {
                 OccupantImpacts.apply(entity, impact);
+            }
+        }
+    }
+
+    @Override
+    public void applyDeformNet(long tick, List<dev.axion.physics.DeformNetBlock> blocks) {
+        AuthoritativeThread.require();
+        for (dev.axion.physics.DeformNetBlock block : blocks) {
+            if (block.handleGeneration() == GENERATION && ledger.entity(block.handleIndex()) != null) {
+                dev.axion.forge.net.AxionNetwork.queueImpacts(block);
             }
         }
     }

@@ -1741,6 +1741,14 @@ public final class ConfigSchema {
                     false,
                     "Temps qu'un widget du tableau de bord peut prendre à chaque image, en nanosecondes ; vingt dépassements ou exceptions de suite le désactivent pour la session."),
             new Option(
+                    "hud.terrain_hold_message",
+                    Kind.BOOLEAN,
+                    true,
+                    new Domain(DomainKind.BOOLEAN, 0.0, 0.0, List.of()),
+                    true,
+                    false,
+                    "Dit au conducteur, dans la barre d'action, que le serveur retient son véhicule devant un terrain pas encore prêt."),
+            new Option(
                     "camera.level_horizon",
                     Kind.BOOLEAN,
                     false,

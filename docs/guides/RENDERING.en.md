@@ -132,10 +132,9 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
   colour, blend mode and emission stay those of the original material; on vanilla a translucent edge is drawn after the
   other translucent parts. Without `sheet_torn`, nothing changes.
 - **The renderer reads the field**: once per tick the client replays the native side with no impact and hands the pages to the
-  render store (single player and integrated server); it also tells the native side each assembly's level and distance. A
-  remote client without native assembly gets no pages before chantier 7.
-- **What is not there**: the compute path for residuals (H-05, M12); the network wiring that feeds pages into a remote
-  client's render store (chantier 7); inverted cells on the GPU, which only the CPU counts (`axion.render.deform_cpu_inverted_cells`).
+  render store (single player and integrated server); it also tells the native side each assembly's level and distance. On a
+  remote client it is the same bridge, on the field the network feeds ([Networking](NETWORKING.en.md)).
+- **What is not there**: the compute path for residuals (H-05, M12); inverted cells on the GPU, which only the CPU counts (`axion.render.deform_cpu_inverted_cells`).
   Without the texture buffers the field needs (`GL_MAX_TEXTURE_BUFFER_SIZE` and a 64 KiB `GL_MAX_UNIFORM_BLOCK_SIZE`), the
   native backend draws deformable meshes at rest and says so in the log.
 - **Metrics**: `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,

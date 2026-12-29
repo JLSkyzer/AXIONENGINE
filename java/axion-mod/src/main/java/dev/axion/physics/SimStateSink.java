@@ -136,4 +136,13 @@ public interface SimStateSink {
      * @param impacts les impacts que l'étape 7 a résolus
      */
     default void applyDamage(long tick, PartDamageReport.Section damage, ImpactReport.Section impacts) {}
+
+    /**
+     * Reçoit les impacts que les champs de déformation viennent d'appliquer, à transmettre aux clients (ADR-240 D3) ; appelée
+     * seulement s'il y en a.
+     *
+     * @param tick le tick
+     * @param blocks un bloc par assembly et par région, dans l'ordre du natif
+     */
+    default void applyDeformNet(long tick, List<DeformNetBlock> blocks) {}
 }

@@ -17,7 +17,7 @@ class ControllerHandshakeTest {
     private static final DetProfile VALIDEE = new DetProfile(0x1234_5678_9ABC_DEF0L, 1, true);
 
     private static ServerHandshake serveur(List<String> controleurs) {
-        return new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0.05f, 4, -9.81f, 10, 100, true, true, 0, 11L,
+        return new ServerHandshake(NetProtocol.PROTOCOL_VERSION, 0.05f, 4, -9.81f, 10, 100, true, true, 0, 40, 11L,
                 RegistryContent.EMPTY_DIGEST, 22L, VALIDEE, List.of(new RequiredMod("turbo", "1.0.0")), controleurs);
     }
 

@@ -12,8 +12,8 @@ import net.minecraft.client.Minecraft;
  * Une fois par tick du client, le champ de déformation passe du natif au rendu (ADR-246, C-68) : {@link DeformFeed} lit
  * {@code DEFORM_OUT} après le rejeu, et {@link DeformClient#feed} le range pour l'image qui suit.
  *
- * <p>Ce chemin sert une partie dont le natif tient le champ lui-même : l'assembly du serveur intégré. Un client distant n'a
- * pas d'assembly côté natif, donc aucune page ici ; les siennes viendront du réseau (chantier 7).
+ * <p>Ce chemin sert une partie dont le natif tient le champ lui-même : l'assembly du serveur intégré. Chez un client distant,
+ * {@link ClientDeformation} rejoue ce que le serveur envoie (ADR-240), et ce pont se tait : un tick, un rejeu.
  */
 final class DeformFeedTick {
 
@@ -30,7 +30,8 @@ final class DeformFeedTick {
      */
     static void tick(AxionRuntime runtime, Minecraft minecraft) {
         BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
-        if (outcome == null || !outcome.isReady() || minecraft.level == null || minecraft.isPaused()) {
+        if (outcome == null || !outcome.isReady() || minecraft.level == null || minecraft.isPaused()
+                || ClientDeformation.active()) {
             return;
         }
         long context = outcome.context();

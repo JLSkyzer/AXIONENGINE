@@ -951,6 +951,11 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public boolean heldByTerrain() {
+            return entity.heldByTerrain();
+        }
+
+        @Override
         public dev.axion.api.assembly.TerrainAhead terrainAhead(double horizonBlocks) {
             AxionEntity assembly = serverSide();
             if (!(horizonBlocks > 0) || horizonBlocks > MAX_TERRAIN_HORIZON) {

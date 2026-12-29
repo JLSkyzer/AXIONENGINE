@@ -7,7 +7,7 @@ doit avoir pour entrer, ce que le serveur lui envoie, ce qui se règle, et où l
 
 ## Ce qu'un client doit avoir pour entrer
 
-1. **AXION, dans la même version de protocole.** Forge compare la version du canal pendant la connexion (`AXION-10`
+1. **AXION, dans la même version de protocole.** Forge compare la version du canal pendant la connexion (`AXION-42`
    aujourd'hui). Un client sans AXION, ou d'une autre version de protocole, est refusé par Forge, avec le message de
    Forge (R-1630). La version du protocole ne suit pas celle du mod : elle ne monte que lorsque le format change.
 2. **Chaque addon de contenu du serveur, dans la même version.** Le serveur exige du client chaque mod propriétaire
@@ -94,6 +94,30 @@ ne produit jamais) et ses trois composantes suivent en `f32` : 12 octets de plus
 l'extrapolation des autres clients prennent cette vitesse entière. La **vitesse maximale effective** d'une assembly part
 dans ses données d'entité ; le monde prédit du conducteur la reçoit par `SET_SPEED_LIMIT` et borne son véhicule comme le
 serveur.
+
+### La déformation et le dommage
+
+Le serveur seul décide d'un choc, de ce qu'il casse et de ce qui se déchire ; le client montre et touche la même tôle
+([ADR-240](../decisions/ADR-240.md), protocole 42). Son véhicule prédit freine contre l'obstacle sans attendre ; la bosse, elle,
+arrive avec la réponse du serveur.
+
+- **Un choc** part au tick même par `S2C_Impacts` : quelques dizaines d'octets, que le client rejoue avec le même calcul. Aucune
+  donnée par sommet ne voyage. Au plus `net.max_impacts_per_packet` par tick, les engins les plus proches d'abord.
+- **Le champ entier** part par `S2C_DeformSnapshot` : à qui arrive devant un engin déjà abîmé, après une réparation, ou quand un
+  écart se voit. Devant une casse automobile, les épaves arrivent une à une, les plus proches d'abord, à
+  `net.max_deform_snapshots_per_second` (4) ; jusque-là, une épave se montre avec sa forme d'origine. Tout ce que son étape de dommage
+  change (paramètres, sources) est là dès le premier tick, par `S2C_DamageState`.
+- **La vérification** : toutes les `net.digest_interval_ticks` (40), le client renvoie une empreinte par région. Une région qui
+  manque est renvoyée. Une région différente au même choc est une **divergence** : elle se compte (`axion.det.divergences`), se
+  journalise et se renvoie ; à `net.divergence_tolerance` (3), cet engin passe par instantanés pour ce joueur.
+- **Deux modes.** `RECONSTRUCT` (les chocs, rejoués) quand le client et le serveur ont le même profil déterministe, validé ; sinon
+  `SNAPSHOT` : seules les régions touchées partent, à `net.max_deform_snapshots_per_second_fallback` (16). Le jeu est le même, le débit
+  plus élevé. Un client sans bibliothèque native reçoit les étapes de dommage seules.
+- **Le débit** du joueur se partage dans cet ordre : la correction du véhicule qu'il conduit, le mouvement, les étapes, les chocs, les
+  instantanés. Ce qui est retenu reste dû ; rien ne se perd.
+
+`/axion metrics` donne `axion.net.deform_bytes`, `deform_impacts_sent`, `deform_snapshots_sent`, `deform_digests_compared` et
+`deform_resends`.
 
 ### Les variables par siège
 

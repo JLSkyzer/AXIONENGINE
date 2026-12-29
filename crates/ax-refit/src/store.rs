@@ -106,6 +106,10 @@ struct Live {
 struct Attached {
     rest: Arc<RestAssembly>,
     live: Option<Box<Live>>,
+    /// Son champ est tenu sans que la physique la connaisse forcément : ses formes se refont quand même (ADR-240 D2).
+    held: bool,
+    /// La physique avait ses corps au dernier pas : un corps neuf naît droit et reprend les formes déjà refaites.
+    embodied: bool,
     /// Parts demandées avant que le champ existe, ou depuis le dernier regard.
     asked: Vec<u16>,
 }
@@ -149,10 +153,33 @@ impl RefitStore {
             Attached {
                 rest,
                 live: None,
+                held: false,
+                embodied: true,
                 asked: Vec::new(),
             },
         );
         self.fresh.insert(key(handle));
+    }
+
+    /// Suit une assembly dont le champ est tenu (ADR-240 D1), avec ou sans corps physique. Déjà suivie avec les mêmes formes de
+    /// repos, elle garde les siennes jusqu'au prochain pas.
+    pub fn hold(&mut self, handle: Handle, rest: Arc<RestAssembly>) {
+        let known = self.assemblies.get(&key(handle));
+        if !known.is_some_and(|a| Arc::ptr_eq(&a.rest, &rest)) {
+            self.attach(handle, rest);
+        }
+        let attached = self.assemblies.get_mut(&key(handle));
+        let attached = attached.expect("suivie à l'instant");
+        attached.held = true;
+        attached.embodied = false;
+        self.fresh.insert(key(handle));
+    }
+
+    /// La physique vient de refaire les corps d'une assembly tenue : ils sont droits.
+    pub fn reembody(&mut self, handle: Handle) {
+        if let Some(attached) = self.assemblies.get_mut(&key(handle)) {
+            attached.embodied = false;
+        }
     }
 
     /// Oublie une assembly.
@@ -207,6 +234,18 @@ impl RefitStore {
         let limits = self.limits.degraded(physics.degradation_level());
         fields.take_moved(&mut self.moved);
         self.fresh.extend(self.moved.iter().map(|h| key(*h)));
+        for (key, attached) in self.assemblies.iter_mut().filter(|(_, a)| a.held) {
+            let embodied = physics.has_assembly(Handle::new(key.0, key.1));
+            if embodied && !attached.embodied {
+                if let Some(live) = attached.live.as_deref_mut() {
+                    for tracked in live.bodies.iter_mut().flatten() {
+                        tracked.stale |= tracked.reshaped;
+                    }
+                    self.fresh.insert(*key);
+                }
+            }
+            attached.embodied = embodied;
+        }
         while let Some(key) = self.fresh.pop_first() {
             self.look(key, fields, limits.threshold);
         }
@@ -374,8 +413,17 @@ impl RefitStore {
             }
             _ => RefitShape::rest(rest),
         };
+        let shapes_only = attached.held && !physics.has_assembly(handle);
         let applied = shape.ok().filter(|shape| {
-            physics.refit_collider(handle, body, rank, shape, straight, limits.mass_threshold)
+            shapes_only
+                || physics.refit_collider(
+                    handle,
+                    body,
+                    rank,
+                    shape,
+                    straight,
+                    limits.mass_threshold,
+                )
         });
         let Some(shape) = applied else {
             // R-1271 : la forme d'avant reste ; le prochain mouvement du champ réessaiera.

@@ -238,13 +238,14 @@ public final class Damage {
      * @param stage l'étape de la part, dans l'ordre de {@link #STAGES}
      */
     public static double factor(Map<Integer, Double> factors, int stage) {
-        double factor = 1.0;
-        for (Map.Entry<Integer, Double> declared : factors.entrySet()) {
-            if (declared.getKey() <= stage) {
-                factor = declared.getValue();
+        // La plus haute, quel que soit l'ordre de la table.
+        int reached = Integer.MIN_VALUE;
+        for (int declared : factors.keySet()) {
+            if (declared <= stage) {
+                reached = Math.max(reached, declared);
             }
         }
-        return factor;
+        return factors.getOrDefault(reached, 1.0);
     }
 
     /**

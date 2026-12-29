@@ -8,8 +8,8 @@ import java.nio.ByteOrder;
  * reçu et dépose les pages à montrer dans {@code DEFORM_OUT} ; ce pont les lit, les copie, rend le tampon et les confie au
  * rendu. Rien d'autre ne lit {@code DEFORM_OUT} : la collecte de la simulation ne le remplit pas.
  *
- * <p>Logique pure : le natif et le rendu sont deux petites interfaces. Un client sans assemblage natif (serveur distant) n'a
- * aucune page à lire ici : ses pages viendront du réseau (chantier 7).
+ * <p>Logique pure : le natif et le rendu sont deux petites interfaces. Un client distant s'en sert
+ * aussi, avec les impacts que le serveur lui envoie (ADR-240).
  */
 public final class DeformFeed {
 

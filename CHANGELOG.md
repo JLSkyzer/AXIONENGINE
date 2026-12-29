@@ -9,6 +9,13 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- La déformation voyage (M6, chantier 7, C-51 à C-54, ADR-240, amendement A403, CAP-123 côté client, R-1641, R-1670 à R-1677, R-1693, T-1440 à T-1458) : un choc part
+  au tick même, arrondi, et le client distant rejoue le même champ ; il marche dans le creux et son véhicule prédit s'y appuie. Qui arrive devant des épaves les reçoit une à une, les
+  plus proches d'abord ; une empreinte par région, datée du dernier choc, vérifie que les deux côtés sont égaux, et un écart se renvoie seul. Deux modes, chocs rejoués ou
+  instantanés. Les étapes et la santé des parts se répliquent. La place des fentes entre dans l'instantané (version 2). Un engin retenu devant un terrain pas prêt le dit à
+  son conducteur (`hud.terrain_hold_message`), à l'API (`Assembly.heldByTerrain()`) et au tableau de bord (`vehicle.held`), et son monde prédit le tient au lieu de sauter.
+  L'effet d'une étape de dommage suit la plus haute étape atteinte, quel que soit l'ordre des facteurs déclarés.
+  Protocole `AXION-42`, descripteur 26 : client et serveur se mettent à jour ensemble. Rien n'a été joué en jeu ; le coût de la prédiction n'est pas mesuré au calme.
 - La collision suit la tôle (M6, chantier 5, C-45, ADR-238, amendement A401, CAP-123 côté serveur, CAP-127, R-1274, T-855 à T-858, T-1400 à T-1419) : un collider
   dont le champ a bougé de plus de 4 cm est retaillé en convexes, 64 au plus, qui descendent dans le creux ; joueurs, mobs, rayons et solveur lisent au
   serveur la forme de cet engin, une assembly intacte ou réparée partage celle de sa definition. Corps fixes et menés compris. Rien ne se

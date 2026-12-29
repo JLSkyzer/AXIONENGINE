@@ -657,7 +657,7 @@ fn t1396_un_instantane_abime_est_refuse_et_nomme_sans_rien_changer() {
     for end in 0..blob.len() {
         assert!(refuse(&blob[..end]).is_some(), "coupé à {end}");
     }
-    assert_eq!(refuse(&altered(0, 2)), Some(SnapshotError::Version));
+    assert_eq!(refuse(&altered(0, 3)), Some(SnapshotError::Version));
     assert_eq!(refuse(&altered(1, 2)), Some(SnapshotError::Version));
     assert_eq!(refuse(&altered(2, 4)), Some(SnapshotError::Region));
     assert_eq!(refuse(&altered(4, 9)), Some(SnapshotError::Region));

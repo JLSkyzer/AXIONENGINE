@@ -183,6 +183,22 @@ public final class ClientSession {
             } catch (MalformedPacketException error) {
                 journal.add(error.report("pattes"));
             }
+        } else if (kind == MessageKinds.IMPACTS || kind == MessageKinds.DEFORM_SNAPSHOT) {
+            // ADR-240 : le champ de déformation, que le client applique dans l'ordre à son tick.
+            try {
+                receivedDeform.add(kind == MessageKinds.IMPACTS
+                        ? new Deform(ImpactsMessage.decode(message), null)
+                        : new Deform(null, DeformSnapshotMessage.decode(message)));
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("déformation"));
+            }
+        } else if (kind == MessageKinds.DAMAGE_STATE) {
+            // ADR-240 D9 : les étapes et la santé des parts, que le client pose sur ses assemblies.
+            try {
+                receivedDamage.addAll(DamageStateMessage.decode(message).entries());
+            } catch (MalformedPacketException error) {
+                journal.add(error.report("état de dommage"));
+            }
         } else if (kind == MessageKinds.CUSTOM_DATA) {
             // ADR-190 D3 : les données de mods, que le client pose sur ses assemblies.
             try {
@@ -282,6 +298,43 @@ public final class ClientSession {
         List<CustomDataMessage.Entry> drained = List.copyOf(receivedData);
         receivedData.clear();
         return drained;
+    }
+
+    /**
+     * Un message de déformation reçu : l'un ou l'autre.
+     *
+     * @param impacts des impacts, ou {@code null}
+     * @param snapshot un instantané, ou {@code null}
+     */
+    public record Deform(ImpactsMessage impacts, DeformSnapshotMessage snapshot) {}
+
+    /** Les messages de déformation reçus et pas encore appliqués (ADR-240). */
+    private final List<Deform> receivedDeform = new java.util.ArrayList<>();
+
+    /** {@return les messages de déformation reçus depuis le dernier appel, dans l'ordre (ADR-240)} */
+    public synchronized List<Deform> drainDeform() {
+        List<Deform> drained = List.copyOf(receivedDeform);
+        receivedDeform.clear();
+        return drained;
+    }
+
+    /** Les états de dommage reçus et pas encore posés (ADR-240 D9). */
+    private final List<DamageStateMessage.Entry> receivedDamage = new java.util.ArrayList<>();
+
+    /** {@return les états de dommage reçus depuis le dernier appel, dans l'ordre (ADR-240 D9)} */
+    public synchronized List<DamageStateMessage.Entry> drainDamage() {
+        List<DamageStateMessage.Entry> drained = List.copyOf(receivedDamage);
+        receivedDamage.clear();
+        return drained;
+    }
+
+    /**
+     * {@return la trame qui porte les empreintes de déformation de ce client (R-1677)}
+     *
+     * @param digests les empreintes
+     */
+    public synchronized byte[] digestsFrame(AckMessage.Digests digests) {
+        return reply(new AckMessage(0, List.of(), digests).encode());
     }
 
     /** {@return les corrections reçues depuis la connexion} */

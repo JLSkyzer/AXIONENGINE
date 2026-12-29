@@ -46,6 +46,7 @@ dashboard = true
 dashboard_scale = 1.0             # 0.5..2.0
 speed_unit = "kmh"                # kmh | mph
 widget_budget_ns = 200000         # 10000..5000000
+terrain_hold_message = true
 
 [camera]
 level_horizon = false

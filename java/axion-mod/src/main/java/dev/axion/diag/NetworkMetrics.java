@@ -58,6 +58,7 @@ public final class NetworkMetrics {
     private final JavaMetrics.Metric tracked;
     private final JavaMetrics.Metric sendNanos;
     private final JavaMetrics.Budget bandwidth;
+    private final JavaMetrics.Metric[] deform;
 
     /**
      * Déclare les métriques réseau.
@@ -76,6 +77,14 @@ public final class NetworkMetrics {
         tracked = metrics.gauge(PREFIX + "assemblies_tracked", "count");
         sendNanos = metrics.gauge(PREFIX + "send_ns", "ns");
         bandwidth = metrics.budget(BANDWIDTH_BUDGET, "bytes_per_second");
+        deform = new JavaMetrics.Metric[] {
+            metrics.counter(PREFIX + "deform_impacts_sent", "count"),
+            metrics.counter(PREFIX + "deform_snapshots_sent", "count"),
+            metrics.counter(PREFIX + "deform_bytes", "bytes"),
+            metrics.counter(PREFIX + "deform_digests_compared", "count"),
+            metrics.counter("axion.det.divergences", "count"),
+            metrics.counter(PREFIX + "deform_resends", "count"),
+        };
     }
 
     /**
@@ -94,6 +103,29 @@ public final class NetworkMetrics {
         bandwidth.consumed().set(tick.busiestBytesPerSecond());
         if (tick.delayed() > 0) {
             bandwidth.overruns().increment();
+        }
+    }
+
+    /**
+     * {@return les compteurs de la déformation vers un joueur, dans l'ordre des métriques} À relever avant l'envoi d'un tick,
+     * et à rendre à {@link #deform(long[], dev.axion.net.DeformSync.Counters)} après.
+     *
+     * @param sent les compteurs du joueur
+     */
+    public static long[] deform(dev.axion.net.DeformSync.Counters sent) {
+        return new long[] {sent.impacts(), sent.snapshots(), sent.bytes(), sent.compared(), sent.divergences(), sent.resends()};
+    }
+
+    /**
+     * Rapporte ce que la déformation a fait vers un joueur à ce tick (ADR-240 D11).
+     *
+     * @param before ses compteurs avant l'envoi
+     * @param sent ses compteurs après
+     */
+    public void deform(long[] before, dev.axion.net.DeformSync.Counters sent) {
+        long[] now = deform(sent);
+        for (int i = 0; i < now.length; i++) {
+            deform[i].add(now[i] - before[i]);
         }
     }
 

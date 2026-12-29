@@ -304,6 +304,7 @@ Le joueur garde la main sur ce qu'il voit, dans la section `[hud]` d'`axion-clie
 | `hud.dashboard` | `false` masque tout le tableau de bord, le tien compris |
 | `hud.dashboard_scale` | son échelle, de 0,5 à 2 |
 | `hud.speed_unit` | `kmh` ou `mph` pour la vitesse du tableau par défaut |
+| `hud.terrain_hold_message` | `false` tait le message « le terrain devant n'est pas encore chargé » ; une jauge peut lire `vehicle.held` à la place |
 | `camera.level_horizon` | `true` tient l'horizon sur toutes les vues, les solidaires comprises (section `[camera]`) |
 
 **F1** masque le tableau de bord avec le reste de l'interface. Ces options se rechargent sans redémarrer.

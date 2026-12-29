@@ -28,7 +28,7 @@ use ax_model::config::{self, ConfigScope, ParsedValue};
 use crate::assembly;
 use crate::asset_store::{decode_render_asset, requested_sections};
 use crate::context;
-use crate::deform::Deformation;
+use crate::deform::{Deformation, RegionsError};
 use crate::render;
 use ax_asset::a3d::{announced_total_size, A3dLimits, HEADER_BYTES as A3D_HEADER_BYTES};
 use ax_asset::compile::CompileOptions;
@@ -1299,6 +1299,9 @@ unsafe fn deform_impacts(
             }
             let before = session.deform().store.stats().refused_memory;
             session.step_deformation(clock, dt);
+            if clock == Clock::Replay && session.deform().holds_any() {
+                session.step_refit();
+            }
             let starved = session.deform().store.stats().refused_memory > before;
             let (deform, buffers) = session.deform_and_buffers();
             let mut pages = Vec::new();
@@ -2623,14 +2626,21 @@ fn submit_commands(session: &mut context::Session, command_count: u32, impact_co
     for payload in &removed {
         if let Some(handle) = read_handle_at(payload, 0) {
             session.forget_animation(handle);
-            session.deform().store.forget(handle);
-            session.refit().detach(handle);
+            if session.deform().forget(handle) {
+                session.refit().detach(handle);
+            }
         }
     }
     for (op, payload) in &deformation {
         match *op {
             opcode::SET_DEFORM_REGIONS => {
-                if let Err(refusal) = session.deform().set_regions(payload) {
+                let applied = match session.deform().parse_held(payload) {
+                    Some(held) => {
+                        held.and_then(|(handle, id, tears)| hold_field(session, handle, id, tears))
+                    }
+                    None => session.deform().set_regions(payload),
+                };
+                if let Err(refusal) = applied {
                     session.set_last_error(refusal.to_string());
                 }
             }
@@ -2649,6 +2659,31 @@ fn submit_commands(session: &mut context::Session, command_count: u32, impact_co
         Ok(_) => AXION_OK,
         Err(_) => AXION_E_INVALID_BUFFER,
     }
+}
+
+/// Tient le champ d'une assembly d'un serveur distant, avec les régions de sa definition (ADR-240 D1) ; l'empreinte `0` le rend.
+/// Une definition absente, ou qui ne se déforme pas, ne tient rien et n'est pas une erreur.
+fn hold_field(
+    session: &mut context::Session,
+    handle: Handle,
+    definition: u64,
+    tears: bool,
+) -> Result<(), RegionsError> {
+    let compiled = session
+        .definition(definition)
+        .and_then(|compiled| Some((compiled.regions.clone()?, compiled.rest.clone())));
+    let Some((regions, rest)) = compiled else {
+        if session.deform().release(handle) {
+            session.refit().detach(handle);
+        }
+        return Ok(());
+    };
+    session.deform().hold(handle, definition, &regions, tears)?;
+    match rest {
+        Some(rest) => session.refit().hold(handle, rest),
+        None => session.refit().detach(handle),
+    }
+    Ok(())
 }
 
 /// Les commandes que la déformation lit (ADR-237).
@@ -2920,6 +2955,15 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     if header.flags & create_assembly_flags::ASLEEP != 0 && !kinematic {
         physics.suspend_assembly(header.handle);
     }
+    // R-1430 : le serveur ne joue l'animation que si un collider en dépend.
+    if let Some(animation) = animation {
+        session.adopt_animation(header.handle, animation);
+    }
+    // ADR-240 D1 : son champ est déjà là, tenu pour le serveur qui le raconte ; ses corps neufs en reprennent la forme.
+    if session.deform().holds(header.handle, header.definition) {
+        session.refit().reembody(header.handle);
+        return;
+    }
     // ADR-245 D6 : ses régions de déformation, proxies compris. Un SET_DEFORM_REGIONS du même flux les remplacera.
     if let Some(regions) = regions {
         let deform = session.deform();
@@ -2929,14 +2973,10 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             session.set_last_error(refusal.to_string());
         }
     }
-    // ADR-238 D7 : ses colliders suivent son champ ; ceux d'un proxy de client sont au monde prédit (chantier 7).
+    // ADR-238 D7 : ses colliders suivent son champ ; ceux d'un proxy dont le client ne tient pas le champ restent au repos.
     match rest.filter(|_| !kinematic) {
         Some(rest) => session.refit().attach(header.handle, rest),
         None => session.refit().detach(header.handle),
-    }
-    // R-1430 : le serveur ne joue l'animation que si un collider en dépend.
-    if let Some(animation) = animation {
-        session.adopt_animation(header.handle, animation);
     }
 }
 
@@ -3299,7 +3339,12 @@ pub unsafe extern "C" fn axion_sim_collect(
                 session.refit().request(assembly, part);
             }
             // Étape 12 : la collision suit le champ (C-45, ADR-238).
-            let refits = session.step_refit();
+            // Un client qui tient les champs d'un serveur la suit au rejeu : un pas prédit se rejoue, le champ non (ADR-240 D2).
+            let refits = if session.deform().holds_any() {
+                0
+            } else {
+                session.step_refit()
+            };
             // Étape 15 (C-40) : la récolte des états et des événements, écrits pour Java.
             let serialization = std::time::Instant::now();
             let reports = session.physics().collect_reports();
@@ -3431,6 +3476,12 @@ pub unsafe extern "C" fn axion_sim_collect(
             session
                 .buffers()
                 .write_payload(BufferKind::Events, &events_bytes);
+            // ADR-240 D3 : les impacts que les champs ont pris ce tick. Rien à dire, rien d'écrit : le tampon reste libre.
+            let mut net = Vec::new();
+            session.deform().write_net(&mut net);
+            if !net.is_empty() {
+                session.buffers().write_payload(BufferKind::DeformNet, &net);
+            }
             serialization_ns = serialization_ns.saturating_add(elapsed_ns(writing));
             session.finish_sim_stages(serialization_ns);
             session.close_sim_cycle();
@@ -3440,6 +3491,7 @@ pub unsafe extern "C" fn axion_sim_collect(
                 state_count: u32::try_from(states.len()).unwrap_or(u32::MAX),
                 event_count: u32::try_from(events.len()).unwrap_or(u32::MAX),
                 refit_count: refits,
+                net_bytes: u32::try_from(net.len()).unwrap_or(u32::MAX),
                 flags: if degraded { AXION_SIM_DEGRADED } else { 0 },
                 ..AxionCollectResult::default()
             }
@@ -3754,8 +3806,8 @@ impl AppliedConfig {
                 tear: options.tear,
                 tear_max_share: options.tear_max_share,
                 shown: side == Side::Client,
-                // Le réseau (chantier 7) lit les impacts appliqués ; sans lecteur, les retenir ne ferait que grossir.
-                record: false,
+                // Le pas de simulation les rend à Java à chaque récolte (ADR-240 D3) ; un rejeu n'en retient pas.
+                record: true,
             },
             max_pages: cap(options.max_pages),
             refit: ax_refit::RefitLimits {
@@ -4065,7 +4117,8 @@ mod tests {
                 tear: false,
                 tear_max_share: 0.08,
                 shown: true,
-                record: false,
+                // ADR-240 D3 : la récolte rend à Java les impacts appliqués.
+                record: true,
             }
         );
         let server = AppliedConfig::from_defaults().deform_limits(Side::Server);

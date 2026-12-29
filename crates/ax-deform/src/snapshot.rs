@@ -2,30 +2,35 @@
 //! et la forme d'un champ endormi.
 //!
 //! ```text
-//! version  u8   1
+//! version  u8   2
 //! portée   u8   0 : l'assembly entière, une région absente est nulle ; 1 : ces régions seules
 //! nombre   u16
 //! région, rangs croissants :
 //!   index u16 | res u8 x 3 | quant_step f32 | flags u8 | last_seq u32 | longueur u32
-//!   une trame zstd de niveau 3 : i8 x 3 par nœud, dans l'ordre des nœuds
+//!   une trame zstd de niveau 3 : i8 x 3 par nœud, dans l'ordre des nœuds ;
+//!     puis, sous le drapeau TORN, le masque des cellules déchirées, un bit par cellule ([`crate::tear::cell_index`])
 //! ```
 //!
 //! Little-endian. Il peut venir du réseau ou d'un fichier abîmé : tout se juge avant que rien ne change (R-1691, R-1693).
 
 use crate::region::{DeformDefinition, RegionDef};
+use crate::tear::{cell_count, mask_bytes};
 use ax_asset::compression::{compress, decompress_bounded, NETWORK_LEVEL};
 use ax_det::dent::{cell_nodes, cell_state};
 use ax_det::{dequantize_i8, Step3, QUANT_MAX};
 use ax_model::dm::deform::field_flags;
 
-/// Version du format.
-pub const VERSION: u8 = 1;
+/// Version du format. La première ne disait pas quelles cellules sont déchirées ; aucune sauvegarde ne l'a portée, et elle se
+/// refuse (ADR-240 D8).
+pub const VERSION: u8 = 2;
 
 const HEADER: usize = 4;
 const REGION_HEADER: usize = 2 + 3 + 4 + 1 + 4 + 4;
 
 /// Drapeaux admis dans un instantané : les résidus n'y sont pas (R-213).
-const FLAGS: u8 = (field_flags::TORN | field_flags::SATURATED) as u8;
+const FLAGS: u8 = TORN | SATURATED;
+const TORN: u8 = field_flags::TORN as u8;
+const SATURATED: u8 = field_flags::SATURATED as u8;
 
 /// Ce qui fait refuser un instantané.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +47,8 @@ pub enum SnapshotError {
     Shape,
     /// Trame zstd illisible, ou d'une autre taille que la région.
     Frame,
+    /// Un masque de déchirure vide, qui déborde de la grille, ou sur une région qui ne se déchire pas.
+    Torn,
     /// Un nœud au-delà de `max_disp`, un ancrage déplacé ou une cellule retournée : le noyau n'écrit rien de tel.
     Nodes,
     /// La mémoire manque (`E-8001`).
@@ -57,6 +64,7 @@ impl core::fmt::Display for SnapshotError {
             SnapshotError::Region => "région d'instantané inconnue ou hors d'ordre",
             SnapshotError::Shape => "la région de l'instantané n'est plus celle de la definition",
             SnapshotError::Frame => "trame d'instantané illisible",
+            SnapshotError::Torn => "déchirure d'instantané impossible",
             SnapshotError::Nodes => "champ d'instantané impossible",
             SnapshotError::Memory => "mémoire de déformation épuisée (E-8001)",
         })
@@ -72,6 +80,8 @@ pub(crate) struct RegionBlob {
     pub flags: u8,
     pub last_seq: u32,
     pub nodes: Vec<Step3>,
+    /// Le masque des cellules déchirées ; vide sans.
+    pub torn: Vec<u8>,
 }
 
 /// Écrit un instantané à la fin de `out`. `blobs` est à rangs croissants.
@@ -88,11 +98,13 @@ pub(crate) fn write(
         let region = &definition.regions()[usize::from(blob.region)];
         raw.clear();
         raw.extend(blob.nodes.as_flattened().iter().map(|c| *c as u8));
+        raw.extend_from_slice(&blob.torn);
+        let torn = if blob.torn.is_empty() { 0 } else { TORN };
         let frame = compress(&raw, NETWORK_LEVEL).expect("zstd compresse 12 Kio");
         out.extend_from_slice(&blob.region.to_le_bytes());
         out.extend_from_slice(&region.lattice.res());
         out.extend_from_slice(&region.law.step().to_le_bytes());
-        out.push(blob.flags & FLAGS);
+        out.push(blob.flags & SATURATED | torn);
         out.extend_from_slice(&blob.last_seq.to_le_bytes());
         out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
         out.extend_from_slice(&frame);
@@ -134,22 +146,33 @@ pub(crate) fn read(
             .checked_add(u32_at(14) as usize)
             .ok_or(SnapshotError::Length)?;
         let frame = rest.get(REGION_HEADER..end).ok_or(SnapshotError::Length)?;
-        let size = region.lattice.node_count() * 3;
+        let field = region.lattice.node_count() * 3;
+        let mask = if flags & TORN == 0 {
+            0
+        } else {
+            mask_bytes(region.lattice.res())
+        };
+        let size = field + mask;
         let raw = decompress_bounded(frame, size)
             .filter(|raw| raw.len() == size)
             .ok_or(SnapshotError::Frame)?;
-        let nodes: Vec<Step3> = raw
+        let nodes: Vec<Step3> = raw[..field]
             .chunks_exact(3)
             .map(|c| [c[0] as i8, c[1] as i8, c[2] as i8])
             .collect();
         if !sound(region, &nodes) {
             return Err(SnapshotError::Nodes);
         }
+        let torn = raw[field..].to_vec();
+        if mask > 0 && !tearable(region, &torn) {
+            return Err(SnapshotError::Torn);
+        }
         blobs.push(RegionBlob {
             region: rank,
             flags,
             last_seq: u32_at(10),
             nodes,
+            torn,
         });
         rest = &rest[end..];
     }
@@ -158,6 +181,15 @@ pub(crate) fn read(
     } else {
         Err(SnapshotError::Length)
     }
+}
+
+/// Un masque que la déchirure sait écrire : une cellule au moins, aucune hors de la grille.
+fn tearable(region: &RegionDef, mask: &[u8]) -> bool {
+    let cells = cell_count(region.lattice.res());
+    let spill = mask
+        .last()
+        .is_some_and(|b| !cells.is_multiple_of(8) && b >> (cells % 8) != 0);
+    region.tearable() && !spill && mask.iter().any(|b| *b != 0)
 }
 
 /// Ce que le noyau garantit de tout champ qu'il écrit.

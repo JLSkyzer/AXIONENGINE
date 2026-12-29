@@ -45,6 +45,9 @@ public final class AxionClientSetup {
         // ADR-190 D3 : les données de mods, posées sur leurs assemblies sur le thread du client, après leur apparition.
         AxionNetwork.installClientCustomData(entries -> net.minecraft.client.Minecraft.getInstance()
                 .execute(() -> dev.axion.forge.ClientSyncedData.apply(entries)));
+        // ADR-240 D9 : les étapes des parts abîmées, après l'apparition de leurs assemblies.
+        AxionNetwork.installClientDamage(entries -> net.minecraft.client.Minecraft.getInstance()
+                .execute(() -> ClientDeformation.applyDamage(entries)));
         // ADR-191 D6 : un socket lu chez le client se pose là où l'image en cours dessine son assembly.
         dev.axion.forge.AxionEntities.installClientPartialTick(
                 () -> net.minecraft.client.Minecraft.getInstance().getFrameTime());

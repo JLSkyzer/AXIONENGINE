@@ -127,6 +127,10 @@ the very test of the hold, the craft's position and its attached ensemble's incl
 slows nothing: the mod sets its speed with `forceMaxSpeed`. On the server, on the authoritative thread; the client refuses it (`IllegalStateException`), as it does not know which entities
 the server has loaded. Example: `docs/guides/addons/vehicule.en.md`, "Flying very fast over new terrain".
 
+**Knowing that a craft is held** ([ADR-240](../decisions/ADR-240.md) D10): `assembly.heldByTerrain()` is true, on the server and on a client,
+as long as the server holds it in front of that terrain. AXION already tells the driver, discreetly, in the action bar
+(`hud.terrain_hold_message` turns it off); a dashboard reads the source `vehicle.held` (0 or 1, schema 19).
+
 A dimension's terrain is declared with `AxionApi.get().physics().setDimensionTerrain(dimension,
 Optional.of(DimensionTerrain.Terrain.NONE))`: a dimension without terrain has its unloaded sections empty (see
 `PHYSICS.en.md`, "Flying without terrain"); `dimensionTerrain(level)` reads the terrain in force and its source.

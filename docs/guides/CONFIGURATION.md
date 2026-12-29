@@ -340,6 +340,7 @@ alors ignorée (R-1830).
 | `dashboard_scale` | flottant | `1.0` | `0.5..2.0` | oui | non | Échelle du tableau de bord, par rapport à l'interface de Minecraft. |
 | `speed_unit` | chaîne | `"kmh"` | `kmh \| mph` | oui | non | Unité de la vitesse affichée par le tableau de bord. |
 | `widget_budget_ns` | entier | `200000` | `10000..5000000` | oui | non | Temps qu'un widget du tableau de bord peut prendre à chaque image, en nanosecondes ; vingt dépassements ou exceptions de suite le désactivent pour la session. |
+| `terrain_hold_message` | booléen | `true` | `true \| false` | oui | non | Dit au conducteur, dans la barre d'action, que le serveur retient son véhicule devant un terrain pas encore prêt. |
 
 ### `[camera]`
 

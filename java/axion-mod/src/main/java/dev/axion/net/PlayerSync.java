@@ -73,7 +73,7 @@ public final class PlayerSync {
     private final List<String> journal = new ArrayList<>();
 
     /**
-     * Octets de snapshot et de correction envoyés à chacun des vingt derniers ticks, en anneau : la consommation du budget
+     * Octets de snapshot, de correction et de déformation envoyés à chacun des vingt derniers ticks, en anneau : la consommation du budget
      * « débit réseau par joueur » (25.2) est leur somme.
      */
     private final long[] lastSecond = new long[SnapshotSender.TICKS_PER_SECOND];
@@ -84,7 +84,8 @@ public final class PlayerSync {
 
     /** La correction de ce tick, en attente de son envoi (ADR-168 D4). */
     private byte[] correction;
-    private long correctionBytes;
+    /** Ce qui est parti à côté des snapshots depuis le dernier : les corrections et la déformation (21.10). */
+    private long besideBytes;
     private long correctionsSent;
     private long correctionsHeld;
 
@@ -117,6 +118,10 @@ public final class PlayerSync {
     public void track(int handle) {
         tracked.add(handle);
         forgetCustomData(handle);
+        damage.forget(handle);
+        if (deform != null) {
+            deform.track(handle);
+        }
     }
 
     /**
@@ -128,7 +133,89 @@ public final class PlayerSync {
         tracked.remove(handle);
         sender.forget(handle);
         forgetCustomData(handle);
+        damage.forget(handle);
+        if (deform != null) {
+            deform.untrack(handle);
+        }
     }
+
+    private final DamageSync damage = new DamageSync();
+    private DeformSync deform;
+    private boolean deformDecided;
+
+    /** {@return vrai si ce que ce joueur reçoit de la déformation est décidé} Le suivi commence avant son entrée en jeu. */
+    public boolean deformationDecided() {
+        return deformDecided;
+    }
+
+    /**
+     * Décide de la réplication du champ de déformation (ADR-240). Un joueur qui partage le natif du serveur, ou dont le
+     * client n'en a pas, n'en a pas l'usage : il garde les étapes de dommage.
+     *
+     * @param sync la sienne, {@code null} sans ; les engins déjà suivis s'y ajoutent, dus en entier
+     */
+    public void replicateDeformation(DeformSync sync) {
+        deform = sync;
+        deformDecided = true;
+        if (sync != null) {
+            tracked.forEach(sync::track);
+        }
+    }
+
+    /** {@return la réplication du champ de déformation, {@code null} sans} */
+    public DeformSync deformation() {
+        return deform;
+    }
+
+    /**
+     * Les trames des étapes de dommage changées, après le snapshot et avant la déformation (ADR-240 D5, D9).
+     *
+     * @param states l'état des parts d'un engin suivi, voir {@link DamageSync#message}
+     * @param sequence numéro du message pour sa fragmentation, positif ou nul
+     * @return ses trames ; vide sans changement, ou si le débit les retient
+     */
+    public List<byte[]> damageFrames(java.util.function.IntFunction<int[]> states, int sequence) {
+        byte[] message = damage.message(tracked, states, sender::spend);
+        if (message == null) {
+            return List.of();
+        }
+        besideBytes += message.length;
+        return Fragments.split(message, sequence);
+    }
+
+    /**
+     * Les trames de la déformation de ce tick, en dernier : elle prend ce que le reste laisse du débit (ADR-240 D11).
+     *
+     * @param serverTick tick du serveur
+     * @param distance voir {@link DeformSync#messages}
+     * @param fields le champ du serveur
+     * @param sequence donne le numéro de chaque message pour sa fragmentation
+     * @return leurs trames, dans l'ordre
+     */
+    public List<byte[]> deformFrames(long serverTick, java.util.function.IntToDoubleFunction distance,
+            DeformSync.Fields fields, java.util.function.IntSupplier sequence) {
+        if (deform == null) {
+            return List.of();
+        }
+        List<byte[]> frames = new ArrayList<>();
+        for (byte[] message : deform.messages(serverTick, distance, fields, budget)) {
+            besideBytes += message.length;
+            frames.addAll(Fragments.split(message, sequence.getAsInt()));
+        }
+        return frames;
+    }
+
+    private final DeformSync.Budget budget = new DeformSync.Budget() {
+        @Override
+        public boolean spend(int bytes) {
+            return sender.spend(bytes);
+        }
+
+        @Override
+        public double margin(int reservedTicks) {
+            return sender.margin(reservedTicks);
+        }
+    };
 
     /** {@return les assemblies que le joueur suit, copie} */
     public Set<Integer> tracked() {
@@ -168,7 +255,7 @@ public final class PlayerSync {
             return List.of();
         }
         correctionsSent++;
-        correctionBytes += message.length;
+        besideBytes += message.length;
         return Fragments.split(message, sequence);
     }
 
@@ -537,8 +624,8 @@ public final class PlayerSync {
         long delayedBefore = sender.delayedEntries();
         byte[] message = sender.tick(serverTick, candidates);
         lastTickDelayed = sender.delayedEntries() - delayedBefore;
-        lastTickBytes = (message == null ? 0 : message.length) + correctionBytes;
-        correctionBytes = 0;
+        lastTickBytes = (message == null ? 0 : message.length) + besideBytes;
+        besideBytes = 0;
         slot = (slot + 1) % lastSecond.length;
         lastSecondBytes += lastTickBytes - lastSecond[slot];
         lastSecond[slot] = lastTickBytes;
@@ -571,13 +658,16 @@ public final class PlayerSync {
         return lastTickLimited;
     }
 
-    /** {@return les octets du snapshot et de la correction du dernier tick, en-têtes de fragments exclus} */
+    /**
+     * {@return les octets du snapshot et de la correction du dernier tick, et de la déformation partie depuis le snapshot
+     * d'avant, en-têtes de fragments exclus}
+     */
     public long lastTickBytes() {
         return lastTickBytes;
     }
 
     /**
-     * {@return les octets de snapshot et de correction envoyés sur les vingt derniers ticks : la consommation du
+     * {@return les octets de snapshot, de correction et de déformation envoyés sur les vingt derniers ticks : la consommation du
      * budget {@code net.max_bytes_per_second_per_player}}
      */
     public long bytesLastSecond() {
@@ -623,7 +713,11 @@ public final class PlayerSync {
             } else if (message.length > 0 && (message[0] & 0xFF) == MessageKinds.AZIMUTH) {
                 azimuth = AzimuthMessage.decode(message);
             } else {
-                sender.onAck(AckMessage.decode(message));
+                AckMessage ack = AckMessage.decode(message);
+                sender.onAck(ack);
+                if (deform != null) {
+                    deform.onDigests(ack.digests());
+                }
             }
         } catch (MalformedPacketException error) {
             journal.add(error.report("acquittement"));
@@ -694,6 +788,9 @@ public final class PlayerSync {
         List<String> lines = new ArrayList<>(journal);
         journal.clear();
         lines.addAll(sender.drainJournal());
+        if (deform != null) {
+            lines.addAll(deform.drainJournal());
+        }
         return lines;
     }
 }

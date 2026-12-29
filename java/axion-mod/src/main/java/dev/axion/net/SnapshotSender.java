@@ -147,6 +147,16 @@ public final class SnapshotSender {
         return true;
     }
 
+    /**
+     * {@return les octets de débit qu'il reste à ce joueur, une fois {@code reservedTicks} ticks mis de côté} Négatif ou nul :
+     * ce qui peut attendre attend (ADR-240 D11).
+     *
+     * @param reservedTicks les ticks de débit laissés à ce qui passe d'abord
+     */
+    public double margin(int reservedTicks) {
+        return tokens - reservedTicks * bytesPerTick;
+    }
+
     /** Ce que l'émetteur sait d'une assembly. */
     private static final class Track {
         /** Entrées envoyées, de la plus ancienne à la plus récente. */

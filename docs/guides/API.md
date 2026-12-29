@@ -129,6 +129,10 @@ le test de l'attente elle-même, place de l'engin et de son ensemble attaché co
 ne ralentit rien : le mod règle sa vitesse par `forceMaxSpeed`. Au serveur sur le thread autoritatif ; le client la refuse (`IllegalStateException`), il ne sait pas quelles entités
 le serveur a chargées. Exemple : `docs/guides/addons/vehicule.fr.md`, « Voler très vite sur du terrain neuf ».
 
+**Savoir qu'un engin est retenu** ([ADR-240](../decisions/ADR-240.md) D10) : `assembly.heldByTerrain()` est vrai, au serveur comme chez un client,
+tant que le serveur le retient devant ce terrain. AXION le dit déjà au conducteur, discrètement, dans la barre d'action
+(`hud.terrain_hold_message` l'éteint) ; un tableau de bord lit la source `vehicle.held` (0 ou 1, schéma 19).
+
 Le terrain d'une dimension se dit par `AxionApi.get().physics().setDimensionTerrain(dimension,
 Optional.of(DimensionTerrain.Terrain.NONE))` : une dimension sans terrain a ses sections non chargées vides (voir
 `PHYSICS.md`, « Le vol sans terrain ») ; `dimensionTerrain(level)` lit le terrain en vigueur et sa source.

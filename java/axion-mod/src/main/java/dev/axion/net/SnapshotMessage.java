@@ -72,7 +72,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
         java.util.Map<Integer, Float> distanceScales) {
 
     /**
-     * Le descripteur d'états procéduraux (ADR-150 D6) : 25 depuis la position des roues escamotables (CAP-100, ADR-228) ; 24 depuis l'azimut des occupants debout
+     * Le descripteur d'états procéduraux (ADR-150 D6) : 26 depuis le drapeau « retenu » du véhicule (ADR-240 D10) ; 25 depuis la position des roues escamotables (CAP-100, ADR-228) ; 24 depuis l'azimut des occupants debout
      * (ADR-209, tranche 7) ; 23 depuis les rotations sur 48 bits, où zéro est un pas ; 22 depuis les vitesses linéaires au-delà de la pleine échelle des
      * pas, marquées dans leur pas x et suivies de leurs trois composantes en {@code float} (ADR-211 D7) ; 21 depuis le tangage, le roulis et le lacet dans l'état du
      * véhicule (ADR-208 D3) ; 20 depuis l'échelle effective des distances, en fin de message
@@ -86,7 +86,7 @@ public record SnapshotMessage(int sequence, long serverTick, int descriptor, Lis
      * l'état du véhicule et les drapeaux sur 16 bits (5, ADR-163 D1), les roues (4, ADR-159 D9), l'animation (3,
      * ADR-155), les corps autres que le corps racine et les joints (2, ADR-151 D8).
      */
-    public static final int DESCRIPTOR_VERSION = 25;
+    public static final int DESCRIPTOR_VERSION = 26;
 
     /**
      * La longueur maximale d'une cause ou d'un nom de paramètre sur le fil, en octets : {@link Modifier#MAX_LENGTH}

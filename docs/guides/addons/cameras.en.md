@@ -302,6 +302,7 @@ The player keeps control of what they see, in the `[hud]` section of `axion-clie
 | `hud.dashboard` | `false` hides the whole dashboard, yours included |
 | `hud.dashboard_scale` | its scale, from 0.5 to 2 |
 | `hud.speed_unit` | `kmh` or `mph` for the default dashboard's speed |
+| `hud.terrain_hold_message` | `false` silences the "terrain ahead is not loaded yet" message; a gauge can read `vehicle.held` instead |
 | `camera.level_horizon` | `true` keeps the horizon level on every view, attached ones included (`[camera]` section) |
 
 **F1** hides the dashboard with the rest of the GUI. These options reload without a restart.

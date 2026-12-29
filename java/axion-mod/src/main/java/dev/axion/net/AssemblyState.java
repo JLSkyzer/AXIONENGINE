@@ -971,7 +971,10 @@ public record AssemblyState(
         /** Drapeau : le siège {@code driver} est occupé. */
         public static final int DRIVER = 4;
 
-        private static final int KNOWN_FLAGS = SHIFTING | RUNNING | DRIVER;
+        /** Drapeau : le serveur retient l'assembly devant un terrain pas encore prêt (R-649, ADR-240 D10). */
+        public static final int HELD = 8;
+
+        private static final int KNOWN_FLAGS = SHIFTING | RUNNING | DRIVER | HELD;
 
         private static final float UNIT_STEPS = 255f;
 
@@ -1020,7 +1023,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1038,7 +1041,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1058,7 +1061,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1079,7 +1082,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1100,7 +1103,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1121,7 +1124,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1146,7 +1149,7 @@ public record AssemblyState(
          * @param rpm régime, en tr/min
          * @param load charge du moteur, dans [0, 1]
          * @param gear rapport engagé, négatif en marche arrière
-         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER} ; un autre bit est ignoré
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
          * @param throttle accélérateur, dans [0, 1]
          * @param brake frein, dans [0, 1]
          * @param steer direction, dans [-1, 1]
@@ -1257,6 +1260,21 @@ public record AssemblyState(
         /** {@return les drapeaux} */
         public int flags() {
             return packed[4] & 0xFF;
+        }
+
+        /**
+         * {@return le même état, retenu ou non par le serveur (R-649, ADR-240 D10)}
+         *
+         * @param held vrai s'il l'est
+         */
+        public Vehicle held(boolean held) {
+            int flags = held ? flags() | HELD : flags() & ~HELD;
+            if (flags == flags()) {
+                return this;
+            }
+            byte[] copy = packed.clone();
+            copy[4] = (byte) flags;
+            return new Vehicle(copy);
         }
 
         /** {@return l'accélérateur, dans [0, 1]} */

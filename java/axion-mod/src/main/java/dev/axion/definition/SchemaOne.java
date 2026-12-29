@@ -93,7 +93,9 @@ final class SchemaOne {
     static final List<SourceFamily> SOURCES = List.of(
             // ADR-208 D3 : au schéma 14, le tangage, le roulis et le lacet que le conducteur commande.
             fixed("vehicle", "speed", "forward_speed", "throttle", "brake", "steer", "handbrake", "wet", "pitch", "roll",
-                    "yaw").late("wet").added(DefinitionRegistry.SCHEMA_FOURTEEN, "pitch", "roll", "yaw"),
+                    "yaw", "held").late("wet").added(DefinitionRegistry.SCHEMA_FOURTEEN, "pitch", "roll", "yaw")
+                    // ADR-240 D10 : au schéma 19, 1 tant que le serveur retient l'assembly devant un terrain pas prêt.
+                    .added(DefinitionRegistry.SCHEMA_NINETEEN, "held"),
             // ADR-214 D6 : au schéma 18, la température du moteur (K).
             fixed("engine", "rpm", "load", "running", "temperature").added(DefinitionRegistry.SCHEMA_EIGHTEEN,
                     "temperature"),

@@ -21,7 +21,8 @@ import java.util.List;
  * @param interpolationDelayMs {@code net.interpolation_delay_ms}
  * @param predictionEnabled {@code server.allow_client_prediction} : le serveur permet la prédiction (ADR-168 D8)
  * @param deformationEnabled {@code deformation.enabled}
- * @param deformQuantPolicy politique de quantification de la déformation (R-1641) ; 0 jusqu'en M6
+ * @param deformQuantPolicy politique de la déformation (R-1641), en bits : {@link #TEARS}
+ * @param deformDigestTicks {@code net.digest_interval_ticks}, au plus 65 535 ; 0 : aucune empreinte n'est attendue
  * @param definitionsHash empreinte des definitions et des groupes de collision (ADR-150 D5)
  * @param damageSourcesHash empreinte des sources de dégâts (ADR-236 D11) ; celle d'un registre vide sans source
  * @param materialsHash empreinte des matériaux physiques
@@ -40,6 +41,7 @@ public record ServerHandshake(
         boolean predictionEnabled,
         boolean deformationEnabled,
         int deformQuantPolicy,
+        int deformDigestTicks,
         long definitionsHash,
         long damageSourcesHash,
         long materialsHash,
@@ -80,7 +82,8 @@ public record ServerHandshake(
      * @param interpolationDelayMs {@code net.interpolation_delay_ms}
      * @param predictionEnabled {@code server.allow_client_prediction} (ADR-168 D8)
      * @param deformationEnabled {@code deformation.enabled}
-     * @param deformQuantPolicy politique de quantification de la déformation
+     * @param deformQuantPolicy politique de la déformation
+     * @param deformDigestTicks {@code net.digest_interval_ticks}
      * @param definitionsHash empreinte des definitions
      * @param damageSourcesHash empreinte des sources de dégâts
      * @param materialsHash empreinte des matériaux physiques
@@ -89,11 +92,11 @@ public record ServerHandshake(
      */
     public ServerHandshake(int protocolVersion, float fixedDt, int maxSubsteps, float gravity, int snapshotRateHz,
             int interpolationDelayMs, boolean predictionEnabled, boolean deformationEnabled, int deformQuantPolicy,
-            long definitionsHash, long damageSourcesHash, long materialsHash, DetProfile det,
+            int deformDigestTicks, long definitionsHash, long damageSourcesHash, long materialsHash, DetProfile det,
             List<RequiredMod> requiredMods) {
         this(protocolVersion, fixedDt, maxSubsteps, gravity, snapshotRateHz, interpolationDelayMs, predictionEnabled,
-                deformationEnabled, deformQuantPolicy, definitionsHash, damageSourcesHash, materialsHash, det,
-                requiredMods, List.of());
+                deformationEnabled, deformQuantPolicy, deformDigestTicks, definitionsHash, damageSourcesHash,
+                materialsHash, det, requiredMods, List.of());
     }
 
     /**
@@ -122,10 +125,16 @@ public record ServerHandshake(
     }
 
     /**
-     * Politique de quantification de la déformation (R-1641). Une seule existe tant que la déformation
-     * n'est pas répliquée : M6 en définira d'autres.
+     * Politique de la déformation (R-1641), premier bit : le serveur laisse les cellules se déchirer
+     * ({@code deformation.tear_enabled}). Le client déchire comme lui, quelle que soit sa propre configuration (ADR-240) ; le
+     * pas de quantification, lui, vient de la definition reçue.
      */
-    public static final int DEFORM_QUANT_POLICY = 0;
+    public static final int TEARS = 1;
+
+    /** {@return vrai si le serveur laisse les cellules se déchirer} */
+    public boolean tears() {
+        return (deformQuantPolicy & TEARS) != 0;
+    }
 
     /**
      * Le handshake d'un serveur : sa configuration de simulation, les empreintes du registre qu'il
@@ -164,7 +173,8 @@ public record ServerHandshake(
                 (int) config.getInt("net.interpolation_delay_ms"),
                 server.getBoolean("server.allow_client_prediction"),
                 config.getBoolean("deformation.enabled"),
-                DEFORM_QUANT_POLICY,
+                config.getBoolean("deformation.tear_enabled") ? TEARS : 0,
+                (int) Math.min(0xFFFF, config.getInt("net.digest_interval_ticks")),
                 registry.definitionsHash(),
                 // ADR-236 D11 : l'empreinte des sources de dégâts que le serveur a lues.
                 registry.damageSourcesHash(),
@@ -187,6 +197,7 @@ public record ServerHandshake(
                 .bool(predictionEnabled)
                 .bool(deformationEnabled)
                 .u8(deformQuantPolicy)
+                .u16(deformDigestTicks)
                 .i64(definitionsHash)
                 .i64(damageSourcesHash)
                 .i64(materialsHash)
@@ -240,6 +251,10 @@ public record ServerHandshake(
         boolean prediction = reader.bool();
         boolean deformation = reader.bool();
         int quantPolicy = reader.u8();
+        if ((quantPolicy & ~TEARS) != 0) {
+            throw new MalformedPacketException("politique de déformation inconnue : " + quantPolicy);
+        }
+        int digestTicks = reader.u16();
         long definitions = reader.i64();
         long damageSources = reader.i64();
         long materials = reader.i64();
@@ -264,7 +279,7 @@ public record ServerHandshake(
         reader.expectEnd();
         try {
             return new ServerHandshake(protocol, fixedDt, maxSubsteps, gravity, rate, delay, prediction,
-                    deformation, quantPolicy, definitions, damageSources, materials,
+                    deformation, quantPolicy, digestTicks, definitions, damageSources, materials,
                     new DetProfile(profile, kernel, inMatrix), required, controllers);
         } catch (IllegalArgumentException invalid) {
             throw new MalformedPacketException("contrôleurs annoncés : " + invalid.getMessage());
