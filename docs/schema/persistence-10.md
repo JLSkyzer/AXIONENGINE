@@ -1,16 +1,18 @@
-# AXION ENGINE — persistance, schéma 9
+# AXION ENGINE — persistance, schéma 10
 
-Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 9 et le
+Forme publiée de ce qu'AXION écrit sur le disque (PARTIE 22) : le NBT d'une assembly au schéma 10 et le
 journal latéral de récupération (22.5.2). Décidé par [ADR-153](../decisions/ADR-153.md), les variables gardées par
 [ADR-163](../decisions/ADR-163.md) D2, les modificateurs posés par [ADR-167](../decisions/ADR-167.md) D7, les corps et
 les joints rangés par nom par [ADR-175](../decisions/ADR-175.md) D1, le niveau des propulseurs par
 [ADR-204](../decisions/ADR-204.md) D8, la position des moteurs de joints commandés par
-[ADR-216](../decisions/ADR-216.md) D4, la marche d'un marcheur par [ADR-219](../decisions/ADR-219.md) D8 ; ce document
+[ADR-216](../decisions/ADR-216.md) D4, la marche d'un marcheur par [ADR-219](../decisions/ADR-219.md) D8, le champ de
+déformation, l'état de chaque part, les sièges condamnés, le poseur et le journal rangé dans le dossier du monde par
+[ADR-241](../decisions/ADR-241.md) ; ce document
 en donne les octets. `PublishedPersistenceSchemaTest` et `PublishedJournalFormatTest` confrontent les
 valeurs ci-dessous au code : un changement de format qui n'y est pas reporté fait échouer le build.
 
 AXION n'écrit rien d'autre que le NBT de ses propres entités, l'unique `SavedData` `axion_registry`,
-`<gameDir>/axion/`, et deux clés dans les données persistantes d'un joueur assis (§4) (R-1711, vérifié par
+`<monde>/axion/`, et deux clés dans les données persistantes d'un joueur assis (§4) (R-1711, vérifié par
 T-437).
 
 ## 1. Le NBT d'une assembly
@@ -20,7 +22,7 @@ réécrit telles quelles : une clé qu'une version ultérieure aurait posée ne 
 version-ci ne la comprend pas (R-1710). Les nombres d'un `byte[]` sont en little-endian.
 
 ```text
-axion:v       int       9
+axion:v       int       10
 axion:def     long      identifiant 64 bits de la definition
 axion:pos     [double]  3, position monde du corps racine, en blocs
 axion:rot     [float]   4, orientation du corps racine, quaternion (x, y, z, w)
@@ -35,6 +37,11 @@ axion:joint_names list  le nom de chaque joint de axion:joints, dans le même or
 axion:legs    byte[]    56 octets, puis 88 par patte, dans l'ordre de la definition, absente sans pattes
 axion:leg_names list    le nom de chaque patte de axion:legs, dans le même ordre
 axion:leg_gait string   le nom de l'allure en cours, absente sans allure tenue
+axion:deform  byte[]    instantané du champ de déformation de chaque région, version 2, portée « relu par nom » (ADR-241 D2), absente sans déformation
+axion:parts   compound  état de dommage de chaque part, par nom de part (ADR-241 D4), absente sans dommage déclaré
+axion:seats_off list    nom de chaque siège qu'une étape de part a condamné (ADR-241 D4), absente sans siège condamné
+axion:placer  UUID      qui a posé le véhicule (ADR-241 D7), absente sans poseur
+axion:initial byte      1 : l'état de départ de la definition n'a pas encore été donné (ADR-241 D9), absente sinon
 axion:custom  byte[]    table CBOR des données personnalisées, absente si elle est vide
 axion:vars    compound  valeur de chaque variable gardée, par nom, absente sans elles
 axion:params  list      modificateurs posés, dans l'ordre de leur pose, absente sans eux
@@ -322,6 +329,67 @@ nomme (`vehicle.controllers`) n'y sont pas : ils découlent d'elle.
 son mod revenu, il reprend ; il n'est pas jeté (CAP-38). Une entrée illisible — pas un texte, un identifiant mal formé
 ou de plus de 256 caractères, un doublon — est ignorée, et au-delà de huit le reste aussi.
 
+### `axion:deform`
+
+L'instantané de déformation que le natif écrit (`axion_deform_snapshot_write`), version 2, **portée 2 : relu par nom**. Les
+nombres sont en little-endian.
+
+```text
+en-tête         version u8 = 2 | portée u8 = 2 | nombre de régions u16
+par région      index u16 | résolution u8 x 3 | pas de quantification f32 | drapeaux u8 | dernière séquence u32
+                | longueur de la trame u32 | empreinte du nom u64 | trame zstd
+```
+
+- **L'empreinte du nom** est le FNV-1a 64 bits du nom de la région dans la definition (`DefinitionIds.hash`). À la
+  lecture, une région se retrouve **par son nom**, non par son rang : une definition qui réordonne ou retire des régions
+  garde les champs de celles qui restent. Une région sauvegardée que la definition n'a plus est laissée de côté, comptée
+  et dite (`E-7013`) ; une région nouvelle repart de zéro. `rename.regions` des `migrations` réécrit l'empreinte d'une région
+  renommée, pour que son champ la suive (CAP-38).
+- **Le masque** est celui des cellules déchirées (`TORN`) de la région, à la suite des nœuds dans la même trame zstd, absent d'une région qui n'en a pas (drapeau `TORN` éteint). Le même octet
+  de portée, à 0 ou 1, sert le réseau : cet instantané-là se relit par rang et refuse un nom qui n'est pas celui de la région
+  (ADR-241 D2, partagé avec le réseau).
+- **Une résolution ou un pas différents** — la definition a changé depuis la sauvegarde — ne se refusent pas et ne se
+  tronquent pas : le champ est ré-échantillonné **une fois**, en mètres, requantifié au pas de la région (ancrés à zéro), et
+  la lecture le dit (`E-7013`, `axion.deform.restore_resampled`). Un champ qui ne donnerait pas un état possible est rejeté,
+  compté (`axion.deform.restore_rejected`), et la région repart de zéro (R-1701, ADR-241 D3).
+- **Rien ne s'écrit sous une résolution plus basse** (R-1701) : si l'état sauvegardé dépasse
+  `persistence.max_bytes_per_assembly`, l'écriture se fait en entier et le dit (`E-1750`, une fois par assembly).
+- Illisible — enveloppe tronquée, version inconnue —, le champ entier est ignoré et dit (`E-1751`) : l'assembly repart
+  intacte, et la clé reste dans le NBT, que la sauvegarde suivante réécrit.
+
+### `axion:parts`
+
+L'état de dommage de chaque part, **par nom de part** (CAP-38) : un compound par part, que Java range au rang qu'elle a dans
+la definition à la lecture.
+
+| clé | type | sens |
+|---|---|---|
+| `stage` | byte | l'étape : 0 intacte, 1 éraflée, 2 endommagée, 3 gravement, 4 détruite, 5 détachée |
+| `health` | float | les points de santé restants, de 0 à la santé de la part |
+| `structure` | double | l'énergie de structure reçue, en joules, **en nombre complet** |
+| `surface` | double | l'énergie de surface reçue, en joules |
+
+L'état est celui que le natif tient, rendu tel quel : il ne passe ni par une commande de santé, ni par l'hystérésis des
+étapes. Une part que la definition n'a plus n'est pas relue et reste dans le NBT ; une entrée aux valeurs impossibles (étape
+au-delà de 5, santé ou énergie négative ou non finie) est laissée de côté et dite. `rename.parts` des `migrations` renomme
+les entrées. Les actions d'étape ne se rejouent pas à la relecture : leurs effets — nodes cachés, variables, joints, sièges —
+sont déjà dans la sauvegarde.
+
+### `axion:seats_off`
+
+La liste des noms des sièges qu'une étape de part a condamnés (ADR-236 D12) ; ceux que la definition ne nomme plus restent.
+`rename.seats` des `migrations` renomme les entrées.
+
+### `axion:placer`
+
+L'UUID du joueur qui a posé le véhicule, par l'objet ou par `/axion spawn` (ADR-241 D7) : **le poseur seulement**, ni clé, ni
+propriété, ni droit. Absente d'un véhicule apparu sans joueur.
+
+### `axion:initial`
+
+`1` tant que l'état de départ de la definition (`initial_state`, schéma 20, CAP-129) n'a pas été donné à l'assembly : posée
+à sa naissance, retirée quand le corps natif l'a reçu. Une assembly relue sans elle n'a rien à recevoir.
+
 ### `axion:custom`
 
 Une map CBOR de longueur définie : à chaque espace de noms de mod (`[a-z0-9_.-]+`, chaîne de texte), une
@@ -343,14 +411,15 @@ illisible est gardée telle quelle, en lecture seule.
 | 6 | migrée en 7 (ADR-204 D8) : `axion:v` passe à 7, toute clé gardée ; ses propulseurs repartent éteints ; puis en 8 |
 | 7 | migrée en 8 (ADR-216 D4) : `axion:v` passe à 8, toute clé gardée ; ses moteurs de joints repartent de la position de leur joint ; puis en 9 |
 | 8 | migrée en 9 (ADR-219 D8, T-1175) : `axion:v` passe à 9, toute clé gardée ; un marcheur repart de son repos |
-| 9 | lue |
-| supérieure à 9 | entité inerte, octets réécrits à l'identique (T-433) |
+| 9 | migrée en 10 (ADR-241) : `axion:v` passe à 10, toute clé gardée ; ses parts repartent de la pleine santé, sans champ de déformation, son état de départ n'est pas rejoué |
+| 10 | lue |
+| supérieure à 10 | entité inerte, octets réécrits à l'identique (T-433) |
 
 Le schéma 2 ne portait que `axion:v`, `axion:def` et `axion:rot`.
 
 ### Clés réservées
 
-Les autres clés de 22.2 — `axion:parts`, `axion:links`, `axion:deform`, `axion:wear`, `axion:decals`,
+Les autres clés de 22.2 — `axion:links`, `axion:wear`, `axion:decals`,
 `axion:dangling`, `axion:attach`, `axion:repair`, `axion:power` — viennent avec leur composant, chacune
 avec sa hausse de version et sa migration (ADR-153 D1). Jusque-là, une entité qui les porte les garde.
 
@@ -365,13 +434,16 @@ quand le monde est joué sans AXION. Il porte le jeton du journal latéral, une 
 ### 3.1 Emplacement
 
 ```text
-<gameDir>/axion/world/<worldId>/assemblies.<n>.journal   segments, lus dans l'ordre de n
-<gameDir>/axion/world/<worldId>/monde.jeton              jeton du monde, texte UTF-8
-<gameDir>/axion/world/<worldId>/restaurations.log        rapport des restaurations
+<monde>/axion/journal/assemblies.<n>.journal   segments, lus dans l'ordre de n
+<monde>/axion/journal/monde.jeton              jeton du monde, texte UTF-8
+<monde>/axion/journal/restaurations.log        rapport des restaurations
 ```
 
-`worldId` : les 16 premiers chiffres hexadécimaux (minuscules) du SHA-256 de la suite d'octets « chemin
-canonique du dossier du niveau en UTF-8, un octet 0, graine en décimal ASCII ».
+`<monde>` est le dossier du niveau. Le journal **suit le monde** : copié, sauvegardé ou supprimé avec lui
+(ADR-241 D10). Les versions d'avant le rangeaient sous `<gameDir>/axion/world/<worldId>`.
+`worldId` : les 16 premiers chiffres hexadécimaux (minuscules) du SHA-256 de la suite d'octets « chemin canonique du dossier
+du niveau en UTF-8, un octet 0, graine en décimal ASCII » ; ce journal-là n'est plus lu, et un avertissement nomme le
+dossier qui existe encore. Rien n'est copié ni supprimé automatiquement : le journal n'est qu'un filet de sécurité.
 
 ### 3.2 Segment
 

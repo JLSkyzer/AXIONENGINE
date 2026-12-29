@@ -516,8 +516,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Bytes of a data namespace a mod has sent to clients; a larger write is refused."),
 
     // [persistence]
-    ip("persistence.max_bytes_per_assembly", 65536, "Taille maximale de l'état persisté d'une assembly, en octets.")
-        .en("Maximum size of an assembly's persisted state, in bytes."),
+    ip("persistence.max_bytes_per_assembly", 524288, "Taille de l'état sauvegardé d'une assembly, en octets, au-delà de laquelle l'écriture le dit (E-1750) ; rien n'est tronqué ; 0 : sans plafond.")
+        .en("Size of an assembly's saved state, in bytes, above which the write says so (E-1750); nothing is truncated; 0: no ceiling."),
     ip("persistence.max_custom_bytes", 16384, "Taille maximale des données personnalisées persistées par une assembly, en octets.")
         .en("Maximum size of the custom data persisted by an assembly, in bytes."),
     ip("persistence.max_persisted_decals", 16, "Nombre maximal de décalques sauvegardés par assembly.")

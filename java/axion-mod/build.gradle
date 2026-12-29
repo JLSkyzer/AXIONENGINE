@@ -1589,6 +1589,7 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema21.file', rootProject.file('docs/schema/definition-21.json').absolutePath
     // Le schema 22 (ADR-246, chantier 6b de M6) : le format des morph targets, deformation.extras.morphs[].
     systemProperty 'axion.schema22.file', rootProject.file('docs/schema/definition-22.json').absolutePath
+    systemProperty 'axion.schema20.file', rootProject.file('docs/schema/definition-20.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

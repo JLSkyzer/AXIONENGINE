@@ -9,6 +9,7 @@ import dev.axion.asset.Anatomy;
 import dev.axion.asset.DefinitionCompiler;
 import dev.axion.camera.ViewRig;
 import dev.axion.definition.Definition;
+import dev.axion.definition.InitialState;
 import dev.axion.definition.Seating;
 import dev.axion.diag.EntityMetrics;
 import dev.axion.render.InstanceView;
@@ -863,6 +864,36 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         inert = false;
         loadedFromSave = false;
         savedState = null;
+        // ADR-241 D9, CAP-129 : une assembly qui naît ici reçoit l'état de départ de sa definition, une fois.
+        if (InitialState.of(definition.root()).empty()) {
+            stored.remove(AssemblyTags.INITIAL);
+        } else {
+            stored.putBoolean(AssemblyTags.INITIAL, true);
+        }
+    }
+
+    /** Retient qui a posé le véhicule (ADR-241 D7) : le poseur seulement, ni clé ni propriété. */
+    void placedBy(java.util.UUID placer) {
+        AssemblyTags.putPlacer(stored, placer);
+    }
+
+    /** {@return qui a posé le véhicule, vide si personne — apparu par commande sans joueur, API ou monde — ou inconnu} */
+    public Optional<java.util.UUID> placer() {
+        return AssemblyTags.placer(stored);
+    }
+
+    /**
+     * {@return l'état de départ que la definition déclare, une seule fois, quand le corps existe (serveur, ADR-241 D9)} Vide
+     * pour une assembly relue d'une sauvegarde, qui porte déjà ce qu'il a produit, ou qui l'a déjà reçu.
+     */
+    Optional<InitialState.Declared> takeInitialState() {
+        if (inert || !simulated || !stored.getBoolean(AssemblyTags.INITIAL)) {
+            return Optional.empty();
+        }
+        stored.remove(AssemblyTags.INITIAL);
+        dev.axion.definition.Definition definition = document();
+        return definition == null ? Optional.empty()
+                : Optional.of(InitialState.of(definition.root())).filter(declared -> !declared.empty());
     }
 
     /**
@@ -3112,6 +3143,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     /** Les nodes d'asset des parts du {@code DEFN}, au rang des parts, et le résumé dont ils viennent (R-940). */
     private int[] partNodes = new int[0];
     private DefinitionCompiler.Summary partNodesOf;
+
+    /** L'origine « API » d'un impact, dans l'ordre d'{@code ImpactOrigin} du natif. */
+    private static final int ORIGIN_API = 4;
+
     /** La definition dont on a lu les règles de dommage, et ces règles. */
     private Definition damageRulesOf;
     private dev.axion.definition.Damage.EntityRule entityRule;
@@ -3151,6 +3186,62 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     public dev.axion.definition.Damage.OccupantRule damageOccupants() {
         readDamageRules();
         return occupantRule;
+    }
+
+    /** Le tick de jeu où le natif a reçu l'état de dommage gardé ; ses rapports ne rejouent pas les actions d'étape. */
+    private long fieldRestoredAt = Long.MIN_VALUE;
+
+    /** Le NBT garde un champ ou un état de dommage que le natif n'a pas encore reçu (ADR-241 D4). */
+    private boolean fieldRestorePending;
+
+    /** Les parts de la definition par nom, dans l'ordre du {@code DEFN} : celui où la sauvegarde les range (CAP-38). */
+    List<String> damagePartNames() {
+        readDamageRules();
+        return damagedPartNames;
+    }
+
+    /** {@return vrai si le champ et l'état de dommage gardés attendent d'être rendus au natif (serveur)} */
+    boolean fieldRestorePending() {
+        return fieldRestorePending && !inert && simulated;
+    }
+
+    /** Rend au natif le champ et l'état de dommage gardés si le corps est né et qu'ils attendent (serveur, ADR-241 D4). */
+    void restoreFieldIfDue() {
+        if (fieldRestorePending()) {
+            restoreField();
+        }
+    }
+
+    /**
+     * Rend au natif le champ et l'état de dommage que le NBT garde (serveur, ADR-241 D4) : le tick qui suit la naissance du
+     * corps. Les sièges condamnés se relisent par nom ; ce que la definition ne nomme plus reste dans le NBT.
+     */
+    private void restoreField() {
+        if (!fieldRestorePending || !FieldSaves.ready()) {
+            return;
+        }
+        fieldRestorePending = false;
+        FieldSaves.restore(this, stored);
+        Seating seating = seating();
+        if (seating != null) {
+            List<String> names = seating.seats().stream().map(Seating.Seat::name).toList();
+            for (String name : AssemblyTags.seatsOff(stored)) {
+                int seat = names.indexOf(name);
+                if (seat >= 0) {
+                    disabledSeats.set(seat);
+                }
+            }
+        }
+    }
+
+    /**
+     * L'état de dommage vient d'être rendu au natif : l'étape de chaque part est celle que la sauvegarde gardait, et le rapport
+     * qui la dit ({@link #partStates}) ne rejoue pas les actions des étapes — leurs effets (nodes cachés, variables, joints)
+     * sont déjà dans la sauvegarde.
+     */
+    void fieldRestored() {
+        fieldRestoredAt = level().getGameTime();
+        syncDamageParameters();
     }
 
     /**
@@ -3293,7 +3384,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 java.util.Arrays.fill(partHealth, old, partHealth.length, 1.0f);
             }
             partHealth[report.part()] = report.health();
-            if (report.from() != report.to()) {
+            // Le rapport d'une relecture de sauvegarde (origine API, sans rang ni énergie) ne rejoue pas les actions d'étape.
+            boolean restored = report.source() == ORIGIN_API && report.seq() == 0 && report.energy() == 0f
+                    && level().getGameTime() - fieldRestoredAt <= 1;
+            if (report.from() != report.to() && !restored) {
                 changes.add(new int[] {report.part(), report.from(), report.to()});
             }
         }
@@ -8974,6 +9068,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 LOGGER.warn("AXION : assembly {}, données personnalisées — {}", getUUID(), problem));
         // §22.2 : le corps sera recréé avec l'orientation sauvegardée (identité si absente).
         bodyRotation.set(AssemblyTags.rotation(stored));
+        // ADR-241 D4 : le champ et l'état de dommage gardés, rendus au natif quand le corps est né.
+        fieldRestorePending = !inert && FieldSaves.pending(stored);
+        fieldRestoredAt = Long.MIN_VALUE;
+        disabledSeats.clear();
     }
 
     /**
@@ -9236,6 +9334,24 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 attachments.refreshLengths(this);
             }
             AssemblyTags.putAttachments(stored, attachmentRecords);
+        }
+        // ADR-241 : le champ de déformation et l'état de dommage par nom de part, lus au natif ; le corps absent, le NBT garde ce
+        // qu'il portait. Les sièges qu'une étape a condamnés, par nom.
+        if (!inert && simulated && !level().isClientSide()) {
+            FieldSaves.save(this, stored);
+        }
+        if (!inert) {
+            Seating seating = seating();
+            if (seating != null) {
+                List<String> names = seating.seats().stream().map(Seating.Seat::name).toList();
+                List<String> off = new ArrayList<>();
+                for (int seat = disabledSeats.nextSetBit(0); seat >= 0; seat = disabledSeats.nextSetBit(seat + 1)) {
+                    if (seat < names.size()) {
+                        off.add(names.get(seat));
+                    }
+                }
+                AssemblyTags.putSeatsOff(stored, off, names);
+            }
         }
         AssemblyTags.restore(stored, tag);
         // 22.5.2 : chaque sauvegarde part aussi au journal latéral, filet de sécurité si vanilla perd l'entité.

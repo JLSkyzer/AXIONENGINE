@@ -142,6 +142,13 @@ public final class DefinitionRegistry {
     public static final int SCHEMA_NINETEEN = 19;
 
     /**
+     * Schéma 20 (ADR-241, chantier 8 de M6) : l'état de départ d'une definition, {@code initial_state}, la santé de certaines
+     * parts et des impacts déjà reçus (CAP-129), et deux catégories de renommage, {@code rename.parts} et
+     * {@code rename.regions}, qui gardent l'état d'une part et le champ d'une région à travers une migration (CAP-38).
+     */
+    public static final int SCHEMA_TWENTY = 20;
+
+    /**
      * Schéma 21 (ADR-242, chantier 9 de M6) : ce que la tôle emporte. {@code deformation.follow} — les nodes qui suivent la
      * déformation de leur pièce, ce que le déplacement change à la conduite (roues, propulseurs, surfaces portantes) et la
      * traînée (CAP-124, R-941, R-1053, R-1100) — et {@code animations.<nom>.drives_joint}, que le natif exécute (R-932). Le
@@ -152,7 +159,8 @@ public final class DefinitionRegistry {
     /**
      * Schéma 22 (ADR-246, chantier 6b de M6) : le format des morph targets, {@code deformation.extras.morphs[]}, que les
      * schémas précédents lisent sans le juger. Le numéro est celui qu'ADR-232 a réservé ; le schéma 19 est celui du dommage
-     * (chantier 3), les 20 et 21 sont aux autres chantiers de M6. Le schéma est cumulatif : tout ce que le 19 juge, le 22 le juge.
+     * (chantier 3), le 20 celui de la sauvegarde (chantier 8), le 21 est à un autre chantier de M6. Le schéma est cumulatif :
+     * tout ce que le 19 et le 20 jugent, le 22 le juge.
      */
     public static final int SCHEMA_TWENTY_TWO = 22;
 
@@ -716,6 +724,7 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVENTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_NINETEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TWENTY)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TWENTY_ONE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TWENTY_TWO)) != 0) {
             throw DefinitionException.unknownSchema(
@@ -724,7 +733,8 @@ public final class DefinitionRegistry {
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
                             + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + ", " + SCHEMA_SIXTEEN
-                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + ", " + SCHEMA_NINETEEN + ", " + SCHEMA_TWENTY_ONE + " et " + SCHEMA_TWENTY_TWO
+                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + ", " + SCHEMA_NINETEEN + ", " + SCHEMA_TWENTY
+                            + ", " + SCHEMA_TWENTY_ONE + " et " + SCHEMA_TWENTY_TWO
                             + " sont lues");
         }
         return number.intValueExact();

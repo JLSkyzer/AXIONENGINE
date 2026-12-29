@@ -132,6 +132,8 @@ final class VehiclePlacing {
         vehicle.moveTo(pose.x(), pose.y(), pose.z(), 0f, 0f);
         vehicle.setBodyRotation(rotation.x, rotation.y, rotation.z, rotation.w);
         vehicle.bind(definition);
+        // ADR-241 D7 : le poseur, rien d'autre — ni clé, ni propriété.
+        vehicle.placedBy(player.getUUID());
         if (onRail != null) {
             // Comme `Assembly.rail().place()` : le natif le met à l'assiette exacte de la voie, courbe ou pied de pente.
             vehicle.requestRail(true);

@@ -1,0 +1,167 @@
+package dev.axion.forge;
+
+import com.mojang.logging.LogUtils;
+import dev.axion.persist.FieldBlob;
+import dev.axion.persist.NativeFieldIo;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+import org.slf4j.Logger;
+
+/**
+ * Ce que la sauvegarde d'une assembly garde du champ de déformation et de l'état de dommage (22.2, ADR-241) : le champ de
+ * chaque région (clé {@code axion:deform}), la santé, l'étape et l'énergie encaissée de chaque part, <strong>par nom de
+ * part</strong> (clé {@code axion:parts}, CAP-38). L'écriture lit le natif, qui vide d'abord ses files ; la lecture rend tout
+ * au natif, le tick qui suit la naissance du corps.
+ *
+ * <p>Tant que le corps n'est pas né, la sauvegarde réécrit ce que le NBT portait : une assembly qu'on décharge avant sa
+ * création ne perd rien.
+ */
+final class FieldSaves {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** Début du rapport que le natif dépose quand une relecture par nom n'est pas exacte. */
+    private static final String REPORT = "E-7013";
+
+    private static volatile Supplier<NativeFieldIo> io = () -> null;
+    private static volatile IntSupplier maxBytes = () -> 0;
+
+    /** Sauvegardes qui ont dépassé {@code persistence.max_bytes_per_assembly}, depuis le démarrage (ADR-241 D3). */
+    private static final AtomicLong OVER_CAP = new AtomicLong();
+
+    /** Les assemblies dont le dépassement est déjà dit : une fois chacune. */
+    private static final Set<java.util.UUID> SAID = ConcurrentHashMap.newKeySet();
+
+    private FieldSaves() {}
+
+    /**
+     * Branche le natif et la limite de taille.
+     *
+     * @param nativeIo le natif, {@code null} tant qu'il n'est pas prêt
+     * @param limit {@code persistence.max_bytes_per_assembly}, {@code 0} sans plafond
+     */
+    static void register(Supplier<NativeFieldIo> nativeIo, IntSupplier limit) {
+        io = nativeIo;
+        maxBytes = limit;
+    }
+
+    /** {@return vrai si le natif est prêt à lire et à rendre un champ} */
+    static boolean ready() {
+        return io.get() != null;
+    }
+
+    /** {@return le nombre de sauvegardes qui ont dépassé le plafond de taille, depuis le démarrage} */
+    static long overCap() {
+        return OVER_CAP.get();
+    }
+
+    /**
+     * {@return vrai si le NBT garde un champ ou un état de dommage à rendre au natif}
+     *
+     * @param stored les clés {@code axion:*}
+     */
+    static boolean pending(CompoundTag stored) {
+        return stored.contains(AssemblyTags.DEFORM, Tag.TAG_BYTE_ARRAY) || stored.contains(AssemblyTags.PARTS, Tag.TAG_COMPOUND);
+    }
+
+    /**
+     * Écrit le champ et l'état des parts d'une assembly dont le corps existe. Le natif vide d'abord ses files : la sauvegarde
+     * ne porte aucun choc en vol (ADR-241 D5). Sans corps, ou sans rien à garder, ce que le NBT portait reste.
+     *
+     * @param entity l'assembly
+     * @param stored les clés {@code axion:*}, modifiées en place
+     */
+    static void save(AxionEntity entity, CompoundTag stored) {
+        NativeFieldIo natives = io.get();
+        if (natives == null) {
+            return;
+        }
+        byte[] written = natives.write(AssemblyRuntime.handleIndexOf(entity), AssemblyRuntime.GENERATION);
+        if (written == null) {
+            return;
+        }
+        FieldBlob.Split split = FieldBlob.split(written);
+        if (FieldBlob.regionCount(split.snapshot()) > 0) {
+            stored.putByteArray(AssemblyTags.DEFORM, FieldBlob.byName(split.snapshot()));
+        } else {
+            stored.remove(AssemblyTags.DEFORM);
+        }
+        AssemblyTags.putParts(stored, entity.damagePartNames(), split.parts());
+        measure(entity, stored);
+    }
+
+    /**
+     * Mesure ce que l'assembly pèse une fois sauvegardée et le dit si elle dépasse {@code persistence.max_bytes_per_assembly}
+     * (R-1747). Rien n'est sacrifié : ni le champ ni l'état des parts ne se tronquent (R-1701, ADR-241 D3).
+     */
+    private static void measure(AxionEntity entity, CompoundTag stored) {
+        int limit = maxBytes.getAsInt();
+        if (limit <= 0) {
+            return;
+        }
+        int size = sizeOf(stored);
+        if (size > limit) {
+            OVER_CAP.incrementAndGet();
+            if (SAID.add(entity.getUUID())) {
+                LOGGER.warn("AXION : E-1750 assembly {} de {} — état sauvegardé de {} octets, au-delà de"
+                        + " persistence.max_bytes_per_assembly ({}) : écrit en entier, rien n'est tronqué ; relevez la limite"
+                        + " ou réparez l'assembly", entity.getUUID(), entity.definitionId(), size, limit);
+            }
+        } else {
+            SAID.remove(entity.getUUID());
+        }
+    }
+
+    /** {@return les octets que le NBT écrit pour ces clés} */
+    static int sizeOf(CompoundTag stored) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            NbtIo.write(stored, new DataOutputStream(bytes));
+            return bytes.size();
+        } catch (IOException impossible) {
+            throw new IllegalStateException("une écriture en mémoire ne peut pas échouer", impossible);
+        }
+    }
+
+    /**
+     * Rend au natif le champ et l'état des parts que le NBT garde, une fois le corps né. Les parts se retrouvent par nom ; une
+     * part que la definition n'a plus se nomme et reste dans le NBT.
+     *
+     * @param entity l'assembly
+     * @param stored les clés {@code axion:*}
+     * @return vrai si le natif a accepté ; faux : refusé, rien n'a changé, le NBT garde ce qu'il portait
+     */
+    static boolean restore(AxionEntity entity, CompoundTag stored) {
+        NativeFieldIo natives = io.get();
+        if (natives == null) {
+            return false;
+        }
+        byte[] snapshot = stored.contains(AssemblyTags.DEFORM, Tag.TAG_BYTE_ARRAY)
+                ? stored.getByteArray(AssemblyTags.DEFORM) : FieldBlob.empty();
+        List<FieldBlob.Part> parts = AssemblyTags.parts(stored, entity.damagePartNames(),
+                note -> LOGGER.warn("AXION : assembly {} de {} — {}", entity.getUUID(), entity.definitionId(), note));
+        int code = natives.apply(AssemblyRuntime.handleIndexOf(entity), AssemblyRuntime.GENERATION,
+                FieldBlob.join(snapshot, parts));
+        String message = natives.message();
+        if (code != 0) {
+            LOGGER.warn("AXION : E-1751 assembly {} de {} — champ et dommage sauvegardés refusés par le natif (code {}) : {}",
+                    entity.getUUID(), entity.definitionId(), code, message);
+            return false;
+        }
+        if (message.startsWith(REPORT)) {
+            LOGGER.warn("AXION : assembly {} de {} — {}", entity.getUUID(), entity.definitionId(), message);
+        }
+        entity.fieldRestored();
+        return true;
+    }
+}

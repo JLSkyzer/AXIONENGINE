@@ -58,8 +58,10 @@ mod damage;
 mod distance;
 mod immersion;
 mod impacts;
-pub use damage::{DamageProfile, DeformImpact, PartProfile};
-pub use impacts::{ImpactCells, ImpactCounters, ImpactSettings, ImpactTarget, ResolvedImpact};
+pub use damage::{DamageProfile, DeformImpact, PartDamageState, PartProfile};
+pub use impacts::{
+    ImpactCells, ImpactCounters, ImpactSettings, ImpactTarget, ResolvedImpact, MAX_DENTS,
+};
 mod joints;
 mod rails;
 pub use rails::{
@@ -3516,6 +3518,23 @@ impl PhysicsWorld {
             .bodies
             .get(id.handle())
             .map(|body| (body.linear_damping(), body.angular_damping()))
+    }
+
+    /// Dit si une assembly est au repos : chacun de ses corps mobiles dort, ou a été endormi par la gestion d'activité ; une
+    /// assembly dont aucun corps ne bouge (décor, épave fixe) l'est toujours. `None` si l'assembly n'a aucun corps.
+    #[must_use]
+    pub fn assembly_asleep(&self, assembly: Handle) -> Option<bool> {
+        let bodies = self.assembly_bodies(assembly);
+        if bodies.is_empty() {
+            return None;
+        }
+        Some(bodies.iter().all(|id| {
+            self.inner.bodies.get(id.handle()).is_none_or(|body| {
+                !body.is_dynamic_or_kinematic()
+                    || body.is_sleeping()
+                    || self.forced_sleep.contains_key(id)
+            })
+        }))
     }
 
     /// Indique si un corps dort, ou `None` s'il n'existe pas.

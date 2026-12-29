@@ -676,6 +676,10 @@ final class AxionCommands {
             return 0;
         }
         assembly.bind(decision.definition());
+        if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer placer) {
+            // ADR-241 D7 : le poseur, rien d'autre.
+            assembly.placedBy(placer.getUUID());
+        }
         if (!level.tryAddFreshEntityWithPassengers(assembly)) {
             // Même refus que `/summon` : un UUID déjà présent dans le monde.
             EntityMetrics.GLOBAL.spawnRefused();

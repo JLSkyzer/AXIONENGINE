@@ -222,7 +222,7 @@ ignored (R-1830).
 
 | Option | Type | Default | Domain | Hot | Server | Description |
 |---|---|---|---|---|---|---|
-| `max_bytes_per_assembly` | integer | `65536` | `0..` | no | no | Maximum size of an assembly's persisted state, in bytes. |
+| `max_bytes_per_assembly` | integer | `524288` | `0..` | no | no | Size of an assembly's saved state, in bytes, above which the write says so (E-1750); nothing is truncated; 0: no ceiling. |
 | `max_custom_bytes` | integer | `16384` | `0..` | no | no | Maximum size of the custom data persisted by an assembly, in bytes. |
 | `max_persisted_decals` | integer | `16` | `0..` | no | no | Maximum number of decals saved per assembly. |
 | `max_load_ns_per_tick` | integer | `500000` | `0..` | no | no | Budget for loading persisted state, in nanoseconds per tick; four assembly creations per tick go before it. |

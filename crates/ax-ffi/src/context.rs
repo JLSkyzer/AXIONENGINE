@@ -306,6 +306,17 @@ impl Session {
         self.last_error.as_deref()
     }
 
+    /// Efface le dernier message s'il commence par `prefix` : un rapport que l'appel suivant, exact, ne répète pas.
+    pub fn clear_last_error_with(&mut self, prefix: &str) {
+        if self
+            .last_error
+            .as_deref()
+            .is_some_and(|m| m.starts_with(prefix))
+        {
+            self.last_error = None;
+        }
+    }
+
     /// Enregistre un message d'erreur, qui remplace le précédent.
     pub fn set_last_error(&mut self, message: impl Into<String>) {
         self.last_error = Some(message.into());
@@ -1497,7 +1508,7 @@ pub fn close(token: u64) -> Result<AllocationBalance, i32> {
             // qu'avec sa dernière référence (R-482).
             let (render_buffers, render_bytes) = crate::render::close(token);
             // Une assembly encore déclarée n'est pas une fuite : la fermeture rend son champ, et le compte doit tomber juste.
-            session.deform.store.clear();
+            session.deform.clear();
             session.refit.clear();
             session.follow.clear();
             let balance = AllocationBalance {

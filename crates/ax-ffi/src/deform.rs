@@ -111,6 +111,30 @@ pub(crate) struct Deformation {
     /// `REMOVE_ASSEMBLY` n'y touchent.
     held: BTreeMap<(u32, u32), u64>,
     applied: Vec<(Handle, QuantizedImpact)>,
+    /// Les régions de l'asset dont chaque assembly tient les siennes : la maille qu'un choc voit, pour amorcer le registre des
+    /// creux au chargement (ADR-241 D6). Absentes d'une assembly dont les régions sont venues d'une commande.
+    sources: BTreeMap<(u32, u32), Arc<DefinitionRegions>>,
+    /// Ce que les sauvegardes relues et écrites ont fait (ADR-241).
+    pub(crate) persist: PersistStats,
+}
+
+/// Compteurs des sauvegardes (`axion.deform.restore_*`, `axion.deform.save_*`) : rien ne se perd en silence (R-1701).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PersistStats {
+    /// Régions relues telles quelles.
+    pub restored: u64,
+    /// Régions ré-échantillonnées : leur résolution ou leur pas avait changé.
+    pub resampled: u64,
+    /// Régions de la sauvegarde que la definition n'a plus.
+    pub unknown: u64,
+    /// Régions de la sauvegarde dont le champ n'a pas été possible.
+    pub rejected: u64,
+    /// Parts dont l'état de dommage n'a pas été possible.
+    pub parts_ignored: u64,
+    /// Creux amorcés dans le registre des chocs.
+    pub dents_seeded: u64,
+    /// Impacts de dommage traités avant d'écrire une sauvegarde.
+    pub flushed: u64,
 }
 
 impl Deformation {
@@ -125,7 +149,20 @@ impl Deformation {
             refused_blocks: 0,
             held: BTreeMap::new(),
             applied: Vec::new(),
+            sources: BTreeMap::new(),
+            persist: PersistStats::default(),
         }
+    }
+
+    /// Rend tout, comme à la fermeture d'une session.
+    pub(crate) fn clear(&mut self) {
+        self.sources.clear();
+        self.store.clear();
+    }
+
+    /// Les régions de l'asset que `handle` a reçues avec sa definition, si c'est par là qu'elles sont venues.
+    pub(crate) fn source(&self, handle: Handle) -> Option<&Arc<DefinitionRegions>> {
+        self.sources.get(&(handle.index, handle.generation))
     }
 
     /// Le champ de cette assembly est tenu, avec les régions de `definition`.
@@ -160,6 +197,7 @@ impl Deformation {
             .remove(&(handle.index, handle.generation))
             .is_some();
         if held {
+            self.sources.remove(&(handle.index, handle.generation));
             self.store.forget(handle);
         }
         held
@@ -169,6 +207,7 @@ impl Deformation {
     pub(crate) fn forget(&mut self, handle: Handle) -> bool {
         let held = self.held.contains_key(&(handle.index, handle.generation));
         if !held {
+            self.sources.remove(&(handle.index, handle.generation));
             self.store.forget(handle);
         }
         !held
@@ -269,6 +308,8 @@ impl Deformation {
             }
         };
         self.store.declare(handle, shared, clock);
+        self.sources
+            .insert((handle.index, handle.generation), Arc::clone(regions));
         Ok(())
     }
 
@@ -284,6 +325,7 @@ impl Deformation {
             self.refused_regions += 1;
         }
         let (handle, definition, clock) = parsed?;
+        self.sources.remove(&(handle.index, handle.generation));
         self.store.declare(handle, Arc::new(definition), clock);
         Ok(())
     }
@@ -472,7 +514,7 @@ impl Deformation {
 /// Ce que la déformation publie (R-500).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DeformMetrics {
-    totals: [MetricId; 14],
+    totals: [MetricId; 21],
     assemblies: MetricId,
     dormant_bytes: MetricId,
     step: MetricId,
@@ -495,6 +537,13 @@ impl DeformMetrics {
             "ruptures",
             "refused_regions",
             "refused_blocks",
+            "restored",
+            "restore_resampled",
+            "restore_unknown",
+            "restore_rejected",
+            "restore_parts_ignored",
+            "restore_dents_seeded",
+            "save_flushed",
         ];
         Self {
             totals: names.map(|name| {
@@ -544,6 +593,13 @@ impl DeformMetrics {
             ruptures,
             deform.refused_regions,
             deform.refused_blocks,
+            deform.persist.restored,
+            deform.persist.resampled,
+            deform.persist.unknown,
+            deform.persist.rejected,
+            deform.persist.parts_ignored,
+            deform.persist.dents_seeded,
+            deform.persist.flushed,
         ];
         for (id, value) in self.totals.iter().zip(values) {
             registry.set(*id, value);

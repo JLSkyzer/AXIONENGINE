@@ -640,6 +640,27 @@ fn rangee(world: &mut PhysicsWorld) {
     ));
 }
 
+/// Une assembly d'un seul collider, à `hauteur` : ce qu'il faut pour que deux assemblies ne se touchent pas.
+fn seule(world: &mut PhysicsWorld, handle: Handle, hauteur: f32, vie: f32) {
+    let id = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, hauteur, 0.0),
+            Quat::IDENTITY,
+            &[boite([0.0; 3], [1.0, 0.5, 1.0], 1000.0)],
+        )
+        .unwrap();
+    world.set_body_identity(id, handle, 0);
+    assert!(world.set_impact_targets(id, &[ImpactTarget::default()]));
+    assert!(world.set_damage_profile(
+        handle,
+        DamageProfile {
+            zones: Vec::new(),
+            parts: vec![part(vie, 0.0, NONE_U16)]
+        }
+    ));
+}
+
 #[test]
 fn t1376_une_explosion_voisine_abime_une_assembly_longue_et_sa_portee_doit_atteindre_ses_pieces() {
     // Ce que Java envoie pour une explosion de rayon 3 qui a infligé 10 points à une assembly vue à moitié, à 2,06 bloc de sa
@@ -874,4 +895,245 @@ fn t1502_l_arrachement_suit_aussi_la_propagation_a_la_part_parente() {
     let (base, moitie) = (mesure(1.0), mesure(0.5));
     assert!(base > 0.0);
     assert!((moitie - base * 0.5).abs() < base * 1.0e-6);
+}
+
+#[test]
+fn t1469_vider_la_file_repartit_tout_sans_budget_avant_de_sauver() {
+    let mut world = monde();
+    world.set_damage_settings(DamageSettings {
+        max_assemblies: 1,
+        ..DamageSettings::default()
+    });
+    seule(&mut world, VOITURE, 0.0, 100.0);
+    seule(&mut world, AUTRE, 50.0, 100.0);
+    for (handle, hauteur) in [(VOITURE, 0.5), (AUTRE, 50.5)] {
+        world.queue_external_impact(ExternalImpact {
+            point: [0.0, hauteur, 0.0],
+            ..coup(handle, 0.0, 1.0e5)
+        });
+    }
+    let (premier, compte) = tick(&mut world);
+    assert_eq!(
+        (premier.len(), compte.deferred),
+        (1, 1),
+        "une servie, une attend"
+    );
+    let attente = if premier[0].assembly == VOITURE {
+        AUTRE
+    } else {
+        VOITURE
+    };
+    assert_eq!(sante(&world, attente, 0), 1.0, "rien n'est encore réparti");
+    assert_eq!(world.damage_queued(), 1);
+    // La sauvegarde vide la file de l'assembly qu'elle écrit, sans toucher à celle des autres.
+    assert_eq!(world.flush_damage(attente), 1);
+    assert_eq!(world.damage_queued(), 0);
+    assert!((sante(&world, attente, 0) - 0.8).abs() < 1.0e-3);
+    assert_eq!(world.flush_damage(attente), 0, "rien de plus à répartir");
+    // Les rapports de la répartition sont ceux du tick suivant, comme pour toute répartition.
+    let (rapports, compte) = world.take_damage();
+    assert!(
+        rapports.iter().any(|r| r.assembly == attente),
+        "{rapports:?}"
+    );
+    assert_eq!(compte.processed, 1, "l'impact vidé est compté comme traité");
+    // Une assembly inconnue ou sans dommage déclaré n'a rien à vider.
+    assert_eq!(world.flush_damage(Handle::new(99, 1)), 0);
+}
+
+#[test]
+fn t1469_l_etat_d_une_part_se_rend_tel_quel_sans_plafond_d_energie_et_sans_hysteresis() {
+    let mut source = monde();
+    voiture(&mut source, VOITURE, vec![part(1.0e6, 0.0, NONE_U16); 3]);
+    // 3 · 10⁸ J : bien au-delà de 65 504 J, que la fraction ou un demi-flottant ne tiendrait pas.
+    source.queue_external_impact(coup(VOITURE, 0.0, 3.0e8));
+    tick(&mut source);
+    let (structure, usure) = source.part_energies(VOITURE, 0).expect("part connue");
+    assert!(structure.max(usure) > 65_504.0, "{structure} {usure}");
+    let etat = source.export_part_damage(VOITURE).expect("dommage déclaré");
+    assert_eq!(etat.len(), 3);
+    assert!(
+        etat[0].health < 1.0e6 && etat[0].stage > part_stage::INTACT,
+        "{:?}",
+        etat[0]
+    );
+    assert_eq!(etat[1].health, 1.0e6, "les autres parts n'ont rien reçu");
+
+    let mut cible = monde();
+    voiture(&mut cible, VOITURE, vec![part(1.0e6, 0.0, NONE_U16); 3]);
+    let rendu: Vec<(u16, PartDamageState)> = etat
+        .iter()
+        .enumerate()
+        .map(|(rang, s)| (rang as u16, *s))
+        .collect();
+    assert_eq!(cible.restore_part_damage(VOITURE, &rendu), (3, 0));
+    assert_eq!(
+        cible.export_part_damage(VOITURE).unwrap(),
+        etat,
+        "au bit près"
+    );
+    assert_eq!(cible.part_energies(VOITURE, 0), Some((structure, usure)));
+    // Une étape qui change se dit une fois, source API, sans énergie : Java ne rejoue pas les actions pour elle.
+    let (rapports, _) = cible.take_damage();
+    assert_eq!(rapports.len(), 1, "{rapports:?}");
+    assert_eq!(
+        (
+            rapports[0].part,
+            rapports[0].from,
+            rapports[0].to,
+            rapports[0].energy,
+            rapports[0].seq
+        ),
+        (0, part_stage::INTACT, etat[0].stage, 0.0, 0)
+    );
+    assert_eq!(rapports[0].source, ImpactOrigin::Api as u8);
+    // Rendre deux fois le même état ne dit rien de plus.
+    assert_eq!(cible.restore_part_damage(VOITURE, &rendu), (3, 0));
+    assert!(cible.take_damage().0.is_empty());
+}
+
+#[test]
+fn t1469_les_bornes_de_l_etat_se_rendent_et_un_changement_de_sante_seule_se_dit() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 2]);
+    // Les bornes : plus un point de vie, la dernière étape, aucune énergie — et la santé pleine à l'autre bout.
+    let borne = PartDamageState {
+        health: 0.0,
+        stage: part_stage::DETACHED,
+        structure: 0.0,
+        surface: 0.0,
+    };
+    assert_eq!(world.restore_part_damage(VOITURE, &[(0, borne)]), (1, 0));
+    assert_eq!(world.export_part_damage(VOITURE).unwrap()[0], borne);
+    let pleine = PartDamageState {
+        health: 100.0,
+        stage: part_stage::INTACT,
+        structure: 0.0,
+        surface: 0.0,
+    };
+    assert_eq!(world.restore_part_damage(VOITURE, &[(1, pleine)]), (1, 0));
+    let (rapports, _) = world.take_damage();
+    assert_eq!(
+        rapports.len(),
+        1,
+        "seule la part qui change d'étape le dit : {rapports:?}"
+    );
+    // La santé seule change, l'étape reste : la relecture le dit aussi.
+    let entamee = PartDamageState {
+        health: 90.0,
+        ..pleine
+    };
+    assert_eq!(world.restore_part_damage(VOITURE, &[(1, entamee)]), (1, 0));
+    let (rapports, _) = world.take_damage();
+    assert_eq!(rapports.len(), 1, "{rapports:?}");
+    assert_eq!(
+        (rapports[0].part, rapports[0].from, rapports[0].to),
+        (1, 0, 0)
+    );
+}
+
+#[test]
+fn t1469_un_etat_impossible_est_laisse_de_cote_et_compte_sans_toucher_aux_autres() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    let bon = PartDamageState {
+        health: 40.0,
+        stage: part_stage::DAMAGED,
+        structure: 12.0,
+        surface: 3.0,
+    };
+    let impossibles = [
+        (
+            0u16,
+            PartDamageState {
+                health: 101.0,
+                ..bon
+            },
+        ),
+        (
+            0,
+            PartDamageState {
+                health: -1.0,
+                ..bon
+            },
+        ),
+        (
+            0,
+            PartDamageState {
+                health: f32::NAN,
+                ..bon
+            },
+        ),
+        (
+            0,
+            PartDamageState {
+                stage: part_stage::DETACHED + 1,
+                ..bon
+            },
+        ),
+        (
+            0,
+            PartDamageState {
+                structure: -1.0,
+                ..bon
+            },
+        ),
+        (
+            0,
+            PartDamageState {
+                surface: f64::INFINITY,
+                ..bon
+            },
+        ),
+        (3, bon),
+    ];
+    for (rang, etat) in impossibles {
+        assert_eq!(
+            world.restore_part_damage(VOITURE, &[(rang, etat)]),
+            (0, 1),
+            "{etat:?}"
+        );
+    }
+    assert_eq!(sante(&world, VOITURE, 0), 1.0, "rien n'a changé");
+    // Un lot mêlé : le possible passe, l'impossible reste dehors.
+    let mixte = [
+        (1u16, bon),
+        (
+            0,
+            PartDamageState {
+                health: 101.0,
+                ..bon
+            },
+        ),
+        (2, bon),
+    ];
+    assert_eq!(world.restore_part_damage(VOITURE, &mixte), (2, 1));
+    assert!((sante(&world, VOITURE, 1) - 0.4).abs() < 1.0e-6);
+    assert_eq!(sante(&world, VOITURE, 0), 1.0);
+    // Une assembly inconnue : tout est laissé de côté.
+    assert_eq!(
+        world.restore_part_damage(Handle::new(77, 1), &mixte),
+        (0, 3)
+    );
+    assert!(world.export_part_damage(Handle::new(77, 1)).is_none());
+}
+
+#[test]
+fn t1467_une_assembly_immobile_est_au_repos_et_une_inconnue_n_a_pas_de_reponse() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    assert_eq!(
+        world.assembly_asleep(VOITURE),
+        Some(false),
+        "un corps neuf veille"
+    );
+    assert_eq!(world.assembly_asleep(Handle::new(9, 1)), None);
+    for _ in 0..200 {
+        world.advance(TICK);
+    }
+    assert_eq!(
+        world.assembly_asleep(VOITURE),
+        Some(true),
+        "immobile, elle s'endort"
+    );
 }

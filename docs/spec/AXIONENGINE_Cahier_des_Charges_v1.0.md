@@ -2263,9 +2263,9 @@ Spécifié intégralement en **PARTIE 14**.
 
 **Budget.** `budgets.deformation_ns_per_tick` (défaut 1,5 ms), `budgets.deform_mem_bytes` (défaut 128 MiB).
 
-**Metrics.** `axion.deform.` : `applied`, `stale`, `refused`, `refused_memory`, `refused_count`, `inverted_cells`, `deferred`, `compacted`, `evicted`, `woken`, `torn_cells`, `ruptures`, `refused_regions`, `refused_blocks`, `assemblies`, `dormant_bytes`, `step_ns` (ADR-237, amendement A400 ; `torn_cells` et `ruptures` : A408).
+**Metrics.** `axion.deform.` : `applied`, `stale`, `refused`, `refused_memory`, `refused_count`, `inverted_cells`, `deferred`, `compacted`, `evicted`, `woken`, `torn_cells`, `ruptures`, `refused_regions`, `refused_blocks`, `assemblies`, `dormant_bytes`, `step_ns` (ADR-237, amendement A400 ; `torn_cells` et `ruptures` : A408), puis `restored`, `restore_resampled`, `restore_unknown`, `restore_rejected`, `restore_parts_ignored`, `restore_dents_seeded`, `save_flushed` (ADR-241, amendement A404).
 
-**Tests.** T-808..T-828, tenus par T-1380 à T-1399 (ADR-237) ; T-859, tenu par T-1540 à T-1549 (ADR-245).
+**Tests.** T-808..T-828, tenus par T-1380 à T-1399 (ADR-237) ; T-859, tenu par T-1540 à T-1549 (ADR-245) ; T-828 et la sauvegarde, tenus par T-1460 à T-1479 (ADR-241).
 
 ## 5.35 C-43 : Structural Integrity
 
@@ -4284,6 +4284,7 @@ Les conséquences de gameplay sont **entièrement déclaratives** :
 
 - **Les actions d'étape, au schéma 19** (ADR-236 D12, A399) : `on_part_stage[part][étape]` se rejoue au serveur dans l'ordre fixe `set_variable`, `emit_event`, `hide_node`, `show_node`, `swap_mesh`, `set_material_param`, `jam_joint`, `disable_seat`, `play_animation`, pour **chaque** étape qu'une aggravation franchit ; une part qui s'allège ne joue que celle où elle se retrouve, pour que `show_node` sous `INTACT` rende ce que `hide_node` sous `DAMAGED` avait caché. `break_joint`, `detach_part` et `spawn_debris` (C-43, C-44, C-46) sont **refusées au schéma 19** et nommées ; aux schémas plus anciens elles restent acceptées et inertes. `jam_joint` envoie `JAM_JOINT` avec un désalignement de conception de 0,05 bloc ; `disable_seat` interdit le siège (non sauvegardé).
 - **La cause `axion:damage`** (CAP-39) : `damage.parameters[part][paramètre][étape]` donne un facteur ; pour chaque part le facteur de la plus haute étape déclarée que la part a atteinte, le produit sur les parts, et la cause pose `base × (Π − 1)` par `engineCause`. Elle est du serveur : le miroir du client attend la santé répliquée.
+- **L'état de départ, au schéma 20** (ADR-241 D9, A404, CAP-129) : `initial_state` donne, **une seule fois**, à la naissance d'une assembly posée, la fraction de santé de départ de certaines parts (`parts`) et des impacts déjà reçus (`impacts`, 64 au plus : `point` et `normal` dans le repère de l'assembly, `energy` en joules, 10⁹ au plus). Les impacts passent par l'impact externe de l'API (origine API, sans auteur) : C-35 les répartit aux parts, au champ de déformation et à l'usure. Une sauvegarde porte déjà ce qu'ils ont produit et ne les rejoue jamais. Le schéma 20 ajoute aussi `rename.parts` et `rename.regions` aux migrations (CAP-38).
 - **Entités et occupants** (CAP-21) : `damage.entities` (`hurt`, `push`, `multiplier`) règle, par definition, ce que l'assembly fait aux entités qu'elle heurte ; absent, `physics.entity_damage` et `physics.entity_push` gardent leur effet. Les occupants ne souffrent que si la definition déclare `damage.occupants` (`multiplier`, `threshold_speed`) : la courbe de chute, appliquée une fois par impact au-delà du seuil, hors des impacts contre une entité.
 
 ## 13.5 Dommage continu
@@ -6357,6 +6358,26 @@ T-1456 lecture de `DEFORM_NET` et commande qui tient un champ, octet par octet (
 T-1457 le drapeau « retenu » et la portée des réglages lus par un client (A403, R-649, idem)
 T-1458 dix véhicules qui se heurtent, sous 32 Kio par seconde, dans les deux modes : champs égaux des deux côtés, octets mesurés (A403, T-821, T-823, `DeformBandwidthTest`)
 T-1459 réservé : la même scène en jeu, à deux processus, à la recette de M6 (A403, T-424, T-826) ; non écrit ici
+T-1460 le champ sauvegardé revient au bit près, la relecture se dit exacte (A404, R-1721, T-828, `persist.rs`)
+T-1461 une région retirée ou renommée est laissée de côté et dite (A404, R-1701, idem)
+T-1462 une résolution changée se ré-échantillonne une fois et se dit, le champ rendu en mètres à un pas près (A404, R-1701, idem)
+T-1463 un pas de quantification changé se ré-échantillonne aussi (A404, R-1701, idem)
+T-1464 un champ impossible est rejeté et compté sans gêner les autres régions (A404, R-1701, idem)
+T-1465 le réseau (portées 0 et 1) refuse un nom qui n'est pas celui de la région (A404, 22.3, idem)
+T-1466 les cellules déchirées traversent la sauvegarde et le réseau (A404, R-1280, idem)
+T-1467 seules les assemblies actives comptent pour le plafond de cabossage ; une assembly au repos ne compte pas (A404, R-481, idem, `damage/tests.rs`)
+T-1468 la file se vide avant d'écrire ; une région pleine de 16 nœuds par axe tient sous le plafond, mesure B-24 (A404, R-1701, B-24, `persist.rs`)
+T-1469 le dommage s'exporte et se rend tel quel, sans plafond d'énergie ni hystérésis (A404, `damage/tests.rs`)
+T-1470 santé, étapes et énergies traversent l'ABI de sauvegarde ; le réseau n'en lit rien (A404, INV-17, `persist_damage_abi.rs`)
+T-1471 le champ revient par nom, amorce ses creux et se dit, à la vraie frontière (A404, `persist_abi.rs`)
+T-1472 la section de parts se joint et se sépare sans toucher l'instantané (A404, `FieldBlobTest`)
+T-1473 l'état d'une part se range par nom et se relit au rang qu'elle a aujourd'hui (A404, CAP-38, `AssemblyTagsFieldTest`)
+T-1474 un renommage de part, de siège ou de région garde l'état (A404, CAP-38, idem)
+T-1475 sièges condamnés par nom ; le poseur seul se garde (A404, idem)
+T-1476 un NBT au schéma 9 se migre en 10 sans rien inventer (A404, T-433, T-434, idem)
+T-1477 l'état de départ d'une definition se lit, se juge et se borne (A404, CAP-129, `InitialStateTest`)
+T-1478 le schéma 19 ne connaît ni `initial_state` ni les renommages de parts (A404, idem)
+T-1479 le journal suit le monde ; une sauvegarde plus ancienne ne ressuscite rien et ne double rien (A404, R-1743, R-1748, `JournalWorldTest`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -6412,12 +6433,12 @@ T-1459 réservé : la même scène en jeu, à deux processus, à la recette de M
 | Débris séparés | configurable, faux par défaut | assemblies indépendantes |
 
 - R-1700 : rien de dérivable n'est persisté. Le coût de sauvegarde est proportionnel à l'**état réel de dommage**, pas à la complexité géométrique.
-- R-1701 : la taille totale du blob de persistance d'une assembly est plafonnée (`persistence.max_bytes_per_assembly`, défaut 64 KiB). Au-delà : les régions les moins déformées sont sous-échantillonnées avant écriture, en dernier recours les décalques et l'usure sont abandonnés (dans cet ordre), et l'événement est journalisé. **Le champ plastique n'est jamais abandonné.**
+- R-1701 : la taille totale de ce qu'une assembly écrit est **mesurée** contre `persistence.max_bytes_per_assembly` (défaut **512 KiB**, `0` : sans plafond ; le pire cas, 32 régions de 16 nœuds par axe sans aucune compression, pèse 393 792 octets). Au-delà, l'écriture se fait **en entier** et le dit une fois par assembly (`E-1750`) : **rien n'est tronqué, rien n'est sous-échantillonné à l'écriture, et le champ plastique n'est jamais abandonné** (ADR-241 D3, D5, amendement A404 : le plafond de 64 KiB, jamais appliqué, sous-échantillonnait). À la **lecture**, une résolution ou un pas de quantification différents de ceux de la sauvegarde ne se refusent pas : le champ est ré-échantillonné **une fois**, en mètres, requantifié, et la relecture le dit (`E-7013`, `axion.deform.restore_resampled`) ; un champ qui ne donnerait pas un état possible est rejeté, compté (`restore_rejected`), la région repart de zéro. Les décalques et l'usure n'existent pas encore : le jour où ils entreront, ils se sauvegarderont sous le même plafond, sans rien tronquer.
 
 ## 22.2 Format NBT
 
 ```text
-axion:v         int      version du schéma (9 depuis l'amendement A336, 8 depuis l'amendement A122, 7 depuis
+axion:v         int      version du schéma (10 depuis l'amendement A404, 9 depuis l'amendement A336, 8 depuis l'amendement A122, 7 depuis
                          l'amendement A90, 6 depuis l'amendement A26)
 axion:def       long
 axion:pos       [double] 3        axion:rot  [float] 4
@@ -6437,11 +6458,17 @@ axion:leg_names list     le nom de chaque patte de axion:legs, dans le même ord
                          absente sans elle (idem)
 axion:rev       int      révision de la definition à laquelle l'état a été écrit ; axion:sha  string  empreinte
                          SHA-256 de son contenu (ADR-175 D3, amendement A26)
-axion:parts     byte[]   12 octets par part : stage, flags, health u8, integrity u8,
-                         absorbed f32, deform_max f32 (amendement A395 : en f16, l'énergie plafonnait à 65 504 J)
+axion:parts     compound l'état de dommage de chaque part, **par nom de part** : un compound `{stage byte, health float,
+                         structure double, surface double}` (points de santé, énergies encaissées en joules, **en nombre
+                         complet** : amendements A395 et A404 ; ADR-241 D4, CAP-38) ; rendu tel quel au natif, sans
+                         hystérésis ; une part que la definition n'a plus reste dans le NBT et se dit
 axion:links     byte[]   2 octets par liaison : integrity u8, flags u8
-axion:deform    byte[]   blob binaire : nombre de régions, puis par région
-                         (voir 22.3)
+axion:deform    byte[]   l'instantané de déformation, version 2, portée 2 « relu par nom » (voir 22.3)
+axion:seats_off list     les noms des sièges que le dommage a condamnés (ADR-236 D12, ADR-241 D4)
+axion:placer    int[4]   l'UUID du joueur qui a posé le véhicule : le poseur seulement, ni clé ni propriété
+                         (ADR-241 D7) ; absente sans poseur
+axion:initial   byte     tant que l'état de départ de la definition n'a pas été donné (schéma 20, CAP-129,
+                         ADR-241 D9) ; absente une fois donné
 axion:wear      byte[]   4 octets par zone de surface
 axion:decals    byte[]   décalques marquants (16 octets chacun)
 axion:dangling  list     parts détachées encore rattachées
@@ -6489,7 +6516,7 @@ axion:nodes     compound état des nodes que les actions ont changé, par nom : 
 ```
 
 - R-1710 : le schéma est versionné ; une version **supérieure** rend l'assembly inerte **sans perte** (les octets sont conservés et réécrits tels quels). Une version inférieure est migrée par une fonction explicite et testée.
-- R-1711 : AXION n'écrit rien en dehors du NBT de ses propres entités, du NBT de ses `BlockEntity`, de `<gameDir>/axion/` (INV-10) et, dans les données persistantes d'un joueur assis, des clés `axion:seat` et `axion:seat_assembly`, retirées à sa descente (ADR-158 ; amendement A64). Un unique `SavedData` `axion_registry` conserve le jeton du journal latéral du monde (22.5.2, ADR-153 D6) ; son absence est tolérée : un jeton neuf est tiré, et le journal existant est mis de côté, intact. Les attaches se sauvegardent dans le NBT des entités (`axion:atts`, ADR-171 ; amendement A81).
+- R-1711 : AXION n'écrit rien en dehors du NBT de ses propres entités, du NBT de ses `BlockEntity`, de `<gameDir>/axion/`, du dossier `axion/` de chaque monde (le journal latéral, ADR-241 D10 ; INV-10 : aucun fichier de région) et, dans les données persistantes d'un joueur assis, des clés `axion:seat` et `axion:seat_assembly`, retirées à sa descente (ADR-158 ; amendement A64). Un unique `SavedData` `axion_registry` conserve le jeton du journal latéral du monde (22.5.2, ADR-153 D6) ; son absence est tolérée : un jeton neuf est tiré, et le journal existant est mis de côté, intact. Les attaches se sauvegardent dans le NBT des entités (`axion:atts`, ADR-171 ; amendement A81).
 
 ## 22.3 Sérialisation du champ de déformation
 
@@ -6498,14 +6525,21 @@ Par région déformée :
   index u16 | res u8[3] | quant_step f32 | flags u8 | last_seq u32
   données : node_count * 3 octets i8, compressés zstd niveau 3
 Optimisation : les régions dont tous les nœuds sont nuls ne sont pas écrites.
-Enveloppe (A400, version 2 par A403) : version u8 (2) | portée u8 | nombre de régions u16, puis chaque région : les 14 octets ci-dessus,
-                   la longueur des données u32, les données. Portée entière : une région absente est nulle.
+Enveloppe (A400, version 2 par A403 et A404) : version u8 (2) | portée u8 | nombre de régions u16, puis chaque région : les 14 octets
+                   ci-dessus, la longueur des données u32, l'empreinte du nom de la région u64 (FNV-1a), les données ;
+                   sous le drapeau `TORN`, les données portent derrière les nœuds le masque des cellules déchirées
+                   (`mask_bytes(res)` octets, dans la même trame).
+                   Portée entière : une région absente est nulle.
+Portées : 0 entière et 1 partielle, celles du réseau, relues **par rang** et strictement (un nom altéré est refusé) ; 2 « relue
+          par nom », celle d'une sauvegarde (ADR-241 D2).
+Section de parts (derrière l'enveloppe, écrite par le natif ; ignorée des portées 0 et 1, séparée par Java avant tout envoi au réseau, INV-17) :
+                   nombre u16 | par part : rang u16, étape u8, 0 u8, santé f32, structure f64, surface f64 | longueur u32 | « AXPD »
 ```
 
  Le pas arrondi en `f16` aurait rendu d'autres déplacements, contre R-1721.
 
 - R-1720 : la sérialisation est effectuée **en natif** (C-42) et transmise à Java comme un blob opaque, ce qui évite toute traversée FFI par nœud.
-- R-1721 : au chargement, le champ est restauré tel quel, sans rejeu d'impacts : le rechargement est donc exact et instantané (T-828).
+- R-1721 : au chargement, le champ est restauré tel quel, sans rejeu d'impacts : le rechargement est donc exact et instantané (T-828). Une sauvegarde se relit **par nom de région** : une région que la definition n'a plus est laissée de côté et dite, une région nouvelle repart de zéro, une résolution ou un pas changés se ré-échantillonnent une fois (R-1701). Écrire une sauvegarde vide d'abord les files de dommage et de déformation de l'assembly (ADR-241 D6, amendement A404). La relecture rend aussi l'état de dommage de chaque part, tel quel (`axion:parts`), et amorce le registre des creux de C-41 depuis le champ relu ; l'auteur du choc ne se sauvegarde pas.
 - R-1722 : ordre de grandeur documenté et **mesuré** par B-24, jamais affirmé sans mesure.
 
 ## 22.4 Chargement et déchargement de chunk
@@ -6533,9 +6567,12 @@ contenter de le constater : il doit rendre la perte **récupérable**.
 
 ### 22.5.2 Journal latéral (side-car)
 
-- R-1743 : AXION maintient un **journal latéral** hors du monde, dans
-  `<gameDir>/axion/world/<worldId>/assemblies.<n>.journal`, où `worldId` est un
-  hachage stable du chemin du niveau et de sa graine. Il contient, pour chaque
+- R-1743 : AXION maintient un **journal latéral** dans le dossier du monde mais hors de ses fichiers de région, dans
+  `<monde>/axion/journal/assemblies.<n>.journal` (ADR-241 D10, amendement A404 : il vivait sous
+  `<gameDir>/axion/world/<worldId>`, `worldId` hachant le chemin du niveau et sa graine). Il suit le monde :
+  copié, sauvegardé ou supprimé avec lui, et **restaurer une sauvegarde plus ancienne rend le journal d'alors**, sans
+  injecter de véhicule plus récent. Un ancien dossier n'est plus lu : un avertissement le nomme, rien n'est copié
+  automatiquement. Il contient, pour chaque
   assembly et chaque bloc AXION persistant : identifiant, dimension, position,
   definition, et le blob de persistance complet (22.2), avec magic, version de
   schéma et CRC.
@@ -6547,7 +6584,7 @@ contenter de le constater : il doit rendre la perte **récupérable**.
   Tant que l'entité existe dans le monde, c'est son NBT qui fait foi. Le journal
   n'est consulté que pour les assemblies dont l'entité a disparu sans événement
   de suppression explicite.
-- R-1746 : le journal respecte INV-10 : il est hors du monde, et son absence
+- R-1746 : le journal respecte INV-10 : il n'est dans aucun fichier de région du monde, et son absence
   n'empêche jamais le chargement ni le jeu. Sa taille est plafonnée
   (`persistence.journal_max_bytes`, défaut 256 MiB) avec compactage puis éviction
   des entrées les plus anciennes, journalisée.
@@ -6556,9 +6593,9 @@ contenter de le constater : il doit rendre la perte **récupérable**.
 
 | # | Situation | Comportement | Données |
 |---|---|---|---|
-| 1 | **Monde chargé sans AXION** | Minecraft ignore les entités et `BlockEntity` AXION ; le monde se charge, se joue et se sauvegarde normalement | le NBT des entités peut être perdu par vanilla ; le **journal latéral subsiste** dans `<gameDir>/axion/`, intact |
+| 1 | **Monde chargé sans AXION** | Minecraft ignore les entités et `BlockEntity` AXION ; le monde se charge, se joue et se sauvegarde normalement | le NBT des entités peut être perdu par vanilla ; le **journal latéral subsiste** dans `<monde>/axion/journal/`, intact |
 | 2 | **Definition AXION supprimée, mod présent** | l'assembly est chargée **inerte** : pas de physique, pas de rendu, pas de dommage, **NBT réécrit à l'identique** ; message une fois par definition | aucune perte ; réapparition de la definition = retour à la normale |
-| 3 | **Monde rechargé après réinstallation d'AXION** | les assemblies dont l'entité a survécu reprennent depuis leur NBT ; celles dont l'entité a disparu sont **restaurées depuis le journal** si le `worldId` correspond, à leur position et dimension enregistrées, en état endormi, avec un rapport listant les restaurations | restauration complète, déformation et structure incluses |
+| 3 | **Monde rechargé après réinstallation d'AXION** | les assemblies dont l'entité a survécu reprennent depuis leur NBT ; celles dont l'entité a disparu sont **restaurées depuis le journal** du monde, si son jeton correspond, à leur position et dimension enregistrées, en état endormi, avec un rapport listant les restaurations | restauration complète, déformation et structure incluses |
 | 4 | **Asset visuel absent** (resource pack retiré) | l'assembly reste simulée et persistée ; le rendu utilise `axion:builtin/missing` ; avertissement unique | aucune perte ; **jamais** de déconnexion ni de suppression |
 | 5 | **Entité/assembly dont le mod fournisseur de contenu est absent** (definition d'un mod tiers) | identique au cas 2 : inerte, préservée, restaurable | aucune perte |
 | 6 | **Mode `DISABLED`** (natif absent, ABI incompatible) | assemblies chargées inertes, NBT réécrit à l'identique, journal non mis à jour | aucune perte (R-410) |
@@ -6593,7 +6630,7 @@ T-434  migration v1 -> v2
 T-435  monde chargé sans AXION puis rechargé avec : état identique
 T-436  10 000 assemblies : temps de sauvegarde mesuré, pas de blocage
 T-437  aucune écriture hors des emplacements autorisés (audit de fichiers),
-       journal latéral inclus et situé hors du monde
+       journal latéral inclus, dans le dossier `axion/` du monde et dans aucun fichier de région (A404)
 T-713b RETRAIT PUIS RÉINSTALLATION AVEC PERTE D'ENTITÉS : monde joué sans AXION
        sur les chunks concernés, entités supprimées par vanilla, puis
        réinstallation : les assemblies sont restaurées depuis le journal latéral,
@@ -7606,7 +7643,7 @@ RUSTFORGE-X présent -> AXION : fonctionnement normal, complet
 | Assemblies par dimension | `limits.max_assemblies_per_dimension` | 4096 |
 | Paquets C→S par seconde | `net.max_packets_per_second` | 40 |
 | Taille d'un paquet | — | 32 KiB |
-| Persistance par assembly | `persistence.max_bytes_per_assembly` | 64 KiB |
+| Persistance par assembly | `persistence.max_bytes_per_assembly` | 512 KiB |
 | Blob personnalisé | `persistence.max_custom_bytes` | 16 KiB |
 | Durée de compilation d'un asset | `assets.max_compile_ms` | 30 000 |
 
@@ -9490,6 +9527,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A405 | 2026-12-29 | ADR-242 (chantier 9 de M6, CAP-124 ; choix recommandés, sous l'autonomie donnée par Killian) : ce qui suit la tôle | 5.44 : R-940 et R-941 précisées (la part porteuse, `carrier_lost`, le décalage plastique en position seule) ; 5.x : R-932 exécutée au schéma 21 ; 12.1 : R-1053 précisée (grippage, détachement à M7, R-1155 ne la contredit pas) ; 12.x : R-1100 précisée ; 21.11 : T-1480 à T-1498, T-950 ; 23.4 : R-1783, `definition-21.json` ; A.7 : CAP-124 | ABI 86 (`axion_follow_read`) ; schéma de definition 21 (`deformation.follow`, `drives_joint` exécuté) ; `DEFN` 16 (`FOLLOW`, `JOINT_DRIVES`) ; bit 1 `JAMMED` des rapports de roue ; l'option `vehicle.max_suspension_misalignment`, qui existait, est lue ; ni opcode, ni `SIM_OUT`, ni bloc d'état, ni protocole, ni sauvegarde ; la valeur de la tôle creuse (3,0e5 Pa) et les gains de traînée sont **de conception, non mesurés** ; le véhicule d'un autre joueur ne reçoit pas de décalage ; rien n'est joué en jeu avant la recette de M6 |
 | A402 | 2026-12-29 | ADR-239 (chantier 6 de M6, C-68 ; choix recommandés, sous l'autonomie donnée par Killian) : le rendu du champ de déformation | 14.6 : R-1241 (8 lectures par couche présente), R-1243 (les plus proches d'abord, compteur) ; 14.7 : R-1250, R-1251 (niveau jamais sous `Q-1`, hystérésis tenue par le rendu) ; 14.8 : R-1260, R-1261 (sources `region.*` et `deform.*`, morphs sans format encore) ; 19.2bis : `SKINNING_DEFORMATION` disponible ; 21.11 : T-1420 à T-1435 ; A.7 : CAP-53 | ni ABI, ni protocole, ni schéma, ni opcode, ni clé de configuration : aucun numéro n'était réservé, aucun n'est pris ; le gouverneur de qualité et l'alimentation du magasin par le réseau (chantiers 4b et 7) restent à brancher ; rien n'est joué en jeu avant la recette de M6 |
 | A403 | 2026-12-29 | ADR-240 (chantier 7 de M6, C-51 à C-54 ; choix recommandés, sous l'autonomie donnée par Killian) : la déformation par le réseau, et la collision déformée chez le client | 5.30 : R-648 (« retenu ») ; 14.9 : R-1274 ; 21.3 : R-1641, `deform_digest_ticks` ; 21.4 : `S2C_Impacts`, `S2C_DamageState`, `S2C_DeformSnapshot`, `C2S_Ack`, `S2C_Repair` retiré ; 21.6 : R-1672, R-1673, R-1674, R-1677 ; 21.11 : T-1440 à T-1459 ; 22.3 : version 2 ; A.4 : `vehicle.held` ; A.7 : CAP-123 | protocole `AXION-42`, descripteur de snapshot 26, instantané de déformation 2, clé client `hud.terrain_hold_message` ; ni ABI, ni opcode, ni schéma de definition neuf (`vehicle.held` entre au schéma 19, non publié) ; `SET_DEFORM_REGIONS` prend les drapeaux `FROM_DEFINITION` et `TEARS`, `DEFORM_NET` et `net_bytes` se remplissent |
+| A404 | 2026-12-29 | ADR-241 (chantier 8 de M6 ; choix recommandés, sous l'autonomie donnée par Killian, et décisions de l'audit global du 2026-12-29) : la sauvegarde du champ et de l'état de dommage, l'état de départ, le journal dans le dossier du monde | 22.1 : R-1701 réécrite (plafond de 512 KiB mesuré, jamais de sous-échantillonnage à l'écriture, ré-échantillonnage dit à la lecture) ; 22.2 : NBT 10 (`axion:parts` par nom de part, énergies en nombre complet ; `axion:seats_off`, `axion:placer`, `axion:initial` ; `axion:deform` en portée 2), R-1711 ; 22.3 : instantané version 2 (empreinte du nom, masque des cellules déchirées, portées 0 à 2, section de parts), R-1721 ; 22.5.2 : R-1743, R-1746, cas 1 et 3 de la matrice, T-437 (journal dans `<monde>/axion/journal`) ; 13.4 : l'état de départ au schéma 20 (`initial_state`, `rename.parts`, `rename.regions`) ; 5.34 : métriques `restore_*` et `save_flushed` ; 21.11 : T-1460 à T-1479 ; 28.3 et `axion-common.toml` : `persistence.max_bytes_per_assembly` 512 KiB ; A.7 : CAP-38 tenue pour les pièces et les régions, CAP-129 tenue côté moteur, CAP-41 avancée | ni ABI (85), ni protocole (AXION-42), ni opcode, ni `SIM_OUT`, ni `DEFN` ni noyau : aucun numéro n'était réservé à ce chantier au-delà d'ADR-241, A404, T-1460 à T-1479, du schéma de definition 20 et du NBT 10, et aucun autre n'est pris ; l'instantané version 2 est partagé avec le chantier 7 et gagne l'empreinte du nom dans l'en-tête de chaque région (8 octets, `DeformBlob` suit) ; le schéma 22 du chantier 6b cumule le 20 ; le sommeil physique n'est pas encore branché sur la compression du champ (chantier 12) ; rien n'est joué en jeu avant la recette de M6 |
 | A406 | 2026-12-29 | ADR-243 (chantier 10 de M6, C-71, CAP-11, CAP-15, CAP-21 en partie, CAP-123 ; choix recommandés, sous l'autonomie donnée par Killian) : l'API du dommage, les outils et les attaches | 23.2 : `damage()` (`DamageService`, `DamageTicket`, `DamageOutcome`, `PartView`, `DamageRecord`), `physics().overlap` et `sweep` (R-1767 le dit), `Assembly#touchingGround` ; 23.3 : `DamageListener` (juge un impact de Java, un facteur par assembly et par tick pour les chocs physiques), l'acteur des attaches et `allowDetach`, `CommandAuthorizer`, `InputProvider` ; C-71 : `/axion sim` (pause, pas à pas, budget), `/axion damage`, `/axion repair`, `/axion deform` ; 14.4 : T-895 branché (transfert de dommage, une réception par assembly) ; 13.6 : le journal des gros dégâts ; A.3 : `damage.deform_multiplier`, `damage.health_multiplier`, `damage.tear_multiplier`, `damage.log_threshold_energy`, `damage.log_size`, et `[dimensions."id".damage]` du fichier de surcharges ; E-1012 vaut aussi pour les écouteurs du dommage et les autorisateurs ; plus aucune touche dans le moteur (`VehicleKeys` supprimé), la bascule du diagnostic exceptée ; 21.11 : T-1500 à T-1515 ; A.7 : CAP-11, CAP-15 tenues, CAP-21 reste due par part, CAP-123 | `SIM_IN` 169 `SET_DAMAGE_GATE` et 170 `SET_DAMAGE_SCALES` (171 à 176 réservés, inutilisés), ABI 83 → 84 ; ni `SIM_OUT`, ni protocole, ni schéma de definition, ni `DEFN`, ni sauvegarde ; une surcharge de CAP-21 par part, l'overlay du dommage, `DeformationView` et `applyVanilla` ne sont pas faits ; rien n'est joué en jeu avant la recette de M6 |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
@@ -9535,6 +9573,8 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | `E-1011` | véhicule | contrôleur de véhicule désactivé : `vehicle.controller_strikes` fautes consécutives, dépassements de `vehicle.controller_budget_ns` ou exceptions (ADR-167 D9) ; de même un widget du tableau de bord, vingt fautes au-delà de `hud.widget_budget_ns` (ADR-170 D6) | désactivé pour la session sur tous les véhicules, qui roulent sans ses sorties ou s'affichent sans lui ; le message le nomme ainsi que son mod | corriger le contrôleur ou le widget, ou relever le budget |
 | `E-1012` | contenu | écouteur d'un mod (sièges, interactions, attaches, données envoyées), source ou canal d'un mod désactivés : `content.listener_strikes` fautes de suite (ADR-174 D1, amendement A25 ; attaches : précision d'ADR-171 du 2026-11-25 ; sources et canaux : R-1451 et R-1452, données : R-1667, amendement A42) | désactivé pour la session ; les gestes ont lieu sans l'écouteur, la source vaut 0, le puits du canal ne reçoit plus rien ; le journal nomme son mod |
 | `E-1050` | arrêt | thread non terminé | abandon | rapporter avec le dump |
+| `E-1750` | sauvegarde | l'état sauvegardé d'une assembly dépasse `persistence.max_bytes_per_assembly` (R-1701, ADR-241) | l'état est écrit **en entier**, rien n'est tronqué ni sous-échantillonné ; dit une fois par assembly | relever le plafond, ou alléger la definition |
+| `E-1751` | sauvegarde | le natif refuse de relire le champ et le dommage sauvegardés d'une assembly : enveloppe illisible, version ou portée inconnue (ADR-241 D3) | rien n'a changé : l'assembly garde ce que son NBT portait, le code et le message natifs sont dits au journal | lire le code natif nommé au journal |
 | `E-2000` | runtime | panic capturée | opération annulée | rapporter |
 | `E-2001` | runtime | handle invalide | refusé | défaut interne |
 | `E-2002` | ffi | tampon invalide ou périmé | refusé | défaut interne |
@@ -9566,6 +9606,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | `E-7010` | paramètres | écriture de variable refusée : un paramètre qu'elle règle sortirait de ses bornes, ou un modificateur actif deviendrait inactif (ADR-167 D2, D4) | la variable garde sa valeur ; au journal, une par seconde au plus | retirer le modificateur en conflit, ou élargir `tuning.ranges` |
 | `E-7011` | paramètres | modificateur relu ou repris que les bornes de la definition refusent, ou qui vise un paramètre qu'elle n'a plus ; contrôleur de véhicule relu qu'aucun mod n'enregistre plus (ADR-167 D7) | gardé posé mais inactif, journalisé | le retirer, élargir `tuning.ranges`, ou rendre le mod du contrôleur |
 | `E-7012` | sauvegarde | état sauvegardé d'une assembly restauré en partie : un corps ou un joint que la definition n'a plus, ou qu'elle a de nouveau ; ou un état d'avant les noms (schéma 5) rapproché par ses index (ADR-175 D2) ; contenu gardé d'une réserve d'énergie ou usure d'une roue que la definition n'a plus (ADR-182 D6, ADR-176 D4) | le reste est restauré ; ce qui manque repart de sa pose de repos, ce qui a disparu est perdu, chacun nommé, une fois par assembly | rétablir l'élément nommé dans la definition, ou accepter la perte |
+| `E-7013` | sauvegarde | une sauvegarde relue par nom (R-1701, ADR-241 D3) diffère de la definition : région absente, résolution ou pas changés, champ ou part d'état impossible | tout ce qui se laisse relire est relu ; le reste est laissé de côté, nommé et compté, rien ne se perd en silence | accepter le changement, ou rétablir la région dans la definition |
 | `E-8001` | déformation | budget mémoire de déformation dépassé | nouvelle déformation refusée | augmenter le budget ou baisser la qualité |
 | `E-8010` | déformation | région dégénérée | asset refusé | corriger la région |
 | `E-8011` | structure | graphe structurel cyclique | asset refusé | corriger les liaisons |
@@ -9768,7 +9809,7 @@ events_per_player_tick = 16       # 1..256 ; événements de contenu par joueur 
 max_synced_custom_bytes = 1024    # 16..32768 ; un espace de noms envoyé aux clients (R-1667, ADR-190 D3, A42)
 
 [persistence]
-max_bytes_per_assembly = 65536
+max_bytes_per_assembly = 524288
 max_custom_bytes = 16384
 max_persisted_decals = 16
 max_load_ns_per_tick = 500000
@@ -10130,10 +10171,10 @@ ses trouvailles s'ajoutent ici.
 | CAP-35 | Chunks non chargés (traversée, chargement par un véhicule) et changement de dimension (R-023). un véhicule piloté charge les chunks de sa trajectoire dans un rayon borné, au budget du gouverneur (Q5, amendement A5) ; audit 8 (amendement A87) : les avions et bateaux de M5b atteignent le bord du chargé, que R-640 rend solide — avancer en M5b le chargement de leur trajectoire a été tranché par Killian le 2026-12-12 (amendement A88) : le chargement, borné, de la trajectoire d'un véhicule piloté se fait en M5b, le changement de dimension reste en M11 ; précision (ADR-220 D4, A116) : au changement de dimension, l'ensemble attaché et ses occupants suivent, ce qui n'a pas suivi est rendu à l'appelant ; fait pour sa part M5b (ADR-212, A128, A172 à A174) : la trajectoire d'un véhicule piloté se charge (R-646), un véhicule qui devance le terrain s'arrête sans choc (R-648) | M5b (trajectoire d'un véhicule piloté), M11 (dimension) |
 | CAP-36 | Documentation créateur : les fichiers de la PARTIE 33, chaque jalon pour ce qu'il livre | chaque jalon, complète en M14 (Release 1.0.0) ; M13 documente l'espace — **tenue pour M5** (2026-12-11, amendement A84). Livrés, en français et en anglais : les guides d'addon `docs/guides/addons` (premier addon, outils, tester, versions, déclarer un véhicule à roues, régler, caméras, attaches, écouter, évoluer, occupants, plateaux, moteur, pneus, météo, glossaire) et les guides `INSTALLATION`, `ASSETS` (R-850), `API` (sa liste des types est générée par `tools/docs/api_reference.py` et vérifiée par la CI), `CONFIGURATION`, `NETWORKING`, `PHYSICS`, `RENDERING`, `MATERIALS`. Renvoyés à la 1.0 (M14) : `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `BUILDING.md`, `BENCHMARKS.md`, `CONTRIBUTING.md`, `SECURITY.md` ; les fichiers dont le sujet n'est pas encore livré (`DAMAGE`, `DEFORMATION`, `COMPATIBILITY`, `RELEASING`) suivent leur jalon |
 | CAP-37 | Ensemble attaché et périmètre de la prédiction : un ensemble attaché (remorque, voiture remorquée) se prédit, se cadence, s'endort et se décharge comme un tout ; les rivaux proches sont avancés au temps prédit, ou leurs contacts ne sont pas prédits (R-1680 amendé, Q7, A5) ; la vue de poursuite cadre l'emprise de l'ensemble, pas du seul véhicule (ADR-170 D1, amendement A20) — tenue (R-613, R-692, R-1680, ADR-171 D7) | M5 |
-| CAP-38 | Le contenu évolue sous des assemblies sauvegardées : identités par nom (corps, joint, pièce, région), version de definition, migrations déclarées, restauration partielle et nommée plutôt que tout abandonner | M5 — **tenue** : identités par nom, `revision`, `migrations`, `replaces`, restauration partielle nommée (`E-7012`) par ADR-175 (tranches 10b et 10c, NBT 6, amendement A26) ; correctifs de l'audit du 2026-11-25 (renommages d'une migration tous à la fois, `PersistedStateTest.migrationEchangeEtChaine`) ; l'attache suit le crochet renommé de l'autre assembly (ADR-179, A30). Grille D7 d'ADR-175 close le 2026-12-10 (A68). Les pièces et les régions prendront leur nom dans la sauvegarde avec le jalon qui leur donne un état (M6) |
+| CAP-38 | Le contenu évolue sous des assemblies sauvegardées : identités par nom (corps, joint, pièce, région), version de definition, migrations déclarées, restauration partielle et nommée plutôt que tout abandonner | M5 — **tenue** : identités par nom, `revision`, `migrations`, `replaces`, restauration partielle nommée (`E-7012`) par ADR-175 (tranches 10b et 10c, NBT 6, amendement A26) ; correctifs de l'audit du 2026-11-25 (renommages d'une migration tous à la fois, `PersistedStateTest.migrationEchangeEtChaine`) ; l'attache suit le crochet renommé de l'autre assembly (ADR-179, A30). Grille D7 d'ADR-175 close le 2026-12-10 (A68). Les pièces et les régions prennent leur nom dans la sauvegarde avec le jalon qui leur donne un état : **tenu en M6** (ADR-241 D3, D4, A404) — `axion:parts` par nom de part, `axion:deform` par empreinte du nom de région, `rename.parts` et `rename.regions` au schéma 20, sièges condamnés par nom (`axion:seats_off`) |
 | CAP-39 | Plusieurs causes sur une même valeur (definition, amélioration, dommage, usure, météo, variable, addon) : ordre et opération définis, chaque cause retirable seule, valeur et origines lisibles — tenue (R-1084, amendement A15 ; le masquage d'un node : R-1782, amendement A62) ; les causes du moteur (dommage, usure, météo, énergie) s'y brancheront avec leur composant ; **la cause `axion:damage` est branchée** (ADR-236 D12, amendement A399, T-1378) : au serveur seulement, le miroir du client attend la santé répliquée (chantiers 7 et 8) | M5 |
 | CAP-40 | Addons présents d'un seul côté : les registres d'extension entrent dans l'empreinte du handshake ; une extension qui touche la physique est déterministe et rembobinable pour la prédiction, ajoutée comme étage du modèle plutôt qu'en le remplaçant — tenue (le registre des sources de dégâts s'y joint, ADR-236 D11, amendement A399, T-1379 ; pour les registres existants : propriétaires, contrôleurs et widgets exigés au handshake, contrôleurs rejoués au client ; `ControllerHandshakeTest`, `RequiredAddonsTest`, `PredictedControlTest` ; chaque registre neuf s'y joint ; audit du 2026-11-18) | M5 |
-| CAP-41 | Emporter une assembly avec tout son état (améliorations, dommage, données des mods) : item, copie, structure, transfert entre joueurs ; précision (ADR-220 D3 et D5, A116) : par l'API, capture et restauration d'une assembly entière, ni perte ni doublon quand le serveur s'arrête au milieu, coût mesuré et dit | M10 |
+| CAP-41 | Emporter une assembly avec tout son état (améliorations, dommage, données des mods) : item, copie, structure, transfert entre joueurs ; précision (ADR-220 D3 et D5, A116) : par l'API, capture et restauration d'une assembly entière, ni perte ni doublon quand le serveur s'arrête au milieu, coût mesuré et dit ; **avancée en M6** (ADR-241, A404) : le dommage, le champ et le poseur d'une assembly se sauvegardent ; la capture d'item et le transfert restent à M10 | M10 |
 | CAP-42 | Valider une definition contre son modèle sans lancer le jeu (le validateur Java `ContentCheck`, R-1757, amendement A14 ; `ax-cli` pour les seuls fichiers de modèle), et voir en jeu les definitions refusées et pourquoi (commande `/axion`) — tenue (R-1757 ; ce que le validateur n'a pas pu juger faute du code de l'addon, il le dit : `ContentCheckTest`, amendement A23) | M5 |
 | CAP-43 | Sources procédurales du monde (heure, lumière du ciel, pluie), lues de même au client et au serveur — tenue (A.4, ADR-173 D1 : `source(String)` sur `VehicleView` et `Assembly` ; `SourceReaderTest`, `ApiPubliqueGameTests.adr173_LesSourcesSeLisentAuServeur`) | M5 |
 | CAP-44 | Ouvrir l'API d'enregistrement du contenu dès M5, sans attendre que tous les services soient réels : la règle d'ADR-137 et d'ADR-143 (fournisseur seulement quand tous ses accesseurs sont réels) est amendée — tenue (fournisseur ouvert, `AxionApi.get()` dans les GameTests ; audit du 2026-11-18) | M5 |
@@ -10221,7 +10262,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D4, R-1180, amendement A398, T-1349, T-1350) ; reste à voir en jeu, avec le champ | M6 |
 | CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **collision tenue au natif** (ADR-238 D7, R-1272, amendement A401, T-855, T-1405, T-1417) ; reste à voir en jeu, avec le dommage | M6 |
 | CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue côté compilation** (ADR-234, amendement A397) : une pièce qui demande plus de 16 nœuds par axe est pavée, les nœuds des coutures se placent aux mêmes bits (table de coutures, validée), T-1339 ; **les régions sont lues par le moteur** (ADR-245, amendement A408, T-1546 à T-1548) : une assembly naît avec elles, un choc vise la maille de la pièce entière, et `touched` donne les tuiles qu'il atteint ; reste à envoyer le choc à chacune (chantier 3) et à recoudre les nœuds que la correction de non-inversion aurait écartés | M6 |
-| CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue côté moteur** (ADR-241 D9, A404, T-1477, T-1478) : `initial_state` au schéma 20, santé de départ et impacts de départ, donnés une fois à la naissance, bornés comme un impact, sauvegardés ; reste à voir en jeu (`PersistanceChampGameTests`, compilés, non joués) | M6 |
 | CAP-130 | Le terrain prêt devant un engin : l'API dit jusqu'où les chunks de sa course sont complets et leurs entités chargées (ce que R-649 teste), au serveur et en lecture, pour qu'un mod règle sa vitesse par `forceMaxSpeed` ; le client ne le connaît pas et ne répond rien ; prolonge CAP-97 et CAP-107 ; demandée par Killian le 2026-12-29 (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue** (ADR-233, amendement A396) : `Assembly.terrainAhead(horizon)`, une lecture du serveur qui suit la marche et le prédicat de R-649, sans freiner ; le client la refuse (R-1755) plutôt que de la deviner ; T-1310 en pur, T-1311 en jeu **écrit, non joué** avant la recette de M6 | M6 |
 | CAP-131 | Le choc étalé : l'écrasement de la tôle freine l'engin sur sa course au lieu d'un arrêt en un sous-pas, l'énergie prise par la déformation étant ôtée au mouvement ; prédit (audit 9, ADR-231, amendement A394 ; jalon proposé) | M7 |
 

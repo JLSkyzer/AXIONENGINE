@@ -2479,6 +2479,46 @@ impl SimDriver {
             .is_some_and(|world| world.set_part_health(handle, part, fraction))
     }
 
+    /// Répartit sans budget tout ce que la file de dommage de l'assembly attend (ADR-241 D5) : ce que la sauvegarde fait
+    /// avant de lire la santé et le champ. Rend le nombre d'impacts traités ; `0` pour une assembly inconnue.
+    pub fn flush_damage(&mut self, handle: Handle) -> usize {
+        self.assembly_world(handle)
+            .map_or(0, |world| world.flush_damage(handle))
+    }
+
+    /// L'état de dommage exact de chaque part d'une assembly (ADR-241 D4) ; `None` sans dommage déclaré.
+    pub fn export_part_damage(&mut self, handle: Handle) -> Option<Vec<crate::PartDamageState>> {
+        self.assembly_world(handle)
+            .and_then(|world| world.export_part_damage(handle))
+    }
+
+    /// Rend à des parts l'état que la sauvegarde avait lu (ADR-241 D4) : parts restaurées, parts laissées de côté.
+    pub fn restore_part_damage(
+        &mut self,
+        handle: Handle,
+        states: &[(u16, crate::PartDamageState)],
+    ) -> (u32, u32) {
+        self.assembly_world(handle)
+            .map_or((0, states.len() as u32), |world| {
+                world.restore_part_damage(handle, states)
+            })
+    }
+
+    /// Dit qu'un creux existe déjà sous `point`, en espace de part (ADR-235 D4, ADR-241 D6). Faux si l'assembly est inconnue.
+    pub fn seed_dent(
+        &mut self,
+        handle: Handle,
+        target: &crate::ImpactTarget,
+        point: ax_math::Vec3,
+        radius: f32,
+        depth: f32,
+    ) -> bool {
+        self.assembly_world(handle).is_some_and(|world| {
+            world.seed_dent(handle, target, point, radius, depth);
+            true
+        })
+    }
+
     /// Applique `QUEUE_EXPLOSION` (ADR-236 D8, D10) : l'explosion est convertie en impacts sur chaque assembly de la
     /// dimension, dans chacune de ses grappes. Rend le nombre d'impacts mis en file.
     pub fn queue_explosion(&mut self, explosion: &ax_model::dm::damage::QueueExplosion) -> u32 {
@@ -2530,6 +2570,19 @@ impl SimDriver {
     #[must_use]
     pub fn part_health(&self, handle: Handle) -> Option<Vec<(f32, u8)>> {
         self.assembly_world_ref(handle)?.part_health(handle)
+    }
+
+    /// Les énergies de structure et d'usure qu'une part a reçues, en joules, en nombres complets (ADR-241 D4) ; `None` si
+    /// l'assembly ou la part est inconnue.
+    #[must_use]
+    pub fn part_energies(&self, handle: Handle, part: u16) -> Option<(f64, f64)> {
+        self.assembly_world_ref(handle)?.part_energies(handle, part)
+    }
+
+    /// Dit si une assembly est au repos : aucun de ses corps mobiles ne bouge (ADR-241 D8). `None` si elle est inconnue.
+    #[must_use]
+    pub fn assembly_asleep(&self, handle: Handle) -> Option<bool> {
+        self.assembly_world_ref(handle)?.assembly_asleep(handle)
     }
 
     /// Applique `SET_IMPACT_AUTHOR` (ADR-235 D8) : l'entité qui mène l'assembly, `0` pour personne. Faux pour une

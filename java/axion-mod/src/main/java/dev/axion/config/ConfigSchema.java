@@ -1212,11 +1212,11 @@ public final class ConfigSchema {
             new Option(
                     "persistence.max_bytes_per_assembly",
                     Kind.INTEGER,
-                    65536L,
+                    524288L,
                     new Domain(DomainKind.INT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Taille maximale de l'état persisté d'une assembly, en octets."),
+                    "Taille de l'état sauvegardé d'une assembly, en octets, au-delà de laquelle l'écriture le dit (E-1750) ; rien n'est tronqué ; 0 : sans plafond."),
             new Option(
                     "persistence.max_custom_bytes",
                     Kind.INTEGER,

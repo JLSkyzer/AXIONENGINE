@@ -155,6 +155,33 @@ final class AssemblyTags {
      */
     static final String ATTACHMENTS = "axion:atts";
 
+    /**
+     * Le champ de déformation de chaque région (22.3, ADR-241 D2) : l'instantané compact du natif, version 2, portée « relu par
+     * nom ». Absente sans déformation.
+     */
+    static final String DEFORM = "axion:deform";
+
+    /**
+     * L'état de dommage de chaque part, <strong>par nom de part</strong> (CAP-38, ADR-241 D4) : étape, points de santé,
+     * énergies de structure et de surface reçues, en nombres complets. Absente sans dommage déclaré.
+     */
+    static final String PARTS = "axion:parts";
+
+    /** Les sièges qu'une étape de part a condamnés, par nom de siège (ADR-236 D12, ADR-241 D4). Absente sans. */
+    static final String SEATS_OFF = "axion:seats_off";
+
+    /**
+     * Qui a posé le véhicule (ADR-241 D7) : l'identifiant du joueur, quatre entiers. Le poseur seulement : ni clé, ni
+     * propriété. Absente d'un véhicule que personne n'a posé.
+     */
+    static final String PLACER = "axion:placer";
+
+    /**
+     * L'état de départ de la definition (CAP-129, ADR-241 D9) n'a pas encore été donné : l'assembly est née, mais son corps
+     * n'existe pas encore. Absente une fois donné.
+     */
+    static final String INITIAL = "axion:initial";
+
     /** Un nom de socket ou de type gardé : la forme d'un nom de la definition, borné. */
     private static final java.util.regex.Pattern ATTACHMENT_NAME = java.util.regex.Pattern.compile("[ -~]{1,64}");
 
@@ -264,7 +291,136 @@ final class AssemblyTags {
         migrated = version(migrated).orElse(-1) == 5 ? migrate5To6(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 6 ? migrate6To7(migrated) : migrated;
         migrated = version(migrated).orElse(-1) == 7 ? migrate7To8(migrated) : migrated;
-        return version(migrated).orElse(-1) == 8 ? migrate8To9(migrated) : migrated;
+        migrated = version(migrated).orElse(-1) == 8 ? migrate8To9(migrated) : migrated;
+        return version(migrated).orElse(-1) == 9 ? migrate9To10(migrated) : migrated;
+    }
+
+    /**
+     * Le schéma 9 passe au 10 (ADR-241) : il ne portait ni le champ de déformation, ni l'état des parts, ni les sièges
+     * condamnés, ni le poseur. Une assembly de ce schéma est déjà née : son état de départ ne se rejoue pas, et ses parts
+     * repartent de la pleine santé. Toute clé est gardée ; seule la version change.
+     */
+    private static CompoundTag migrate9To10(CompoundTag stored) {
+        CompoundTag migrated = stored.copy();
+        migrated.putInt(VERSION, 10);
+        return migrated;
+    }
+
+    /**
+     * Écrit l'état de chaque part, par nom (ADR-241 D4). Le nom vient de l'ordre du {@code DEFN} ; une part dont le rang n'a
+     * pas de nom n'est pas écrite. Les parts que le NBT portait sous un nom que la definition n'a plus restent : une
+     * definition qui les retrouve les reprend (CAP-38).
+     *
+     * @param stored les clés gardées
+     * @param names les noms des parts, dans l'ordre du {@code DEFN}
+     * @param parts l'état que le natif a lu
+     */
+    static void putParts(CompoundTag stored, java.util.List<String> names,
+            java.util.List<dev.axion.persist.FieldBlob.Part> parts) {
+        if (parts.isEmpty()) {
+            return;
+        }
+        CompoundTag kept = stored.contains(PARTS, Tag.TAG_COMPOUND) ? stored.getCompound(PARTS).copy() : new CompoundTag();
+        for (dev.axion.persist.FieldBlob.Part part : parts) {
+            if (part.rank() < 0 || part.rank() >= names.size()) {
+                continue;
+            }
+            CompoundTag entry = new CompoundTag();
+            entry.putByte("stage", (byte) part.stage());
+            entry.putFloat("health", part.health());
+            entry.putDouble("structure", part.structure());
+            entry.putDouble("surface", part.surface());
+            kept.put(names.get(part.rank()), entry);
+        }
+        stored.put(PARTS, kept);
+    }
+
+    /**
+     * {@return l'état des parts que la definition a, au rang qu'elles y ont aujourd'hui} Une entrée dont le nom n'est plus
+     * une part, ou dont les valeurs sont impossibles (étape inconnue, santé ou énergie négative ou non finie), est laissée de
+     * côté et nommée à {@code note} : elle reste dans le NBT.
+     *
+     * @param stored les clés gardées
+     * @param names les noms des parts, dans l'ordre du {@code DEFN}
+     * @param note reçoit chaque mise de côté
+     */
+    static java.util.List<dev.axion.persist.FieldBlob.Part> parts(CompoundTag stored, java.util.List<String> names,
+            java.util.function.Consumer<String> note) {
+        if (!stored.contains(PARTS, Tag.TAG_COMPOUND)) {
+            return java.util.List.of();
+        }
+        CompoundTag kept = stored.getCompound(PARTS);
+        java.util.List<dev.axion.persist.FieldBlob.Part> parts = new java.util.ArrayList<>();
+        for (String name : kept.getAllKeys()) {
+            int rank = names.indexOf(name);
+            if (rank < 0) {
+                note.accept("la part « " + name + " » gardée n'est plus dans la definition : laissée de côté");
+                continue;
+            }
+            CompoundTag entry = kept.getCompound(name);
+            int stage = entry.getByte("stage");
+            float health = entry.getFloat("health");
+            double structure = entry.getDouble("structure");
+            double surface = entry.getDouble("surface");
+            if (stage < 0 || stage > 5 || !Float.isFinite(health) || health < 0f || !Double.isFinite(structure)
+                    || structure < 0.0 || !Double.isFinite(surface) || surface < 0.0) {
+                note.accept("la part « " + name + " » gardée est impossible : laissée de côté");
+                continue;
+            }
+            parts.add(new dev.axion.persist.FieldBlob.Part(rank, stage, health, structure, surface));
+        }
+        parts.sort(java.util.Comparator.comparingInt(dev.axion.persist.FieldBlob.Part::rank));
+        return java.util.List.copyOf(parts);
+    }
+
+    /**
+     * Écrit les sièges condamnés, par nom. Ceux que le NBT portait et que la definition ne nomme plus restent.
+     *
+     * @param stored les clés gardées
+     * @param disabled les noms des sièges condamnés que la definition connaît
+     * @param known les noms de tous ses sièges
+     */
+    static void putSeatsOff(CompoundTag stored, java.util.List<String> disabled, java.util.List<String> known) {
+        java.util.Set<String> names = new java.util.TreeSet<>(disabled);
+        for (String kept : seatsOff(stored)) {
+            if (!known.contains(kept)) {
+                names.add(kept);
+            }
+        }
+        if (names.isEmpty()) {
+            stored.remove(SEATS_OFF);
+            return;
+        }
+        ListTag list = new ListTag();
+        names.forEach(name -> list.add(net.minecraft.nbt.StringTag.valueOf(name)));
+        stored.put(SEATS_OFF, list);
+    }
+
+    /** {@return les noms des sièges condamnés que le NBT garde} */
+    static java.util.List<String> seatsOff(CompoundTag stored) {
+        if (!stored.contains(SEATS_OFF, Tag.TAG_LIST)) {
+            return java.util.List.of();
+        }
+        ListTag list = stored.getList(SEATS_OFF, Tag.TAG_STRING);
+        java.util.List<String> names = new java.util.ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) {
+            names.add(list.getString(i));
+        }
+        return java.util.List.copyOf(names);
+    }
+
+    /** Garde qui a posé le véhicule (ADR-241 D7). */
+    static void putPlacer(CompoundTag stored, java.util.UUID placer) {
+        if (placer == null) {
+            stored.remove(PLACER);
+        } else {
+            stored.putUUID(PLACER, placer);
+        }
+    }
+
+    /** {@return qui a posé le véhicule, vide si personne ou si la clé est illisible} */
+    static java.util.Optional<java.util.UUID> placer(CompoundTag stored) {
+        return stored.hasUUID(PLACER) ? java.util.Optional.of(stored.getUUID(PLACER)) : java.util.Optional.empty();
     }
 
     /**
@@ -1486,6 +1642,20 @@ final class AssemblyTags {
         }
         count += renameField(stored, ATTACHMENTS, "socket", migration.of("sockets"));
         count += renameField(stored, PARAMETERS, "parameter", migration.of("parameters"));
+        // ADR-241 D4, CAP-38 : une part renommée garde son état ; un siège condamné, son nom.
+        if (stored.contains(PARTS, Tag.TAG_COMPOUND)) {
+            count += renameKeys(stored.getCompound(PARTS), migration.of("parts"));
+        }
+        count += renameList(stored, SEATS_OFF, migration.of("seats"));
+        // ADR-241 D2, CAP-38 : une région renommée garde son champ.
+        if (stored.contains(DEFORM, Tag.TAG_BYTE_ARRAY) && !migration.of("regions").isEmpty()) {
+            byte[] field = stored.getByteArray(DEFORM);
+            byte[] renamed = dev.axion.persist.FieldBlob.renameRegions(field, migration.of("regions"));
+            if (renamed != field) {
+                stored.putByteArray(DEFORM, renamed);
+                count += migration.of("regions").size();
+            }
+        }
         return count;
     }
 

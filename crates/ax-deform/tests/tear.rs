@@ -719,7 +719,7 @@ fn t1440_un_masque_impossible_est_refuse() {
     let mut blob = Vec::new();
     store.write_snapshot(handle(0), None, &mut blob);
     assert_eq!(blob[13], field_flags::TORN as u8);
-    let raw = ax_asset::compression::decompress_bounded(&blob[22..], 1 << 16).expect("trame");
+    let raw = ax_asset::compression::decompress_bounded(&blob[30..], 1 << 16).expect("trame");
     assert_eq!(raw.len(), 729 * 3 + 64);
     assert_eq!(&raw[729 * 3..], &mask[..]);
     let with = |torn: &[u8]| {
@@ -727,6 +727,8 @@ fn t1440_un_masque_impossible_est_refuse() {
         let frame = ax_asset::compression::compress(&raw, 3).expect("zstd");
         let mut bytes = blob[..18].to_vec();
         bytes.extend((frame.len() as u32).to_le_bytes());
+        // L'empreinte du nom de la région : la forme de la version 2.
+        bytes.extend_from_slice(&blob[22..30]);
         bytes.extend(frame);
         bytes
     };
@@ -768,6 +770,7 @@ fn t1440_un_masque_impossible_est_refuse() {
         let mut out = bytes[..18].to_vec();
         out[13] = field_flags::TORN as u8;
         out.extend((frame.len() as u32).to_le_bytes());
+        out.extend_from_slice(&bytes[22..30]);
         out.extend(frame);
         out
     };
@@ -811,6 +814,170 @@ fn t1440_un_instantane_altere_ne_fait_rien_tomber() {
     assert!(refused > 2500, "{refused} refus");
     store.clear();
     assert!(store.memory().is_balanced());
+}
+
+/// Un bloc de `res` nœuds par axe, mailles de la taille que `res` donne, qui se déchire si `tears`.
+fn region_at(res: u8, tears: bool) -> RegionDef {
+    let mut desc = desc([res; 3], [0.0; 3], [1.0; 3]);
+    desc.part = 3;
+    desc.flags = if tears { region_flags::ALLOW_TEAR } else { 0 };
+    let mask = vec![0u8; usize::from(res).pow(3).div_ceil(8)];
+    let material = DeformMaterial {
+        fracture_strength: LIMIT,
+        ..STEEL
+    };
+    RegionDef::new(&desc, &material, &mask)
+        .expect("région saine")
+        .with_samples(Vec::new())
+        .expect("sommets sains")
+}
+
+/// Ce que Java garde dans une sauvegarde : l'instantané, relu par nom.
+fn by_name(store: &DeformStore) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    assert!(store.write_snapshot(handle(0), None, &mut bytes));
+    bytes[1] = 2;
+    bytes
+}
+
+/// T-1466 — une région qui ne peut plus se déchirer perd sa fente en relisant une sauvegarde, et le dit ; une région qui le
+/// peut la garde telle quelle.
+#[test]
+fn t1466_une_region_qui_ne_se_dechire_plus_perd_sa_fente_et_le_dit() {
+    let mut torn = store_with(settings(true), region(true, &[], Vec::new()));
+    strike_wide(&mut torn, 1, 1.0e5, 1.0e9);
+    assert_ne!(flags(&torn) & field_flags::TORN, 0);
+    let mask = torn.torn(handle(0), 0);
+    assert!(!mask.is_empty());
+    let blob = by_name(&torn);
+    let mut same = store_with(settings(true), region(true, &[], Vec::new()));
+    let report = same.restore_snapshot(handle(0), &blob).expect("sauvegarde");
+    assert!(report.exact(), "{report:?}");
+    assert_eq!(same.torn(handle(0), 0), mask);
+    assert_ne!(flags(&same) & field_flags::TORN, 0);
+    let mut plain = store_with(settings(true), region(false, &[], Vec::new()));
+    let report = plain
+        .restore_snapshot(handle(0), &blob)
+        .expect("sauvegarde");
+    assert_eq!((report.restored, report.resampled), (0, 1), "{report:?}");
+    assert!(plain.torn(handle(0), 0).is_empty());
+    assert_eq!(flags(&plain) & field_flags::TORN, 0);
+}
+
+/// T-1466 — d'une résolution à l'autre, une cellule est déchirée si la cellule de la sauvegarde qui contient son centre
+/// l'est.
+#[test]
+fn t1466_la_fente_suit_la_cellule_qui_contient_le_centre_quand_la_grille_change() {
+    let mut source = store_with(settings(true), region(true, &[], Vec::new()));
+    strike_wide(&mut source, 1, 1.0e5, 1.0e9);
+    let from = source.torn(handle(0), 0);
+    assert!(!from.is_empty());
+    let mut late = store_with(settings(true), region_at(5, true));
+    let report = late
+        .restore_snapshot(handle(0), &by_name(&source))
+        .expect("sauvegarde");
+    assert_eq!((report.restored, report.resampled), (0, 1), "{report:?}");
+    let to = late.torn(handle(0), 0);
+    assert!(!to.is_empty(), "une fente de la source survit");
+    assert_ne!(flags(&late) & field_flags::TORN, 0);
+    // 8 cellules par axe à la source, 4 au but : le centre de la cellule `at` tombe à `(at + 1/2) * 2` cellules.
+    let centre = |at: usize| 2 * at + 1;
+    let mut torn_cells = 0;
+    for z in 0..4 {
+        for y in 0..4 {
+            for x in 0..4 {
+                let expected =
+                    is_torn(&from, cell_index([9; 3], [centre(x), centre(y), centre(z)]));
+                assert_eq!(
+                    is_torn(&to, cell_index([5; 3], [x, y, z])),
+                    expected,
+                    "cellule {x} {y} {z}"
+                );
+                torn_cells += usize::from(expected);
+            }
+        }
+    }
+    assert!(torn_cells > 0);
+}
+
+/// T-1466 — l'assembly dont le champ dort écrit la même sauvegarde que celle qui veille : la fente est dans l'instantané.
+#[test]
+fn t1466_un_champ_endormi_se_sauvegarde_avec_sa_fente() {
+    let mut store = store_with(settings(true), region(true, &[], Vec::new()));
+    strike_wide(&mut store, 1, 1.0e5, 1.0e9);
+    let mask = store.torn(handle(0), 0);
+    assert!(!mask.is_empty());
+    let awake = by_name(&store);
+    assert!(store.rest(handle(0)));
+    let asleep = by_name(&store);
+    assert_eq!(asleep, awake);
+    let mut fresh = store_with(settings(true), region(true, &[], Vec::new()));
+    fresh
+        .restore_snapshot(handle(0), &asleep)
+        .expect("sauvegarde");
+    assert_eq!(fresh.torn(handle(0), 0), mask);
+}
+
+/// T-1466 — un instantané qui dit où la tôle est déchirée remplace la fente d'avant, il ne s'y ajoute pas.
+#[test]
+fn t1466_un_instantane_remplace_la_fente_d_avant() {
+    let at = |z: f32| Hit {
+        point: [0.0, 0.0, z],
+        ..wide(1, 1.0e5, 1.0e9)
+    };
+    let tear = |z: f32| {
+        let mut store = store_with(settings(true), region(true, &[], Vec::new()));
+        assert!(store.queue(handle(0), at(z).round()));
+        store.step(Clock::Simulation, TICK, None, &Serial);
+        store
+    };
+    let (high, mut low) = (tear(0.8), tear(-0.8));
+    let (a, b) = (high.torn(handle(0), 0), low.torn(handle(0), 0));
+    assert!(
+        !a.is_empty() && !b.is_empty() && a != b,
+        "deux fentes distinctes"
+    );
+    let mut blob = Vec::new();
+    assert!(high.write_snapshot(handle(0), None, &mut blob));
+    low.apply_snapshot(handle(0), &blob).expect("instantané");
+    assert_eq!(low.torn(handle(0), 0), a);
+}
+
+/// T-1466 — relire une sauvegarde déchirée compte la page du masque : avec une page de moins que ce qu'il faut, la lecture
+/// est refusée (`E-8001`), elle ne s'arrête pas en route.
+#[test]
+fn t1466_la_page_du_masque_se_compte_avant_de_relire() {
+    let mut torn = store_with(settings(true), region(true, &[], Vec::new()));
+    strike_wide(&mut torn, 1, 1.0e5, 1.0e9);
+    assert!(!torn.torn(handle(0), 0).is_empty());
+    let torn_blob = by_name(&torn);
+    let mut plain = store_with(settings(true), region(false, &[], Vec::new()));
+    strike_wide(&mut plain, 1, 1.0e5, 1.0e9);
+    assert!(plain.torn(handle(0), 0).is_empty());
+    let plain_blob = by_name(&plain);
+    let fits = |pages: usize, tears: bool, blob: &[u8]| {
+        let mut limited = settings(true);
+        limited.max_bytes = pages * ax_mem::DEFORM_PAGE_BYTES;
+        let mut store = store_with(limited, region(tears, &[], Vec::new()));
+        match store.restore_snapshot(handle(0), blob) {
+            Ok(_) => true,
+            Err(error) => {
+                assert_eq!(error, SnapshotError::Memory);
+                false
+            }
+        }
+    };
+    let least = |tears: bool, blob: &[u8]| {
+        (1..64)
+            .find(|pages| fits(*pages, tears, blob))
+            .expect("tient en 64 pages")
+    };
+    let (plain_pages, torn_pages) = (least(false, &plain_blob), least(true, &torn_blob));
+    assert_eq!(
+        torn_pages,
+        plain_pages + 1,
+        "une page de plus pour le masque"
+    );
 }
 
 /// T-1547 — un choc au bord d'une tuile touche ses voisines que sa portée atteint, la sienne comprise, et elles seules.

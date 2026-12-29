@@ -756,6 +756,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         moves(stream);
         jams(stream);
         damageScales(stream);
+        births(stream);
         hits(stream);
         drives(stream);
         energy(stream);
@@ -1216,6 +1217,41 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * Envoie les coups que les assemblies ont reçus (R-705) : un impact ponctuel, ou une explosion que le natif échantillonne
      * sur l'enveloppe (13.2).
      */
+    /**
+     * Ce que chaque assembly reçoit une fois son corps né (ADR-241) : le champ et l'état de dommage de sa sauvegarde, rendus au
+     * natif d'abord ; l'état de départ de sa definition — la santé de ses parts, puis ses impacts — si elle naît ici (CAP-129).
+     * Avant les coups du tick : un coup n'arrive jamais sur un état que la sauvegarde n'a pas encore rendu.
+     */
+    private void births(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            assembly.restoreFieldIfDue();
+            assembly.takeInitialState().ifPresent(start -> {
+                java.util.List<String> names = assembly.damagePartNames();
+                start.health().forEach((part, fraction) -> {
+                    int rank = names.indexOf(part);
+                    if (rank >= 0) {
+                        stream.setPartHealth(index, GENERATION, rank, false, fraction);
+                    }
+                });
+                Quaternionf turn = assembly.bodyRotation();
+                for (dev.axion.definition.InitialState.Impact impact : start.impacts()) {
+                    org.joml.Vector3f point = turn.transform(new org.joml.Vector3f((float) impact.point()[0],
+                            (float) impact.point()[1], (float) impact.point()[2]));
+                    org.joml.Vector3f normal = turn.transform(new org.joml.Vector3f(impact.normal()[0],
+                            impact.normal()[1], impact.normal()[2]));
+                    stream.externalImpact(index, GENERATION,
+                            new double[] {assembly.getX() + point.x, assembly.getY() + point.y, assembly.getZ() + point.z},
+                            new float[] {normal.x, normal.y, normal.z}, impact.energy(), 0f, 0f,
+                            dev.axion.definition.DamageSources.NO_SOURCE, ORIGIN_API, dev.axion.definition.DamageSources.BLUNT,
+                            0);
+                }
+            });
+        });
+    }
+
+    /** L'origine « API » d'un impact (ADR-236 D9), dans l'ordre d'{@code ImpactOrigin}. */
+    private static final int ORIGIN_API = 4;
+
     private void hits(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
             for (DamageIntake.Hit taken : assembly.takeHits()) {

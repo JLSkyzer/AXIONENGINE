@@ -11,7 +11,7 @@ import java.util.List;
  *
  * <pre>
  * version u8 | portée u8 (0 : l'engin entier, 1 : ces régions seules) | nombre u16
- * par région : index u16 | résolution u8 x 3 | pas f32 | drapeaux u8 | last_seq u32 | longueur u32 | trame
+ * par région : index u16 | résolution u8 x 3 | pas f32 | drapeaux u8 | last_seq u32 | longueur u32 | empreinte du nom u64 | trame
  * </pre>
  *
  * <p>Logique pure. Le natif juge le contenu ; ici, seules les longueurs se vérifient.
@@ -24,8 +24,8 @@ public final class DeformBlob {
     /** Octets de l'en-tête. */
     static final int HEADER_BYTES = 4;
 
-    /** Octets de l'en-tête d'une région. */
-    static final int REGION_HEADER_BYTES = 18;
+    /** Octets de l'en-tête d'une région : l'empreinte du nom de la région y est (ADR-241 D2), que le natif juge. */
+    static final int REGION_HEADER_BYTES = 26;
 
     private static final int LENGTH_AT = 14;
 

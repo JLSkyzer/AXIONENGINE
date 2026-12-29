@@ -97,7 +97,7 @@ public final class JournalStore implements Closeable {
      * Ouvre le journal d'un monde, et lit ses segments. Un dossier absent donne un journal vide ; rien
      * n'est créé avant la première écriture.
      *
-     * @param dir dossier du monde, {@code <gameDir>/axion/world/<worldId>}
+     * @param dir dossier du journal, dans celui du monde : {@code <monde>/axion/journal} (ADR-241 D10)
      * @param maxBytes plafond, {@code persistence.journal_max_bytes}
      * @param compactionFloor taille en deçà de laquelle le journal ne se compacte pas
      * @param report où dire ce que la lecture et l'écriture trouvent d'anormal

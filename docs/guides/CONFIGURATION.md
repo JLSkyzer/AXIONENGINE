@@ -222,7 +222,7 @@ alors ignorée (R-1830).
 
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
 |---|---|---|---|---|---|---|
-| `max_bytes_per_assembly` | entier | `65536` | `0..` | non | non | Taille maximale de l'état persisté d'une assembly, en octets. |
+| `max_bytes_per_assembly` | entier | `524288` | `0..` | non | non | Taille de l'état sauvegardé d'une assembly, en octets, au-delà de laquelle l'écriture le dit (E-1750) ; rien n'est tronqué ; 0 : sans plafond. |
 | `max_custom_bytes` | entier | `16384` | `0..` | non | non | Taille maximale des données personnalisées persistées par une assembly, en octets. |
 | `max_persisted_decals` | entier | `16` | `0..` | non | non | Nombre maximal de décalques sauvegardés par assembly. |
 | `max_load_ns_per_tick` | entier | `500000` | `0..` | non | non | Budget de chargement d'état persisté, en nanosecondes par tick ; quatre créations d'assemblies par tick passent avant lui. |

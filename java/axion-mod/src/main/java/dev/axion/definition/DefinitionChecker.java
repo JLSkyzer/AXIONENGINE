@@ -168,6 +168,9 @@ final class DefinitionChecker {
         if (checker.version >= DefinitionRegistry.SCHEMA_NINETEEN && checker.issues.isEmpty()) {
             Damage.check(root, checker::invalid);
         }
+        if (checker.version >= DefinitionRegistry.SCHEMA_TWENTY && checker.issues.isEmpty()) {
+            InitialState.check(root, checker::invalid);
+        }
         if (checker.version >= DefinitionRegistry.SCHEMA_TWENTY_ONE && checker.issues.isEmpty()) {
             Follow.check(root, checker::invalid);
         }
@@ -434,6 +437,7 @@ final class DefinitionChecker {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
                     && (number <= DefinitionRegistry.SCHEMA_NINETEEN
+                            || number == DefinitionRegistry.SCHEMA_TWENTY
                             || number == DefinitionRegistry.SCHEMA_TWENTY_ONE
                             || number == DefinitionRegistry.SCHEMA_TWENTY_TWO)) {
                 return (int) number;

@@ -221,6 +221,43 @@ the one in the configuration) and `status`. Nothing else stops: the server, enti
 
 By default, operators (Forge level 2). A ranks or permissions mod plugs in with `ContentRegistrar#registerCommandAuthorizer(CommandAuthorizer)`: the first opinion
 (`Optional<Boolean>`) wins; without one, Forge decides. AXION depends on no ranks mod.
+## Saving: a dented vehicle stays dented
+
+A saved world keeps, for each assembly, **the deformation field of every region, and the health, stage and absorbed energy of every part**
+([persistence schema 10](../schema/persistence-10.md), [ADR-241](../decisions/ADR-241.md)). Reloaded, the vehicle is as it was: dented, its parts at
+the stage they had, its condemned seats still condemned. Nothing is replayed: stage actions do not fire twice.
+
+- **By name, not by rank.** The field is stored by region name, the damage state by part name. A definition that reorders, adds or removes regions or
+  parts keeps what remains. A **renamed** part or region keeps its state if the definition declares it in `migrations` (`rename.parts`, `rename.regions`,
+  schema 20).
+- **Nothing is lost silently.** A region the definition no longer has is set aside and reported; a changed resolution or quantization step
+  **resamples the field exactly once**, and the reload says so (`E-7013`, `axion.deform.restore_*` metrics). The engine **never writes a field at a lower
+  resolution** to fit a limit.
+- **Absorbed energy is kept in full**, beyond 65,504 J.
+- **A shock still queued** when writing is distributed first: it is in the save.
+- **The size** of an assembly is capped by `persistence.max_bytes_per_assembly` (512 KiB by default, `0`: no cap). Beyond it, the write is made **in full**
+  and says so once (`E-1750`): nothing is truncated.
+- **The placer** of a vehicle (the player who placed it, by the item or `/axion spawn`) is recorded. The placer only: no key, no ownership.
+- **The recovery journal** lives in the world folder, `<world>/axion/journal`, and follows the world: restoring an older backup gives back that day's journal and
+  resurrects no vehicle placed since. An old journal under `<gameDir>/axion/world/` is no longer read: copy its content into the new folder, or delete it.
+
+### Making a wreck spawn
+
+A definition at **schema 20** can declare an **initial state**: the health of some parts, and impacts it has already received.
+
+```json
+"initial_state": {
+  "parts": { "caisse": 0.6 },
+  "impacts": [
+    { "point": [0.0, 1.0, 0.0], "normal": [0.0, 1.0, 0.0], "energy": 300000.0 }
+  ]
+}
+```
+
+- `parts`: the starting health fraction of each named part, from 0 to 1; an unknown part is refused by name.
+- `impacts`: 64 at most, **point and normal in the assembly's frame**, energy in joules (10⁹ at most). They take the same path as a hit: the engine
+  distributes them to parts, to the deformation field and to wear. The wreck **shows its field from the first page**.
+- The initial state is given **once**, when the assembly is born. A save already carries what it produced: it is never replayed.
 
 ## What is mounted on the metal follows it
 
@@ -265,8 +302,9 @@ pressure under a sphere, the print is a shallow cap (at most half the radius), a
 
 - The conversion values (`damage.energy_per_health_point`, `damage.default_energy_per_point`, the `energy_per_damage_point` of the example files) are **design values, to
   be tuned by eye**: none is measured.
-- Part health and stages are not yet saved nor sent to clients: they restart full on reload, and the `axion:damage` cause exists on the server only (work items 7
-  and 8 of M6).
+- Part health and stages are saved, but not yet sent to clients: the `axion:damage` cause exists on the server only (work item 7 of M6). The GameTests that
+  reload a saved world are written and compiled, **not yet played**.
+- The field of a resting wreck is not compressed yet: it no longer counts toward `budgets.max_deformed_assemblies`, but keeps its memory (work item 12).
 - A zone that only designates a region resolves against the regions of the asset; if the asset has no such region, the definition is refused and says so.
 - `DETACHED` is reached by nothing in M6.
 - A listener's factor on physical impacts reduces what damage and the field receive; it reduces **neither** the C-41 impact report (which mods read through events) **nor**

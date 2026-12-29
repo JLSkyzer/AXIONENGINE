@@ -474,6 +474,18 @@ public final class DefinitionBuilder {
     }
 
     /**
+     * {@code initial_state}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder initialState(Consumer<InitialState> config) {
+        Map<String, Object> nested = object(values, "initial_state");
+        Objects.requireNonNull(config, "config").accept(new InitialState(nested));
+        return this;
+    }
+
+    /**
      * {@code interaction}.
      *
      * @param action le champ obligatoire {@code action}
@@ -3260,6 +3272,105 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code initial_state.impacts[]}. */
+    @Experimental
+    public static final class InitialStateImpact {
+
+        private final Map<String, Object> values;
+
+        private InitialStateImpact(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code initial_state.impacts[].energy} : plus de 0 ; au plus 1000000000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public InitialStateImpact energy(double value) {
+            values.put("energy", value);
+            return this;
+        }
+
+        /**
+         * {@code initial_state.impacts[].normal} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public InitialStateImpact normal(double... items) {
+            values.put("normal", doubles(items));
+            return this;
+        }
+
+        /**
+         * {@code initial_state.impacts[].point} : 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public InitialStateImpact point(double... items) {
+            values.put("point", doubles(items));
+            return this;
+        }
+    }
+
+    /** {@code initial_state}. */
+    @Experimental
+    public static final class InitialState {
+
+        private final Map<String, Object> values;
+
+        private InitialState(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code initial_state.impacts} : au moins 1 élément ; au plus 64 éléments.
+         *
+         * @param point le champ obligatoire {@code point}
+         * @param normal le champ obligatoire {@code normal}
+         * @param energy le champ obligatoire {@code energy}
+         * @param config règle l'élément, ajouté à la suite des précédents
+         * @return ce réglage, pour enchaîner
+         */
+        public InitialState impact(double[] point, double[] normal, double energy, Consumer<InitialStateImpact> config) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("point", doubles(Objects.requireNonNull(point, "point")));
+            item.put("normal", doubles(Objects.requireNonNull(normal, "normal")));
+            item.put("energy", energy);
+            Objects.requireNonNull(config, "config").accept(new InitialStateImpact(item));
+            list(values, "impacts").add(item);
+            return this;
+        }
+
+        /**
+         * {@code initial_state.impacts} : au moins 1 élément ; au plus 64 éléments.
+         *
+         * @param point le champ obligatoire {@code point}
+         * @param normal le champ obligatoire {@code normal}
+         * @param energy le champ obligatoire {@code energy}
+         * @return ce réglage, pour enchaîner
+         */
+        public InitialState impact(double[] point, double[] normal, double energy) {
+            return impact(point, normal, energy, item -> { });
+        }
+
+        /**
+         * {@code initial_state.parts}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public InitialState part(String name, double value) {
+            Map<String, Object> table = object(values, "parts");
+            table.put(Objects.requireNonNull(name, "name"), value);
+            return this;
+        }
+    }
+
     /** {@code interaction[].actions[].emit_event}. */
     @Experimental
     public static final class InteractionActionEmitEvent {
@@ -4673,6 +4784,32 @@ public final class DefinitionBuilder {
         public MigrationRename parameter(String name, String value) {
             Map<String, Object> table = object(values, "parameters");
             table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "parameters"));
+            return this;
+        }
+
+        /**
+         * {@code migrations[].rename.parts}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename part(String name, String value) {
+            Map<String, Object> table = object(values, "parts");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "parts"));
+            return this;
+        }
+
+        /**
+         * {@code migrations[].rename.regions}.
+         *
+         * @param name clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public MigrationRename region(String name, String value) {
+            Map<String, Object> table = object(values, "regions");
+            table.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "regions"));
             return this;
         }
 

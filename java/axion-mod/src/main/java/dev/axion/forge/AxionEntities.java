@@ -196,6 +196,7 @@ public final class AxionEntities {
         ENTITY_TYPES.register(modBus);
         definitions = runtime::definitions;
         maxCustomBytes = runtime::maxCustomBytes;
+        FieldSaves.register(runtime::fieldIo, runtime::maxBytesPerAssembly);
         maxSyncedCustomBytes = runtime::maxSyncedCustomBytes;
         summaries = runtime::compiledDefinition;
         seatings = runtime::seating;

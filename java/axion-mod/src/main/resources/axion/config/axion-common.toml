@@ -159,7 +159,7 @@ events_per_player_tick = 16       # 1..256
 max_synced_custom_bytes = 1024    # 16..32768
 
 [persistence]
-max_bytes_per_assembly = 65536    # 0..
+max_bytes_per_assembly = 524288   # 0..
 max_custom_bytes = 16384          # 0..
 max_persisted_decals = 16         # 0..
 max_load_ns_per_tick = 500000     # 0..

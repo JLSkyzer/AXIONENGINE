@@ -97,7 +97,8 @@ final class JournalBridge {
     /**
      * Met le journal du monde en service.
      *
-     * @param gameDir dossier du jeu ; le journal vit sous {@code <gameDir>/axion/world/<worldId>}
+     * @param gameDir dossier du jeu ; le journal vit dans le dossier du monde, {@code <monde>/axion/journal}
+     *     (ADR-241 D10) ; un ancien journal sous {@code <gameDir>/axion/world/<worldId>} n'est plus lu, et le dit
      * @param maxBytes {@code persistence.journal_max_bytes}
      * @param budgetNs {@code persistence.journal_ns_per_tick}
      */
@@ -110,9 +111,17 @@ final class JournalBridge {
             canonical = level.toAbsolutePath().normalize().toString();
         }
         String worldId = WorldId.of(canonical, server.getWorldData().worldGenOptions().seed());
-        Path dir = gameDir.resolve("axion").resolve("world").resolve(worldId);
+        // ADR-241 D10 : le journal suit le monde — copié, sauvegardé ou supprimé avec lui — et non le jeu.
+        Path dir = level.resolve("axion").resolve("journal");
+        Path legacy = gameDir.resolve("axion").resolve("world").resolve(worldId);
         if (!Files.isDirectory(dir)) {
-            LOGGER.info("AXION : aucun journal latéral pour ce monde ({}) : rien à restaurer", worldId);
+            LOGGER.info("AXION : aucun journal latéral dans ce monde ({}) : rien à restaurer", dir);
+        }
+        if (Files.isDirectory(legacy)) {
+            // Pas de copie automatique : le journal n'est qu'un filet, et rien ne dit que l'ancien appartient à ce monde.
+            LOGGER.warn("AXION : un journal latéral d'une ancienne version existe sous {} ; il n'est plus lu, le journal de"
+                    + " ce monde vit désormais sous {}. Copiez-en le contenu dans ce dossier avant de lancer le monde pour"
+                    + " en garder les restaurations, ou supprimez-le", legacy, dir);
         }
         // Le journal d'un autre monde de même chemin et de même graine est mis de côté (décision de Killian).
         try {

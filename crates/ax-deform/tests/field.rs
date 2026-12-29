@@ -659,6 +659,7 @@ fn t1396_un_instantane_abime_est_refuse_et_nomme_sans_rien_changer() {
     }
     assert_eq!(refuse(&altered(0, 3)), Some(SnapshotError::Version));
     assert_eq!(refuse(&altered(1, 2)), Some(SnapshotError::Version));
+    assert_eq!(refuse(&altered(1, 3)), Some(SnapshotError::Version));
     assert_eq!(refuse(&altered(2, 4)), Some(SnapshotError::Region));
     assert_eq!(refuse(&altered(4, 9)), Some(SnapshotError::Region));
     assert_eq!(refuse(&altered(6, 11)), Some(SnapshotError::Shape));
@@ -677,6 +678,8 @@ fn t1396_un_instantane_abime_est_refuse_et_nomme_sans_rien_changer() {
         let mut bytes = blob[..18].to_vec();
         bytes[2..4].copy_from_slice(&1u16.to_le_bytes());
         bytes.extend((frame.len() as u32).to_le_bytes());
+        // L'empreinte du nom de la région : la forme de la version 2.
+        bytes.extend_from_slice(&blob[22..30]);
         bytes.extend(frame);
         bytes
     };

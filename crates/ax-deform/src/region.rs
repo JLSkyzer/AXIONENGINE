@@ -65,6 +65,7 @@ impl core::error::Error for RegionError {}
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegionDef {
     pub(crate) part: u16,
+    name_hash: u64,
     pub(crate) lattice: Lattice,
     pub(crate) law: DentLaw,
     pub(crate) damping: f32,
@@ -112,6 +113,7 @@ impl RegionDef {
         }
         Ok(Self {
             part: desc.part,
+            name_hash: desc.name_hash,
             lattice,
             law,
             damping: material.damping,
@@ -160,6 +162,12 @@ impl RegionDef {
     #[must_use]
     pub const fn part(&self) -> u16 {
         self.part
+    }
+
+    /// L'empreinte de son nom (CAP-38) : ce que la sauvegarde retient pour la retrouver si la definition change.
+    #[must_use]
+    pub const fn name_hash(&self) -> u64 {
+        self.name_hash
     }
 
     /// Sa grille.

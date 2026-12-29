@@ -24,6 +24,14 @@ Definition of Done (PARTIE 37.3).
   son conducteur (`hud.terrain_hold_message`), à l'API (`Assembly.heldByTerrain()`) et au tableau de bord (`vehicle.held`), et son monde prédit le tient au lieu de sauter.
   L'effet d'une étape de dommage suit la plus haute étape atteinte, quel que soit l'ordre des facteurs déclarés.
   Protocole `AXION-42`, descripteur 26 : client et serveur se mettent à jour ensemble. Rien n'a été joué en jeu ; le coût de la prédiction n'est pas mesuré au calme.
+- La sauvegarde du champ et de l'état de départ (M6, chantier 8, ADR-241, amendement A404, CAP-38, CAP-129, R-1701, R-1711, R-1721, R-1743, R-1746, T-437, T-828,
+  T-1460 à T-1479, B-24) : un véhicule garde, d'une session à l'autre, son champ de déformation (déchirures comprises), la santé et l'étape de chaque part, l'énergie
+  encaissée en nombre complet, et celui qui l'a posé. Les régions et les parts se retrouvent **par leur nom** (une definition qui en réordonne ou en retire garde le
+  champ des autres) ; une résolution changée se ré-échantillonne une fois et se dit, rien ne se perd en silence. Une épave naît abîmée (`initial_state`, schéma de
+  definition 20) et montre son champ dès la première page. La file de dommages se vide avant d'écrire ; `persistence.max_bytes_per_assembly` s'applique enfin et passe
+  de 64 Kio à 512 Kio (mesuré : une région pleine de 16 nœuds par axe pèse 6 Kio ; le pire cas de 32 régions pleines, sans compression, fait 394 000 octets) ; seules les assemblies actives
+  comptent pour le plafond de cabossage. Le journal de secours est rangé dans le dossier du monde. Sauvegarde NBT 10 (migration 9 vers 10), instantané de déformation
+  version 2 (partagé avec le chantier 7), aucune ABI ni aucun protocole ne change (l'instantané gagne huit octets d'en-tête par région, le schéma 22 du chantier 6b cumule le 20). Les GameTests sont écrits et compilés, non joués.
 - Ce qui est monté sur la tôle la suit (M6, chantier 9, CAP-124, ADR-242, amendement A405, R-932, R-940, R-941, R-1053, R-1100, T-950, T-1480 à T-1498) : un siège, une vue, un feu,
   un capteur, un socket, une roue, un propulseur et une surface portante prennent le déplacement plastique que leur tôle a gardé, en position seule ; la definition règle ce que
   ça change à la conduite (`deformation.follow`, schéma de definition 21) : l'ancrage d'une roue, le point de poussée, la portance, la traînée. Une roue dont l'ancrage a trop bougé
@@ -40,7 +48,7 @@ Definition of Done (PARTIE 37.3).
   une région annotée `allow_tear` s'ouvre là où un choc dépasse la rupture de son matériau, les mêmes cellules chez tous, sans changer un bit du champ ;
   trop déchirée, elle est signalée rompue ; sans déchirure, le dépassement se signale aussi. Expérimental, éteint par défaut. Une assembly naît avec les régions
   de son asset, en mètres quelle que soit l'échelle du modèle, et un choc connaît la maille qu'il frappe. `axion-cli deform` joue ces régions et prend `--tear`.
-  Aucun format ne change. Rien ne se voit encore en jeu, aucun GameTest joué. Un instantané ne porte pas encore la place des fentes.
+  Aucun format ne change. Rien ne se voit encore en jeu, aucun GameTest joué. Un instantané porte la place des fentes depuis le chantier 8 (ADR-241).
 - La tôle déchirée change de peinture, le rendu lit le champ du natif et les cibles de morph se déclarent (M6, chantier 6b, C-68, ADR-246, amendement A409, R-272, R-762, R-1261,
   R-1281, T-1550 à T-1563) : le noyau marque d'un drapeau, dans l'entrée de son résidu, chaque sommet d'une cellule déchirée (`DEFORM_OUT` schéma 2, ABI 85) ; un triangle dont les
   trois sommets sont déchirés prend le matériau `<nom>_torn` que le modèle déclare, au shader par la variante `DEFORMED_TORN` (aucune lecture de plus) et au CPU du backend vanilla

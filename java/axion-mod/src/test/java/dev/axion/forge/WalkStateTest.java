@@ -93,7 +93,7 @@ class WalkStateTest {
         v8.putInt("axion:v", 8);
         v8.putByteArray("axion:parts", new byte[] {9});
         CompoundTag v9 = AssemblyTags.migrate(v8);
-        assertEquals(9, AssemblyTags.version(v9).orElseThrow());
+        assertEquals(10, AssemblyTags.version(v9).orElseThrow(), "la migration va jusqu'au schéma courant (ADR-241)");
         assertEquals(AssemblyBinding.NBT_SCHEMA, AssemblyTags.version(v9).orElseThrow());
         assertArrayEquals(new byte[] {9}, v9.getByteArray("axion:parts"));
         assertNull(PersistedState.read(v9).orElseThrow().walk());

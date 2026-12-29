@@ -1,0 +1,104 @@
+package dev.axion.forge;
+
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * ADR-241 : la sauvegarde du champ de déformation et de l'état de dommage, de bout en bout, et l'état de départ d'une épave
+ * (CAP-129). {@code test/caisse_epave} déclare, au schéma 20, une caisse à 60 % de santé et un impact de départ de 300 kJ sur
+ * son dessus : elle naît abîmée, et son champ se voit dès la première page.
+ *
+ * <p>Ces essais sont <strong>compilés, pas encore joués</strong> : la recette en jeu du jalon les jouera. Le format, lui, est
+ * prouvé sans jeu par {@code FieldBlobTest}, {@code AssemblyTagsFieldTest}, {@code InitialStateTest} et, côté natif, par
+ * {@code persist.rs}, {@code persist_abi.rs} et {@code persist_damage_abi.rs}. Contenu de développement, jamais empaqueté
+ * (R-1790).
+ */
+@GameTestHolder("axion")
+@PrefixGameTestTemplate(false)
+public final class PersistanceChampGameTests {
+
+    /** Le dessus de la dalle du gabarit {@code plancher}, en coordonnées du test. */
+    private static final double DESSUS_DALLE = 2.0;
+
+    private static final float[] DROIT = {0f, 0f, 0f, 1f};
+
+    private PersistanceChampGameTests() {}
+
+    /** {@return l'épave posée sur la dalle} */
+    private static AxionEntity epave(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.5, DESSUS_DALLE, 4.5));
+        return AssembliesDeTest.poser(helper, "axion:test/caisse_epave", new Vec3(4.5, DESSUS_DALLE, 4.5), DROIT);
+    }
+
+    /** Sauvegarde l'assembly, la retire, et rend l'entité relue de sa sauvegarde, entrée dans le monde. */
+    private static AxionEntity recharger(GameTestHelper helper, AxionEntity assembly, CompoundTag sauvegarde) {
+        helper.assertTrue(assembly.save(sauvegarde), "sauvegarde refusée");
+        assembly.discard();
+        Entity relue = EntityType.loadEntityRecursive(sauvegarde, helper.getLevel(), entite -> entite);
+        helper.assertTrue(relue instanceof AxionEntity, "la sauvegarde ne rend pas une assembly : " + relue);
+        helper.assertTrue(helper.getLevel().addFreshEntity(relue), "l'assembly rechargée n'entre pas dans le monde");
+        return (AxionEntity) relue;
+    }
+
+    /**
+     * CAP-129 : une épave naît abîmée. Sa caisse est sortie d'intacte sans qu'aucun coup ne l'ait frappée, et ce qu'elle
+     * sauvegarde le dit par nom ({@code axion:parts}), avec son champ ({@code axion:deform}).
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 300)
+    public static void uneEpaveNaitAbimeeEtLeDitDansSaSauvegarde(GameTestHelper helper) {
+        AxionEntity epave = epave(helper);
+        helper.succeedWhen(() -> {
+            helper.assertTrue(epave.hasPhysicalBounds(), "l'assembly est simulée");
+            helper.assertTrue(epave.partStage(0) >= 1, "la caisse est abîmée dès sa naissance : étape " + epave.partStage(0));
+            CompoundTag stockee = AssemblyTags.extract(epave.saveWithoutId(new CompoundTag()));
+            helper.assertTrue(stockee.contains(AssemblyTags.PARTS, Tag.TAG_COMPOUND)
+                            && stockee.getCompound(AssemblyTags.PARTS).contains("caisse", Tag.TAG_COMPOUND),
+                    "la sauvegarde nomme la caisse : " + stockee.getAllKeys());
+            helper.assertTrue(stockee.contains(AssemblyTags.DEFORM), "le champ est sauvegardé : " + stockee.getAllKeys());
+        });
+    }
+
+    /**
+     * CAP-38, CAP-129 : une épave sauvegardée puis rechargée retrouve son état — l'étape de sa caisse, sa santé et son champ —
+     * et ne rejoue pas son état de départ : un second passage de la sauvegarde ne change plus ce qu'elle écrit.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void uneEpaveRechargeeRetrouveSonEtatSansRejouerSonEtatDeDepart(GameTestHelper helper) {
+        AxionEntity epave = epave(helper);
+        CompoundTag sauvegarde = new CompoundTag();
+        AxionEntity[] relue = {null};
+        CompoundTag[] avant = {null};
+        int[] etape = {0};
+        helper.onEachTick(() -> {
+            if (etape[0] == 0 && epave.hasPhysicalBounds() && epave.partStage(0) >= 1) {
+                avant[0] = AssemblyTags.extract(epave.saveWithoutId(new CompoundTag())).copy();
+                relue[0] = recharger(helper, epave, sauvegarde);
+                etape[0] = 1;
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(etape[0] == 1, "étape " + etape[0]);
+            helper.assertTrue(relue[0].hasPhysicalBounds(), "l'assembly rechargée est simulée");
+            helper.assertTrue(relue[0].takeInitialState().isEmpty(), "l'état de départ n'est donné qu'à la naissance");
+            CompoundTag apres = AssemblyTags.extract(relue[0].saveWithoutId(new CompoundTag()));
+            CompoundTag partsAvant = avant[0].getCompound(AssemblyTags.PARTS).getCompound("caisse");
+            CompoundTag partsApres = apres.getCompound(AssemblyTags.PARTS).getCompound("caisse");
+            helper.assertTrue(partsAvant.getByte("stage") == partsApres.getByte("stage"),
+                    "même étape : " + partsAvant + " puis " + partsApres);
+            helper.assertTrue(partsAvant.getFloat("health") == partsApres.getFloat("health"),
+                    "même santé, au bit près : " + partsAvant + " puis " + partsApres);
+            helper.assertTrue(partsAvant.getDouble("structure") == partsApres.getDouble("structure"),
+                    "même énergie de structure, en nombre complet : " + partsAvant + " puis " + partsApres);
+            helper.assertTrue(avant[0].getByteArray(AssemblyTags.DEFORM).length > 0
+                            && apres.getByteArray(AssemblyTags.DEFORM).length > 0,
+                    "le champ se relit et se réécrit");
+        });
+    }
+}

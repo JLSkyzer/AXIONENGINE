@@ -44,6 +44,11 @@ pub fn desc(res: [u8; 3], center: [f32; 3], half: [f32; 3]) -> DeformRegionDesc 
     }
 }
 
+/// Les empreintes de nom des trois régions de [`car`] : capot, aile, caisse.
+pub fn names() -> [u64; 3] {
+    [0x00ca_b0f0, 0x00a1_1e00, 0x00ca_1558]
+}
+
 /// La face x = 0 ancrée, comme un bord soudé.
 pub fn welded(res: [u8; 3]) -> Vec<u8> {
     let nodes = res.iter().map(|r| usize::from(*r)).product::<usize>();
@@ -67,6 +72,8 @@ pub fn car() -> Arc<DeformDefinition> {
     {
         let mut desc = desc(res, center, half);
         desc.part = part as u16;
+        // Un nom par région : la sauvegarde les retrouve par lui (CAP-38).
+        desc.name_hash = names()[part];
         let samples = (0..600u32)
             .map(|v| Sample {
                 vertex: v * 2,

@@ -52,7 +52,9 @@ public final class DeformFields implements DeformSync.Fields {
                 }
                 byte[] blob = new byte[(int) size[0]];
                 view.get(BufferKinds.HEADER_BYTES, blob);
-                return blob;
+                // Le natif écrit aussi l'état de dommage derrière l'instantané, pour la sauvegarde : le réseau n'en lit rien
+                // (ADR-241 D4, INV-17).
+                return dev.axion.persist.FieldBlob.split(blob).snapshot();
             } finally {
                 NativeBridge.release(context, BufferKinds.NET_OUT, generation);
             }

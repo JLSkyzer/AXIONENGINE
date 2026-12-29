@@ -19,7 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Le NBT publié dans {@code docs/schema/persistence-9.md} est celui qu'écrit le code (PARTIE 22.2,
+ * Le NBT publié dans {@code docs/schema/persistence-10.md} est celui qu'écrit le code (PARTIE 22.2,
  * ADR-153 D2) : une clé, une taille ou une version changée sans être reportée fait échouer le build.
  */
 class PublishedPersistenceSchemaTest {
@@ -90,6 +90,13 @@ class PublishedPersistenceSchemaTest {
         AssemblyTags.putAttachments(stored, List.of(new dev.axion.attach.AttachmentRecord("attelage", null, null,
                 new int[] {1, 64, 1}, "axion:rope", 4.0, "demo", 0, Double.NaN)));
         AssemblyTags.putRotation(stored, new org.joml.Quaternionf());
+        // ADR-241 : le champ, l'état des parts, les sièges condamnés, le poseur, l'état de départ attendu.
+        stored.putByteArray(AssemblyTags.DEFORM, dev.axion.persist.FieldBlob.empty());
+        AssemblyTags.putParts(stored, List.of("coque"),
+                List.of(new dev.axion.persist.FieldBlob.Part(0, 2, 120.5f, 1.0e6, 3.0e5)));
+        AssemblyTags.putSeatsOff(stored, List.of("pilote"), List.of("pilote"));
+        AssemblyTags.putPlacer(stored, java.util.UUID.fromString("00000000-0000-0000-0000-000000000001"));
+        stored.putBoolean(AssemblyTags.INITIAL, true);
 
         assertEquals(new TreeSet<>(stored.getAllKeys()), publiees());
     }
@@ -144,6 +151,22 @@ class PublishedPersistenceSchemaTest {
         assertEquals(WalkState.LEG_BYTES, number(doc, "^axion:legs\\s+byte\\[\\]\\s+\\d+ octets, puis (\\d+) par patte"));
         assertEquals(PersistedState.SLEEPING, 1L << number(doc, "^axion:flags\\s+int\\s+bit (\\d+) : endormie"));
         assertEquals(PersistedState.Joint.BROKEN, 1L << number(doc, "`flags u8` \\(bit (\\d+) : rompu"));
+    }
+
+    @Test
+    @DisplayName("ADR-241 D4 : les clés de l'état d'une part gardée sont celles que le schéma publié nomme")
+    void clesDUnePart() throws IOException {
+        CompoundTag stored = new CompoundTag();
+        AssemblyTags.putParts(stored, List.of("coque"),
+                List.of(new dev.axion.persist.FieldBlob.Part(0, 2, 120.5f, 1.0e6, 3.0e5)));
+        String doc = published();
+        int section = doc.indexOf("### `axion:parts`");
+        assertTrue(section >= 0, "le schéma publié ne décrit pas axion:parts");
+        String parts = doc.substring(section, doc.indexOf("\n### ", section + 4));
+        for (String key : stored.getCompound("axion:parts").getCompound("coque").getAllKeys()) {
+            assertTrue(parts.contains("| `" + key + "` |"), "clé de part non publiée : " + key);
+        }
+        assertTrue(doc.contains("axion:v       int       " + AssemblyBinding.NBT_SCHEMA));
     }
 
     @Test

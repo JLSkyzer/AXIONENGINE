@@ -20,6 +20,14 @@ public final class NativeNetCompression implements NetCompression {
     /** Position de la génération dans l'en-tête d'un tampon (R-271). */
     private static final int GENERATION_OFFSET = 8;
 
+    /**
+     * {@return le verrou du tampon {@code NET_OUT}} Qui y écrit — l'instantané d'une sauvegarde — le prend pour toute la
+     * séquence acquérir, appeler, lire, relâcher (ADR-241 D4).
+     */
+    public static Object bufferLock() {
+        return LOCK;
+    }
+
     private final long context;
 
     /**

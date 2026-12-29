@@ -1147,6 +1147,22 @@ public final class AxionRuntime {
     }
 
     /**
+     * {@return le plafond de l'état sauvegardé d'une assembly, en octets : {@code persistence.max_bytes_per_assembly}
+     * (ADR-241 D3), {@code 0} sans plafond} Sans runtime natif, la valeur par défaut du registre.
+     */
+    public int maxBytesPerAssembly() {
+        return (int) Math.min(Integer.MAX_VALUE, commonLimit("persistence.max_bytes_per_assembly"));
+    }
+
+    /**
+     * {@return l'accès au champ de déformation et à l'état de dommage que la sauvegarde lit et rend (ADR-241), ou {@code null}
+     * sans runtime natif}
+     */
+    public dev.axion.persist.NativeFieldIo fieldIo() {
+        return hasNativeRuntime() ? new dev.axion.persist.NativeFieldIo(outcome.context()) : null;
+    }
+
+    /**
      * {@return le plafond d'un espace de noms de données envoyé aux clients, en octets :
      * {@code net.max_synced_custom_bytes} (ADR-190 D3)} Sans runtime natif, la valeur par défaut du registre.
      */

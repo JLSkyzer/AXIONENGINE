@@ -22,7 +22,7 @@ use crate::sim::handle_key;
 use ax_det::impact::QuantizedImpact;
 use ax_math::{DVec3, Vec3};
 use ax_model::dm::damage::{
-    DamageCounters, DamageZoneDesc, PartDamageDesc, PartDamageReport, QueueExplosion,
+    part_stage, DamageCounters, DamageZoneDesc, PartDamageDesc, PartDamageReport, QueueExplosion,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::impact::{impact_flags, ExternalImpact, ImpactOrigin, NO_AUTHOR, NO_INDEX};
@@ -128,6 +128,19 @@ impl AssemblyDamage {
             1.0
         }
     }
+}
+
+/// L'état de dommage d'une part tel qu'une sauvegarde le garde (ADR-241 D4) : exact, sans passer par la fraction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PartDamageState {
+    /// Points de santé restants, entre `0` et le maximum de la part.
+    pub health: f32,
+    /// Étape de dommage (`part_stage`).
+    pub stage: u8,
+    /// Énergie de structure reçue depuis la dernière pleine santé, en joules.
+    pub structure: f64,
+    /// Énergie de surface reçue depuis la dernière pleine santé, en joules.
+    pub surface: f64,
 }
 
 /// Ce que le tick a fait à une part : de quoi bâtir son rapport.
@@ -300,6 +313,105 @@ impl PhysicsWorld {
         true
     }
 
+    /// Répartit tout ce que la file de l'assembly attend, **sans budget de temps** ni limite d'assemblies, dans l'ordre de
+    /// `seq` : ce qu'une sauvegarde doit avoir fait avant de lire la santé et le champ (ADR-241 D5). Ce que le report change
+    /// est « quand », pas « quoi » (ADR-236 D3). Rend le nombre d'impacts traités ; les rapports de parts et les impacts à
+    /// relayer au champ s'ajoutent à ceux du tick, comme pour une répartition ordinaire.
+    pub fn flush_damage(&mut self, assembly: Handle) -> usize {
+        if !self.damage_runs() {
+            return 0;
+        }
+        let key = handle_key(assembly);
+        let mut touched: BTreeMap<(u64, u16), Touched> = BTreeMap::new();
+        let mut done = 0;
+        while let Some(impact) = self
+            .damage
+            .assemblies
+            .get_mut(&key)
+            .and_then(|own| own.queue.pop_front())
+        {
+            self.damage.queued = self.damage.queued.saturating_sub(1);
+            self.damage_one(key, &impact, &mut touched);
+            self.damage.counters.processed += 1;
+            done += 1;
+        }
+        self.push_part_reports(touched);
+        done
+    }
+
+    /// L'état de dommage de chaque part, exact : points de santé, étape, énergies reçues (ADR-241 D4) ; `None` si
+    /// l'assembly n'a pas de dommage déclaré. C'est ce que la sauvegarde écrit.
+    #[must_use]
+    pub fn export_part_damage(&self, assembly: Handle) -> Option<Vec<PartDamageState>> {
+        let own = self.damage.assemblies.get(&handle_key(assembly))?;
+        Some(
+            (0..own.parts.len())
+                .map(|part| PartDamageState {
+                    health: own.health[part],
+                    stage: own.stage[part],
+                    structure: own.structure[part],
+                    surface: own.surface[part],
+                })
+                .collect(),
+        )
+    }
+
+    /// Rend à des parts l'état que [`export_part_damage`](Self::export_part_damage) avait lu : santé, étape et énergies
+    /// **telles quelles**, sans repasser par l'hystérésis (ADR-241 D4). Une part dont l'état est impossible (rang hors table,
+    /// santé hors de `[0, max]`, étape inconnue, énergie négative ou non finie) est laissée de côté. Rend le nombre de parts
+    /// restaurées et le nombre laissées de côté ; une étape qui change fait un rapport (source API), comme `SET_PART_HEALTH`.
+    pub fn restore_part_damage(
+        &mut self,
+        assembly: Handle,
+        states: &[(u16, PartDamageState)],
+    ) -> (u32, u32) {
+        let key = handle_key(assembly);
+        let Some(own) = self.damage.assemblies.get_mut(&key) else {
+            return (0, states.len() as u32);
+        };
+        let (mut restored, mut ignored) = (0, 0);
+        for (part, state) in states {
+            let index = usize::from(*part);
+            let possible = index < own.parts.len()
+                && state.health.is_finite()
+                && state.health >= 0.0
+                && state.health <= own.parts[index].desc.max_health.max(0.0)
+                && state.stage <= part_stage::DETACHED
+                && state.structure.is_finite()
+                && state.structure >= 0.0
+                && state.surface.is_finite()
+                && state.surface >= 0.0;
+            if !possible {
+                ignored += 1;
+                continue;
+            }
+            let (from, before) = (own.stage[index], own.health[index]);
+            own.health[index] = state.health;
+            own.stage[index] = state.stage;
+            own.structure[index] = state.structure;
+            own.surface[index] = state.surface;
+            restored += 1;
+            if state.stage != from || state.health != before {
+                let report = PartDamageReport {
+                    assembly,
+                    part: *part,
+                    from,
+                    to: state.stage,
+                    health: own.fraction(index),
+                    structure_energy: state.structure as f32,
+                    surface_energy: state.surface as f32,
+                    energy: 0.0,
+                    seq: 0,
+                    author: NO_AUTHOR,
+                    source: ImpactOrigin::Api as u8,
+                    flags: 0,
+                };
+                self.damage.reports.push(report);
+            }
+        }
+        (restored, ignored)
+    }
+
     /// La santé de chaque part d'une assembly, en fraction, et son étape ; `None` si elle n'a pas de dommage déclaré.
     #[must_use]
     pub fn part_health(&self, assembly: Handle) -> Option<Vec<(f32, u8)>> {
@@ -438,6 +550,11 @@ impl PhysicsWorld {
         self.damage.counters.deferred = u32::try_from(self.damage.queued).unwrap_or(u32::MAX);
         // Un jugement ne vaut que pour le tick où l'écouteur l'a rendu (ADR-243 D3).
         self.damage.gates.clear();
+        self.push_part_reports(touched);
+    }
+
+    /// Le rapport de chaque part qu'un impact a touchée, dans l'ordre de leur assembly et de leur rang.
+    fn push_part_reports(&mut self, touched: BTreeMap<(u64, u16), Touched>) {
         for ((key, part), seen) in touched {
             let Some(own) = self.damage.assemblies.get(&key) else {
                 continue;

@@ -26,13 +26,13 @@ final class DeformFixtures implements DeformSync.Fields {
     static byte[] blob(boolean whole, TreeMap<Integer, Region> regions) {
         int size = 4;
         for (Region region : regions.values()) {
-            size += 18 + region.payload();
+            size += 26 + region.payload();
         }
         ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         out.put((byte) 2).put((byte) (whole ? 0 : 1)).putShort((short) regions.size());
         regions.forEach((rank, region) -> {
             out.putShort(rank.shortValue()).putInt((int) region.lastSeq()).putLong(region.digest())
-                    .putInt(region.payload()).put(new byte[region.payload()]);
+                    .putInt(region.payload()).putLong(0L).put(new byte[region.payload()]);
         });
         return out.array();
     }

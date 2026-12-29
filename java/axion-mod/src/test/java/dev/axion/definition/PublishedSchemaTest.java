@@ -424,6 +424,31 @@ class PublishedSchemaTest {
     }
 
     @Test
+    @DisplayName("T-284 : docs/schema/definition-20.json est le rendu exact du schéma 20 (ADR-241)")
+    void schemaVingtPublieAJour() throws IOException {
+        Path file = property("axion.schema20.file");
+        String rendu = SchemaExport.render(20);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 20 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        JsonObject vingt = JsonParser.parseString(rendu).getAsJsonObject().getAsJsonObject("properties");
+        assertTrue(vingt.has("initial_state"), "le schéma 20 porte l'état de départ");
+        assertFalse(JsonParser.parseString(SchemaExport.render(19)).getAsJsonObject().getAsJsonObject("properties")
+                .has("initial_state"), "le schéma 19 ne le connaît pas");
+        assertTrue(rendu.contains("\"regions\"") && rendu.contains("\"parts\""),
+                "le schéma 20 renomme les parts et les régions");
+    }
+
+    @Test
     @DisplayName("T-284 : docs/schema/definition-19.json est le rendu exact du schéma 19 (ADR-236)")
     void schemaDixNeufPublieAJour() throws IOException {
         Path file = property("axion.schema19.file");

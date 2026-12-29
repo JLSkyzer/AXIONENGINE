@@ -226,6 +226,43 @@ celui de la configuration) et `status`. Rien d'autre ne s'arrête : le serveur, 
 
 Par défaut, les opérateurs (niveau 2 de Forge). Un mod de rangs ou de permissions se branche par `ContentRegistrar#registerCommandAuthorizer(CommandAuthorizer)` : le premier avis
 (`Optional<Boolean>`) l'emporte, sans avis Forge décide. AXION ne dépend d'aucun mod de rangs.
+## La sauvegarde : un véhicule cabossé le reste
+
+Un monde sauvegardé garde, pour chaque assembly, **le champ de déformation de chaque région, la santé, l'étape et l'énergie encaissée de chaque part**
+([schéma de persistance 10](../schema/persistence-10.md), [ADR-241](../decisions/ADR-241.md)). Rechargé, le véhicule est tel qu'il était : cabossé, ses pièces à
+l'étape qu'elles avaient, ses sièges condamnés toujours condamnés. Rien n'est rejoué : les actions d'étape ne se déclenchent pas deux fois.
+
+- **Par nom, pas par rang.** Le champ se range par nom de région, l'état de dommage par nom de part. Une definition qui réordonne, ajoute ou retire des
+  régions ou des parts garde ce qui reste. Une part ou une région **renommée** garde son état si la definition le déclare dans `migrations` (`rename.parts`,
+  `rename.regions`, schéma 20).
+- **Rien ne se perd en silence.** Une région que la definition n'a plus est laissée de côté et dite ; une résolution ou un pas de quantification changés
+  **ré-échantillonnent le champ une seule fois**, et la relecture le dit (`E-7013`, métriques `axion.deform.restore_*`). Le moteur **n'écrit jamais un champ à
+  une résolution plus basse** pour tenir une limite.
+- **L'énergie encaissée se garde en entier**, au-delà de 65 504 J.
+- **Un choc encore en file** au moment d'écrire est réparti d'abord : il est dans la sauvegarde.
+- **La taille** d'une assembly est plafonnée par `persistence.max_bytes_per_assembly` (512 Kio par défaut, `0` : sans plafond). Au-delà, l'écriture se fait **en
+  entier** et le dit une fois (`E-1750`) : rien n'est tronqué.
+- **Le poseur** d'un véhicule (le joueur qui l'a posé, par l'objet ou `/axion spawn`) est enregistré. Le poseur seulement : ni clé, ni propriété.
+- **Le journal de secours** vit dans le dossier du monde, `<monde>/axion/journal`, et suit le monde : restaurer une sauvegarde plus ancienne rend le journal d'alors, et
+  ne ressuscite aucun véhicule posé depuis. Un ancien journal sous `<gameDir>/axion/world/` n'est plus lu : copiez son contenu dans le nouveau dossier, ou supprimez-le.
+
+### Faire naître une épave
+
+Une definition au **schéma 20** peut déclarer un **état de départ** : la santé de certaines parts, et des impacts qu'elle a déjà reçus.
+
+```json
+"initial_state": {
+  "parts": { "caisse": 0.6 },
+  "impacts": [
+    { "point": [0.0, 1.0, 0.0], "normal": [0.0, 1.0, 0.0], "energy": 300000.0 }
+  ]
+}
+```
+
+- `parts` : la fraction de santé de départ de chaque part nommée, de 0 à 1 ; une part inconnue est refusée en la nommant.
+- `impacts` : 64 au plus, **point et normale dans le repère de l'assembly**, énergie en joules (10⁹ au plus). Ils passent par le même chemin qu'un coup :
+  le moteur les répartit aux parts, au champ de déformation et à l'usure. L'épave **montre son champ dès la première page**.
+- L'état de départ est donné **une seule fois**, à la naissance de l'assembly. Une sauvegarde porte déjà ce qu'il a produit : il n'est jamais rejoué.
 
 ## Ce qui est monté sur la tôle la suit
 
@@ -271,8 +308,9 @@ ne compte pas. Le détail est dans [ADR-235](../decisions/ADR-235.md).
 
 - Les trois valeurs de conversion (`damage.energy_per_health_point`, `damage.default_energy_per_point`, les `energy_per_damage_point` du fichier d'exemple) sont des
   **valeurs de conception, à régler à l'œil** : aucune n'est mesurée.
-- La santé et les étapes des parts ne sont pas encore sauvegardées ni envoyées aux clients : elles repartent à plein au rechargement, et la cause `axion:damage`
-  n'existe que du côté serveur (chantiers 7 et 8 de M6).
+- La santé et les étapes des parts se sauvegardent, mais ne sont pas encore envoyées aux clients : la cause `axion:damage` n'existe que du côté serveur
+  (chantier 7 de M6). Les GameTests de relecture d'un monde sauvegardé sont écrits et compilés, **pas encore joués**.
+- Un champ d'épave au repos n'est pas encore compressé : il ne compte plus pour `budgets.max_deformed_assemblies`, mais garde sa mémoire (chantier 12).
 - Une zone qui ne désigne qu'une région se résout contre les régions de l'asset ; si l'asset n'a pas cette région, la definition est refusée en la nommant.
 - `DETACHED` n'est atteint par rien en M6.
 - Le facteur d'un écouteur sur les chocs physiques réduit ce que le dommage et le champ reçoivent ; il ne réduit **ni** le rapport d'impact de C-41 (que les mods lisent par les

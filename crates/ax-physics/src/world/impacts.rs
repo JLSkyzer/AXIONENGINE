@@ -47,7 +47,7 @@ const PRESS_TICKS: usize = 3;
 /// La charge d'appui qu'un train de roulement tient sans marquer son engin, en charges de repos (D5).
 const RATED_LOADS: f32 = 3.0;
 /// Creux retenus au plus par assembly ; au-delà, le moins profond part.
-const MAX_DENTS: usize = 1024;
+pub const MAX_DENTS: usize = 1024;
 /// Impacts gardés au plus en attendant leur lecture.
 const MAX_WAITING: usize = 65_536;
 /// Une normale plus verticale que ce cosinus, contre le terrain, est une chute (13.2).

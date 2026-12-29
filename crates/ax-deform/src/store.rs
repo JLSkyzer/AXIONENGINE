@@ -14,7 +14,7 @@ use crate::pages::{
     WIDE_PER_PAGE,
 };
 use crate::region::{DeformDefinition, RegionDef};
-use crate::snapshot::{self, RegionBlob, SnapshotError};
+use crate::snapshot::{self, RegionBlob, RestoreReport, SnapshotError};
 use crate::task::{keep_strongest, Runner, Task, Transients};
 use crate::tear::{mask_bytes, mend, separation, torn_count};
 use ax_det::dent::{cell_nodes, cell_state, settle};
@@ -35,6 +35,9 @@ pub const MAX_WAIT: u64 = 4;
 
 /// Impacts en attente d'une assembly au plus. Au-delà ils se refusent et se comptent.
 pub const MAX_QUEUE: usize = 4096;
+
+/// Tours qu'un vidage de file fait au plus : un tour prend toute la file, la borne ne sert qu'à ne jamais boucler.
+const MAX_FLUSH_ROUNDS: usize = 64;
 
 /// Pages plastiques d'une région au plus.
 const PLASTIC_PAGES: usize = 16;
@@ -365,6 +368,10 @@ pub struct DeformStore {
     moved: Vec<Handle>,
     stats: DeformStats,
     dormant_bytes: usize,
+    /// Assemblies dont tout le champ dort dans un instantané : elles ne comptent pas pour `max_deformed` (ADR-241 D8).
+    dormant_assemblies: usize,
+    /// Assemblies au repos physique : elles ne comptent pas non plus (ADR-241 D8).
+    quiet: Vec<(u32, u32)>,
 }
 
 #[derive(Debug, Default)]
@@ -445,6 +452,8 @@ impl DeformStore {
             moved: Vec::new(),
             stats: DeformStats::default(),
             dormant_bytes: 0,
+            dormant_assemblies: 0,
+            quiet: Vec::new(),
         }
     }
 
@@ -491,6 +500,7 @@ impl DeformStore {
         }
         if let Some(dormant) = assembly.dormant {
             self.dormant_bytes -= dormant.blob.len();
+            self.dormant_assemblies -= 1;
         }
         self.active.remove(&key);
         self.showing.remove(&key);
@@ -754,7 +764,7 @@ impl DeformStore {
         if !assembly.queue.is_empty() {
             assembly.seen = self.tick;
             let count = assembly.queue.len() as u64;
-            if !assembly.deformed() && self.deformed >= self.settings.max_deformed {
+            if !assembly.deformed() && self.awake() >= self.settings.max_deformed {
                 self.stats.refused_count += count;
                 assembly.queue.clear();
             } else if !self.wake(assembly, pinned, reserved) {
@@ -1126,6 +1136,7 @@ impl DeformStore {
         }
         assembly.fields.clear();
         self.dormant_bytes += blob.len();
+        self.dormant_assemblies += 1;
         assembly.dormant = Some(Dormant { blob, kept });
         self.stats.evicted += 1;
     }
@@ -1143,6 +1154,7 @@ impl DeformStore {
         }
         let dormant = assembly.dormant.take().expect("endormie");
         self.dormant_bytes -= dormant.blob.len();
+        self.dormant_assemblies -= 1;
         assembly
             .fields
             .resize_with(assembly.definition.regions().len(), || None);
@@ -1177,6 +1189,7 @@ impl DeformStore {
     /// Les régions dont un nœud au moins a bougé ou une cellule cédé, champs endormis compris.
     fn blobs(&self, assembly: &Assembly) -> Vec<RegionBlob> {
         if let Some(dormant) = &assembly.dormant {
+            // L'instantané endormi porte déjà les masques : `sleep` l'a écrit avec eux.
             return snapshot::read(&dormant.blob, &assembly.definition)
                 .expect("instantané écrit ici")
                 .1;
@@ -1430,6 +1443,78 @@ impl DeformStore {
         true
     }
 
+    /// Applique ce que la file de l'assembly attend, sans budget de temps, dans l'ordre de `seq` : ce qu'une sauvegarde doit
+    /// avoir avant d'écrire le champ (ADR-241 D5). Le report ne change que « quand », pas « quoi » (ADR-237 D6). Faux si
+    /// l'assembly est inconnue.
+    pub fn flush(&mut self, handle: Handle) -> bool {
+        let key = key(handle);
+        if self.assemblies.get(key).is_none() {
+            return false;
+        }
+        // Un tour prend ce qui attend ; la borne n'est qu'un garde-fou contre une file qui ne baisserait pas.
+        for _ in 0..MAX_FLUSH_ROUNDS {
+            if self.assemblies.get(key).is_none_or(|a| a.queue.is_empty()) {
+                break;
+            }
+            self.members.clear();
+            self.members.push(key);
+            self.run_round(&Serial, &mut StepReport::default());
+        }
+        true
+    }
+
+    /// Endort le champ d'une assembly, exactement : il sort de l'arène et ne compte plus pour `max_deformed` (ADR-241 D8).
+    /// Le réveil, au prochain impact ou à la prochaine lecture, le rend au bit près. Faux si l'assembly est inconnue ou n'a
+    /// pas de champ éveillé.
+    pub fn rest(&mut self, handle: Handle) -> bool {
+        let key = key(handle);
+        let Some(mut assembly) = self.lift(key) else {
+            return false;
+        };
+        let sleeps = assembly.dormant.is_none() && assembly.deformed();
+        if sleeps {
+            self.sleep(&mut assembly);
+        }
+        self.assemblies.insert_back(key, assembly);
+        sleeps
+    }
+
+    /// Assemblies dont le champ est actif : celles qui comptent pour `max_deformed` (ADR-241 D8). Ne comptent pas : un champ
+    /// qui dort dans un instantané, ni celui d'une assembly au repos (`set_quiet`) — un parc d'épaves immobiles ne ferme pas
+    /// la porte aux véhicules qui roulent.
+    #[must_use]
+    pub fn awake(&self) -> usize {
+        let quiet = self
+            .quiet
+            .iter()
+            .filter(|key| {
+                self.assemblies
+                    .get(**key)
+                    .is_some_and(|a| a.dormant.is_none() && a.deformed())
+            })
+            .count();
+        self.deformed
+            .saturating_sub(self.dormant_assemblies)
+            .saturating_sub(quiet)
+    }
+
+    /// Les assemblies dont le champ est marqué et éveillé (celles qui peuvent se mettre au repos), par rang.
+    #[must_use]
+    pub fn field_handles(&self) -> Vec<Handle> {
+        self.assemblies
+            .iter()
+            .filter(|(_, a)| a.dormant.is_none() && a.deformed())
+            .map(|((index, generation), _)| Handle::new(index, generation))
+            .collect()
+    }
+
+    /// Dit quelles assemblies sont au repos physique : elles ne comptent plus pour `max_deformed`, leur champ reste en place
+    /// (aucune compression à chaque regard). Remplace la liste d'avant ; à rappeler à chaque tick.
+    pub fn set_quiet(&mut self, handles: &[Handle]) {
+        self.quiet.clear();
+        self.quiet.extend(handles.iter().map(|h| key(*h)));
+    }
+
     /// Remplace un champ par un instantané autoritatif, tel quel, sans rejeu (R-1721). Les impacts en attente qu'il compte
     /// déjà seront écartés par leur rang.
     ///
@@ -1453,6 +1538,39 @@ impl DeformStore {
         bytes: &[u8],
     ) -> Result<(), SnapshotError> {
         let (whole, blobs) = snapshot::read(bytes, &assembly.definition)?;
+        self.install(key, assembly, whole, blobs)
+    }
+
+    /// Relit une sauvegarde par nom (ADR-241 D2) : chaque région est cherchée par son nom, une région que la definition n'a
+    /// plus se laisse de côté, une résolution qui a changé se ré-échantillonne une fois. Les régions que la sauvegarde ne
+    /// porte pas deviennent nulles. Le rapport dit tout ce qui n'est pas exact : rien ne se perd en silence (R-1701).
+    ///
+    /// # Erreurs
+    ///
+    /// [`SnapshotError`] si l'enveloppe est illisible ou la mémoire manque ; le champ n'a alors pas changé.
+    pub fn restore_snapshot(
+        &mut self,
+        handle: Handle,
+        bytes: &[u8],
+    ) -> Result<RestoreReport, SnapshotError> {
+        let key = key(handle);
+        let mut assembly = self.lift(key).ok_or(SnapshotError::Unknown)?;
+        let result =
+            snapshot::read_by_name(bytes, &assembly.definition).and_then(|(blobs, report)| {
+                self.install(key, &mut assembly, true, blobs)?;
+                Ok(report)
+            });
+        self.assemblies.insert_back(key, assembly);
+        result
+    }
+
+    fn install(
+        &mut self,
+        key: (u32, u32),
+        assembly: &mut Assembly,
+        whole: bool,
+        blobs: Vec<RegionBlob>,
+    ) -> Result<(), SnapshotError> {
         let needed: usize = blobs.iter().map(blob_pages).sum();
         if !self.wake(assembly, &[], 0) || !self.make_room(&[], needed) {
             return Err(SnapshotError::Memory);

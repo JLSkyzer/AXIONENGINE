@@ -277,15 +277,21 @@ final class SchemaOne {
     static final SchemaNode ROOT_NINETEEN = root(19);
 
     /**
-     * Le schéma 21 (ADR-242) : le 19, et ce que la tôle emporte — {@code deformation.follow} : les nodes qui suivent la
+     * Le schéma 20 (ADR-241) : le 19, l'état de départ ({@code initial_state}) et le renommage des parts et des régions
+     * ({@code rename.parts}, {@code rename.regions}).
+     */
+    static final SchemaNode ROOT_TWENTY = root(20);
+
+    /**
+     * Le schéma 21 (ADR-242) : le 19, le 20, et ce que la tôle emporte — {@code deformation.follow} : les nodes qui suivent la
      * déformation de leur pièce, ce que leur déplacement change à la conduite, la traînée ; {@code drives_joint} y est
      * exécuté (R-932).
      */
     static final SchemaNode ROOT_TWENTY_ONE = root(21);
 
     /**
-     * Le schéma 22 (ADR-246) : le 19, et le format des morph targets jugé : une cible nommée, une statistique du champ qui la
-     * pilote, une courbe de poids.
+     * Le schéma 22 (ADR-246) : le 19, le 20, le 21, et le format des morph targets jugé : une cible nommée, une statistique du
+     * champ qui la pilote, une courbe de poids.
      */
     static final SchemaNode ROOT_TWENTY_TWO = root(22);
 
@@ -295,12 +301,13 @@ final class SchemaOne {
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 19, 21 ou 22
+     * @param version de 1 à 21, ou 22
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
             case 22 -> ROOT_TWENTY_TWO;
             case 21 -> ROOT_TWENTY_ONE;
+            case 20 -> ROOT_TWENTY;
             case 19 -> ROOT_NINETEEN;
             case 18 -> ROOT_EIGHTEEN;
             case 17 -> ROOT_SEVENTEEN;
@@ -397,6 +404,17 @@ final class SchemaOne {
                             .opt("offset", number())
                             .build())
                     .build(), Loads.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_TWENTY) {
+            // ADR-241 D9, CAP-129 : la santé de certaines parts et des impacts déjà reçus, donnés une fois à la naissance.
+            root.opt("initial_state", obj()
+                    .opt("parts", new Dict(new TextRule.Refers(NameCategory.PART), fraction(), Integer.MAX_VALUE))
+                    .opt("impacts", new Arr(obj()
+                            .req("point", vec3())
+                            .req("normal", vec3())
+                            .req("energy", new Num(0, InitialState.MAX_ENERGY, true, false))
+                            .build(), 1, InitialState.MAX_IMPACTS, false))
+                    .build());
         }
         if (version >= DefinitionRegistry.SCHEMA_NINETEEN) {
             // ADR-236 D12, CAP-21, CAP-39 : ce que le dommage fait aux entités, aux occupants et aux paramètres.

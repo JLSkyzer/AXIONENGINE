@@ -1502,15 +1502,13 @@ pub unsafe extern "C" fn axion_deform_snapshot_write(
             return AXION_E_INVALID_BUFFER;
         }
         let outcome = context::with(ctx, false, |session| {
-            let (deform, buffers) = session.deform_and_buffers();
-            let mut bytes = Vec::new();
-            if !deform
-                .store
-                .write_snapshot(assembly_of(assembly), None, &mut bytes)
-            {
+            // ADR-241 D5 : les files se vident d'abord ; l'état de dommage suit le champ (ADR-241 D4).
+            let Some(bytes) = crate::persist::write_saved(session, assembly_of(assembly)) else {
                 return Err(AXION_E_INVALID_HANDLE);
-            }
-            buffers
+            };
+            session
+                .deform_and_buffers()
+                .1
                 .write_payload(BufferKind::NetOut, &bytes)
                 .and_then(|len| u32::try_from(len).ok())
                 .ok_or(AXION_E_INVALID_BUFFER)
@@ -1548,10 +1546,7 @@ pub unsafe extern "C" fn axion_deform_snapshot_apply(
         // SAFETY: `blob` non nul, et `len` octets lisibles par le contrat de l'appel.
         let bytes = unsafe { std::slice::from_raw_parts(blob, len) };
         let outcome = context::with(ctx, false, |session| {
-            let result = session
-                .deform()
-                .store
-                .apply_snapshot(assembly_of(assembly), bytes);
+            let result = crate::persist::apply_saved(session, assembly_of(assembly), bytes);
             if let Err(error) = result {
                 session.set_last_error(error.to_string());
             }
@@ -3442,6 +3437,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             // élastique (C-42, ADR-237, ADR-245 D7).
             let handed = session.physics().take_deform_impacts();
             session.deform().queue_damage(&handed);
+            // Un véhicule au repos ne compte plus pour le plafond de cabossage (ADR-241 D8) ; son champ reste en place.
+            crate::persist::mark_quiet(session);
             session.step_deformation(Clock::Simulation, SERVER_TICK_DT);
             // Une part qui change d'étape de dommage fait refaire ses colliders au plus tôt, sous le budget (ADR-238 : même
             // sous le seuil de déplacement).
