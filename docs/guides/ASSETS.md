@@ -32,9 +32,9 @@ Les formats hors périmètre ou exclus se convertissent dans Blender, qui les im
 
 ## Ce que chaque format ne transporte pas, et ce que cela change
 
-**La déformation n'est livrée pour aucun format à ce jalon.** Ce qui suit dit ce que chaque format permettra quand elle
-le sera : un modèle sans métadonnées devra voir ses régions de déformation et son graphe structurel **générés
-automatiquement**, sans que l'auteur puisse les régler dans le modèle.
+**La compilation de déformation est livrée** (compilateur 17) : un modèle sans métadonnées voit ses régions de déformation, ses poids,
+ses ancrages et son graphe structurel **générés automatiquement**, et ce que chaque format permet d'y régler est dit ci-dessous. Le détail est dans
+[Rendre un modèle déformable](DEFORMATION_COMPILER.md).
 
 ### glTF / GLB
 
@@ -59,15 +59,15 @@ Transporte tout ce dont AXION se sert. Limites de la lecture :
   `map_Kd`, `norm`, `map_Bump`, `map_Ke`.
 - **Pas de métadonnées** (`extras`) : ni rôle, ni collider par node, ni matériau physique ; les colliders se demandent par
   le [fichier d'options](#les-options-de-compilation).
-- **Déformation et structure** : sans métadonnées ni groupes de sommets, les régions et le graphe structurel ne pourront
-  être que générés.
+- **Déformation et structure** : sans métadonnées ni groupes de sommets, les régions et le graphe structurel sont
+  générés, et rien ne se règle dans la source ; tout le réglage passe par le [fichier d'options](#les-options-de-compilation).
 
 ### STL
 
 - Un seul node, nommé `stl_root` : ni pièces, ni roues, ni sièges, ni sockets.
 - Ni UV (donc **pas de texture**), ni matériau, ni normales par sommet : les normales sont générées.
 - Il sert à une **forme de collision** ou à un objet uni.
-- **Déformation et structure** : un seul bloc, sans régions ni liens possibles autrement que générés.
+- **Déformation et structure** : un seul bloc, une seule pièce : une région (pavée si elle est longue), et aucun lien à créer.
 
 ## Les annotations (`extras.axion`)
 
@@ -82,6 +82,7 @@ personnalisée `axion`, exportée avec « Custom Properties »). Aucune annotati
 | `no_refit` | le collider ne suivra pas la déformation |
 | `lod` | niveaux de détail où le node est dessiné |
 | `part`, `material`, `deform_weight_group`, `wear_profile` | annotations des pièces, de la déformation et de l'usure |
+| `deform_region`, `structural_links`, `no_deform` | région déclarée, liaisons déclarées, pièce rigide : voir [Rendre un modèle déformable](DEFORMATION_COMPILER.md) |
 
 Les rôles `collider`, `socket`, `damage_zone`, `deform_region`, `cloth_anchor`, `hidden` et `camera` ne sont **pas
 dessinés**. Le texte des `extras` que AXION n'interprète pas est conservé, jamais interprété. Ce que fait un node en jeu
@@ -115,7 +116,7 @@ l'emporte). Tout est facultatif, sauf `schema`.
 | `materials.default_roughness` / `default_metallic` | 0,6 / 0,0 | matériau d'une source qui n'en a pas |
 | `compress` | `true` | sections compressées dans le cache |
 | `max_texture_size` | 2048 | au-delà, une texture embarquée est **signalée**, pas réduite (de 1 à 4096) |
-| `deformation`, `structure` | — | acceptées et validées, **sans effet** à ce jalon |
+| `deformation.*`, `structure.*` | voir le guide | régions, poids, ancrages et liaisons générés : [Rendre un modèle déformable](DEFORMATION_COMPILER.md#les-options-de-compilation) |
 
 Une option inconnue ou invalide fait refuser le modèle (`E-7001`) ; un `schema` absent ou autre que 1, `E-7003`.
 
@@ -128,8 +129,8 @@ Une option inconnue ou invalide fait refuser le modèle (`E-7001`) ; un `schema`
 - Un seul matériau par primitive ; évite les matériaux qui ne servent qu'une fois.
 - Textures PNG, de préférence des puissances de deux, 2048 au plus recommandé (4096 est le maximum).
 - Triangule, applique les modificateurs et les échelles avant d'exporter.
-- Pour la déformation à venir : une pièce, un matériau cohérent ; découpe la carrosserie en panneaux ; déclare les bords
-  soudés.
+- Pour la déformation : une pièce, un matériau cohérent ; découpe la carrosserie en panneaux ; pose les panneaux à moins de
+  `structure.max_gap` de ce qui les tient (leurs bords soudés sont alors ancrés tout seuls).
 
 ## Les limites
 

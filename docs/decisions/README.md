@@ -139,6 +139,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-234](ADR-234.md) | Le compilateur de déformation (C-28) : régions, poids, ancrages, enveloppes, réseau structurel et grandes pièces | 2026-12-29 | accepté |
 | [ADR-140](ADR-140.md) | Un travail de compilation que Java cesse d'attendre s'abandonne au natif (IF-06) | 2026-10-15 | accepté |
 | [ADR-139](ADR-139.md) | Le jeu fournit au compilateur les fichiers voisins qu'il demande (R-830, IF-06, ABI 4) | 2026-10-15 | accepté |
 | [ADR-136](ADR-136.md) | Écart à la table 32.2 : `serde_json` lit les options de compilation dans le runtime | 2026-10-14 | accepté |

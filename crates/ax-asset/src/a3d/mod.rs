@@ -1,16 +1,22 @@
 //! Conteneur A3D (C-24, PARTIE 7).
 
 mod animation;
+mod deform;
 mod geometry;
 mod material;
 mod node;
 mod physics;
 mod read;
 mod skeleton;
+mod structure;
 mod texture;
 mod write;
 
 pub use animation::{decode_animations, encode_animations, AnimationTable};
+pub use deform::{
+    decode_deform, encode_deform, DeformSection, DEFM_LAYOUT, MAX_HULL_BINDINGS, MAX_SEAM_NODES,
+    REGION_BYTES,
+};
 pub use geometry::{decode_geometry, DecodedGeometry};
 pub use material::{
     check_texture_slots, decode_materials, encode_materials, DecodedMaterials, MATL_LAYOUT,
@@ -19,6 +25,9 @@ pub use node::{decode_nodes, encode_nodes, NodeTable, NODE_BYTES};
 pub use physics::{decode_colliders, encode_colliders, COLLIDER_BYTES};
 pub use read::{announced_total_size, A3dFile, A3dLimits};
 pub use skeleton::{decode_bones, encode_bones};
+pub use structure::{
+    decode_structure, encode_structure, StructureSection, LINK_BYTES, STRC_LAYOUT,
+};
 pub use texture::{decode_textures, encode_textures, DecodedTextures, TextureTable, TEXR_LAYOUT};
 pub use write::A3dWriter;
 
@@ -42,7 +51,10 @@ pub const VERSION_MAJOR: u16 = 1;
 
 /// Version mineure du format. Une version supérieure se lit partiellement
 /// (R-891).
-pub const VERSION_MINOR: u16 = 1;
+///
+/// 1.1 : la première. 1.2 : les sections `DEFM` et `STRC` s'écrivent (C-28, ADR-234) ; un fichier 1.1 se relit tel quel,
+/// il n'a simplement pas ces sections (R-880).
+pub const VERSION_MINOR: u16 = 2;
 
 /// Taille de l'en-tête, en octets.
 pub const HEADER_BYTES: usize = 64;

@@ -1814,11 +1814,13 @@ UV          finis ; NORMALES normalisables ; SKIN indices valides, poids normali
 PHYSIQUE    densité > 0, masse dans [0.001, 1e6] kg, convexes 4..256 points,
             pas de trimesh sur body dynamique
 DÉFORMATION résolution de lattice dans [2,16]³, OBB non dégénérée, épaisseur > 0,
-            max_disp > 0 et <= 0.5 × plus petite dimension de l'OBB,
+            max_disp > 0 et <= 0.5 × plus petite dimension de l'OBB (celle du
+            panneau pour une coque : la deuxième de l'OBB, A397),
             chaque node DEFORMABLE appartient à exactement une région,
             poids de déformation dans [0,1], au moins un nœud ancré par région
             si le drapeau ANCHORED_BORDER est posé
-STRUCTURE   graphe de parts acyclique, chaque liaison référence deux parts existantes,
+STRUCTURE   hiérarchie de parts acyclique (le réseau des liaisons peut boucler, A397),
+            chaque liaison référence deux parts existantes,
             capacités > 0, aucune part orpheline non racine
 NOMS        uniques par catégorie, ASCII imprimable, <= 64 octets
 ```
@@ -1937,6 +1939,13 @@ A. RÉGIONS
         res_axe = clamp(round(longueur_axe / target_cell_size), 2, 16)
         target_cell_size = max(thickness * 4, 0.10 m), ajustable par options
  3. refuser toute région dont le volume est nul ou dont un axe dépasse 16
+ 3b. une part dont un axe demanderait plus de 16 nœuds à la maille cible est
+    PAVÉE (CAP-128, A397) : plusieurs régions voisines, drapeau TILED, dans le
+    repère de la part et sur une grille globale (mailles multiples de 2^-10 m),
+    de sorte que les nœuds de deux tuiles voisines se placent aux MÊMES BITS ;
+    la table de coutures liste chaque nœud qui en recouvre un autre, avec son
+    propriétaire (région puis nœud de plus petit rang) ; toutes les tuiles de la
+    grille sont écrites ; une résolution déclarée n'est jamais pavée
 
 B. LIAISON SOMMET -> LATTICE
  4. pour chaque sommet appartenant à une région : calculer ses coordonnées
@@ -1948,10 +1957,14 @@ B. LIAISON SOMMET -> LATTICE
 C. POIDS DE DÉFORMATION
  6. def_w par sommet = produit de :
        - le vertex group Blender "axion_deform" s'il existe (valeur 0..1)
-       - un facteur de rigidité de bord : 1 - smoothstep(d_bord / rigid_margin)
-         où d_bord est la distance au bord de la région
-       - 0 si le sommet appartient à un node NO_DEFORM ou à un matériau
-         NON_DEFORMABLE
+       - un facteur de rigidité de bord : smoothstep(d_bord / rigid_margin)
+         où d_bord est la distance au plus proche bord ANCRÉ de la région
+         (précisé par A397 : la formule `1 - smoothstep` rendait les bords plus
+         souples que le centre ; une face de couture n'est pas un bord ; une
+         région sans face ancrée a un facteur de 1)
+       - 0 si le sommet appartient à un node NO_DEFORM (extras `no_deform`) ou
+         à un matériau NON_DEFORMABLE (jugé par la definition, qui connaît le
+         registre ; la compilation d'asset ne le voit pas)
  7. quantifier en u8
 
 D. ANCRAGES
@@ -1964,7 +1977,7 @@ E. LIAISON POINTS D'ENVELOPPE -> LATTICE
     la même liaison trilinéaire, permettant le refit (PARTIE 14.9)
 
 F. GRAPHE STRUCTUREL
-10. les liaisons déclarées (extras "structural_link" ou definition) sont compilées
+10. les liaisons déclarées (extras "structural_links" ou definition) sont compilées
 11. les liaisons non déclarées entre une part et sa part parente sont générées
     automatiquement, de type WELD, avec des capacités dérivées d'une AIRE DE
     LIAISON A_link [m²] estimée par la méthode de 15.1bis :
@@ -1977,23 +1990,31 @@ F. GRAPHE STRUCTUREL
     Chaque produit est dimensionnellement vérifié par T-806b. Aucune grandeur
     n'est obtenue en multipliant une énergie par une aire ni en assimilant un
     volume à une aire.
-12. vérifier l'acyclicité et l'absence de part orpheline
+12. vérifier que la HIÉRARCHIE de parts est acyclique et qu'aucune part n'est
+    orpheline ; le réseau des liaisons n'est pas un arbre et peut boucler
+    (une porte tenue par une charnière et un loquet, A397)
 
 G. VALIDATION FINALE
-13. taille totale des données de déformation par asset <= assets.max_deform_bytes
-    (défaut 4 MiB) ; sinon réduction automatique des résolutions de lattice,
-    avec avertissement, jusqu'à respecter la limite
+13. taille totale des données de déformation par asset (octets compilés de
+    DEFM et STRC) <= assets.max_deform_bytes (défaut 4 MiB) et nombre de régions
+    <= deformation.max_regions (défaut 32, R-190, jusqu'à 254 : borne du format) ;
+    sinon agrandissement uniforme de la maille par pas de 1,25 (réduction des
+    résolutions de lattice), avec avertissement, jusqu'à respecter les limites ;
+    si même la maille la plus grossière ne tient pas, les groupes les moins
+    prioritaires restent rigides, un avertissement chacun
 ```
 
 - R-590 : la compilation de déformation est **entièrement hors ligne** (compilation d'asset). Aucun calcul de liaison n'a lieu au runtime.
 - R-591 : la génération automatique de région et de liaison structurelle rend le système utilisable **sans aucune annotation d'auteur** : un GLB brut d'une carrosserie devient déformable avec des défauts raisonnables. Les annotations servent à contrôler, pas à activer.
-- R-592 : le compilateur est déterministe (même entrée, même sortie bit à bit).
+- R-592 : le compilateur est déterministe (même entrée, même sortie bit à bit), table de coutures comprise : `f64` pour la géométrie, rien d'autre que `+ − × ÷ √`, aucun FMA, aucune itération sur une table de hachage, ordres fixes. Les deux nœuds d'une couture se placent aux mêmes bits (`DeformRegionDesc::node_position` est la formule normative), et la validation le rejoue (A397).
 
 **Budget.** Compilation : `assets.max_compile_ms` partagé avec le reste du pipeline.
 
-**Failure modes.** FM-10 région dégénérée → refus nommé (`E-8010`) ; FM-11 dépassement de taille → réduction automatique + avertissement ; FM-12 graphe structurel cyclique → refus (`E-8011`).
+**Failure modes.** FM-10 région dégénérée → refus nommé (`E-8010`) ; FM-11 dépassement de taille → réduction automatique + avertissement ; FM-12 hiérarchie de parts cyclique → refus (`E-8011` ; une boucle de liaisons n'en est pas une, A397).
 
 **Metrics.** `axion.deform.regions_compiled`, `axion.deform.lattice_nodes`, `axion.deform.compile_ms`, `axion.struct.links_generated`.
+
+**Tests (suite, A397).** T-1330 à T-1339 (compilateur 17, `deform_compile.rs` : T-1330 régions automatiques et déclarées, panneau mince qui plie plus que son épaisseur ; T-1331 LOD ; T-1332 poids ; T-1333 ancrages ; T-1334 liaisons d'enveloppe ; T-1335 réseau et boucles ; T-1336 limites de taille et de régions ; T-1337 déterminisme sur plusieurs fils ; T-1338 capacités par l'aire ; T-1339 pavage, coutures au bit, validation d'une couture altérée).
 
 **Tests.** T-800 (région auto sur une carrosserie de référence), T-801 (LOD conserve les régions), T-802 (poids de déformation cohérents avec les vertex groups), T-803 (ancrages générés sur les bords soudés), T-804 (liaisons de points d'enveloppe complètes), T-805 (graphe structurel auto acyclique), T-806 (réduction automatique sous la limite de taille), T-807 (déterminisme de compilation).
 
@@ -2753,9 +2774,12 @@ Spécifié en **PARTIE 19.9**.
     "max_resolution": [12, 8, 12],
     "default_material": "axion:steel",
     "rigid_margin": 0.05,
-    "anchor_borders": true
+    "anchor_borders": true,
+    "max_regions": 32,
+    "sheet_thickness": 0.002
   },
-  "structure": { "auto_links": true, "default_link": "weld" },
+  "structure": { "auto_links": true, "default_link": "weld",
+                 "max_gap": 0.05, "max_link_area": 4.0 },
   "materials": { "default_roughness": 0.6, "default_metallic": 0.0 },
   "compress": true, "max_texture_size": 2048
 }
@@ -2763,6 +2787,7 @@ Spécifié en **PARTIE 19.9**.
 
 - R-870 : toute option a un défaut ; le fichier est facultatif.
 - R-871 : `up_axis: "z"` applique une rotation de −90° autour de X (exports Blender en Z-up).
+- Options de déformation et de structure effectives depuis le compilateur 17 (A397) : `deformation.max_regions` (de 1 à 254, défaut 32 = R-190 : une règle de compilation, non un format), `deformation.sheet_thickness` (m, épaisseur d'une pièce pleine), `structure.max_gap` (m) et `structure.max_link_area` (m²) ; `deformation.default_material` se lit mais est sans effet à la compilation d'asset (la definition en dispose) et le dit. La clé de configuration `assets.max_deform_bytes` se règle par `ImportLimits::with_max_deform_bytes` ; son câblage jusqu'à l'ABI relève du chantier qui touche `abi.rs`.
 - R-872 : `deformation.enabled: false` produit un asset sans section `DEFM` : l'objet reste rendu et simulé, mais n'est pas déformable. C'est un choix d'auteur explicite, pas un défaut.
 - R-873 : `definition_scale` (de 0,1 à 10, 1 par défaut) est posé par le moteur d'après le champ `scale` d'une definition (R-634), jamais par l'auteur d'un asset. Il se compose par produit avec `scale` ; un texte qui ne porte que `schema` et lui laisse la parole au bloc `axion` des `extras` glTF. Le compilateur cuit aussi l'échelle dans les translations des clips et la liaison des os (`COMPILER_VERSION` 16).
 
@@ -2803,7 +2828,7 @@ Spécifié en **PARTIE 19.9**.
 | HEADER (64 octets, non compressé)                           |
 |   0   u32  magic         = 0x41_33_44_00  ("A3D\0")         |
 |   4   u16  version_major = 1                                |
-|   6   u16  version_minor = 1                                |
+|   6   u16  version_minor = 2                                |
 |   8   u32  flags                                            |
 |  12   u32  section_count                                    |
 |  16   u64  asset_id                                         |
@@ -2834,8 +2859,8 @@ Spécifié en **PARTIE 19.9**.
 | `SKEL` | `BoneDesc[]` | ✔ | ✔ |
 | `ANIM` | `AnimationDesc[]`, `TrackDesc[]`, clés | ✔ | ✔ |
 | `PART` | `PartDesc[]`, `DamageZoneDesc[]` (avec sous-zones) | ✔ | ✔ |
-| **`DEFM`** | `DeformRegionDesc[]`, bitsets d'ancrage, liaisons de points d'enveloppe | ✔ | ✔ |
-| **`STRC`** | `StructuralLinkDesc[]`, ordre topologique du graphe de parts | ✔ | ✔ |
+| **`DEFM`** | `DeformRegionDesc[]`, bitsets d'ancrage, liaisons de points d'enveloppe, table de coutures, noms (disposition 1, A397) | ✔ | ✔ |
+| **`STRC`** | parts, `StructuralLinkDesc[]`, ordre topologique du réseau de parts (disposition 1, A397) | ✔ | ✔ |
 | **`WEAR`** | zones de surface, `WearProfileDesc` référencés | ✔ | ✔ |
 | **`PART_SET`** | `ParticleSetDesc[]`, contraintes, ancrages, proxies | ✔ (si autorité serveur) | ✔ |
 | `LODM` | table LOD → meshes | ✘ | ✔ |
@@ -2844,6 +2869,7 @@ Spécifié en **PARTIE 19.9**.
 | `META` | noms complets, unités, auteur, licence, options de compilation | ✔ | ✔ |
 | `EXTR` | extras auteur non interprétés, exposés à l'API | ✔ | ✔ |
 
+- `DEFM` et `STRC`, disposition 1 (A397, ADR-234 D9), petit-boutiste, chaque tableau annoncé dans un en-tête borné avant toute allocation (R-901). `DEFM` : en-tête de 32 octets (`layout`, `region_count`, `anchor_bytes`, `binding_count`, `seam_count`, `names_bytes`, 8 octets nuls), `DeformRegionDesc[]` (88 octets), bitsets d'ancrage (un bit par nœud, complétés à 4 octets), `HullBindingDesc[]` (20 octets : collider, point, cellule, position dans la cellule), `SeamNodeDesc[]` (8 octets : région, nœud, région propriétaire, nœud propriétaire), noms (un octet de longueur puis les octets). `STRC` : en-tête de 16 octets, `StructuralPartDesc[]` (24 octets : empreinte du nom, node racine, parent, plage de régions), `StructuralLinkDesc[]` (56 octets), `order: u16[]`. Le conteneur passe en 1.2 : un fichier 1.1, qui n'a pas ces sections, se relit tel quel (R-880, R-891).
 - R-880 : tout lecteur ignore proprement une section de tag inconnu.
 - R-881 : sections alignées sur 16 octets pour l'accès direct aux structures `repr(C)`.
 - R-882 : CRC32C vérifié au chargement ; une section corrompue invalide l'asset (`E-3007`) et déclenche la recompilation si la source est disponible.
@@ -2929,6 +2955,7 @@ damage_zone | deform_region | cloth_anchor | particle_set | internal | hidden
 - R-910 : un node de rôle `collider`, `socket`, `damage_zone`, `deform_region`, `cloth_anchor` ou `camera` n'est jamais rendu ; un node `camera` n'a pas non plus de collision (ADR-170 D3, amendement A20).
 - R-911 : un extras inconnu est **conservé** en section `EXTR` et exposé à l'API, jamais interprété.
 - R-912 : un extras invalide produit un avertissement et le défaut, sauf s'il rend l'asset incohérent (`E-3009`).
+- Annotations de déformation lues par C-28 (A397) : `part` (le node qui la porte en est la racine, ses descendants la portent jusqu'à une autre part), `deform_region` (`name`, `resolution`, `thickness`, `max_disp`, `anchor_faces`, `mode`), `deform_weight_group` (l'attribut de sommet glTF du même nom, en majuscules et préfixé d'un tiret bas : `_AXION_DEFORM` pour `axion_deform`, un flottant par sommet dans `[0, 1]`), `structural_links` et **`no_deform`** (booléen : la part reste rigide, sans région ni poids). Une liaison déclarée n'est jamais recalculée ; ce qui manque s'estime (15.1bis).
 - R-913 : **aucune annotation n'est obligatoire.** Un GLB brut produit un asset complet grâce aux générations automatiques de C-28. Les annotations contrôlent, elles n'activent pas.
 
 ## 8.3 Addon Blender (C-75)
@@ -4349,7 +4376,7 @@ v_i          f16[3], vitesse de nœud, niveau Q-4 uniquement
 ```
 
 - R-1210 : le champ plastique est la **seule** donnée autoritative. Sa quantification `i8` garantit que la reconstruction client est exacte (INV-14) et que le stockage est compact (3 octets par nœud).
-- R-1211 : `max_disp` est déclaré par région et plafonné par la validation à la moitié de la plus petite dimension de l'OBB, ce qui borne l'amplitude et évite les auto-intersections grossières (INV-18).
+- R-1211 : `max_disp` est déclaré par région et plafonné par la validation à la moitié de la plus petite dimension de l'OBB, ce qui borne l'amplitude et évite les auto-intersections grossières (INV-18). **Pour une coque (`SHELL`), la plus petite dimension qui compte est celle du panneau — la deuxième de l'OBB —, non son épaisseur : une tôle peut plier plus que son épaisseur** (ADR-234 D7, amendement A397 ; le validateur vérifiait jusque-là le quart de la plus petite dimension, quelle que soit la région).
 
 ## 14.4 Application d'un impact (noyau déterministe)
 
@@ -4671,7 +4698,7 @@ un mur de blocs » :
 
 ## 15.1 Modèle
 
-Le graphe structurel est un graphe **acyclique** dont les sommets sont les parts et les arêtes les `StructuralLinkDesc` (DM-14). Il est compilé par C-28, complété automatiquement pour les liens non déclarés, et validé.
+Le graphe structurel est un **réseau** dont les sommets sont les parts et les arêtes les `StructuralLinkDesc` (DM-14). Sa **hiérarchie de parts** (le parent de chacune) est acyclique ; ses **liaisons** peuvent former des boucles — une porte tenue par sa charnière et son loquet —, et une part ne tombe que quand plus aucun chemin ne la relie à la racine (A397, ADR-234 D6). Il est compilé par C-28, complété automatiquement pour les liens non déclarés, et validé.
 
 ```text
 Exemple générique (aucune de ces valeurs n'est codée dans le moteur) :
@@ -4784,7 +4811,8 @@ Déclencheurs de rupture d'une liaison L :
 Conséquence :
  1. le joint physique associé (s'il existe) est détruit -> événement JOINT_BROKEN
  2. si la part devient déconnectée de la racine dans le graphe résiduel :
-      -> DÉTACHEMENT
+      -> DÉTACHEMENT   (aucun chemin ne la relie plus, quelle que soit la boucle
+                        qui la tenait : A397)
  3. sinon : la part reste attachée par ses autres liaisons, avec un jeu accru
     (le joint restant reçoit une friction et des limites dégradées : JAMMED)
 
@@ -4848,7 +4876,7 @@ DÉTACHEMENT (normatif)
 ## 15.7 Tests
 
 ```text
-T-850  graphe structurel valide, acyclique, complété automatiquement
+T-850  hiérarchie de parts acyclique, réseau de liaisons valide (boucles admises, A397), complété automatiquement
 T-860  seuil structurel dépassé -> rupture de la liaison
 T-861  part déconnectée -> détachement en nouvelle assembly valide
 T-862  le débris conserve la déformation, l'usure et les décalques de la part
@@ -6115,6 +6143,17 @@ T-1327 un bloc tronqué, altéré à chaque bit ou quelconque est refusé et nom
        bornes n'entre dans le noyau (A395, R-292, R-1691, R-1693, idem et `ax-net/tests/impact.rs`)
 T-1328 un impact pèse 24 à 44 octets, 32 au plus en moyenne sur un véhicule de 8 m sans auteur (A395, R-1675, `ax-net/tests/impact.rs`)
 T-1329 empreintes par région : aller-retour, refus, et un choc en route n'est pas une divergence (A395, R-1677, `ax-net/tests/digest.rs`)
+T-1330 une carrosserie reçoit ses régions automatiques (volume pour le châssis, coques pour les panneaux), une région déclarée l'emporte, un panneau
+       mince plie plus que son épaisseur (A397, R-591, R-1211, `ax-asset/tests/deform_compile.rs`)
+T-1331 les LOD gardent la région et le poids de chaque sommet (A397, T-801, idem)
+T-1332 les poids suivent le groupe de sommets, s'annulent aux bords tenus, et `no_deform` garde la pièce rigide (A397, T-802, idem)
+T-1333 les bords soudés sont ancrés, le cœur reste libre, une pièce isolée n'a aucun ancrage, les faces déclarées s'ancrent (A397, T-803, idem)
+T-1334 chaque point d'enveloppe est lié à un lattice qui le contient, retrouvé par interpolation ; `no_refit` n'est pas lié (A397, T-804, idem)
+T-1335 une boucle de liaisons est un réseau valide, la hiérarchie de parts est acyclique, l'ordre les range toutes (A397, T-805, idem)
+T-1336 la maille grandit sous la limite de taille, les pièces restent rigides au pire, avec avertissement ; `max_regions` (A397, T-806, idem)
+T-1337 même asset, mêmes octets, sur plusieurs fils (A397, R-592, T-807, idem)
+T-1338 les capacités sont des énergies et des forces par aire, jamais par volume ; l'option et les bornes ; une liaison déclarée n'est pas recalculée (A397, T-806b, idem)
+T-1339 une coque de 60 m est pavée sans trou, ses coutures sont égales au bit, une couture altérée est refusée (A397, CAP-128, idem)
 T-1340 le bilan d'énergie du tick contre un mur à 2, 5, 10, 20 et 40 m/s, de travers, avec rebond, à deux, en glissade, au repos (A398, T-831)
 T-1341 la masse effective compte le bras de levier ; deux masses infinies ne s'échangent rien (A398, FM-30, T-830)
 T-1342 l'indentation : dimensions, énergie nulle, faible, croissante, bornes, stabilité (A398, T-830b à T-830g)
@@ -9239,6 +9278,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A393 | 2026-12-29 | ADR-230 (demande de Killian du 2026-12-29 ; choix recommandés, sous son autonomie) : piloter à la souris, libre ou dans un cercle, à côté du clavier, au choix du créateur siège par siège | 12.8 : R-1132 ; 21.11 : T-1296 à T-1306 ; 23.4 : R-1783, `seats[].mouse` au schéma 18 ; A.3 : `[input]`, quatre clés `stick_*` ; A.7 : CAP-122 ajoutée et tenue | ni ABI, ni opcode, ni message, ni protocole, ni `DEFN`, ni bloc d'état, ni sauvegarde ; deux touches de plus (`Z`, `V`) ; aucun client réel n'a encore joué ces modes |
 | A394 | 2026-12-29 | ADR-231, audit 9, ouverture de M6 (choix recommandés, sous l'autonomie donnée par Killian) | 37.2 : bloc M6 complété (C-35, que la table des composants y affecte déjà ; essais T-820 à T-828 et T-910 à T-913, renvois T-431, T-493, T-908, T-950 et T-963, B-24 et B-25), et les parts de ses essais qui attendent M7 nommées (T-808b, rupture de T-838, `break_joint`, `detach_part` et `spawn_debris` de T-845) ; bloc M7 : T-951 à T-953 ; 5.27 : les essais de C-35 sont T-836 à T-849 (T-340 à T-349 appartiennent à d'autres composants) ; A.7 : CAP-123 à CAP-131 inscrites, jalons proposés, CAP-21 précisée | aucun code, aucune frontière ; les règles que l'audit juge à corriger (5.33, R-673, R-1180, R-1211, R-1272, 14.4, 21.6, 22.3) le seront par l'ADR de leur chantier ; A393 et CAP-122 sont réservés à un autre lot |
 | A395 | 2026-12-29 | ADR-232, chantier 0 de M6 (choix recommandés, sous l'autonomie donnée par Killian) : le contrat commun de l'impact et du champ | 3.12 : `last_seq` ; 3.13 : tangente, `E_def`, `sigma`, `R_eff` et auteur, R-221 précisée ; 4.4 : R-272, `DEFORM_IN` réservé ; 4.6 : R-291 (empreinte par région, signature d'`axion_deform_digest`), R-292 ; 5.33 : `seq` après l'agrégation, R-670 ; 14.4 : entrées ; 21.6 : format d'impact remplacé, R-1675 à R-1677 ; 21.9 : R-1693 ; 21.11 : T-1320 à T-1329 ; 22.2 et 22.3 : énergie et pas en `f32`, `last_seq` | aucun numéro vivant ne change (ABI 79, `AXION-40`, NBT 9, rien n'écrivant encore ces clés) ; schéma 1 pour `IMPACT_IN`, `DEFORM_OUT` et `DEFORM_NET` ; crate `ax-net` ; numéros de M6 réservés dans ADR-232 ; aucun comportement en jeu |
+| A397 | 2026-12-29 | ADR-234 (chantier 1 de M6, CAP-128 ; choix recommandés, sous l'autonomie donnée par Killian) : le compilateur de déformation, les grandes pièces et le réseau structurel | 5.15 : plafond de `max_disp` d'une coque, hiérarchie de parts acyclique ; 5.21 : pavage (3b), formule de rigidité de bord corrigée, `no_deform`, octets compilés et `max_regions` (13), R-592 précisée, FM-12 ; 6.4 : options effectives ; 7.3 : disposition de `DEFM` et `STRC`, conteneur 1.2 ; 8.2 : annotations de déformation ; 14.3 : R-1211 pour une coque ; 15.1, 15.3, 15.7 : réseau à boucles, T-850 ; 21.11 : T-1330 à T-1339 ; A.7 : CAP-128 tenue côté compilation | compilateur 16 → 17 (les assets se recompilent) ; conteneur A3D 1.1 → 1.2 (sections `DEFM`, `STRC` écrites, jamais auparavant) ; `E-8010` et `E-8011` employés tels que l'annexe les déclare ; `VERSION_MINOR` 2 ; aucune ABI, aucun protocole, aucun schéma de definition ; `ax-model` : `HullBindingDesc`, `SeamNodeDesc`, `StructuralPartDesc`, drapeau `TILED` ; n'écrit ni moteur de déformation, ni rendu, ni réseau ; le test T-800 du validateur qui figeait le quart est corrigé avec sa raison ; A395, A393 et A396 sont d'autres lots |
 | A396 | 2026-12-29 | ADR-233 (chantier 11 de M6, CAP-130 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649 complétée (la lecture `terrainAhead`), tests T-1310 et T-1311 ; 21.11 : T-1310, T-1311 ; A.7 : CAP-130 tenue | API : `Assembly.terrainAhead`, `Assembly.MAX_TERRAIN_HORIZON`, `Assembly.MIN_TERRAIN_SPEED`, `TerrainAhead` (méthode `default`, `@Experimental`, rien de retiré) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; la garde de R-649 ne change pas d'un verdict (`TerrainGuard.leavesFollowed` interroge la marche que la lecture partage) ; le GameTest T-1311 n'est pas joué avant la recette de M6 ; A395 et A393 sont réservés à d'autres lots |
 | A398 | 2026-12-29 | ADR-235 (chantier 2 de M6, C-41, CAP-125 et CAP-126 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.33 : énergie = travail des impulsions sur le tick, partage entre les deux côtés, R-673 (1 GJ), appuis sans collider, auteur, métriques ; 13.5 : R-1180 (équilibre) ; 21.11 : T-1340 à T-1359 ; budgets et A.3 : `damage.max_impact_energy`, `damage.crush_speed`, `damage.author_memory_s` ; A.7 : CAP-125, CAP-126 | `SIM_OUT` 24 → 25 (section des impacts), `SIM_IN` 137 `SET_IMPACT_AUTHOR` (138 à 144 rendus) ; ABI laissée à 79 : aucun numéro n'était réservé ; ni format, ni protocole ; masse effective des événements corrigée ; `IMPACT_IN` se lit au chantier 3 ; contradiction avec R-1053 signalée, non tranchée ; rien n'est joué en jeu avant la recette de M6 |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
@@ -9958,7 +9998,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-125 | Les appuis sans collider frappent : une roue, une chenille, une patte ou un bogie, dont l'appui est un rayon, produit un impact des deux côtés (l'engin écrasé et la jante), sans qu'un engin arrêté sur un autre le ronge (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D5, amendement A398, T-1357 à T-1359) pour la roue, la chenille et la patte ; un bogie, tenu à sa voie, n'appuie sur aucun corps ; reste à voir en jeu, avec le champ | M6 |
 | CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D4, R-1180, amendement A398, T-1349, T-1350) ; reste à voir en jeu, avec le champ | M6 |
 | CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
-| CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue côté compilation** (ADR-234, amendement A397) : une pièce qui demande plus de 16 nœuds par axe est pavée, les nœuds des coutures se placent aux mêmes bits (table de coutures, validée), T-1339 ; le champ qui lit et écrit les nœuds de couture sous leur propriétaire est au chantier 4 | M6 |
 | CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-130 | Le terrain prêt devant un engin : l'API dit jusqu'où les chunks de sa course sont complets et leurs entités chargées (ce que R-649 teste), au serveur et en lecture, pour qu'un mod règle sa vitesse par `forceMaxSpeed` ; le client ne le connaît pas et ne répond rien ; prolonge CAP-97 et CAP-107 ; demandée par Killian le 2026-12-29 (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue** (ADR-233, amendement A396) : `Assembly.terrainAhead(horizon)`, une lecture du serveur qui suit la marche et le prédicat de R-649, sans freiner ; le client la refuse (R-1755) plutôt que de la deviner ; T-1310 en pur, T-1311 en jeu **écrit, non joué** avant la recette de M6 | M6 |
 | CAP-131 | Le choc étalé : l'écrasement de la tôle freine l'engin sur sa course au lieu d'un arrêt en un sous-pas, l'énergie prise par la déformation étant ôtée au mouvement ; prédit (audit 9, ADR-231, amendement A394 ; jalon proposé) | M7 |

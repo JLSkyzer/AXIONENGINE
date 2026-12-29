@@ -16,10 +16,11 @@
 //! intestable sans un gestionnaire de ressources autour.
 
 use crate::a3d::{
-    encode_animations, encode_bones, encode_colliders, encode_materials, encode_nodes,
-    encode_textures, A3dWriter, AnimationTable, SectionTag,
+    encode_animations, encode_bones, encode_colliders, encode_deform, encode_materials,
+    encode_nodes, encode_structure, encode_textures, A3dWriter, AnimationTable, SectionTag,
 };
 use crate::collider::build_colliders;
+use crate::deform::{clear_unassigned_weights, compile_deformation, DeformBuild, DeformSummary};
 use crate::import::{
     heal_geometry, import_gltf, import_obj, import_stl, plain_default_material, ImportError,
     ImportLimits, ImportedAsset, ImportedMaterial, SourceFormat,
@@ -67,8 +68,10 @@ use core::fmt;
 /// par axe de `parry3d`. 15 — sections `SKEL` et `ANIM` (DM-10, ADR-155) : les skins
 /// glTF fusionnés en un squelette, les indices d'os des sommets traduits dans ce squelette, les
 /// animations importées. 16 — l'échelle d'un asset suit aussi les translations de ses clips et la liaison de ses os, et
-/// l'échelle d'une definition s'y compose (ADR-188 D6) : un asset à l'échelle 1 garde ses octets.
-pub const COMPILER_VERSION: u32 = 16;
+/// l'échelle d'une definition s'y compose (ADR-188 D6) : un asset à l'échelle 1 garde ses octets. 17 — C-28 (ADR-234) : les
+/// sections `DEFM` et `STRC` s'écrivent, le conteneur passe en 1.2 ; chaque sommet porte sa région et son poids de déformation,
+/// chaque node sa part, chaque mesh sa région dominante, et un sommet que rien ne déforme garde un poids nul.
+pub const COMPILER_VERSION: u32 = 17;
 
 /// Empreinte FNV-1a 64 bits d'une source, champ `source_hash` de l'en-tête A3D.
 ///
@@ -174,6 +177,8 @@ pub struct CompiledAsset {
     pub bounds: Option<Aabb>,
     /// Nombre de colliders générés (C-32).
     pub collider_count: usize,
+    /// Ce que la compilation de déformation a produit (C-28) ; `None` si elle est coupée, ou sans géométrie.
+    pub deform: Option<Box<DeformSummary>>,
     /// Avertissements rencontrés, à journaliser une fois (R-912, R-530).
     pub warnings: Vec<String>,
     /// Durée de chaque étape de la chaîne (§31.1, R-500) ; sans effet sur les octets produits.
@@ -192,6 +197,8 @@ pub struct StageTimings {
     pub optimize_ns: u64,
     /// Génération des colliders (C-32).
     pub colliders_ns: u64,
+    /// Compilation de déformation : régions, poids, ancrages, réseau structurel (C-28).
+    pub deform_ns: u64,
     /// Écriture du conteneur A3D et compression (C-24).
     pub write_ns: u64,
 }
@@ -244,7 +251,7 @@ pub fn compile(
 
     // Les normales absentes de la source sont exemptées : C-23 les génère.
     let stage = std::time::Instant::now();
-    check(&asset, options, &asset.missing_normals)?;
+    check(&asset, options, &asset.missing_normals, None)?;
     timings.validate_ns = elapsed(stage);
 
     let stage = std::time::Instant::now();
@@ -279,15 +286,28 @@ pub fn compile(
     asset.compound_children = built.compound_children;
     timings.colliders_ns = elapsed(stage);
 
+    // C-28 : les régions, les poids, les ancrages, le réseau structurel. La géométrie est définitive, les colliders existent.
+    let stage = std::time::Instant::now();
+    let deformation = compile_deformation(&mut asset, authored, &options.limits, &mut warnings);
+    if deformation.is_none() {
+        clear_unassigned_weights(&mut asset);
+    }
+    timings.deform_ns = elapsed(stage);
+
     // La sortie de C-23, sans exemption : c'est ce que le chargement vérifiera
     // (R-540). Le vérifier dès ici fait d'un défaut de l'optimizer un refus à
     // la compilation, plutôt qu'une entrée de cache refusée à chaque chargement.
     let stage = std::time::Instant::now();
-    check(&asset, options, &[])?;
+    check(&asset, options, &[], deformation.as_ref())?;
     timings.validate_ns += elapsed(stage);
 
     let stage = std::time::Instant::now();
-    let bytes = write_container(&asset, optimized.lods.as_ref(), options)?;
+    let bytes = write_container(
+        &asset,
+        optimized.lods.as_ref(),
+        deformation.as_ref(),
+        options,
+    )?;
     timings.write_ns = elapsed(stage);
     Ok(CompiledAsset {
         bytes,
@@ -295,6 +315,7 @@ pub fn compile(
         mesh_count: asset.meshes.len(),
         bounds: optimized.bounds,
         collider_count: asset.colliders.len(),
+        deform: deformation.map(|built| Box::new(built.summary)),
         warnings,
         timings,
     })
@@ -305,6 +326,7 @@ fn check(
     asset: &ImportedAsset,
     options: &CompileOptions,
     missing_normals: &[bool],
+    deform: Option<&DeformBuild>,
 ) -> Result<(), CompileError> {
     let names: Vec<NamedEntry<'_>> = asset
         .names
@@ -331,7 +353,15 @@ fn check(
             keys: &asset.animations.keys,
             dynamic_body: options.dynamic_body,
             missing_normals,
-            ..AssetView::default()
+            parts: deform.map_or(&[], |built| built.parts.as_slice()),
+            regions: deform.map_or(&[], |built| built.deform.regions.as_slice()),
+            links: deform.map_or(&[], |built| built.structure.links.as_slice()),
+            anchor_masks: deform.map_or(&[], |built| built.deform.anchor_masks.as_slice()),
+            part_order: deform.map_or(&[], |built| built.structure.order.as_slice()),
+            hull_bindings: deform.map_or(&[], |built| built.deform.bindings.as_slice()),
+            seams: deform.map_or(&[], |built| built.deform.seams.as_slice()),
+            max_regions: Some(options.authored.deformation.max_regions as usize),
+            deformation_compiled: deform.is_some(),
         },
         &asset.raw_uvs,
     );
@@ -578,6 +608,7 @@ fn oversized_textures(asset: &ImportedAsset, max_size: u32) -> Vec<String> {
 fn write_container(
     asset: &ImportedAsset,
     lods: Option<&LodTable>,
+    deform: Option<&DeformBuild>,
     options: &CompileOptions,
 ) -> Result<Vec<u8>, CompileError> {
     let mut writer = A3dWriter::new(options.asset_id, options.source_hash, COMPILER_VERSION);
@@ -651,6 +682,21 @@ fn write_container(
         writer
             .section(SectionTag::PHYS, &phys)
             .map_err(CompileError::Container)?;
+    }
+    if let Some(deform) = deform {
+        // Sections du serveur comme du client : le champ de déformation se calcule des deux côtés (INV-17).
+        if !deform.deform.regions.is_empty() {
+            let defm = encode_deform(&deform.deform).map_err(CompileError::Container)?;
+            writer
+                .section(SectionTag::DEFM, &defm)
+                .map_err(CompileError::Container)?;
+        }
+        if !deform.structure.parts.is_empty() {
+            let strc = encode_structure(&deform.structure).map_err(CompileError::Container)?;
+            writer
+                .section(SectionTag::STRC, &strc)
+                .map_err(CompileError::Container)?;
+        }
     }
 
     writer.finish().map_err(CompileError::Container)

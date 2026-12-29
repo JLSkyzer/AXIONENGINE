@@ -1,9 +1,12 @@
 //! T-590 — R-893 : le format A3D ne change pas par accident.
 //!
 //! R-893 veut qu'une évolution du format s'accompagne d'un test de migration et
-//! d'un fichier d'exemple de l'ancienne version. Le voici pour la version 1.1,
-//! la première : le fichier est **versionné dans le dépôt**, et ce test le relit
-//! puis vérifie que l'écrivain le reproduit encore octet pour octet.
+//! d'un fichier d'exemple de l'ancienne version. Le voici pour la version 1.2,
+//! courante, et pour la 1.1, la première : les fichiers sont **versionnés dans
+//! le dépôt**. Le premier est relu, puis l'écrivain doit le reproduire octet
+//! pour octet ; le second, écrit avant que `DEFM` et `STRC` ne le soient, doit
+//! encore se lire, sans ces deux sections (ADR-234 D9 : la 1.2 n'ajoute rien à
+//! l'en-tête, elle fait écrire deux sections qui n'avaient jamais été écrites).
 //!
 //! Un changement du format fait donc échouer ce test. Ce n'est pas un obstacle
 //! à franchir : c'est la question « la version a-t-elle été incrémentée, la
@@ -17,8 +20,11 @@ use ax_model::dm::geometry::UvRange;
 use ax_model::dm::material::texture_source;
 use ax_model::dm::scene::name_hash;
 
-/// Fichier de référence, tel qu'il est versionné.
-const FIXTURE: &[u8] = include_bytes!("fixtures/a3d/v1.1-minimal.a3d");
+/// Fichier de référence de la version courante, tel qu'il est versionné.
+const FIXTURE: &[u8] = include_bytes!("fixtures/a3d/v1.2-minimal.a3d");
+
+/// Le même contenu, écrit par la version 1.1, qui n'écrivait ni `DEFM` ni `STRC`. Conservé pour R-893.
+const FIXTURE_1_1: &[u8] = include_bytes!("fixtures/a3d/v1.1-minimal.a3d");
 
 /// Triangle à un matériau, compilé par le compilateur 6, avant ADR-122 : sa
 /// section `MATL` a la disposition provisoire — un compte, puis par matériau
@@ -76,6 +82,33 @@ fn t590_le_fichier_de_reference_se_relit() {
         file.section(SectionTag::META).expect("META"),
         Some(b"axion:test/minimal".to_vec())
     );
+}
+
+#[test]
+fn t590_un_fichier_1_1_se_relit_avec_un_lecteur_1_2() {
+    let file = A3dFile::open(FIXTURE_1_1, LIMITS).expect("un fichier 1.1 doit se lire");
+
+    assert_eq!(file.header().version_major, VERSION_MAJOR);
+    assert_eq!(file.header().version_minor, 1);
+    assert_eq!(file.header().section_count, 3);
+    assert_eq!(
+        file.section(SectionTag::NODE).expect("NODE"),
+        Some(b"racine\0chassis\0roue_avant_gauche\0".to_vec())
+    );
+    // Aucune déformation n'y est écrite : l'asset se lit comme un asset sans régions.
+    assert_eq!(file.section(SectionTag::DEFM).expect("DEFM"), None);
+    assert_eq!(file.section(SectionTag::STRC).expect("STRC"), None);
+}
+
+#[test]
+fn t590_les_deux_fichiers_de_reference_ne_different_que_par_la_version() {
+    assert_eq!(FIXTURE.len(), FIXTURE_1_1.len());
+    // `version_minor` (octets 6 et 7) et la somme de contrôle de l'en-tête (36 à 39).
+    for (rang, (courant, ancien)) in FIXTURE.iter().zip(FIXTURE_1_1).enumerate() {
+        if !(6..8).contains(&rang) && !(36..40).contains(&rang) {
+            assert_eq!(courant, ancien, "octet {rang}");
+        }
+    }
 }
 
 #[test]

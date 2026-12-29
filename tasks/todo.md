@@ -5075,8 +5075,11 @@ les commits cités sont ceux de `master`.
 Chantiers :
   - [x] 0. **contrat commun** ([ADR-232](../docs/decisions/ADR-232.md), A395, T-1320 à T-1329) : `ImpactDesc` avec son auteur, en-tête du champ, tampons, IF-04
         figée, `ax-net` (impacts arrondis, empreintes par région), numéros de version de tout M6. Ouvre 1, 2 et 4 une fois sur `master`
-  - [ ] 1. **compilateur** C-28 (Sonnet ; Opus pour la couture) : régions, poids, ancrages, points d'enveloppe, graphe structurel, grandes pièces
-        (CAP-128) ; `max_disp` accordé à R-1211 ; T-800 à T-807
+  - [x] 1. **compilateur** C-28 (Sonnet ; Opus pour la couture) : régions, poids, ancrages, points d'enveloppe, graphe structurel, grandes pièces
+        (CAP-128) ; `max_disp` accordé à R-1211 ; T-800 à T-807 — **fait le 2026-12-29** (ADR-234, A397, T-1330 à T-1339, compilateur 17, conteneur A3D 1.2) :
+        pavage sans couture des grandes pièces, réseau structurel à boucles, `max_regions` ; mutation à la main : 36 mutations de règles sur 38 tuées, les 2
+        autres équivalentes (gardes redondantes de `seams.rs`) ; aucun GameTest joué ; **à faire plus tard** : la carte macOS aarch64 des empreintes du
+        compilateur 17 (journal de la CI), le câblage de `assets.max_deform_bytes` jusqu'à l'ABI, la lecture de `DEFM` et `STRC` au chargement natif (chantiers 4 et 5)
   - [x] 2. **impacts** C-41 (Opus) : **fait** ([ADR-235](../docs/decisions/ADR-235.md), A398, T-1340 à T-1359, B-18) : énergie du tick (bilan à 0,5 %
         au pire sur cinq vitesses, de travers et avec rebond), partage entre les deux côtés, indentation, agrégation, appuis sans collider
         (CAP-125), charge lente (CAP-126), auteur, section d'impacts du `SIM_OUT` 25. **Reste** : roue posée sur une tôle qui se déforme

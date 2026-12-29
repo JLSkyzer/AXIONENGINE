@@ -13,6 +13,9 @@
 //!   asset complet ; les annotations contrôlent, elles n'activent pas. C'est
 //!   pourquoi rien ici ne rend d'erreur sur une annotation absente.
 
+use super::deform_notes::{
+    face_mask, link_kind, DeclaredLink, DeclaredMode, DeclaredRegion, DeformNotes,
+};
 use core::fmt;
 
 /// Rôle d'un node, tel que la PARTIE 8.2 les énumère.
@@ -160,6 +163,8 @@ pub struct NodeAnnotations {
     /// Elle part en section `EXTR`. Ce qui n'est pas compris ici n'est pas
     /// perdu : C-28 y lira ce qui le concerne, et l'API l'expose au reste.
     pub raw: Option<String>,
+    /// Ce que le node déclare de la déformation et de la structure : part, région, liaisons (C-28).
+    pub deform: DeformNotes,
     /// Ce qui n'a pas pu être lu, pour journalisation (R-912).
     pub warnings: Vec<String>,
 }
@@ -200,9 +205,93 @@ impl NodeAnnotations {
         annotations.deform_weight_group = string_value(&axion, "deform_weight_group");
         annotations.wear_profile = string_value(&axion, "wear_profile");
         annotations.lod = number_array(&axion, "lod");
+        annotations.deform = parse_deform(
+            &axion,
+            &annotations.part,
+            &annotations.deform_weight_group,
+            annotations.role,
+            &mut annotations.warnings,
+        );
 
         annotations
     }
+}
+
+/// Lit les déclarations de déformation d'un objet `axion` (PARTIE 8.2). Une valeur illisible est dite et ignorée (R-912).
+fn parse_deform(
+    axion: &str,
+    part: &Option<String>,
+    weight_group: &Option<String>,
+    role: NodeRole,
+    warnings: &mut Vec<String>,
+) -> DeformNotes {
+    let mut notes = DeformNotes {
+        part: part.clone(),
+        part_root: role == NodeRole::PartRoot,
+        weight_group: weight_group.clone(),
+        no_deform: bool_value(axion, "no_deform").unwrap_or(false),
+        ..DeformNotes::default()
+    };
+    if let Some(region) = object_value(axion, "deform_region") {
+        let mut declared = DeclaredRegion {
+            name: string_value(&region, "name"),
+            thickness: number_value(&region, "thickness"),
+            max_disp: number_value(&region, "max_disp"),
+            ..DeclaredRegion::default()
+        };
+        let resolution = number_array(&region, "resolution");
+        if resolution.len() == 3 {
+            declared.resolution = Some([resolution[0], resolution[1], resolution[2]]);
+        } else if find_key(&region, "resolution").is_some() {
+            warnings.push(
+                "deform_region.resolution : trois entiers de 0 à 255 attendus, ignorée".to_owned(),
+            );
+        }
+        let (mask, refused) = face_mask(&string_array(&region, "anchor_faces"));
+        declared.anchor_faces = mask;
+        for name in refused {
+            warnings.push(format!(
+                "deform_region.anchor_faces : face « {name} » inconnue (-x, +x, -y, +y, -z, +z), ignorée"
+            ));
+        }
+        match string_value(&region, "mode").as_deref() {
+            None => {}
+            Some("shell") => declared.mode = Some(DeclaredMode::Shell),
+            Some("volume") => declared.mode = Some(DeclaredMode::Volume),
+            Some(other) => warnings.push(format!(
+                "deform_region.mode : « {other} » inconnu (shell, volume), l'automatique est gardé"
+            )),
+        }
+        notes.region = Some(declared);
+    }
+    for link in object_array(axion, "structural_links") {
+        let Some(to) = string_value(&link, "to") else {
+            warnings.push("structural_links : liaison sans « to », ignorée".to_owned());
+            continue;
+        };
+        let kind = match string_value(&link, "kind") {
+            None => None,
+            Some(name) => {
+                let parsed = link_kind(&name);
+                if parsed.is_none() {
+                    warnings.push(format!(
+                        "structural_links : nature « {name} » inconnue, la liaison par défaut est gardée"
+                    ));
+                }
+                parsed
+            }
+        };
+        notes.links.push(DeclaredLink {
+            to,
+            kind,
+            capacity: number_value(&link, "capacity"),
+            tensile: number_value(&link, "tensile"),
+            shear: number_value(&link, "shear"),
+            torque: number_value(&link, "torque"),
+            propagation: number_value(&link, "propagation"),
+        });
+    }
+    notes
 }
 
 /// Lit l'annotation `axion.loop` des `extras` d'une animation glTF (ADR-155, décision de Killian
@@ -255,6 +344,75 @@ fn object_value(source: &str, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Les objets d'un tableau d'objets : le texte de chacun, accolades comprises.
+fn object_array(source: &str, key: &str) -> Vec<String> {
+    let Some(start) = find_key(source, key) else {
+        return Vec::new();
+    };
+    let rest = source[start..].trim_start();
+    if !rest.starts_with('[') {
+        return Vec::new();
+    }
+    let mut objects = Vec::new();
+    let mut depth = 0usize;
+    let mut open = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, character) in rest.char_indices().skip(1) {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match character {
+            '"' => in_string = true,
+            '{' => {
+                if depth == 0 {
+                    open = index;
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    objects.push(rest[open..=index].to_owned());
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    objects
+}
+
+/// Les chaînes d'un tableau de chaînes.
+fn string_array(source: &str, key: &str) -> Vec<String> {
+    let Some(start) = find_key(source, key) else {
+        return Vec::new();
+    };
+    let rest = source[start..].trim_start();
+    if !rest.starts_with('[') {
+        return Vec::new();
+    }
+    let Some(end) = rest.find(']') else {
+        return Vec::new();
+    };
+    rest[1..end]
+        .split(',')
+        .filter_map(|item| {
+            let item = item.trim();
+            item.strip_prefix('"')
+                .and_then(|inner| inner.strip_suffix('"'))
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 /// Extrait la valeur d'une clé dont la valeur est une chaîne.
@@ -333,18 +491,29 @@ fn bool_value(source: &str, key: &str) -> Option<bool> {
     }
 }
 
-/// Position juste après le deux-points d'une clé, au premier niveau.
+/// Position juste après le deux-points d'une clé.
+///
+/// Une occurrence qui n'est pas suivie d'un deux-points est une **valeur** — `"role": "deform_region"` —, pas la clé du même
+/// nom : la lire comme une clé ferait prendre pour sa valeur ce qui suit la clé suivante.
 fn find_key(source: &str, key: &str) -> Option<usize> {
     let needle = format!("\"{key}\"");
-    let at = source.find(&needle)?;
-    let after = &source[at + needle.len()..];
-    let colon = after.find(':')?;
-    Some(at + needle.len() + colon + 1)
+    let mut from = 0;
+    while let Some(found) = source[from..].find(&needle) {
+        let after = from + found + needle.len();
+        let rest = &source[after..];
+        let trimmed = rest.trim_start();
+        if trimmed.starts_with(':') {
+            return Some(after + (rest.len() - trimmed.len()) + 1);
+        }
+        from = after;
+    }
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ax_model::dm::integrity::LinkKind;
 
     const EXTRAS: &str = r#"{
       "axion": {
@@ -525,5 +694,79 @@ mod tests {
         // Sans suivi des chaînes, l'objet se fermerait sur l'accolade citée et
         // le matériau serait perdu.
         assert_eq!(annotations.material.as_deref(), Some("acier"));
+    }
+
+    #[test]
+    fn c28_une_region_declaree_se_lit_champ_par_champ() {
+        let lu = NodeAnnotations::parse(
+            r#"{ "axion": { "part": "aile", "deform_region": {
+                 "name": "aile_g", "resolution": [8, 6, 8], "thickness": 0.0012, "max_disp": 0.18,
+                 "anchor_faces": ["-x", "+z"], "mode": "shell" } } }"#,
+        );
+        assert!(lu.warnings.is_empty(), "{:?}", lu.warnings);
+        let region = lu.deform.region.expect("une région");
+        assert_eq!(region.name.as_deref(), Some("aile_g"));
+        assert_eq!(region.resolution, Some([8, 6, 8]));
+        assert_eq!(region.thickness, Some(0.0012));
+        assert_eq!(region.max_disp, Some(0.18));
+        // Bits : -x = 0, +x = 1, -y = 2, +y = 3, -z = 4, +z = 5.
+        assert_eq!(region.anchor_faces, 0b10_0001);
+        assert_eq!(region.mode, Some(DeclaredMode::Shell));
+        assert_eq!(lu.deform.part.as_deref(), Some("aile"));
+    }
+
+    #[test]
+    fn c28_une_valeur_illisible_est_dite_et_ignoree() {
+        let lu = NodeAnnotations::parse(
+            r#"{ "axion": { "deform_region": {
+                 "resolution": [8, 6], "anchor_faces": ["haut"], "mode": "coque" } } }"#,
+        );
+        let region = lu.deform.region.expect("la région reste");
+        assert_eq!(region.resolution, None);
+        assert_eq!(region.anchor_faces, 0);
+        assert_eq!(region.mode, None);
+        assert_eq!(lu.warnings.len(), 3, "{:?}", lu.warnings);
+    }
+
+    #[test]
+    fn c28_les_liaisons_declarees_se_lisent_et_celles_sans_cible_sont_dites() {
+        let lu = NodeAnnotations::parse(
+            r#"{ "axion": { "structural_links": [
+                 { "to": "caisse", "kind": "hinge", "capacity": 9000.0, "tensile": 22000.0 },
+                 { "kind": "weld" },
+                 { "to": "pare_chocs", "kind": "colle" } ] } }"#,
+        );
+        assert_eq!(lu.deform.links.len(), 2, "{:?}", lu.deform.links);
+        let premiere = &lu.deform.links[0];
+        assert_eq!(premiere.to, "caisse");
+        assert_eq!(premiere.kind, Some(LinkKind::Hinge));
+        assert_eq!(premiere.capacity, Some(9000.0));
+        assert_eq!(premiere.tensile, Some(22000.0));
+        assert_eq!(premiere.shear, None);
+        // Une nature inconnue garde la liaison avec la nature par défaut, et le dit.
+        assert_eq!(lu.deform.links[1].kind, None);
+        assert_eq!(lu.warnings.len(), 2, "{:?}", lu.warnings);
+    }
+
+    #[test]
+    fn c28_no_deform_et_le_groupe_de_poids_se_lisent() {
+        let lu = NodeAnnotations::parse(
+            r#"{ "axion": { "no_deform": true, "deform_weight_group": "axion_deform" } }"#,
+        );
+        assert!(lu.deform.no_deform);
+        assert_eq!(lu.deform.weight_group.as_deref(), Some("axion_deform"));
+        assert!(NodeAnnotations::parse(r#"{ "axion": {} }"#)
+            .deform
+            .is_empty());
+    }
+
+    #[test]
+    fn c28_une_valeur_de_role_n_est_pas_prise_pour_une_cle() {
+        // `"role": "deform_region"` porte le texte `"deform_region"` sans en être la clé : la région n'existe pas.
+        let lu = NodeAnnotations::parse(r#"{ "axion": { "role": "deform_region", "part": "p" } }"#);
+        assert_eq!(lu.role, NodeRole::DeformRegion);
+        assert!(lu.deform.region.is_none());
+        assert_eq!(find_key(r#"{ "a": "b" }"#, "b"), None);
+        assert!(find_key(r#"{ "a": "b", "b" : 1 }"#, "b").is_some());
     }
 }

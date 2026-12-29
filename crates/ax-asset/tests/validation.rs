@@ -263,6 +263,7 @@ impl Scene {
             names: &self.names,
             dynamic_body: self.dynamic_body,
             missing_normals: &self.missing_normals,
+            ..AssetView::default()
         }
     }
 
@@ -672,21 +673,40 @@ fn t800_une_epaisseur_nulle_est_refusee() {
 #[test]
 fn t800_un_deplacement_maximal_excessif_est_refuse() {
     let mut scene = Scene::valide();
-    // La plus petite demi-dimension vaut 0.5, le plafond 0.25.
-    scene.regions[0].max_disp = 0.3;
+    // Une coque : la moitié de la plus petite dimension du panneau — la deuxième de l'OBB, demi-dimension 1.0 —, pas celle de
+    // son épaisseur (R-1211, amendement A397). Le validateur d'avant figeait un quart de la plus petite demi-dimension (0.25
+    // ici), ce qui interdisait à une tôle de plier plus que la moitié de sa demi-épaisseur.
+    scene.regions[0].max_disp = 1.1;
 
     let report = scene.valider();
     assert_eq!(report.len(), 1, "{:?}", report.errors);
     assert!(matches!(
         report.errors[0].violation,
-        Violation::MaxDisplacementOutOfRange { .. }
+        Violation::MaxDisplacementOutOfRange { limit, .. } if limit == 1.0
     ));
 
-    scene.regions[0].max_disp = 0.25;
+    scene.regions[0].max_disp = 1.0;
     assert!(scene.valider().is_valid(), "le plafond lui-même est admis");
 
     scene.regions[0].max_disp = 0.0;
     assert!(!scene.valider().is_valid(), "un déplacement nul est admis");
+}
+
+#[test]
+fn t800_le_plafond_d_un_volume_est_la_plus_petite_demi_dimension() {
+    let mut scene = Scene::valide();
+    scene.regions[0].flags &= !region_flags::SHELL;
+    scene.regions[0].max_disp = 0.6;
+
+    let report = scene.valider();
+    assert_eq!(report.len(), 1, "{:?}", report.errors);
+    assert!(matches!(
+        report.errors[0].violation,
+        Violation::MaxDisplacementOutOfRange { limit, .. } if limit == 0.5
+    ));
+
+    scene.regions[0].max_disp = 0.5;
+    assert!(scene.valider().is_valid(), "le plafond lui-même est admis");
 }
 
 #[test]
@@ -1388,4 +1408,343 @@ fn t231_une_animation_de_plus_de_256_pistes_est_refusee_en_e3060() {
         },
     );
     assert_eq!(report.errors[0].violation.code(), -3060);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// C-28 (ADR-234) : ce que la validation du conteneur compilé ajoute — T-1330 à T-1339 du compilateur la font tourner sur sa
+// propre sortie ; ces essais-ci y introduisent chacun un défaut.
+// ---------------------------------------------------------------------------------------------------------------
+
+use ax_model::dm::integrity::{HullBindingDesc, SeamNodeDesc};
+
+/// Vue d'un asset **compilé** : les rangs sont jugés, les listes de chaque région aussi.
+fn compile_view<'a>(
+    scene: &'a Scene,
+    order: &'a [u16],
+    bindings: &'a [HullBindingDesc],
+    seams: &'a [SeamNodeDesc],
+) -> AssetView<'a> {
+    AssetView {
+        part_order: order,
+        hull_bindings: bindings,
+        seams,
+        deformation_compiled: true,
+        max_regions: Some(32),
+        ..scene.view()
+    }
+}
+
+fn liaison_d_enveloppe() -> HullBindingDesc {
+    HullBindingDesc {
+        collider: 0,
+        point: 0,
+        cell: [1, 1, 1],
+        _pad: 0,
+        frac: [0.25, 0.5, 0.75],
+    }
+}
+
+#[test]
+fn t1330_un_asset_compile_valide_ne_produit_aucune_violation() {
+    let scene = Scene::valide();
+    let binding = [liaison_d_enveloppe()];
+    let rapport = validate(&compile_view(&scene, &[0, 1], &binding, &[]), &[]);
+    // La région 0 annonce, par défaut, zéro liaison : la liste est vide mais valide.
+    assert!(rapport.is_valid(), "{:?}", rapport.errors);
+}
+
+#[test]
+fn t1330_une_liste_d_ancrages_hors_du_tableau_est_refusee() {
+    let mut scene = Scene::valide();
+    scene.regions[0].anchor_mask_offset = 4;
+    let rapport = validate(&compile_view(&scene, &[0, 1], &[], &[]), &[]);
+    assert!(
+        rapport
+            .errors
+            .iter()
+            .any(|e| e.violation == Violation::RegionListOutOfRange { list: "ancrages" }),
+        "{:?}",
+        rapport.errors
+    );
+    // Rétabli, le décalage est celui d'un bitset qui tient dans le tableau.
+    scene.regions[0].anchor_mask_offset = 0;
+    assert!(validate(&compile_view(&scene, &[0, 1], &[], &[]), &[]).is_valid());
+}
+
+#[test]
+fn t1334_une_liste_de_liaisons_d_enveloppe_hors_du_tableau_est_refusee() {
+    let mut scene = Scene::valide();
+    scene.regions[0].hull_binding_count = 2;
+    let une = [liaison_d_enveloppe()];
+    let rapport = validate(&compile_view(&scene, &[0, 1], &une, &[]), &[]);
+    assert!(rapport.errors.iter().any(|e| matches!(
+        e.violation,
+        Violation::RegionListOutOfRange {
+            list: "liaisons d'enveloppe"
+        }
+    )));
+    let deux = [liaison_d_enveloppe(), liaison_d_enveloppe()];
+    assert!(validate(&compile_view(&scene, &[0, 1], &deux, &[]), &[]).is_valid());
+}
+
+#[test]
+fn t1334_une_liaison_d_enveloppe_fautive_est_refusee_une_fois_par_region() {
+    let mut scene = Scene::valide();
+    scene.regions[0].hull_binding_count = 3;
+    let ok = liaison_d_enveloppe();
+    // Une cellule qui sort du lattice (4 nœuds par axe : la cellule 3 n'a pas de nœud suivant).
+    let hors = HullBindingDesc {
+        cell: [3, 0, 0],
+        ..ok
+    };
+    // Une position dans la cellule hors de [0, 1].
+    let loin = HullBindingDesc {
+        frac: [0.0, 1.5, 0.0],
+        ..ok
+    };
+    // Un collider qui n'existe pas.
+    let fantome = HullBindingDesc { collider: 9, ..ok };
+    for fautive in [hors, loin, fantome] {
+        let liaisons = [ok, fautive, fautive];
+        let rapport = validate(&compile_view(&scene, &[0, 1], &liaisons, &[]), &[]);
+        let nombre = rapport
+            .errors
+            .iter()
+            .filter(|e| e.violation == Violation::HullBindingInvalid)
+            .count();
+        assert_eq!(nombre, 1, "{fautive:?} : {:?}", rapport.errors);
+    }
+    // La limite exacte est admise : la cellule 2 a un nœud suivant, et frac peut valoir 0 ou 1.
+    let limite = HullBindingDesc {
+        cell: [2, 2, 2],
+        frac: [0.0, 1.0, 1.0],
+        ..ok
+    };
+    let liaisons = [ok, limite, limite];
+    assert!(validate(&compile_view(&scene, &[0, 1], &liaisons, &[]), &[]).is_valid());
+}
+
+#[test]
+fn t1330_une_region_d_une_part_qui_n_existe_pas_est_refusee() {
+    let mut scene = Scene::valide();
+    scene.regions[0].part = 7;
+    let rapport = scene.valider();
+    assert!(rapport
+        .errors
+        .iter()
+        .any(|e| e.violation == Violation::RegionPartOutOfRange { part: 7 }));
+}
+
+#[test]
+fn t1330_un_sommet_dans_une_region_inexistante_est_refuse() {
+    let mut scene = Scene::valide();
+    scene.vertices[1].region = 5;
+    // Hors de la compilation, le rang n'est pas jugé ; compilé, il l'est, et le sommet est situé.
+    assert!(scene.valider().is_valid());
+    let rapport = validate(&compile_view(&scene, &[0, 1], &[], &[]), &[]);
+    assert_eq!(rapport.len(), 1, "{:?}", rapport.errors);
+    assert_eq!(
+        rapport.errors[0].violation,
+        Violation::VertexRegionOutOfRange {
+            region: 5,
+            region_count: 1
+        }
+    );
+    assert_eq!(rapport.errors[0].at, Located::Vertex(1));
+    // Le rang qui désigne la région est bon, et « aucune région » aussi.
+    scene.vertices[1].region = 0;
+    scene.vertices[2].region = NO_REGION_U8;
+    assert!(validate(&compile_view(&scene, &[0, 1], &[], &[]), &[]).is_valid());
+}
+
+#[test]
+fn t1330_les_regions_d_une_part_se_suivent_et_sont_les_siennes() {
+    let mut scene = Scene::valide();
+    // La région 0 est celle de la part 0 : une part qui la réclame doit la dire à son rang.
+    scene.parts[0].region_first = 0;
+    scene.parts[0].region_count = 1;
+    assert!(scene.valider().is_valid());
+
+    // Une plage qui sort de la liste des régions.
+    scene.parts[0].region_count = 2;
+    let rapport = scene.valider();
+    assert!(rapport
+        .errors
+        .iter()
+        .any(|e| e.violation == Violation::PartRegionRange && e.at == Located::Part(0)));
+
+    // Une plage qui contient la région d'une autre part.
+    scene.parts[0].region_count = 1;
+    scene.parts[1].region_first = 0;
+    scene.parts[1].region_count = 1;
+    let rapport = scene.valider();
+    assert!(rapport
+        .errors
+        .iter()
+        .any(|e| e.violation == Violation::PartRegionRange && e.at == Located::Part(1)));
+}
+
+#[test]
+fn t1335_l_ordre_du_reseau_est_une_permutation_des_parts() {
+    let scene = Scene::valide();
+    for bon in [[0u16, 1], [1, 0]] {
+        assert!(
+            validate(&compile_view(&scene, &bon, &[], &[]), &[]).is_valid(),
+            "{bon:?}"
+        );
+    }
+    let mauvais: [&[u16]; 4] = [&[0], &[0, 1, 1], &[0, 0], &[0, 2]];
+    for ordre in mauvais {
+        let rapport = validate(&compile_view(&scene, ordre, &[], &[]), &[]);
+        assert!(
+            rapport
+                .errors
+                .iter()
+                .any(|e| e.violation == Violation::PartOrderInvalid),
+            "{ordre:?} : {:?}",
+            rapport.errors
+        );
+    }
+    // Hors compilation, l'ordre n'est pas jugé.
+    assert!(scene.valider().is_valid());
+}
+
+#[test]
+fn t1335_une_boucle_de_liaisons_n_est_pas_un_cycle_de_parts() {
+    let mut scene = Scene::valide();
+    // Trois parts, la 1 et la 2 sous la 0, et trois liaisons qui font un triangle : la hiérarchie reste un arbre (A397).
+    scene.parts = vec![part(NONE_U16), part(0), part(0)];
+    scene.links = vec![
+        StructuralLinkDesc {
+            part_a: 0,
+            part_b: 1,
+            ..link()
+        },
+        StructuralLinkDesc {
+            part_a: 1,
+            part_b: 2,
+            ..link()
+        },
+        StructuralLinkDesc {
+            part_a: 2,
+            part_b: 0,
+            ..link()
+        },
+    ];
+    let rapport = validate(&compile_view(&scene, &[0, 1, 2], &[], &[]), &[]);
+    assert!(rapport.is_valid(), "{:?}", rapport.errors);
+}
+
+/// Deux régions voisines sur x, de trois nœuds : le nœud de couture de la seconde est le dernier de la première.
+fn deux_tuiles() -> (Scene, Vec<SeamNodeDesc>) {
+    let mut scene = Scene::valide();
+    let mut a = region();
+    a.res = [3, 2, 2];
+    a.node_count = 12;
+    a.obb_center = [-1.0, 0.0, 0.0];
+    a.obb_half = [1.0, 0.5, 0.5];
+    a.flags = region_flags::VOLUME | region_flags::TILED;
+    a.max_disp = 0.25;
+    let mut b = a;
+    b.obb_center = [1.0, 0.0, 0.0];
+    scene.regions = vec![a, b];
+    scene.anchors = vec![0; 4];
+    scene.regions[1].anchor_mask_offset = 2;
+    let mut seams = Vec::new();
+    // La face x de la seconde tuile (x = 0 : nœuds 0, 3, 6, 9) est celle de la première (x = 2 : nœuds 2, 5, 8, 11).
+    for (mine, theirs) in [(0u16, 2u16), (3, 5), (6, 8), (9, 11)] {
+        seams.push(SeamNodeDesc {
+            region: 1,
+            node: mine,
+            owner_region: 0,
+            owner_node: theirs,
+        });
+    }
+    (scene, seams)
+}
+
+#[test]
+fn t1339_une_table_de_coutures_exacte_est_valide() {
+    let (scene, seams) = deux_tuiles();
+    let rapport = validate(&compile_view(&scene, &[0, 1], &[], &seams), &[]);
+    assert!(rapport.is_valid(), "{:?}", rapport.errors);
+}
+
+#[test]
+fn t1339_chaque_defaut_d_une_couture_est_nomme() {
+    let (scene, seams) = deux_tuiles();
+    let raison = |seams: &[SeamNodeDesc]| -> Vec<&'static str> {
+        validate(&compile_view(&scene, &[0, 1], &[], seams), &[])
+            .errors
+            .iter()
+            .filter_map(|e| match e.violation {
+                Violation::SeamInvalid { reason } => Some(reason),
+                _ => None,
+            })
+            .collect()
+    };
+    // Une région hors de la table.
+    // (Toujours la dernière entrée : la changer au milieu romprait aussi l'ordre de la table.)
+    let mut s = seams.clone();
+    s[3].region = 9;
+    assert_eq!(raison(&s), vec!["région hors de la table"]);
+    let mut s = seams.clone();
+    s[3].owner_region = 9;
+    assert_eq!(raison(&s), vec!["région hors de la table"]);
+    // Un nœud hors du lattice, d'un côté ou de l'autre.
+    let mut s = seams.clone();
+    s[3].node = 12;
+    assert_eq!(raison(&s), vec!["nœud hors du lattice"]);
+    let mut s = seams.clone();
+    s[3].owner_node = 12;
+    assert_eq!(raison(&s), vec!["nœud hors du lattice"]);
+    // Un propriétaire de rang non inférieur : la couture se désigne elle-même.
+    let mut s = seams.clone();
+    s[3] = SeamNodeDesc {
+        region: 1,
+        node: 9,
+        owner_region: 1,
+        owner_node: 9,
+    };
+    assert!(
+        raison(&s).contains(&"propriétaire de rang non inférieur"),
+        "{:?}",
+        raison(&s)
+    );
+    // Une table non triée.
+    let mut s = seams.clone();
+    s.swap(1, 2);
+    assert!(raison(&s).contains(&"table non triée"), "{:?}", raison(&s));
+    // Deux nœuds qui ne se placent pas au même endroit.
+    let mut s = seams.clone();
+    s[0].owner_node = 5;
+    assert!(
+        raison(&s).contains(&"les deux nœuds ne se placent pas aux mêmes bits"),
+        "{:?}",
+        raison(&s)
+    );
+}
+
+#[test]
+fn t1339_un_proprietaire_ne_peut_pas_etre_lui_meme_une_couture() {
+    let (scene, mut seams) = deux_tuiles();
+    // Le nœud 9 de la région 1 est déjà une couture (il appartient à la région 0) : en faire le propriétaire du nœud 11 fait
+    // une chaîne, que la table interdit — un propriétaire est toujours un nœud qui ne cède rien.
+    seams.push(SeamNodeDesc {
+        region: 1,
+        node: 11,
+        owner_region: 1,
+        owner_node: 9,
+    });
+    let rapport = validate(&compile_view(&scene, &[0, 1], &[], &seams), &[]);
+    assert!(
+        rapport.errors.iter().any(|e| matches!(
+            e.violation,
+            Violation::SeamInvalid {
+                reason: "propriétaire lui-même couture"
+            }
+        )),
+        "{:?}",
+        rapport.errors
+    );
 }

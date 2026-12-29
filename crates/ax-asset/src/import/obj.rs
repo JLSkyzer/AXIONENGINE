@@ -363,7 +363,7 @@ fn append_model(asset: &mut ImportedAsset, model: &tobj::Model, mapping: UvMappi
             bones: [0; 4],
             weights: [255, 0, 0, 0],
             region: NO_REGION_U8,
-            def_w: 0,
+            def_w: u8::MAX,
             _pad: [0; 6],
         });
         // R-142 porte sur les valeurs avant normalisation : elles sont

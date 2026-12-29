@@ -10,6 +10,9 @@ pub mod region_flags {
     pub const ANCHORED_BORDER: u8 = 1 << 2;
     /// La région peut se déchirer.
     pub const ALLOW_TEAR: u8 = 1 << 3;
+    /// La région est l'une des tuiles d'un pavage (ADR-234, CAP-128) : une pièce trop grande pour un seul lattice se
+    /// couvre de plusieurs régions voisines, qui partagent leurs nœuds de couture par la table [`SeamNodeDesc`].
+    pub const TILED: u8 = 1 << 4;
 }
 
 /// Résolution minimale d'un axe de lattice (DM-12).
@@ -20,6 +23,11 @@ pub const LATTICE_MAX_RES: u8 = 16;
 
 /// Nombre maximal de nœuds d'un lattice (R-212).
 pub const LATTICE_MAX_NODES: u32 = 16 * 16 * 16;
+
+/// Nombre de régions que le format d'un asset peut désigner : l'index de région d'un sommet tient sur un octet, et
+/// [`NO_REGION_U8`](super::geometry::NO_REGION_U8) en est la valeur « aucune ». C'est une borne du **format**, pas la règle
+/// de R-190, qui plafonne par défaut à 32 et que la compilation sait relever jusqu'ici (ADR-234 D8).
+pub const REGIONS_FORMAT_MAX: usize = 254;
 
 /// Région de déformation (DM-12).
 ///
@@ -80,11 +88,81 @@ impl DeformRegionDesc {
 
     /// Plus petite demi-dimension de l'OBB.
     ///
-    /// C'est elle qui plafonne `max_disp` : un déplacement supérieur à la
-    /// moitié de la plus petite dimension retournerait le volume sur lui-même.
+    /// C'est elle qui plafonne `max_disp` d'une région volumique : un déplacement supérieur à la moitié de la plus petite
+    /// dimension retournerait le volume sur lui-même (R-1211).
     #[must_use]
     pub fn smallest_half_extent(&self) -> f32 {
         self.obb_half.iter().copied().fold(f32::INFINITY, f32::min)
+    }
+
+    /// Deuxième plus petite demi-dimension de l'OBB : la plus petite de celles du **plan** d'un panneau mince.
+    #[must_use]
+    pub fn middle_half_extent(&self) -> f32 {
+        let mut sorted = self.obb_half;
+        sorted.sort_by(f32::total_cmp);
+        sorted[1]
+    }
+
+    /// Plafond de `max_disp` (R-1211, amendement A397) : la moitié de la plus petite dimension de l'OBB. Pour une coque
+    /// ([`region_flags::SHELL`]), le volume ne se retourne pas quand la tôle plie plus que son épaisseur, et la moitié de la plus
+    /// petite dimension du panneau lui-même — la deuxième de l'OBB — borne le pli : un capot de 3 cm d'épaisseur peut
+    /// s'enfoncer de plusieurs décimètres.
+    #[must_use]
+    pub fn max_disp_limit(&self) -> f32 {
+        if self.has(region_flags::SHELL) {
+            self.middle_half_extent()
+        } else {
+            self.smallest_half_extent()
+        }
+    }
+
+    /// Rang d'un nœud du lattice depuis ses trois coordonnées entières, x d'abord (R-1220).
+    #[must_use]
+    pub const fn node_index(&self, node: [u8; 3]) -> usize {
+        super::deform::node_index(self.res, node)
+    }
+
+    /// Coordonnées entières d'un nœud depuis son rang.
+    ///
+    /// # Panics
+    ///
+    /// Si une résolution est nulle : l'appelant a validé la région.
+    #[must_use]
+    pub fn node_coordinates(&self, index: usize) -> [u8; 3] {
+        let [rx, ry, _] = self.res.map(usize::from);
+        [
+            (index % rx) as u8,
+            ((index / rx) % ry) as u8,
+            (index / (rx * ry)) as u8,
+        ]
+    }
+
+    /// Position d'un nœud dans l'espace de la part, par la formule que tout lecteur du lattice emploie (14.2) :
+    /// `centre + R · (−demi + 2 · demi · k / (res − 1))` sur chaque axe.
+    ///
+    /// Que des opérations élémentaires du `f32` (aucune fonction transcendante, aucun FMA) : deux régions qui doivent
+    /// partager un nœud le placent aux mêmes bits (ADR-234 D3). Avec la rotation neutre — celle de tout pavage —, aucune
+    /// multiplication par une matrice n'intervient ; et quand le centre et les demi-dimensions sont des multiples d'une
+    /// même puissance de deux, chaque opération est **exacte** : `2 · demi · k` l'est, et la division par `res − 1` d'un
+    /// nombre qui en est un multiple exact l'est aussi, puisqu'elle est arrondie au plus proche.
+    #[must_use]
+    pub fn node_position(&self, node: [u8; 3]) -> [f32; 3] {
+        let mut local = [0.0f32; 3];
+        for axis in 0..3 {
+            let steps = f32::from(self.res[axis].max(2) - 1);
+            let half = self.obb_half[axis];
+            local[axis] = -half + (2.0 * half * f32::from(node[axis])) / steps;
+        }
+        let rotated = if self.obb_rot == [0.0, 0.0, 0.0, 1.0] {
+            local
+        } else {
+            rotate(self.obb_rot, local)
+        };
+        [
+            self.obb_center[0] + rotated[0],
+            self.obb_center[1] + rotated[1],
+            self.obb_center[2] + rotated[2],
+        ]
     }
 
     /// Indique si l'OBB a un volume.
@@ -94,6 +172,28 @@ impl DeformRegionDesc {
             .iter()
             .all(|half| half.is_finite() && *half > 0.0)
     }
+}
+
+/// Fait tourner `v` par le quaternion `q` = `(x, y, z, w)`, d'après `v + 2w(u × v) + 2 u × (u × v)` avec `u = (x, y, z)`.
+///
+/// Opérations élémentaires du `f32`, dans un ordre fixe : le résultat est le même sur toute plateforme.
+fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let u = [q[0], q[1], q[2]];
+    let w = q[3];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let uv = cross(u, v);
+    let uuv = cross(u, uv);
+    [
+        v[0] + 2.0 * (w * uv[0] + uuv[0]),
+        v[1] + 2.0 * (w * uv[1] + uuv[1]),
+        v[2] + 2.0 * (w * uv[2] + uuv[2]),
+    ]
 }
 
 /// Nature d'une liaison structurelle (DM-14).
@@ -220,6 +320,90 @@ impl StructuralLinkDesc {
     }
 }
 
+/// Liaison d'un point d'enveloppe de collider au lattice d'une région (14.9, ADR-234 D6).
+///
+/// Le refit déplace chaque point `p` de `D(p)`, l'interpolation trilinéaire des huit nœuds de la cellule `cell` : les
+/// poids sont ceux de `frac`, et ne se recalculent jamais au runtime (R-590). La région est celle dont la plage
+/// `[hull_binding_offset, hull_binding_offset + hull_binding_count[` contient la liaison.
+///
+/// Le point se désigne par son collider et son rang parmi les points que ce collider garde pour son refit : pour une
+/// enveloppe convexe, le rang depuis `points_offset` ; pour un compound, la suite des points de ses filles dans l'ordre ;
+/// pour une boîte, ses huit coins, `x` variant le plus lentement et `z` le plus vite, du négatif au positif.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HullBindingDesc {
+    /// Rang du collider dans la section `PHYS`.
+    pub collider: u16,
+    /// Rang du point parmi ceux du collider.
+    pub point: u16,
+    /// Cellule du lattice qui contient le point : son nœud de plus petits indices, chaque coordonnée dans `[0, res - 2]`.
+    pub cell: [u8; 3],
+    /// Réservé, à zéro.
+    pub _pad: u8,
+    /// Position du point dans la cellule, chaque coordonnée dans `[0, 1]`.
+    pub frac: [f32; 3],
+}
+
+impl HullBindingDesc {
+    /// Taille d'une liaison écrite, en octets.
+    pub const BYTES: usize = 20;
+}
+
+/// Un nœud de couture : il est le même que celui d'une autre région (ADR-234 D4).
+///
+/// Quand deux régions d'un pavage se touchent, leurs nœuds de la face commune coïncident un à un. Ils ne forment qu'**un**
+/// nœud pour le champ : le calcul le lit et l'écrit sous son propriétaire, et toute donnée du nœud de couture est celle de
+/// son propriétaire. Un nœud partagé par quatre ou huit régions (arête, coin) a un seul propriétaire : la région de plus
+/// petit rang, puis son nœud de plus petit rang.
+///
+/// La table liste chaque nœud **non propriétaire**, triée par `(region, node)`, et n'a aucune chaîne : un propriétaire n'est
+/// jamais lui-même un non-propriétaire.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeamNodeDesc {
+    /// Région du nœud.
+    pub region: u16,
+    /// Rang du nœud dans le lattice de sa région.
+    pub node: u16,
+    /// Région propriétaire.
+    pub owner_region: u16,
+    /// Rang du nœud dans le lattice de la région propriétaire.
+    pub owner_node: u16,
+}
+
+impl SeamNodeDesc {
+    /// Taille d'une entrée écrite, en octets.
+    pub const BYTES: usize = 8;
+}
+
+/// Une part du graphe structurel (ADR-234 D5), telle que la section `STRC` la porte.
+///
+/// Les liaisons ne désignent les parts que par leur rang, et la section `PART` n'est écrite que par la compilation des
+/// dommages : le graphe emporte donc la table dont il a besoin, sans en recopier les valeurs de jeu (santé, masse).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StructuralPartDesc {
+    /// Empreinte du nom.
+    pub name_hash: u64,
+    /// Node racine du sous-arbre de la part.
+    pub root_node: u32,
+    /// Part parente, `NONE_U16` pour une racine.
+    pub parent_part: u16,
+    /// Première région de la part, `NONE_U16` sans région.
+    pub region_first: u16,
+    /// Nombre de régions de la part ; ses régions se suivent.
+    pub region_count: u16,
+    /// Réservé, à zéro.
+    pub _pad: u16,
+    /// Réservé, à zéro.
+    pub _pad2: u32,
+}
+
+impl StructuralPartDesc {
+    /// Taille d'une part écrite, en octets.
+    pub const BYTES: usize = 24;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,5 +499,73 @@ mod tests {
     fn les_descripteurs_ne_portent_pas_de_remplissage_implicite() {
         assert_eq!(size_of::<DeformRegionDesc>(), 88);
         assert_eq!(size_of::<StructuralLinkDesc>(), 56);
+        assert_eq!(size_of::<HullBindingDesc>(), HullBindingDesc::BYTES);
+        assert_eq!(size_of::<SeamNodeDesc>(), SeamNodeDesc::BYTES);
+        assert_eq!(size_of::<StructuralPartDesc>(), StructuralPartDesc::BYTES);
+    }
+
+    #[test]
+    fn r1211_le_plafond_du_deplacement_est_la_moitie_de_la_plus_petite_dimension() {
+        let mut region = region();
+        region.flags = region_flags::VOLUME;
+        // La plus petite demi-dimension vaut 0,5 : la moitié de la plus petite dimension, 1 m.
+        assert!((region.max_disp_limit() - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn r1211_une_coque_plie_plus_que_son_epaisseur() {
+        // Un capot de 3 cm d'épaisseur, 1,2 m sur 0,8 m : demi-dimensions 0,015, 0,4 et 0,6.
+        let mut region = region();
+        region.flags = region_flags::SHELL;
+        region.obb_half = [0.6, 0.015, 0.4];
+        assert!((region.smallest_half_extent() - 0.015).abs() < 1e-6);
+        assert!((region.max_disp_limit() - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn les_noeuds_se_comptent_x_d_abord_et_se_relisent() {
+        let mut region = region();
+        region.res = [3, 4, 5];
+        region.node_count = 60;
+        for index in 0..60usize {
+            let coordinates = region.node_coordinates(index);
+            assert_eq!(region.node_index(coordinates), index);
+        }
+        assert_eq!(region.node_coordinates(1), [1, 0, 0]);
+        assert_eq!(region.node_coordinates(3), [0, 1, 0]);
+        assert_eq!(region.node_coordinates(12), [0, 0, 1]);
+    }
+
+    #[test]
+    fn la_position_des_noeuds_de_bord_est_exacte_sans_rotation() {
+        let mut region = region();
+        region.res = [5, 3, 2];
+        region.obb_center = [10.5, -2.0, 0.25];
+        region.obb_half = [4.0, 0.5, 0.125];
+        let premier = region.node_position([0, 0, 0]);
+        let dernier = region.node_position([4, 2, 1]);
+        assert_eq!(
+            premier.map(f32::to_bits),
+            [6.5f32, -2.5, 0.125].map(f32::to_bits)
+        );
+        assert_eq!(
+            dernier.map(f32::to_bits),
+            [14.5f32, -1.5, 0.375].map(f32::to_bits)
+        );
+    }
+
+    #[test]
+    fn une_rotation_d_un_quart_de_tour_place_les_noeuds_sur_l_autre_axe() {
+        let mut region = region();
+        region.res = [2, 2, 2];
+        region.obb_center = [0.0; 3];
+        region.obb_half = [1.0, 1.0, 1.0];
+        let c = core::f32::consts::FRAC_1_SQRT_2;
+        // Un quart de tour autour de z : x devient y.
+        region.obb_rot = [0.0, 0.0, c, c];
+        let p = region.node_position([1, 0, 0]);
+        assert!(
+            (p[0] - 1.0).abs() < 1e-5 && (p[1] - 1.0).abs() < 1e-5 && (p[2] + 1.0).abs() < 1e-5
+        );
     }
 }

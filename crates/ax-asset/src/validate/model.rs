@@ -2,7 +2,9 @@
 
 use ax_model::dm::animation::{AnimationDesc, BoneDesc, TrackDesc};
 use ax_model::dm::geometry::{MeshDesc, Vertex};
-use ax_model::dm::integrity::{DeformRegionDesc, StructuralLinkDesc};
+use ax_model::dm::integrity::{
+    DeformRegionDesc, HullBindingDesc, SeamNodeDesc, StructuralLinkDesc,
+};
 use ax_model::dm::material::MaterialDesc;
 use ax_model::dm::physics::ColliderDesc;
 use ax_model::dm::scene::{NodeDesc, PartDesc};
@@ -33,6 +35,18 @@ pub struct AssetView<'a> {
     pub links: &'a [StructuralLinkDesc],
     /// Bitsets d'ancrage des régions, concaténés.
     pub anchor_masks: &'a [u8],
+    /// Ordre topologique du réseau structurel, une entrée par part ; vide si l'asset n'en porte pas (C-28).
+    pub part_order: &'a [u16],
+    /// Liaisons des points d'enveloppe aux lattices, groupées par région (C-28).
+    pub hull_bindings: &'a [HullBindingDesc],
+    /// Nœuds de couture des régions d'un pavage, triés (C-28).
+    pub seams: &'a [SeamNodeDesc],
+    /// Plafond de régions de cet asset : celui que la compilation a pris (`deformation.max_regions`, R-190) ; `None` : le défaut
+    /// de [`ax_model::dm::limits::MAX_REGIONS`]. Une règle de compilation, que ni `DEFM` ni aucun format ne fige (ADR-234 D8).
+    pub max_regions: Option<usize>,
+    /// Les régions de cette vue sont celles de la compilation de déformation : le rang de région de chaque sommet se juge
+    /// contre elles. Faux quand la vue ne porte pas `DEFM` (un chargement qui ne l'a pas décodé).
+    pub deformation_compiled: bool,
     /// Os du squelette (DM-10), vide si l'asset n'en porte pas.
     pub bones: &'a [BoneDesc],
     /// Matériaux (DM-05) ; `None` si l'asset n'en porte pas de table.

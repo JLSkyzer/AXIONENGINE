@@ -14,6 +14,14 @@ Definition of Done (PARTIE 37.3).
   tenue enfonce jusqu'à un équilibre, puis plus rien ; une roue, une chenille ou une patte marque ce qu'elle écrase ; chaque impact porte sa part, sa nature et son auteur.
   `damage.max_impact_energy` passe de 5 MJ à 1 GJ ; clés neuves `damage.crush_speed` et `damage.author_memory_s` ; `SIM_OUT` 25, métriques `axion.impact.*`. Rien ne se déforme
   encore : le dommage et le champ sont aux chantiers 3 et 4. La masse effective des événements de contact, fausse hors du centre, est corrigée.
+- Le compilateur écrit la déformation (M6, chantier 1, ADR-234, CAP-128, amendement A397, R-590 à R-592, R-1211, T-1330 à T-1339) : un modèle sans
+  annotation reçoit ses régions (une boîte orientée et une grille par pièce), le poids de chaque sommet, des ancrages sur ses bords soudés, les
+  liaisons de ses enveloppes de collision et le réseau qui tient ses pièces ; les sections `DEFM` et `STRC` s'écrivent enfin (conteneur A3D 1.2,
+  compilateur 17 : les assets se recompilent). Une coque de 60 m est pavée de plusieurs régions dont les nœuds de couture sont égaux au bit près ;
+  un panneau mince plie plus que son épaisseur ; une porte tenue par charnière et loquet est un réseau valide. Nouvelles options
+  `deformation.max_regions`, `sheet_thickness`, `structure.max_gap`, `max_link_area` ; nouvelle annotation `no_deform`. `axion-cli inspect` montre
+  les régions, les liaisons et leurs valeurs dérivées. Guide : « Rendre un modèle déformable ». Ni moteur de déformation, ni rendu, ni réseau :
+  le champ et la collision déformée sont aux chantiers suivants. Aucun GameTest joué.
 - Un mod lit jusqu'où le terrain devant un engin est prêt (M6, chantier 11, ADR-233, CAP-130, amendement A396, R-649, T-1310, T-1311) :
   `assembly.terrainAhead(horizon)` rend la distance, le long de la vitesse, jusqu'au bord du premier chunk que le monde ne suivrait pas
   (complet, entités chargées), et si tout est prêt jusqu'à l'horizon (jusqu'à 1 024 blocs). C'est la marche et le test mêmes de l'attente de R-649

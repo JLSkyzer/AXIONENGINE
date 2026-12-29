@@ -147,11 +147,29 @@ fn import_gltf_inner(
     let mut annotations = Vec::new();
 
     let placement = import_hierarchy(&document, &mut asset, &mut annotations, &mut report);
+    // Ce que les nodes déclarent de la déformation (C-28) ; rien si aucun n'annote.
+    if annotations
+        .iter()
+        .any(|annotation| !annotation.deform.is_empty())
+    {
+        asset.deform_notes = annotations
+            .iter()
+            .map(|annotation| annotation.deform.clone())
+            .collect();
+    }
+    let mesh_groups = weight_groups(&document, &placement, &annotations);
     // Les matériaux avant les meshes : chaque primitive y lit la projection de
     // ses coordonnées de texture et les drapeaux qu'elle recopie, et y trouve
     // le matériau par défaut si elle n'en désigne aucun (ADR-122 §3).
     let materials = gltf_material::import_materials(&document, &buffers, format, &mut asset)?;
-    import_meshes(&document, &buffers, &materials, &mut asset, format)?;
+    import_meshes(
+        &document,
+        &buffers,
+        &materials,
+        &mesh_groups,
+        &mut asset,
+        format,
+    )?;
     check_skins(&document, format)?;
 
     // Les nodes ont été créés avant que les meshes n'existent : leur index de
@@ -657,6 +675,7 @@ fn import_meshes(
     document: &gltf::Gltf,
     buffers: &[Vec<u8>],
     materials: &GltfMaterials,
+    mesh_groups: &[Option<String>],
     asset: &mut ImportedAsset,
     format: SourceFormat,
 ) -> Result<(), ImportError> {
@@ -759,6 +778,14 @@ fn import_meshes(
                 .map(|weights| weights.into_f32().collect())
                 .unwrap_or_default();
 
+            let deform_weights = read_deform_weights(
+                &primitive,
+                mesh_groups.get(mesh.index()).and_then(Option::as_deref),
+                positions.len(),
+                buffers,
+                asset,
+            );
+
             for (index, position) in positions.iter().enumerate() {
                 let uv = uvs.get(index).copied().unwrap_or([0.0, 0.0]);
                 // Une normale absente est marquée, pas inventée : C-23 la
@@ -795,7 +822,10 @@ fn import_meshes(
                         .get(index)
                         .map_or([255, 0, 0, 0], |weight| quantize_weights(*weight)),
                     region: NO_REGION_U8,
-                    def_w: 0,
+                    // Le poids que l'auteur a peint, ou pleinement déformable : C-28 y compose le facteur de bord.
+                    def_w: deform_weights.as_ref().map_or(u8::MAX, |weights| {
+                        weights.get(index).copied().unwrap_or(u8::MAX)
+                    }),
                     _pad: [0; 6],
                 });
                 // R-142 porte sur les valeurs avant normalisation.
@@ -841,6 +871,69 @@ fn import_meshes(
         }
     }
     Ok(())
+}
+
+/// Le groupe de poids de déformation de chaque mesh glTF : celui du premier node, dans l'ordre du document, qui le porte
+/// et en déclare un.
+fn weight_groups(
+    document: &gltf::Gltf,
+    placement: &[Option<u32>],
+    annotations: &[NodeAnnotations],
+) -> Vec<Option<String>> {
+    let mut groups: Vec<Option<String>> = vec![None; document.meshes().len()];
+    for node in document.nodes() {
+        let Some(mesh) = node.mesh() else { continue };
+        let Some(Some(index)) = placement.get(node.index()) else {
+            continue;
+        };
+        if groups[mesh.index()].is_none() {
+            groups[mesh.index()] = annotations
+                .get(*index as usize)
+                .and_then(|annotation| annotation.deform.weight_group.clone());
+        }
+    }
+    groups
+}
+
+/// Lit l'attribut de sommet qui porte le groupe de poids de déformation : un `SCALAR` de flottants, nommé comme le groupe, en
+/// majuscules et précédé d'un tiret bas (`axion_deform` : `_AXION_DEFORM`), tel que l'exporteur de Blender écrit un attribut.
+///
+/// Rend les poids quantifiés sur un octet, ou `None` — sans groupe, sans l'attribut, ou d'une forme que glTF n'impose pas
+/// à un attribut personnalisé : ce dernier cas est dit, jamais lu de travers.
+fn read_deform_weights(
+    primitive: &gltf::Primitive,
+    group: Option<&str>,
+    vertex_count: usize,
+    buffers: &[Vec<u8>],
+    asset: &mut ImportedAsset,
+) -> Option<Vec<u8>> {
+    let group = group?;
+    // `Semantic::Extras` porte le nom sans son tiret bas.
+    let accessor = primitive.get(&gltf::Semantic::Extras(group.to_ascii_uppercase()))?;
+    let attribute = format!("_{}", group.to_ascii_uppercase());
+    if accessor.data_type() != gltf::accessor::DataType::F32
+        || accessor.dimensions() != gltf::accessor::Dimensions::Scalar
+        || accessor.count() != vertex_count
+    {
+        asset.material_warnings.push(format!(
+            "attribut {attribute} (groupe de poids « {group} ») : un SCALAR de flottants par sommet attendu, ignoré"
+        ));
+        return None;
+    }
+    let weights = gltf::accessor::Iter::<f32>::new(accessor, |buffer| {
+        buffers.get(buffer.index()).map(Vec::as_slice)
+    })?;
+    Some(
+        weights
+            .map(|weight| {
+                if weight.is_finite() {
+                    (weight.clamp(0.0, 1.0) * 255.0).round() as u8
+                } else {
+                    0
+                }
+            })
+            .collect(),
+    )
 }
 
 /// R-200 — 128 os au maximum par squelette (`E-3060`).

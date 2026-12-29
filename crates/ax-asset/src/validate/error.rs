@@ -232,8 +232,8 @@ pub enum Violation {
         /// Valeur constatée.
         thickness: f32,
     },
-    /// Déplacement maximal nul, ou au-delà de la moitié de la plus petite
-    /// dimension de l'OBB.
+    /// Déplacement maximal nul, ou au-delà de la moitié de la plus petite dimension de l'OBB — de celle du panneau pour une
+    /// coque (R-1211, ADR-234 D7).
     MaxDisplacementOutOfRange {
         /// Valeur constatée.
         max_disp: f32,
@@ -242,6 +242,34 @@ pub enum Violation {
     },
     /// Un node `DEFORMABLE` sans région, ou dans une région inexistante.
     DeformableWithoutRegion,
+    /// Une région d'une part qui n'existe pas.
+    RegionPartOutOfRange {
+        /// Part invoquée.
+        part: u16,
+    },
+    /// Une liste d'une région (ancrages, liaisons d'enveloppe) hors de son tableau.
+    RegionListOutOfRange {
+        /// La liste.
+        list: &'static str,
+    },
+    /// Un sommet désigne une région qui n'existe pas.
+    VertexRegionOutOfRange {
+        /// Région invoquée.
+        region: u8,
+        /// Nombre de régions de l'asset.
+        region_count: usize,
+    },
+    /// Les régions d'une part ne sont pas à la suite, ou pas les siennes (DM-11).
+    PartRegionRange,
+    /// Une liaison de point d'enveloppe hors de son lattice, ou d'un collider qui n'existe pas.
+    HullBindingInvalid,
+    /// Une entrée de la table de coutures fautive (ADR-234 D3).
+    SeamInvalid {
+        /// Ce qui cloche.
+        reason: &'static str,
+    },
+    /// L'ordre topologique du réseau structurel ne range pas chaque part une fois.
+    PartOrderInvalid,
     /// Une région sans aucun nœud ancré alors que `ANCHORED_BORDER` est posé.
     RegionWithoutAnchor,
     /// Une part orpheline qui n'est pas racine.
@@ -355,6 +383,9 @@ impl Violation {
             Violation::DepthExceeded { .. } => -3022,
             Violation::UvOutOfRange { .. } => -3030,
             Violation::ConvexPointCount { .. } => -3040,
+            // FM-10 et FM-12 : le refus nommé d'une région dégénérée, et d'une hiérarchie de parts cyclique (A397).
+            Violation::DegenerateObb => -8010,
+            Violation::PartCycle => -8011,
             Violation::TooManyBones { .. } | Violation::TooManyTracks { .. } => -3060,
             _ => -3050,
         }
@@ -492,6 +523,30 @@ impl fmt::Display for Violation {
             Violation::DeformableWithoutRegion => formatter.write_str(
                 "node DEFORMABLE sans région : chaque node déformable appartient \
                  à exactement une région",
+            ),
+            Violation::RegionPartOutOfRange { part } => {
+                write!(formatter, "région d'une part {part} qui n'existe pas")
+            }
+            Violation::RegionListOutOfRange { list } => {
+                write!(formatter, "liste de {list} hors de son tableau")
+            }
+            Violation::VertexRegionOutOfRange {
+                region,
+                region_count,
+            } => write!(
+                formatter,
+                "région {region} hors des {region_count} de l'asset"
+            ),
+            Violation::PartRegionRange => formatter
+                .write_str("les régions de la part ne se suivent pas, ou ne sont pas les siennes"),
+            Violation::HullBindingInvalid => formatter.write_str(
+                "liaison de point d'enveloppe hors de son lattice, ou d'un collider inexistant",
+            ),
+            Violation::SeamInvalid { reason } => {
+                write!(formatter, "couture invalide : {reason}")
+            }
+            Violation::PartOrderInvalid => formatter.write_str(
+                "l'ordre du réseau structurel ne range pas chaque part exactement une fois",
             ),
             Violation::RegionWithoutAnchor => formatter
                 .write_str("région ANCHORED_BORDER sans aucun nœud ancré : rien ne la retient"),
@@ -637,8 +692,10 @@ mod tests {
             Violation::TooManyBones { count: 129 },
             Violation::TooManyTracks { count: 257 },
             Violation::KeyTimesNotIncreasing { key: 1 },
-            Violation::PartCycle,
-            Violation::DegenerateObb,
+            Violation::PartRegionRange,
+            Violation::SeamInvalid { reason: "x" },
+            Violation::HullBindingInvalid,
+            Violation::PartOrderInvalid,
             Violation::InvalidName { reason: "vide" },
             Violation::InvalidMaterial {
                 reason: "mode de mélange inconnu",
@@ -684,6 +741,9 @@ mod tests {
         assert_eq!(Violation::DepthExceeded { depth: 40 }.code(), -3022);
         assert_eq!(Violation::UvOutOfRange { value: 20.0 }.code(), -3030);
         assert_eq!(Violation::ConvexPointCount { count: 300 }.code(), -3040);
+        // FM-10 et FM-12 de 5.21 : `E-8010` pour une région dégénérée, `E-8011` pour une hiérarchie de parts cyclique.
+        assert_eq!(Violation::DegenerateObb.code(), -8010);
+        assert_eq!(Violation::PartCycle.code(), -8011);
         // R-200 nomme `E-3060` pour le squelette et les pistes.
         assert_eq!(Violation::TooManyBones { count: 129 }.code(), -3060);
         assert_eq!(Violation::TooManyTracks { count: 257 }.code(), -3060);

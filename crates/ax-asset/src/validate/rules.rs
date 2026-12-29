@@ -52,7 +52,11 @@ fn check_limits(asset: &AssetView<'_>, report: &mut ValidationReport) {
         ("animations", asset.animations.len(), limits::MAX_ANIMATIONS),
         ("parts", asset.parts.len(), limits::MAX_PARTS),
         ("colliders", asset.colliders.len(), limits::MAX_COLLIDERS),
-        ("régions", asset.regions.len(), limits::MAX_REGIONS),
+        (
+            "régions",
+            asset.regions.len(),
+            asset.max_regions.unwrap_or(limits::MAX_REGIONS),
+        ),
     ];
     for (what, count, limit) in cas {
         if count > limit {
@@ -636,8 +640,11 @@ fn check_physics(asset: &AssetView<'_>, report: &mut ValidationReport) {
 
     for (index, part) in asset.parts.iter().enumerate() {
         let at = Located::Part(index);
-        if !part.mass.is_finite()
-            || !(limits::MIN_PART_MASS..=limits::MAX_PART_MASS).contains(&part.mass)
+        // Les parts de la compilation de déformation ne portent aucune valeur de jeu — masse, seuils, matériau : la
+        // definition les pose (ADR-234 D1). Leur masse n'est pas à juger.
+        if !asset.deformation_compiled
+            && (!part.mass.is_finite()
+                || !(limits::MIN_PART_MASS..=limits::MAX_PART_MASS).contains(&part.mass))
         {
             report.push(Violation::MassOutOfRange { mass: part.mass }, at);
         }
@@ -695,9 +702,9 @@ fn check_deformation(asset: &AssetView<'_>, report: &mut ValidationReport) {
             );
         }
 
-        // Au-delà de la moitié de la plus petite dimension, le volume se
-        // retourne sur lui-même : le champ n'a plus de sens géométrique.
-        let limit = 0.5 * region.smallest_half_extent();
+        // R-1211 : au-delà de la moitié de la plus petite dimension, le volume se retourne sur lui-même et le champ n'a
+        // plus de sens géométrique. Pour une coque, la dimension est celle du panneau, pas son épaisseur (ADR-234 D7).
+        let limit = region.max_disp_limit();
         if !region.max_disp.is_finite() || region.max_disp <= 0.0 || region.max_disp > limit {
             report.push(
                 Violation::MaxDisplacementOutOfRange {
@@ -713,6 +720,59 @@ fn check_deformation(asset: &AssetView<'_>, report: &mut ValidationReport) {
         {
             report.push(Violation::RegionWithoutAnchor, at);
         }
+
+        // Les listes de la région ne sortent pas de leurs tableaux : ce que le chargement lirait en place.
+        if asset.deformation_compiled {
+            let bytes = region.node_count.div_ceil(8) as usize;
+            let start = region.anchor_mask_offset as usize;
+            if start
+                .checked_add(bytes)
+                .is_none_or(|end| end > asset.anchor_masks.len())
+            {
+                report.push(Violation::RegionListOutOfRange { list: "ancrages" }, at);
+            }
+            let first = region.hull_binding_offset as usize;
+            let count = region.hull_binding_count as usize;
+            if first
+                .checked_add(count)
+                .is_none_or(|end| end > asset.hull_bindings.len())
+            {
+                report.push(
+                    Violation::RegionListOutOfRange {
+                        list: "liaisons d'enveloppe",
+                    },
+                    at,
+                );
+            } else {
+                check_bindings(
+                    asset,
+                    region,
+                    &asset.hull_bindings[first..first + count],
+                    at,
+                    report,
+                );
+            }
+        }
+        if !asset.parts.is_empty() && usize::from(region.part) >= asset.parts.len() {
+            report.push(Violation::RegionPartOutOfRange { part: region.part }, at);
+        }
+    }
+
+    if asset.deformation_compiled {
+        for (index, vertex) in asset.vertices.iter().enumerate() {
+            if vertex.region != ax_model::dm::geometry::NO_REGION_U8
+                && usize::from(vertex.region) >= asset.regions.len()
+            {
+                report.push(
+                    Violation::VertexRegionOutOfRange {
+                        region: vertex.region,
+                        region_count: asset.regions.len(),
+                    },
+                    Located::Vertex(index),
+                );
+            }
+        }
+        check_seams(asset, report);
     }
 
     // Chaque node DEFORMABLE appartient à exactement une région. Le champ
@@ -724,6 +784,98 @@ fn check_deformation(asset: &AssetView<'_>, report: &mut ValidationReport) {
         }
         if node.region == NONE_U16 || usize::from(node.region) >= asset.regions.len() {
             report.push(Violation::DeformableWithoutRegion, Located::Node(index));
+        }
+    }
+}
+
+/// Les liaisons d'enveloppe d'une région : collider existant, cellule dans le lattice, position dans la cellule.
+fn check_bindings(
+    asset: &AssetView<'_>,
+    region: &ax_model::dm::integrity::DeformRegionDesc,
+    bindings: &[ax_model::dm::integrity::HullBindingDesc],
+    at: Located,
+    report: &mut ValidationReport,
+) {
+    for binding in bindings {
+        let cell_ok = (0..3).all(|axis| {
+            u16::from(binding.cell[axis]) + 2 <= u16::from(region.res[axis])
+                && binding.frac[axis].is_finite()
+                && (0.0..=1.0).contains(&binding.frac[axis])
+        });
+        if !cell_ok || usize::from(binding.collider) >= asset.colliders.len() {
+            report.push(Violation::HullBindingInvalid, at);
+            // Une liaison fautive suffit à nommer la région.
+            return;
+        }
+    }
+}
+
+/// La table de coutures : des rangs valides, un propriétaire plus petit qui n'est pas lui-même une couture, et des nœuds
+/// qui se placent aux **mêmes bits** (ADR-234 D3, CAP-128).
+fn check_seams(asset: &AssetView<'_>, report: &mut ValidationReport) {
+    let key = |seam: &ax_model::dm::integrity::SeamNodeDesc| (seam.region, seam.node);
+    for (index, seam) in asset.seams.iter().enumerate() {
+        let at = Located::Region(usize::from(seam.region));
+        let (Some(region), Some(owner)) = (
+            asset.regions.get(usize::from(seam.region)),
+            asset.regions.get(usize::from(seam.owner_region)),
+        ) else {
+            report.push(
+                Violation::SeamInvalid {
+                    reason: "région hors de la table",
+                },
+                at,
+            );
+            continue;
+        };
+        if u32::from(seam.node) >= region.node_count
+            || u32::from(seam.owner_node) >= owner.node_count
+        {
+            report.push(
+                Violation::SeamInvalid {
+                    reason: "nœud hors du lattice",
+                },
+                at,
+            );
+            continue;
+        }
+        if (seam.owner_region, seam.owner_node) >= (seam.region, seam.node) {
+            report.push(
+                Violation::SeamInvalid {
+                    reason: "propriétaire de rang non inférieur",
+                },
+                at,
+            );
+        }
+        if index > 0 && key(&asset.seams[index - 1]) >= key(seam) {
+            report.push(
+                Violation::SeamInvalid {
+                    reason: "table non triée",
+                },
+                at,
+            );
+        }
+        if asset
+            .seams
+            .binary_search_by_key(&(seam.owner_region, seam.owner_node), key)
+            .is_ok()
+        {
+            report.push(
+                Violation::SeamInvalid {
+                    reason: "propriétaire lui-même couture",
+                },
+                at,
+            );
+        }
+        let mine = region.node_position(region.node_coordinates(usize::from(seam.node)));
+        let theirs = owner.node_position(owner.node_coordinates(usize::from(seam.owner_node)));
+        if mine.map(f32::to_bits) != theirs.map(f32::to_bits) {
+            report.push(
+                Violation::SeamInvalid {
+                    reason: "les deux nœuds ne se placent pas aux mêmes bits",
+                },
+                at,
+            );
         }
     }
 }
@@ -757,6 +909,37 @@ fn check_structure(asset: &AssetView<'_>, report: &mut ValidationReport) {
             );
         } else if has_part_cycle(asset, index) {
             report.push(Violation::PartCycle, at);
+        }
+    }
+
+    // Les régions d'une part se suivent, et sont les siennes (DM-11).
+    if !asset.regions.is_empty() || asset.deformation_compiled {
+        for (index, part) in asset.parts.iter().enumerate() {
+            if part.region_count == 0 {
+                continue;
+            }
+            let first = usize::from(part.region_first);
+            let end = first + usize::from(part.region_count);
+            let own = asset
+                .regions
+                .get(first..end)
+                .is_some_and(|range| range.iter().all(|region| usize::from(region.part) == index));
+            if !own {
+                report.push(Violation::PartRegionRange, Located::Part(index));
+            }
+        }
+    }
+    // Le réseau est une liste de parts rangées une fois chacune (D6) : une boucle de liaisons est admise, un rang manquant ou
+    // répété ne l'est pas.
+    if asset.deformation_compiled && !asset.parts.is_empty() {
+        let mut seen = vec![false; asset.parts.len()];
+        let permutation = asset.part_order.len() == asset.parts.len()
+            && asset.part_order.iter().all(|rank| {
+                let rank = usize::from(*rank);
+                rank < seen.len() && !core::mem::replace(&mut seen[rank], true)
+            });
+        if !permutation {
+            report.push(Violation::PartOrderInvalid, Located::Asset);
         }
     }
 

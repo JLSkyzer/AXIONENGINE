@@ -65,6 +65,7 @@ pub fn validate_options(bytes: &[u8]) -> Result<Vec<String>, CliError> {
 pub fn describe_options(options: &AssetOptions) -> Vec<String> {
     let oui = |flag: bool| if flag { "oui" } else { "non" };
     let lod = &options.lod;
+    let deformation = &options.deformation;
     let ratios: Vec<String> = lod.ratios[..usize::from(lod.levels)]
         .iter()
         .map(f32::to_string)
@@ -110,6 +111,19 @@ pub fn describe_options(options: &AssetOptions) -> Vec<String> {
             oui(options.compress),
             options.max_texture_size
         ),
+        if deformation.enabled {
+            format!(
+                "  déformation : maille {}, au plus {} région(s) · régions automatiques {} · liaisons automatiques {}",
+                deformation
+                    .target_cell_size
+                    .map_or_else(|| "automatique".to_owned(), |cell| format!("{cell} m")),
+                deformation.max_regions,
+                oui(deformation.auto_regions),
+                oui(options.structure.auto_links)
+            )
+        } else {
+            "  déformation : désactivée".to_owned()
+        },
     ]
 }
 
@@ -152,11 +166,12 @@ mod tests {
             texte.contains("lod : 4 niveau(x), ratios 1, 0.5, 0.25, 0.1"),
             "{texte}"
         );
-        // `deformation` est validée, et signalée sans effet.
+        // `deformation` s'applique depuis C-28 : elle est décrite, et plus signalée sans effet.
         assert!(
-            texte.contains("avertissement : options « deformation »"),
+            texte.contains("déformation : maille automatique, au plus 32 région(s)"),
             "{texte}"
         );
+        assert!(!texte.contains("avertissement"), "{texte}");
     }
 
     #[test]

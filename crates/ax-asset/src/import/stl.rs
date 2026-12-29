@@ -153,7 +153,7 @@ fn canonical_vertex(position: [f32; 3]) -> Vertex {
         bones: [0; 4],
         weights: [255, 0, 0, 0],
         region: NO_REGION_U8,
-        def_w: 0,
+        def_w: u8::MAX,
         _pad: [0; 6],
     }
 }

@@ -23,6 +23,7 @@
 //! optimisation de cache de sommets. C'est C-23, et les mélanger rendrait
 //! chacun invérifiable.
 
+mod deform_notes;
 mod gltf;
 mod gltf_anim;
 mod gltf_extras;
@@ -35,6 +36,9 @@ mod obj;
 mod obj_material;
 mod stl;
 
+pub use deform_notes::{
+    face_mask, link_kind, DeclaredLink, DeclaredMode, DeclaredRegion, DeformNotes, FACE_NAMES,
+};
 pub use gltf::{import_gltf, GltfReport, ImageRef, SUPPORTED_EXTENSIONS};
 pub use gltf_extras::{NodeAnnotations, NodeRole};
 pub use heal::{heal_geometry, Healed};
@@ -116,13 +120,35 @@ impl SourceFormat {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImportLimits {
     max_source_bytes: u64,
+    max_deform_bytes: u64,
 }
 
+/// Taille maximale des données de déformation compilées d'un asset, en octets : le défaut de `assets.max_deform_bytes`
+/// (5.21 étape 13, ADR-234 D8).
+pub const DEFAULT_MAX_DEFORM_BYTES: u64 = 4_194_304;
+
 impl ImportLimits {
-    /// Fixe la taille maximale d'une source, en octets.
+    /// Fixe la taille maximale d'une source, en octets ; celle des données de déformation est le défaut de la
+    /// configuration, que [`ImportLimits::with_max_deform_bytes`] remplace.
     #[must_use]
     pub const fn new(max_source_bytes: u64) -> Self {
-        Self { max_source_bytes }
+        Self {
+            max_source_bytes,
+            max_deform_bytes: DEFAULT_MAX_DEFORM_BYTES,
+        }
+    }
+
+    /// Fixe la taille maximale des données de déformation compilées (`assets.max_deform_bytes`).
+    #[must_use]
+    pub const fn with_max_deform_bytes(mut self, max_deform_bytes: u64) -> Self {
+        self.max_deform_bytes = max_deform_bytes;
+        self
+    }
+
+    /// Taille maximale des données de déformation compilées d'un asset, en octets.
+    #[must_use]
+    pub const fn max_deform_bytes(&self) -> u64 {
+        self.max_deform_bytes
     }
 
     /// Taille maximale en vigueur.
@@ -540,6 +566,9 @@ pub struct ImportedAsset {
     pub bones: Vec<BoneDesc>,
     /// Animations, pistes et clés (DM-10), telles que la section `ANIM` les porte.
     pub animations: AnimationTable,
+    /// Ce que chaque node déclare de la déformation (PARTIE 8.2), dans l'ordre des nodes ; vide si la source
+    /// n'annote rien (OBJ, STL), ce qui vaut « rien de déclaré » pour chacun. Consommé par C-28.
+    pub deform_notes: Vec<DeformNotes>,
 }
 
 #[cfg(test)]

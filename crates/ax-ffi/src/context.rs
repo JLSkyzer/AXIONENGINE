@@ -122,6 +122,11 @@ struct AssetMetrics {
     optimize: MetricId,
     colliders: MetricId,
     write: MetricId,
+    /// Compilation de déformation (C-28) : régions, nœuds de lattice et liaisons produits, durée cumulée en ms (5.21).
+    deform_regions: MetricId,
+    deform_lattice_nodes: MetricId,
+    deform_compile_ms: MetricId,
+    struct_links: MetricId,
 }
 
 /// État interne d'une session native.
@@ -1184,6 +1189,10 @@ fn build_metrics() -> SessionMetrics {
     let warnings = asset_counter("axion.asset.warnings", "count");
     let vertices = asset_counter("axion.asset.vertices", "count");
     let output_bytes = asset_counter("axion.asset.output_bytes", "bytes");
+    let deform_regions = asset_counter("axion.deform.regions_compiled", "count");
+    let deform_lattice_nodes = asset_counter("axion.deform.lattice_nodes", "count");
+    let deform_compile_ms = asset_counter("axion.deform.compile_ms", "ms");
+    let struct_links = asset_counter("axion.struct.links_generated", "count");
     let mut stage = |name: &str| {
         builder
             .duration(name)
@@ -1200,6 +1209,10 @@ fn build_metrics() -> SessionMetrics {
         optimize: stage("axion.asset.optimize_ns"),
         colliders: stage("axion.asset.colliders_ns"),
         write: stage("axion.asset.write_ns"),
+        deform_regions,
+        deform_lattice_nodes,
+        deform_compile_ms,
+        struct_links,
     };
 
     SessionMetrics {
@@ -1257,6 +1270,12 @@ fn record_asset_outcome(
             registry.record(assets.optimize, timings.optimize_ns);
             registry.record(assets.colliders, timings.colliders_ns);
             registry.record(assets.write, timings.write_ns);
+            if let Some(deform) = &asset.deform {
+                registry.add(assets.deform_regions, deform.regions as u64);
+                registry.add(assets.deform_lattice_nodes, deform.lattice_nodes as u64);
+                registry.add(assets.struct_links, deform.links as u64);
+                registry.add(assets.deform_compile_ms, timings.deform_ns / 1_000_000);
+            }
         }
         JobOutcome::Done(Ok(CompileOutcome::NeedsFiles(_))) => {}
         JobOutcome::Done(Err(_)) | JobOutcome::Cancelled | JobOutcome::Panicked => {

@@ -37,6 +37,7 @@ pub mod a3d;
 pub mod collider;
 pub mod compile;
 pub mod compression;
+pub mod deform;
 mod foreign_heap;
 pub mod import;
 pub mod load;

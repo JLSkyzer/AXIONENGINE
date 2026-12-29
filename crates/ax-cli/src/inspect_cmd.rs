@@ -3,12 +3,13 @@
 //! La lecture est celle du jeu : [`ax_asset::a3d::A3dFile`] valide l'en-tête et
 //! la table des sections sans rien croire sur parole, puis ce module met en
 //! forme ce qu'il trouve. La table des nodes est décodée pour montrer les noms
-//! (ADR-110) ; les sections que la chaîne d'aujourd'hui ne produit pas encore
-//! — `DEFM`, `STRC` — apparaîtront ici dès qu'elles existeront, sans rien à
-//! changer : `inspect` liste ce qui est présent.
+//! (ADR-110) ; `DEFM` et `STRC`, que le compilateur 17 écrit (C-28, ADR-234), sont
+//! décrites par leurs régions et leur réseau : `inspect` liste ce qui est présent.
 
 use crate::CliError;
-use ax_asset::a3d::{decode_nodes, A3dFile, A3dLimits, SectionTag};
+use ax_asset::a3d::{
+    decode_deform, decode_nodes, decode_structure, A3dFile, A3dLimits, SectionTag,
+};
 use ax_model::config::{find, ConfigScope, ConfigValue};
 
 /// Combien de noms de nodes `inspect` détaille avant de s'en tenir au compte.
@@ -59,6 +60,10 @@ pub fn inspect(bytes: &[u8], limits: A3dLimits) -> Result<Vec<String>, CliError>
 
         if entry.tag == SectionTag::NODE {
             describe_nodes(&file, &mut lines)?;
+        } else if entry.tag == SectionTag::DEFM {
+            describe_deform(&file, &mut lines)?;
+        } else if entry.tag == SectionTag::STRC {
+            describe_structure(&file, &mut lines)?;
         }
     }
     Ok(lines)
@@ -84,6 +89,75 @@ fn describe_nodes(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), Cli
         lines.push(format!(
             "        … et {} de plus",
             table.names.len() - NODE_NAMES_SHOWN
+        ));
+    }
+    Ok(())
+}
+
+/// Détaille `DEFM` : chaque région, avec les valeurs que le lecteur en dérive (R-1316) — épaisseur, déplacement maximal,
+/// plafond de R-1211 — et ce que la table de coutures et les liaisons d'enveloppe contiennent.
+fn describe_deform(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), CliError> {
+    let Some(section) = file
+        .section(SectionTag::DEFM)
+        .map_err(CliError::Container)?
+    else {
+        return Ok(());
+    };
+    let deform = decode_deform(&section).map_err(CliError::Container)?;
+    lines.push(format!(
+        "        {} région(s), {} liaison(s) d'enveloppe, {} nœud(s) de couture",
+        deform.regions.len(),
+        deform.bindings.len(),
+        deform.seams.len()
+    ));
+    for (region, name) in deform
+        .regions
+        .iter()
+        .zip(&deform.names)
+        .take(NODE_NAMES_SHOWN)
+    {
+        lines.push(format!(
+            "        - {name} : lattice {}×{}×{}, épaisseur {:.4} m, max_disp {:.4} m (plafond {:.4} m){}",
+            region.res[0],
+            region.res[1],
+            region.res[2],
+            region.thickness,
+            region.max_disp,
+            region.max_disp_limit(),
+            if region.has(ax_model::dm::integrity::region_flags::TILED) {
+                ", pavée"
+            } else {
+                ""
+            }
+        ));
+    }
+    if deform.regions.len() > NODE_NAMES_SHOWN {
+        lines.push(format!(
+            "        … et {} de plus",
+            deform.regions.len() - NODE_NAMES_SHOWN
+        ));
+    }
+    Ok(())
+}
+
+/// Détaille `STRC` : les parts, et chaque liaison avec sa capacité.
+fn describe_structure(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), CliError> {
+    let Some(section) = file
+        .section(SectionTag::STRC)
+        .map_err(CliError::Container)?
+    else {
+        return Ok(());
+    };
+    let structure = decode_structure(&section).map_err(CliError::Container)?;
+    lines.push(format!(
+        "        {} part(s), {} liaison(s)",
+        structure.parts.len(),
+        structure.links.len()
+    ));
+    for link in structure.links.iter().take(NODE_NAMES_SHOWN) {
+        lines.push(format!(
+            "        - part {} — part {} : capacity {:.1} J, tensile {:.1} N, shear {:.1} N, torque {:.1} N·m",
+            link.part_a, link.part_b, link.capacity, link.tensile, link.shear, link.torque
         ));
     }
     Ok(())
@@ -122,7 +196,7 @@ f 1//1 2//1 3//1
         let lignes = inspect(&bytes, A3dLimits::new(max_compiled_bytes())).unwrap();
         let texte = lignes.join("\n");
 
-        assert!(texte.starts_with("A3D v1.1"), "{texte}");
+        assert!(texte.starts_with("A3D v1.2"), "{texte}");
         assert!(texte.contains("[NODE]"), "{texte}");
         assert!(texte.contains("[GEOM]"), "{texte}");
         // Le nom du node de l'OBJ, décodé depuis la table (ADR-110).

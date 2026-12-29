@@ -1,0 +1,123 @@
+# Rendre un modèle déformable : ce que la compilation produit
+
+Cette page dit ce que la compilation d'un modèle écrit pour la déformation et la structure, ce que tu peux y régler, et comment le lire. Elle
+suit [Les modèles 3D](ASSETS.md) : un modèle compilé porte, en plus de sa géométrie, **les régions de déformation, les poids de ses sommets, les ancrages, les
+liaisons de ses enveloppes de collision et le réseau qui tient ses pièces entre elles**. Rien de tout cela ne se calcule en jeu : c'est fait une fois, à la
+compilation, et c'est le même pour le serveur et pour les clients.
+
+## Sans rien annoter
+
+Un GLB brut d'une carrosserie devient déformable avec des défauts raisonnables. La compilation :
+
+1. **découpe le modèle en pièces** : chaque node qui porte de la géométrie, le plus haut de sa branche, est une pièce ;
+2. **couvre chaque pièce d'une région** : une boîte orientée qui l'entoure, et une grille de nœuds (un *lattice*) dont la maille suit l'épaisseur — une tôle
+   mince reçoit une grille fine dans son plan, un bloc plein une grille plus grossière ;
+3. **donne un poids à chaque sommet** : 255 (pleinement déformable) au cœur d'une pièce, 0 sur ses bords soudés à une autre ;
+4. **ancre** les nœuds des faces que touche une pièce voisine : la tôle d'un capot posé sur un châssis est tenue sur ses bords, libre en son milieu ;
+5. **lie les points des enveloppes de collision** au lattice de leur pièce, pour que les colliders suivent la déformation ;
+6. **relie les pièces entre elles** par des liaisons dont la capacité de rupture vient de l'aire de contact et d'un matériau générique.
+
+Le résultat se lit avec la commande `inspect` de l'outil en ligne de commande (les valeurs ci-dessous sont d'illustration) :
+
+```text
+[DEFM] 1488 octet(s)
+        3 région(s), 24 liaison(s) d'enveloppe, 0 nœud(s) de couture
+        - capot : lattice 9×2×6, épaisseur 0.0100 m, max_disp 0.2250 m (plafond 0.2250 m)
+[STRC] 304 octet(s)
+        3 part(s), 2 liaison(s)
+        - part 0 — part 1 : capacity 9300.0 J, tensile 4.0e7 N, shear 2.4e7 N, torque 4.2e6 N·m
+```
+
+Les valeurs que la compilation **estime** (capacité, résistance, bras de levier) sont écrites en clair : tu peux les juger, et les remplacer si une pièce
+réelle est plus faible ou plus solide.
+
+## Une pièce mince plie plus que son épaisseur
+
+Le déplacement maximal d'une région (`max_disp`) est plafonné à **la moitié de la plus petite dimension de sa boîte** (R-1211). Pour une tôle, la
+plus petite dimension est son épaisseur : un capot de 1 cm ne se creuserait plus que de quelques millimètres. AXION compte donc, pour une **coque**
+(`mode: shell`), la plus petite dimension **du panneau** : le plafond d'un capot de 1,2 m × 0,9 m est de 0,45 m, pas de 5 mm. C'est un choix de
+conception : une tôle qui s'enfonce de dix centimètres reste une tôle.
+
+## Annoter pour contrôler
+
+Les annotations ne servent pas à *activer* : elles servent à **régler**. Toutes sont dans `extras.axion` d'un node glTF.
+
+| Clé | Ce qu'elle fait |
+|---|---|
+| `part` | nomme la pièce à laquelle le node appartient (les enfants la portent aussi, jusqu'à une autre pièce) ; sans elle, c'est le nom du node |
+| `deform_region` | règle la région du node : `name`, `resolution` (trois entiers de 2 à 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` ou `volume`) |
+| `deform_weight_group` | groupe de sommets des poids : l'attribut glTF personnalisé du même nom, en majuscules (`_DEFORM` pour `deform`) |
+| `no_deform` | `true` : la pièce reste rigide, sans région ni poids |
+| `structural_links` | liste d'objets `{ "to": "autre_pièce", "kind": "hinge", "capacity": …, "tensile": …, "shear": …, "torque": …, "propagation": … }` |
+
+Une liaison déclarée n'est **jamais recalculée** : ce que tu n'écris pas (par exemple `torque`) est estimé, ce que tu écris est gardé tel quel. Les natures
+sont `weld`, `bolt`, `hinge`, `glue`, `organic`, `snap`.
+
+Exemple, une porte tenue par une charnière et un loquet :
+
+```json
+{
+  "extras": {
+    "axion": {
+      "part": "porte",
+      "structural_links": [
+        { "to": "montant_a", "kind": "hinge" },
+        { "to": "montant_b", "kind": "snap", "capacity": 800.0 }
+      ]
+    }
+  }
+}
+```
+
+### Les liaisons forment un réseau, pas un arbre
+
+La hiérarchie des pièces (qui porte qui) ne boucle jamais ; le réseau des liaisons, lui, **peut** boucler. Une porte tenue par sa charnière et son loquet reste
+tenue quand l'un des deux casse : elle ne tombe que lorsque **plus aucun chemin** ne la relie au châssis. La compilation écrit le réseau ; calculer la chute
+est le travail du jalon suivant.
+
+## Les grandes pièces : un pavage sans couture
+
+Une coque de 60 m ne peut pas être un seul lattice de 16 nœuds par axe : des mailles de 4 m ne creuseraient rien à l'échelle d'un choc. Quand un axe demande
+plus de 16 nœuds à la maille voulue, la pièce est **pavée** : plusieurs régions voisines, sur une grille alignée sur la pièce.
+
+- Les tuiles voisines partagent exactement les mêmes nœuds sur leur face commune : la table de coutures les liste, et leurs positions sont **identiques
+  au bit près** (la compilation et la validation le vérifient). Il n'y a ni fente ni écart à la jonction.
+- Les nœuds de couture ne sont ni ancrés ni raidis par la rigidité de bord : une couture n'est pas un bord.
+- Toutes les tuiles de la grille existent, même sans sommet : un impact tombe aussi là où la coque est creuse.
+- Le nombre de tuiles compte dans la limite de régions (voir plus bas).
+
+Une région à **résolution déclarée** n'est jamais pavée : tu as dit la grille, elle est gardée.
+
+## Les options de compilation
+
+Dans `<modèle>.axion.json` (voir [Les options de compilation](ASSETS.md#les-options-de-compilation)).
+
+| Option | Défaut | Ce qu'elle fait |
+|---|---|---|
+| `deformation.enabled` | `true` | `false` : rien n'est compilé, aucun poids n'est écrit |
+| `deformation.auto_regions` | `true` | génère les régions des pièces qui n'en déclarent pas |
+| `deformation.target_cell_size` | automatique | maille cible, en m ; sinon `max(4 × épaisseur, 0,10 m)` |
+| `deformation.max_resolution` | `[16, 16, 16]` | nœuds au plus par axe d'une région |
+| `deformation.rigid_margin` | 0,05 m | largeur sur laquelle le poids remonte de 0 à 1 depuis un bord ancré |
+| `deformation.anchor_borders` | `true` | ancre les faces soudées |
+| `deformation.sheet_thickness` | 0,002 m | épaisseur d'une pièce pleine, pour le calcul des liaisons |
+| `deformation.max_regions` | 32 | régions au plus par asset, jusqu'à 254 |
+| `structure.auto_links` | `true` | génère les liaisons entre pièces |
+| `structure.default_link` | `weld` | nature d'une liaison générée |
+| `structure.max_gap` | 0,05 m | écart au plus entre deux pièces pour qu'elles se tiennent |
+| `structure.max_link_area` | 4,0 m² | aire de liaison au plus |
+
+Les valeurs de rupture générées partent d'un acier générique ; les capacités sont des **énergies** (J) ou des **forces** (N, N·m) obtenues en multipliant un
+matériau (J/m², Pa) par l'**aire** de la jonction, jamais par un volume : une pièce deux fois plus large est quatre fois plus solide, pas huit.
+
+## Quand ça ne tient pas
+
+- **Trop de régions, ou des données trop lourdes** (`assets.max_deform_bytes`, 4 Mio par défaut). La compilation **agrandit la maille** de 25 % à la fois
+  jusqu'à tenir et le dit dans ses avertissements. Si même la maille la plus grossière ne tient pas, les pièces les moins prioritaires restent rigides, une
+  ligne d'avertissement chacune. Rien n'est retiré en silence.
+- **Une pièce sans liaison** : « aucun chemin ne la relie » (dit seulement quand l'asset déclare au moins une liaison ; sans cela, des organes qui ne se touchent pas sont ordinaires) ; ajoute une liaison déclarée, ou rapproche-la à moins de `structure.max_gap`.
+- **Un sommet partagé entre plusieurs nodes** (un mesh instancié) : la région est celle du premier node qui le porte.
+
+## Recompiler
+
+Changer de version du compilateur recompile les assets : c'est le cas de cette page (compilateur 17, conteneur A3D 1.2, sections `DEFM` et `STRC`).

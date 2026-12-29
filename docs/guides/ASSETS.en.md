@@ -32,9 +32,9 @@ Out-of-scope or excluded formats are converted with Blender, which imports them 
 
 ## What each format does not carry, and what it changes
 
-**Deformation is not delivered for any format at this milestone.** What follows says what each format will allow when it
-is: a model without metadata will have its deformation regions and structural graph **generated automatically**, with no
-way for the author to set them in the model.
+**Deformation compilation is delivered** (compiler 17): a model without metadata has its deformation regions, weights, anchors and structural graph
+**generated automatically**, and what each format lets you tune is said below. Details are in
+[Making a model deformable](DEFORMATION_COMPILER.en.md).
 
 ### glTF / GLB
 
@@ -59,14 +59,15 @@ Carries everything AXION uses. Reading limits:
   `norm`, `map_Bump`, `map_Ke` maps.
 - **No metadata** (`extras`): no role, no per-node collider, no physics material; colliders are asked for in the
   [options file](#compilation-options).
-- **Deformation and structure**: without metadata or vertex groups, regions and structural graph can only be generated.
+- **Deformation and structure**: without metadata or vertex groups, regions and structural graph are generated, and nothing can be tuned in the
+  source; all tuning goes through the [options file](#compilation-options).
 
 ### STL
 
 - A single node, named `stl_root`: no parts, wheels, seats or sockets.
 - No UV (so **no texture**), no material, no per-vertex normals: normals are generated.
 - It serves as a **collision shape** or a plain object.
-- **Deformation and structure**: one block, without regions or links other than generated ones.
+- **Deformation and structure**: one block, one part: one region (tiled if it is long), and no link to create.
 
 ## Annotations (`extras.axion`)
 
@@ -81,6 +82,7 @@ exported with "Custom Properties"). No annotation is required.
 | `no_refit` | the collider will not follow deformation |
 | `lod` | detail levels where the node is drawn |
 | `part`, `material`, `deform_weight_group`, `wear_profile` | annotations of parts, deformation and wear |
+| `deform_region`, `structural_links`, `no_deform` | declared region, declared links, rigid part: see [Making a model deformable](DEFORMATION_COMPILER.en.md) |
 
 Roles `collider`, `socket`, `damage_zone`, `deform_region`, `cloth_anchor`, `hidden` and `camera` are **not drawn**. The
 `extras` text AXION does not interpret is kept, never interpreted. What a node does in game is mostly said in the
@@ -113,7 +115,7 @@ Everything is optional except `schema`.
 | `materials.default_roughness` / `default_metallic` | 0.6 / 0.0 | material of a source that has none |
 | `compress` | `true` | compressed sections in the cache |
 | `max_texture_size` | 2048 | beyond it, an embedded texture is **reported**, not shrunk (1 to 4096) |
-| `deformation`, `structure` | — | accepted and checked, **without effect** at this milestone |
+| `deformation.*`, `structure.*` | see the guide | generated regions, weights, anchors and links: [Making a model deformable](DEFORMATION_COMPILER.en.md#compile-options) |
 
 An unknown or invalid option gets the model refused (`E-7001`); a missing `schema` or one other than 1, `E-7003`.
 
@@ -126,7 +128,8 @@ An unknown or invalid option gets the model refused (`E-7001`); a missing `schem
 - One material per primitive; avoid materials used only once.
 - PNG textures, preferably powers of two, 2048 recommended at most (4096 is the maximum).
 - Triangulate, apply modifiers and scales before exporting.
-- For the deformation to come: one part, one consistent material; split the bodywork into panels; declare welded edges.
+- For deformation: one part, one consistent material; split the bodywork into panels; place panels within `structure.max_gap` of what holds them
+  (their welded edges are then anchored automatically).
 
 ## Limits
 

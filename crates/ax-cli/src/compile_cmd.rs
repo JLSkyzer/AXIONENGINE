@@ -110,6 +110,21 @@ pub fn compile_details(compiled: &CompiledOutput, source_len: usize) -> Vec<Stri
             bounds.max[2]
         ));
     }
+    if let Some(deform) = &compiled.deform {
+        lines.push(format!(
+            "  déformation : {} région(s), {} nœud(s) de lattice, {} liaison(s), {} nœud(s) de couture, {} point(s) d'enveloppe liés, {} octet(s)",
+            deform.regions,
+            deform.lattice_nodes,
+            deform.links,
+            deform.seam_nodes,
+            deform.bindings,
+            deform.section_bytes
+        ));
+        // R-1316 : les valeurs estimées se montrent à l'auteur, qui peut les surcharger.
+        for line in &deform.link_report {
+            lines.push(format!("    {line}"));
+        }
+    }
     // R-912 : les avertissements se journalisent une fois. La CLI les montre à
     // l'auteur, qui est précisément qui peut les corriger.
     for warning in &compiled.warnings {

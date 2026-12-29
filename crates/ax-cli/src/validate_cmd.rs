@@ -17,19 +17,23 @@
 
 use crate::compile_cmd::{compile_details, compile_source};
 use crate::CliError;
-use ax_asset::a3d::{decode_colliders, A3dFile, A3dLimits, SectionTag};
+use ax_asset::a3d::{
+    decode_colliders, decode_deform, decode_structure, A3dFile, A3dLimits, SectionTag,
+};
 use ax_asset::compile::CompileOptions;
 use ax_asset::import::SourceFormat;
 use ax_asset::load::{decode_sections, render_sections};
 use ax_scene::rest_draws;
 
 /// Sections que le chargement d'aujourd'hui lit : celles du rendu, et `PHYS`.
-const READ_SECTIONS: [SectionTag; 5] = [
+const READ_SECTIONS: [SectionTag; 7] = [
     SectionTag::NODE,
     SectionTag::GEOM,
     SectionTag::MATL,
     SectionTag::TEXR,
     SectionTag::PHYS,
+    SectionTag::DEFM,
+    SectionTag::STRC,
 ];
 
 /// Valide un conteneur A3D comme le jeu le charge ; une ligne par fait.
@@ -84,6 +88,30 @@ pub fn validate_container(bytes: &[u8], limits: A3dLimits) -> Result<Vec<String>
             compound_children.len()
         )),
         None => lines.push("  physique : aucune section PHYS".to_owned()),
+    }
+    // C-28 : la déformation se décode à la validation, bornée comme au chargement (R-901) ; une section corrompue refuse.
+    if let Some(payload) = file
+        .section(SectionTag::DEFM)
+        .map_err(CliError::Container)?
+    {
+        let deform = decode_deform(&payload).map_err(CliError::Container)?;
+        lines.push(format!(
+            "  déformation : {} région(s), {} liaison(s) d'enveloppe, {} nœud(s) de couture",
+            deform.regions.len(),
+            deform.bindings.len(),
+            deform.seams.len()
+        ));
+    }
+    if let Some(payload) = file
+        .section(SectionTag::STRC)
+        .map_err(CliError::Container)?
+    {
+        let structure = decode_structure(&payload).map_err(CliError::Container)?;
+        lines.push(format!(
+            "  structure : {} part(s), {} liaison(s)",
+            structure.parts.len(),
+            structure.links.len()
+        ));
     }
     // Une section que le chargement ne lit pas n'est pas une faute (R-880) : elle
     // est nommée, pour que l'auteur sache qu'elle n'a pas été jugée.
@@ -154,7 +182,7 @@ f 1//1 3//1 4//1
         let lignes = validate_container(&conteneur(), limits()).unwrap();
         let texte = lignes.join("\n");
         assert!(
-            lignes[0].starts_with("valide : conteneur A3D v1.1"),
+            lignes[0].starts_with("valide : conteneur A3D v1.2"),
             "{texte}"
         );
         assert!(texte.contains("nodes : 1, 1 dessin(s) au repos"), "{texte}");

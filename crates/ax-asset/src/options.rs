@@ -14,11 +14,12 @@
 //!
 //! Toute option a un défaut (R-870) : sans fichier, la compilation est celle
 //! d'aujourd'hui, au bit près. `collision.mode` vaut `none` par défaut (ADR-135
-//! point 4). Les options des systèmes à venir — `deformation` (C-28), `structure`
-//! (C-43) — sont validées, et signalées sans effet.
+//! point 4). `deformation` et `structure` prennent effet avec C-28 (ADR-234) ; seul
+//! `deformation.default_material`, que la definition porte, reste signalé sans effet.
 
 use crate::collider::ColliderMode;
 use crate::optimize::{LodOptions, MAX_LOD_LEVELS};
+use ax_model::dm::integrity::LinkKind;
 use core::fmt;
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
@@ -109,6 +110,73 @@ pub struct MaterialDefaults {
     pub metallic: f32,
 }
 
+/// Bloc `deformation` (PARTIE 6.4, C-28, ADR-234).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeformOptions {
+    /// Compile-t-on la déformation ? Vrai par défaut : R-591 veut un asset brut déformable.
+    pub enabled: bool,
+    /// Génère-t-on des régions pour ce que l'auteur n'a pas déclaré ?
+    pub auto_regions: bool,
+    /// Maille cible d'un lattice, en mètres ; `None` : `max(4 × épaisseur, 0,10 m)` (5.21).
+    pub target_cell_size: Option<f32>,
+    /// Résolution maximale d'un lattice par axe, de 2 à 16.
+    pub max_resolution: [u32; 3],
+    /// Distance, en mètres, sur laquelle le poids de déformation monte de 0 à 1 depuis une face ancrée.
+    pub rigid_margin: f32,
+    /// Ancre-t-on les faces soudées à une part voisine ?
+    pub anchor_borders: bool,
+    /// Nombre maximal de régions d'un asset : R-190 (32) par défaut, 254 au plus (un octet par sommet, ADR-234 D8).
+    pub max_regions: u32,
+    /// Épaisseur d'une région volumique, en mètres.
+    pub sheet_thickness: f32,
+}
+
+impl DeformOptions {
+    /// Les défauts : la compilation de déformation est active, et automatique.
+    pub const DEFAULT: Self = Self {
+        enabled: true,
+        auto_regions: true,
+        target_cell_size: None,
+        max_resolution: [16, 16, 16],
+        rigid_margin: 0.05,
+        anchor_borders: true,
+        max_regions: 32,
+        sheet_thickness: 0.002,
+    };
+}
+
+/// Bloc `structure` (PARTIE 6.4, C-28, ADR-234).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StructureOptions {
+    /// Génère-t-on les liaisons non déclarées ?
+    pub auto_links: bool,
+    /// Nature des liaisons générées.
+    pub default_link: LinkKind,
+    /// Écart maximal, en mètres, entre deux parts pour qu'elles se rejoignent (`struct.max_gap`, 15.1bis).
+    pub max_gap: f32,
+    /// Aire de liaison maximale, en m² (`struct.max_link_area`, 15.1bis).
+    pub max_link_area: f32,
+    /// Énergie de rupture surfacique du matériau des liaisons générées, en J/m².
+    pub fracture_energy: f32,
+    /// Contrainte de rupture du matériau des liaisons générées, en Pa.
+    pub fracture_strength: f32,
+    /// Rapport du cisaillement à la traction (5.21, étape 11).
+    pub shear_ratio: f32,
+}
+
+impl StructureOptions {
+    /// Les défauts : l'acier générique de MATERIALS.md, sans nom de mod ni de véhicule.
+    pub const DEFAULT: Self = Self {
+        auto_links: true,
+        default_link: LinkKind::Weld,
+        max_gap: 0.05,
+        max_link_area: 4.0,
+        fracture_energy: 9.3e4,
+        fracture_strength: 4.0e8,
+        shear_ratio: 0.6,
+    };
+}
+
 /// D'où viennent les options d'un asset (ADR-135, point 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OptionsOrigin {
@@ -122,9 +190,7 @@ pub enum OptionsOrigin {
 }
 
 /// Les options de compilation d'un asset (PARTIE 6.4) : celles que la
-/// compilation applique. `deformation` et `structure` sont validées par le
-/// lecteur, puis écartées : sans effet avant C-28 et C-43, qui ajouteront ici
-/// leurs champs.
+/// compilation applique, `deformation` et `structure` comprises (C-28, ADR-234).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AssetOptions {
     /// Échelle uniforme de l'asset entier.
@@ -145,6 +211,10 @@ pub struct AssetOptions {
     pub collision: CollisionOptions,
     /// Matériau par défaut.
     pub materials: MaterialDefaults,
+    /// Déformation : régions, poids, ancrages (C-28).
+    pub deformation: DeformOptions,
+    /// Structure : liaisons générées (C-28, 15.1bis).
+    pub structure: StructureOptions,
     /// Sections compressées.
     pub compress: bool,
     /// Taille de texture au-delà de laquelle une texture embarquée est signalée.
@@ -173,6 +243,8 @@ impl AssetOptions {
             roughness: crate::import::DEFAULT_ROUGHNESS,
             metallic: crate::import::DEFAULT_METALLIC,
         },
+        deformation: DeformOptions::DEFAULT,
+        structure: StructureOptions::DEFAULT,
         compress: true,
         max_texture_size: 2048,
         origin: OptionsOrigin::Defaults,
@@ -699,22 +771,8 @@ impl Reader {
                 },
                 "lod" => self.lod(value, &path, &mut options.lod),
                 "collision" => self.collision(value, &path, &mut options.collision),
-                "deformation" => {
-                    self.deformation(value, &path);
-                    self.warnings.push(
-                        "options « deformation » validées, sans effet avant la déformation \
-                         (C-28, M6)"
-                            .to_owned(),
-                    );
-                }
-                "structure" => {
-                    self.structure(value, &path);
-                    self.warnings.push(
-                        "options « structure » validées, sans effet avant la structure \
-                         (C-43, M7)"
-                            .to_owned(),
-                    );
-                }
+                "deformation" => self.deformation(value, &path, &mut options.deformation),
+                "structure" => self.structure(value, &path, &mut options.structure),
                 "materials" => self.materials(value, &path, &mut options.materials),
                 "compress" => {
                     if let Some(flag) = self.boolean(value, &path) {
@@ -874,8 +932,8 @@ impl Reader {
         }
     }
 
-    fn deformation(&mut self, value: &Json, path: &str) {
-        const KEYS: [&str; 7] = [
+    fn deformation(&mut self, value: &Json, path: &str, options: &mut DeformOptions) {
+        const KEYS: [&str; 9] = [
             "enabled",
             "auto_regions",
             "target_cell_size",
@@ -883,6 +941,8 @@ impl Reader {
             "default_material",
             "rigid_margin",
             "anchor_borders",
+            "max_regions",
+            "sheet_thickness",
         ];
         let Some(entries) = self.object(value, path) else {
             return;
@@ -890,19 +950,57 @@ impl Reader {
         for (key, value) in entries {
             let path = format!("{path}.{key}");
             match key.as_str() {
-                "enabled" | "auto_regions" | "anchor_borders" => {
-                    self.boolean(value, &path);
+                "enabled" => {
+                    if let Some(flag) = self.boolean(value, &path) {
+                        options.enabled = flag;
+                    }
+                }
+                "auto_regions" => {
+                    if let Some(flag) = self.boolean(value, &path) {
+                        options.auto_regions = flag;
+                    }
+                }
+                "anchor_borders" => {
+                    if let Some(flag) = self.boolean(value, &path) {
+                        options.anchor_borders = flag;
+                    }
                 }
                 "target_cell_size" => {
-                    self.positive(value, &path);
+                    if let Some(size) = self.positive(value, &path) {
+                        options.target_cell_size = Some(size);
+                    }
                 }
                 "rigid_margin" => {
-                    self.number(value, &path, 0.0, f64::from(f32::MAX));
+                    if let Some(margin) = self.number(value, &path, 0.0, f64::from(f32::MAX)) {
+                        options.rigid_margin = margin;
+                    }
                 }
-                "max_resolution" => self.max_resolution(value, &path),
+                "sheet_thickness" => {
+                    if let Some(thickness) = self.positive(value, &path) {
+                        options.sheet_thickness = thickness;
+                    }
+                }
+                "max_regions" => {
+                    if let Some(count) = self.integer(
+                        value,
+                        &path,
+                        1,
+                        ax_model::dm::integrity::REGIONS_FORMAT_MAX as u32,
+                    ) {
+                        options.max_regions = count;
+                    }
+                }
+                "max_resolution" => self.max_resolution(value, &path, &mut options.max_resolution),
                 "default_material" => {
                     if let Some(material) = self.text(value, &path) {
-                        if !is_resource_id(material) {
+                        if is_resource_id(material) {
+                            // Le matériau physique d'une région est celui de la part dans la definition (ADR-234 D5) :
+                            // l'asset compilé ne voit pas le registre.
+                            self.warnings.push(format!(
+                                "{path} : validée, sans effet à la compilation ; la definition porte le \
+                                 matériau physique des parts"
+                            ));
+                        } else {
                             self.fault(
                                 &path,
                                 format!("« {material} » : identifiant espace:chemin attendu"),
@@ -915,7 +1013,7 @@ impl Reader {
         }
     }
 
-    fn max_resolution(&mut self, value: &Json, path: &str) {
+    fn max_resolution(&mut self, value: &Json, path: &str, resolution: &mut [u32; 3]) {
         let Json::Array(items) = value else {
             self.fault(
                 path,
@@ -933,13 +1031,20 @@ impl Reader {
             );
             return;
         }
+        let faults = self.faults.len();
+        let mut parsed = [0u32; 3];
         for (index, item) in items.iter().enumerate() {
-            self.integer(item, &format!("{path}[{index}]"), 1, u32::MAX);
+            if let Some(value) = self.integer(item, &format!("{path}[{index}]"), 1, u32::MAX) {
+                parsed[index] = value;
+            }
+        }
+        if self.faults.len() == faults {
+            *resolution = parsed;
         }
     }
 
-    fn structure(&mut self, value: &Json, path: &str) {
-        const KEYS: [&str; 2] = ["auto_links", "default_link"];
+    fn structure(&mut self, value: &Json, path: &str, options: &mut StructureOptions) {
+        const KEYS: [&str; 4] = ["auto_links", "default_link", "max_gap", "max_link_area"];
         let Some(entries) = self.object(value, path) else {
             return;
         };
@@ -947,13 +1052,31 @@ impl Reader {
             let path = format!("{path}.{key}");
             match key.as_str() {
                 "auto_links" => {
-                    self.boolean(value, &path);
+                    if let Some(flag) = self.boolean(value, &path) {
+                        options.auto_links = flag;
+                    }
                 }
                 "default_link" => {
                     if let Some(link) = self.text(value, &path) {
-                        if !is_snake_case(link) {
-                            self.fault(&path, format!("« {link} » : nom en snake_case attendu"));
+                        match crate::import::link_kind(link) {
+                            Some(kind) if is_snake_case(link) => options.default_link = kind,
+                            _ => self.fault(
+                                &path,
+                                format!(
+                                    "« {link} » ; admis : weld, bolt, hinge, glue, organic, snap"
+                                ),
+                            ),
                         }
+                    }
+                }
+                "max_gap" => {
+                    if let Some(gap) = self.number(value, &path, 0.0, 512.0) {
+                        options.max_gap = gap;
+                    }
+                }
+                "max_link_area" => {
+                    if let Some(area) = self.positive(value, &path) {
+                        options.max_link_area = area;
                     }
                 }
                 _ => self.unknown(&path, &KEYS),
@@ -1069,8 +1192,63 @@ mod tests {
         assert_eq!(lu.options.collision.max_hulls, 24);
         assert_eq!(lu.options.collision.resolution, 100_000);
         assert_eq!(lu.options.lod, LodOptions::DEFAULT);
-        // Deux options sans effet aujourd'hui, chacune signalée : déformation et structure.
-        assert_eq!(lu.warnings.len(), 2, "{:?}", lu.warnings);
+        // Les blocs `deformation` et `structure` sont effectifs (C-28) ; seul `default_material`, que la definition porte,
+        // est signalé sans effet.
+        assert_eq!(lu.warnings.len(), 1, "{:?}", lu.warnings);
+        assert!(
+            lu.warnings[0].contains("default_material"),
+            "{:?}",
+            lu.warnings
+        );
+        assert_eq!(lu.options.deformation.target_cell_size, Some(0.12));
+        assert_eq!(lu.options.deformation.max_resolution, [12, 8, 12]);
+        assert_eq!(lu.options.structure.default_link, LinkKind::Weld);
+    }
+
+    #[test]
+    fn options_les_options_de_deformation_et_de_structure_se_lisent() {
+        let lu = parse(
+            r#"{ "schema": 1,
+                 "deformation": { "enabled": false, "auto_regions": false, "anchor_borders": false,
+                                  "target_cell_size": 0.5, "rigid_margin": 0.1, "sheet_thickness": 0.004,
+                                  "max_regions": 100, "max_resolution": [8, 8, 4] },
+                 "structure": { "auto_links": false, "default_link": "bolt",
+                                "max_gap": 0.2, "max_link_area": 2.5 } }"#,
+        )
+        .unwrap();
+        let d = lu.options.deformation;
+        assert!(!d.enabled && !d.auto_regions && !d.anchor_borders);
+        assert_eq!(d.target_cell_size, Some(0.5));
+        assert_eq!(d.rigid_margin, 0.1);
+        assert_eq!(d.sheet_thickness, 0.004);
+        assert_eq!(d.max_regions, 100);
+        assert_eq!(d.max_resolution, [8, 8, 4]);
+        let st = lu.options.structure;
+        assert!(!st.auto_links);
+        assert_eq!(st.default_link, LinkKind::Bolt);
+        assert_eq!(st.max_gap, 0.2);
+        assert_eq!(st.max_link_area, 2.5);
+        assert!(lu.warnings.is_empty(), "{:?}", lu.warnings);
+    }
+
+    #[test]
+    fn options_max_regions_se_tient_entre_1_et_la_borne_du_format() {
+        // R-190 est un défaut (32), la borne du format est 254 : `Vertex.region` tient sur un octet, 255 = aucune.
+        assert_eq!(AssetOptions::DEFAULT.deformation.max_regions, 32);
+        for bon in [1, 32, 254] {
+            let lu = parse(&format!(
+                r#"{{ "schema": 1, "deformation": {{ "max_regions": {bon} }} }}"#
+            ))
+            .expect("dans la plage");
+            assert_eq!(lu.options.deformation.max_regions, bon);
+        }
+        for mauvais in [0, 255, 1000] {
+            let refus = parse(&format!(
+                r#"{{ "schema": 1, "deformation": {{ "max_regions": {mauvais} }} }}"#
+            ))
+            .expect_err("hors de la plage");
+            assert_eq!(refus.faults[0].path, "$.deformation.max_regions");
+        }
     }
 
     #[test]
