@@ -89,6 +89,8 @@ class DamageTest {
         root.remove("damage");
         JsonObject sans = read(root).root();
         assertNull(Damage.entities(sans), "sans règle : les réglages du serveur");
+        // L'exécuteur des chocs lit la règle sans la tester : jamais null (la simulation s'arrêtait sur une NPE).
+        assertEquals(new Damage.EntityRule(null, null, 1.0), Damage.entitiesOrDefault(sans));
         assertNull(Damage.occupants(sans), "déclaré, jamais par défaut");
         assertTrue(Damage.parameterFactors(sans).isEmpty());
     }

@@ -165,6 +165,17 @@ public final class Damage {
     }
 
     /**
+     * {@return ce que la definition règle pour les entités qu'elle heurte, jamais {@code null} : sans {@code damage.entities},
+     * chaque champ est absent et le réglage du serveur s'applique (CAP-21)}
+     *
+     * @param root la definition
+     */
+    public static EntityRule entitiesOrDefault(JsonObject root) {
+        EntityRule declared = entities(root);
+        return declared != null ? declared : new EntityRule(null, null, 1.0);
+    }
+
+    /**
      * {@return ce que la definition règle pour ses occupants, ou {@code null} sans {@code damage.occupants} : ils ne
      * souffrent alors de rien}
      *

@@ -3086,6 +3086,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Condamne un siège : plus personne n'y monte, et qui l'occupait en descend (ADR-236 D12). */
     private void disableSeat(int seat) {
+        AuthoritativeThread.require();
         if (seat < 0 || disabledSeats.get(seat)) {
             return;
         }
@@ -3119,7 +3120,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             parameterFactors = Map.of();
             return;
         }
-        entityRule = dev.axion.definition.Damage.entities(definition.root());
+        entityRule = dev.axion.definition.Damage.entitiesOrDefault(definition.root());
         occupantRule = dev.axion.definition.Damage.occupants(definition.root());
         damagedPartNames = dev.axion.definition.Damage.partNames(definition.root());
         parameterFactors = dev.axion.definition.Damage.parameterFactors(definition.root());
