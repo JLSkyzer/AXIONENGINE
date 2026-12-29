@@ -5145,7 +5145,9 @@ Chantiers :
       sur `SNAPSHOT` par le mécanisme d'empreintes du chantier 7, déjà prévu.
       **Vitesse reprise après l'attente d'un chunk (demande d'usage, 2026-12-29)** : `ImposedVelocity.linear` ne garde la demande d'un mod que si sa composante horizontale atteint `TerrainGuard.MIN_SPEED` ; une
       demande purement verticale (un engin qui arrive et reçoit `(0, -35, 0)`) retombe sur la course gardée, donc zéro. Rien ne justifie de la perdre : la garde ne regarde que le cap horizontal vers un chunk absent.
-      À corriger en petit lot : garder la composante verticale demandée, l'horizontale suivant la règle actuelle ; un essai « arrivée avec une vitesse verticale seule » ; amendement A391 précisé.
+      [x] **Fait le 2026-12-29** (branche `fix/vitesse-verticale`, ADR-212 précision du 2026-12-29 (suite), A391 précisé, R-649, T-1290) : la composante verticale demandée, finie et non nulle, est gardée avec
+      l'horizontale d'avant ; `ImposedVelocity.linear` rend `kept` lui-même quand rien ne compte (l'identité que lit `TrajectoryRuntime.asked`) ; essais sans jeu dans `ImposedVelocityTest`. **Non traité** :
+      une demande seulement verticale reçue quand R-648 arrêtait aussi l'engin au même tick reste perdue (l'engin repart de l'arrêt). **Non joué en jeu** : l'arrivée d'un engin avec la vitesse rendue.
       **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (dont la grande roue) ; instruire l'objet anguleux rapide qui traverse un
       sol d'un bloc ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
       mesurées ; débit réseau d'une scène à dix véhicules ; prédiction mesurée au calme avant celle du chantier 7 ; lot d'essais avion et remorque ; braquage du buggy et de ses

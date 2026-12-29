@@ -92,14 +92,35 @@ public final class ImposedVelocity {
     }
 
     /**
-     * {@return la course linéaire à reprendre} Celle que le mod demande si elle avance, sinon celle d'avant : un engin tenu est
-     * déjà à l'arrêt, le redire ne change pas où il va.
+     * {@return la course linéaire à reprendre} La garde du terrain ne regarde que le cap horizontal : une demande qui avance à
+     * l'horizontale, d'au moins {@link TerrainGuard#MIN_SPEED}, est reprise telle quelle ; sinon l'horizontale d'avant reste, un
+     * engin tenu étant déjà à l'arrêt, et la composante verticale demandée, si elle est finie et non nulle, s'y ajoute : une
+     * vitesse purement verticale n'a pas de cap vers un chunk absent, rien ne justifie de la perdre. Sans rien de tout cela,
+     * {@code kept} lui-même est rendu (le même tableau : l'appelant s'en sert pour savoir si la demande a compté).
      *
      * @param kept celle d'avant, en m/s
      * @param asked celle que le mod demande, ou {@code null}
      */
     public static float[] linear(float[] kept, float[] asked) {
-        return asked != null && Math.hypot(asked[0], asked[2]) >= TerrainGuard.MIN_SPEED ? asked : kept;
+        if (asked == null) {
+            return kept;
+        }
+        boolean vertical = Float.isFinite(asked[1]);
+        if (advances(asked)) {
+            return vertical ? asked : new float[] {asked[0], kept[1], asked[2]};
+        }
+        return vertical && asked[1] != 0f ? new float[] {kept[0], asked[1], kept[2]} : kept;
+    }
+
+    /**
+     * {@return vrai si la demande avance à l'horizontale} Elle atteint {@link TerrainGuard#MIN_SPEED} ; une composante
+     * horizontale qui n'est pas un nombre fini ne compte pas. C'est la seule règle que la garde du terrain oppose à un mod.
+     *
+     * @param asked la vitesse que le mod demande, en m/s, ou {@code null}
+     */
+    public static boolean advances(float[] asked) {
+        return asked != null && Float.isFinite(asked[0]) && Float.isFinite(asked[2])
+                && Math.hypot(asked[0], asked[2]) >= TerrainGuard.MIN_SPEED;
     }
 
     /**

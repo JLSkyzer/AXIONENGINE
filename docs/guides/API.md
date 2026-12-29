@@ -95,7 +95,8 @@ n'importe quel monde, et `all(level)` énumère celles d'un monde (CAP-114, [ADR
 monde ; elle reste bornée par `assembly.speedLimit()` — la vitesse maximale effective, que `forceMaxSpeed(cause, m/s)`
 règle au nom d'un mod (voir `PHYSICS.md`, « La vitesse maximale ») — et par 100 rad/s pour la rotation. Les joueurs la
 reçoivent dans le snapshot suivant. Un engin tenu devant un chunk pas encore prêt (R-649) reste arrêté quoi qu'on lui impose : la
-dernière vitesse demandée qui avance devient celle qu'il reprend ; la redire à chaque tick est sans danger. `assembly.massProperties()` lit ce que le moteur simule au dernier pas, ses corps
+dernière vitesse demandée qui avance à l'horizontale (0,5 m/s ou plus) devient celle qu'il reprend ; une vitesse seulement verticale (un engin qui arrive et reçoit `(0, -35, 0)`) n'est pas perdue :
+il la reprend avec son horizontale d'avant. La redire à chaque tick est sans danger. `assembly.massProperties()` lit ce que le moteur simule au dernier pas, ses corps
 dynamiques réunis : la masse en kg, le centre de masse en coordonnées du monde et le tenseur d'inertie autour de lui,
 dans le repère du monde (vide tant que l'assembly n'est pas simulée). `speedLimit()` et `massProperties()` se lisent au
 serveur sur le thread autoritatif.

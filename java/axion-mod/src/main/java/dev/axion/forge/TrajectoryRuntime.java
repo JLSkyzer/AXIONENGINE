@@ -532,7 +532,10 @@ public final class TrajectoryRuntime {
             }
             float[] kept = floats(member.linear());
             float[] linear = dev.axion.world.ImposedVelocity.linear(kept, refused[0]);
-            giveBack |= linear != kept;
+            // linear() rend kept lui-même quand la demande ne compte pas : l'identité des tableaux fait la différence. Une
+            // vitesse seulement verticale (tableau neuf) rend la course quand elle était rendue ; quand R-648 arrêtait
+            // aussi l'engin, seule une demande qui avance la rend, comme avant : l'engin repart de l'arrêt, pas de sa course.
+            giveBack |= linear != kept && (hold.giveBack() || dev.axion.world.ImposedVelocity.advances(refused[0]));
             group.add(new Kept(member.assembly(), vector(linear),
                     vector(dev.axion.world.ImposedVelocity.angular(floats(member.angular()), refused[1]))));
         }

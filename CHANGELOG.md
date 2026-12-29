@@ -262,6 +262,9 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Une vitesse seulement verticale demandée par un mod pendant l'attente d'un chunk n'est plus perdue (ADR-212 précision du 2026-12-29, amendement A391 précisé, CAP-97, R-649, T-1290) :
+  un engin qui arrive et reçoit `setLinearVelocity(0, -35, 0)` repartait de zéro ; il garde maintenant la composante verticale demandée, avec son horizontale d'avant. La garde du terrain ne
+  change pas : une demande horizontale vers un chunk absent reste arrêtée. Ni protocole, ni format, ni ABI ne changent. Pas joué en jeu.
 - L'audit des écritures (T-437, R-1711) admet le dossier `axion/` du monde (M6, chantier 8, ADR-241 D14, amendement A410, T-1592) : le journal latéral y vit depuis A404, qui avait élargi R-1711 sans que l'audit suive ;
   `runGameTestServer` sortait en code 1 une fois les GameTests passés. Rien d'autre dans le monde n'est admis ; l'audit a ses essais (`tools/ci/test_audit_ecritures.py`), rejoués par la CI et `local_ci.py`.
 - Deux défauts de la sauvegarde, vus par la CI sur les GameTests du chantier 8 (ADR-241 D13, T-1591) : une assembly rechargée puis sauvegardée le tick où son corps naît

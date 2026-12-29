@@ -521,7 +521,9 @@ public interface Assembly {
      * attend le corps de l'assembly part avec lui.
      *
      * <p>Une assembly que le serveur tient devant un chunk pas encore prêt (R-649) reste arrêtée : la dernière vitesse
-     * imposée pendant l'attente, si elle l'avance, devient celle qu'elle reprend. La redire à chaque tick est sans danger.
+     * imposée pendant l'attente, si elle avance à l'horizontale (0,5 m/s ou plus), devient celle qu'elle reprend ; une vitesse
+     * seulement verticale, finie et non nulle, est reprise aussi, avec l'horizontale d'avant. La redire à chaque tick est sans
+     * danger.
      *
      * <p>Thread : autoritatif uniquement (R-1755), au serveur.
      *
