@@ -1,0 +1,24 @@
+//! C-45 — la collision déformée (14.9, ADR-238).
+//!
+//! Le champ plastique creuse l'image ; ce crate creuse la collision avec elle. Un collider dont le champ a bougé de plus du
+//! seuil est **taillé** en convexes le long de la grille de sa région, là où le champ plie, et chaque morceau suit le champ :
+//! une enveloppe convexe seule recouvrirait le creux. Le résultat est un convexe ou un composé de convexes, jamais un trimesh
+//! (INV-13).
+//!
+//! - [`rest`] : la collision au repos d'une definition, partagée par ses assemblies ;
+//! - `binding` : un collider dans le repère de ses régions ;
+//! - `carve` : la découpe ;
+//! - [`store`] : qui se refait, dans quel ordre, dans quel budget (R-1273), et les formes de chaque instance (CAP-123).
+//!
+//! Une assembly intacte n'a ni forme propre ni calcul : elle partage celles de sa definition (INV-16). Une assembly redevenue
+//! droite les reprend.
+//!
+//! Exigences : R-1270..R-1273, R-652, R-970. Essais : T-855..T-858, T-1400..T-1419.
+
+mod binding;
+mod carve;
+pub mod rest;
+pub mod store;
+
+pub use rest::{RestAssembly, RestCollider, RestPart};
+pub use store::{RefitLimits, RefitReport, RefitStore};

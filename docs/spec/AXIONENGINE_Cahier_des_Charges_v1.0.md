@@ -1182,6 +1182,7 @@ pub struct Attach {
 // les sommets de résidu { region, vertex, position } (20 octets, triés) et les masques d'ancrages. Drapeau REPLAYED : l'assembly suit un
 // serveur (R-290). SET_DEFORM_LEVEL { handle, level } (R-1230 ; u32::MAX : le niveau de la session) et OBSERVE_DEFORM { handle, distance: f32 }
 // (R-481) : 12 octets (ADR-237).
+// REFIT_COLLIDERS { handle, part: u16, reserved: u16 } : 12 octets ; part = 0xFFFF, toutes (14.9, ADR-238).
 // DETACH { id } et SET_ATTACHMENT_LENGTH { id, target } : 8 octets. AttachmentReport (24 octets) en
 // section de SIM_OUT (schéma 7) ; ATTACH et DETACH_ATTACHMENT (cause dans node_a) en événements.
 ```
@@ -2079,7 +2080,7 @@ Sources de collider par priorité : extras du node → definition → générati
 - R-620 : génération à la **compilation**, jamais au runtime.
 - R-621 : `auto_compound` regroupe les colliders des enfants — mode recommandé pour les carrosseries.
 - R-622 : masse déclarée prioritaire, sinon calculée depuis les densités ; centre de masse calculable ou déclarable.
-- R-623 : tout collider de body dynamique est marqué `REFITTABLE` par défaut si sa part porte au moins une région de déformation ; l'auteur peut poser `NO_REFIT` (collider structurel figé, par exemple un châssis).
+- R-623 : tout collider, quel que soit le type de son body (amendement A401), est marqué `REFITTABLE` par défaut si sa part porte au moins une région de déformation ; l'auteur peut poser `NO_REFIT` (collider structurel figé, par exemple un châssis).
 
 **Tests.** T-310..T-312.
 
@@ -2159,7 +2160,7 @@ Spécifié en **PARTIE 18**.
 
 - R-650 : les requêtes ne mutent jamais le monde physique et sont parallélisables.
 - R-651 : une requête depuis Java pendant la fenêtre de simulation renvoie l'état du **début du tick**.
-- R-652 : les requêtes utilisent la géométrie de collision **courante**, c'est-à-dire refitée après déformation. La divergence tolérée entre géométrie visuelle et géométrie de collision est bornée par `deformation.collider_refit_threshold` et documentée (PARTIE 14.9).
+- R-652 : les requêtes utilisent la géométrie de collision **courante**, c'est-à-dire refitée après déformation. La divergence tolérée entre géométrie visuelle et géométrie de collision est bornée par `deformation.collider_refit_threshold` et documentée (PARTIE 14.9). Le balayage d'une boîte (R-714) lit au serveur les formes de l'instance ; celui d'un client lit encore la definition, jusqu'à ce que son monde prédit suive (ADR-238 D6, amendement A401).
 
 **Tests.** T-380..T-384, T-856.
 
@@ -2284,7 +2285,9 @@ Spécifié intégralement en **PARTIE 14.9**.
 
 **Budget.** `budgets.max_collider_refits_per_tick` (défaut 8).
 
-**Tests.** T-855..T-858.
+**Metrics.** `axion.refit.` : `applied`, `restored`, `failed`, `deferred`, `pending`, `assemblies`, `step_ns` ; `axion.deform.collider_lag_um` (ADR-238, amendement A401).
+
+**Tests.** T-855..T-858, et T-1400 à T-1419 (21.11).
 
 ## 5.38 C-46 : Repair System
 
@@ -2393,7 +2396,7 @@ Spécifiée intégralement en **PARTIE 22**.
 - R-710 : les entrées client sont bornées en fréquence (≤ 1 paquet par tick client) et **validées** côté serveur ; une entrée invalide est ignorée et journalisée (INV-02).
 - R-711 : la collision joueur/assembly n'éjecte jamais dans un bloc solide.
 - R-712 : un siège dont la part est `DESTROYED` ou `DETACHED` éjecte son occupant avec un événement, à la position sûre la plus proche.
-- R-714 : **une entité est arrêtée par les colliders d'une assembly** (ADR-178 D1, amendement A29, CAP-14). `Entity.collide`, client et serveur, rend le déplacement que vanilla a laissé, **raccourci** par le balayage de sa boîte contre les colliders de chaque assembly voisine, posée à la pose de son dernier tick au serveur, à celle que le tick du client a prise de l'interpolation au client : la boîte glisse le long de la surface heurtée (quatre fois au plus), sans qu'une surface qui se marche (normale à moins de 45°) la fasse glisser sous son poids, monte une marche de `maxUpStep` depuis le sol, laisse un jeu de 0,1 mm. Jamais plus long que celui de vanilla (R-1921) ; sans assembly au monde, le coût est celui d'un compteur ; une faute rend le déplacement de vanilla, et trois éteignent la fonction pour la session (R-1912). `physics.player_carry` (vrai par défaut, A.3) la coupe. Le balayage est `axion_collide_box_definition` (ABI 34 ; ABI 49 depuis le rang du collider touché dans sa réponse, ADR-191 D5), sans état et sans monde physique ; les assemblies ne s'arrêtent pas entre elles, les spectateurs et les passagers ne sont pas arrêtés.
+- R-714 : **une entité est arrêtée par les colliders d'une assembly** (ADR-178 D1, amendement A29, CAP-14). `Entity.collide`, client et serveur, rend le déplacement que vanilla a laissé, **raccourci** par le balayage de sa boîte contre les colliders de chaque assembly voisine, posée à la pose de son dernier tick au serveur, à celle que le tick du client a prise de l'interpolation au client : la boîte glisse le long de la surface heurtée (quatre fois au plus), sans qu'une surface qui se marche (normale à moins de 45°) la fasse glisser sous son poids, monte une marche de `maxUpStep` depuis le sol, laisse un jeu de 0,1 mm. Jamais plus long que celui de vanilla (R-1921) ; sans assembly au monde, le coût est celui d'un compteur ; une faute rend le déplacement de vanilla, et trois éteignent la fonction pour la session (R-1912). `physics.player_carry` (vrai par défaut, A.3) la coupe. Au serveur, le balayage est `axion_collide_box_assembly` (ABI 82, R-1274), qui lit les formes de l'assembly ; au client, `axion_collide_box_definition` (ABI 34 ; ABI 49 depuis le rang du collider touché dans sa réponse, ADR-191 D5), sans état et sans monde physique ; les assemblies ne s'arrêtent pas entre elles, les spectateurs et les passagers ne sont pas arrêtés.
 - R-715 : **un joueur debout sur une assembly est porté** (ADR-178 D2, D3, amendement A29, CAP-14). Un **support** — l'assembly, le corps, la place du joueur dans le repère de ce corps — naît quand la collision de R-714 arrête une chute sur une surface qu'on marche (normale à moins de 45° de la verticale), et meurt quand le joueur quitte le sol, se pose sur un bloc ou s'éloigne ; une entité n'en a qu'un. Chez le client, le joueur local est reposé à sa place dans le corps **au début de son tick**, à la pose du tick, avant son mouvement ; sa place se recalcule à la fin du tick ; **à chaque image** il est posé à la pose dessinée, entre ses deux dernières places, et tourne avec elle, comme un passager assis (ADR-159). Celui qui quitte le support en l'air garde la vitesse horizontale que le corps lui donnait au tick. Le transport au serveur et sa validation (D4) suivent.
 - R-716 : **le serveur porte un joueur sans le corriger** (ADR-178 D4, amendement A29, CAP-14). Le serveur garde les poses de chaque assembly sur une seconde (21 ticks) ; à la fin de chaque tick, avant le pas de la simulation, pour chaque joueur (ni spectateur, ni passager, ni en vol créatif ou en élytres), il cherche son support à la pose que son client dessine — le retard estimé de l'aller-retour mesuré sur ses snapshots acquittés (la latence de vanilla avant le premier) et du délai d'interpolation, puis ceux d'à côté, par une sonde sous ses pieds de `net.carry_tolerance` (0,25 bloc) — ; trouvé, il déplace le joueur **et ses références de position** (`firstGood*`, `lastGood*`, ouvertes par un access transformer) de ce que le corps a bougé à ce retard, juge sa collision contre l'assembly à la même pose, même loin de sa boîte d'aujourd'hui, et ne le compte pas comme volant ; seul ce transport efface le support d'un joueur au serveur. Sans support, rien ne change : la détection de vol reste entière. Les autres entités, que le serveur déplace, suivent leur corps **dès le pas de la simulation fait**, avant leur propre tick, `physics.carry_max_entities` (64) au plus par assembly : leur collision se juge contre la pose où le corps est, si bien que la vitesse du corps, quelle qu'elle soit, ne fait jamais perdre un support (amendement A373, T-1211), et les blocs arrêtent ce pas, qui ne met personne dans un mur ; seul le font ce que l'entité fait sur le corps, une face qui ne se marche plus, une téléportation de l'une ou de l'autre, une reliure, la sortie du monde.
 - R-717 : **la poussée et la masse** (ADR-178 D5 à D7, amendement A29, CAP-14). Une assembly qui avance dans le joueur local le repousse, chez son client, de la plus courte sortie — vers le haut sur une surface qui se marche —, à `physics.push_speed_max` (10 m/s) au plus ; les autres entités sont poussées par le contact de R-614, sauf celles que cette assembly porte, qu'elle transporte sans les pousser (amendement A119). Le proxy d'un joueur pèse `physics.player_proxy_mass` (80 kg ; 0 : masse infinie) : il pèse sur ce qu'il touche et ralentit ce qui le heurte ; celui d'un être vivant porté, hors joueurs, pèse son volume (R-614, amendement A119), celui d'une autre entité portée autant qu'un joueur, posé à sa place actuelle sur son support, au serveur comme dans le monde prédit du conducteur (R-1680, précision du 2026-12-10), et lancé à la vitesse du **point où sa boîte s'appuie** — son coin d'amont sur un corps penché —, non à celle de ses pieds (amendement A108) ; ce proxy a la forme de **la boîte** de l'entité, celle sur laquelle elle se tient (R-714), et sa place est **posée sur le corps qui la porte**, quel qu'il soit, corps racine ou non : le serveur la fait descendre jusqu'à lui, de la portée de la sonde du support au plus, sans déplacer l'entité, et c'est elle que les snapshots envoient (amendement A107) ; une entité, hors joueurs, que le portage laisse enfoncée dans ce corps de plus d'un millimètre remonte à cette place : sur un corps qui descend puis s'arrête, elle y restait (amendement A260 ; le retard d'un tick qui l'y mettait est retiré par A373, reste le corps qui penche) ; dans le monde prédit, une correction qui rend l'état du serveur rend aussi ses deux dernières poses à ce qui est porté : la vitesse d'un proxy n'est jamais l'écart corrigé divisé par un tick (amendement A370, T-1206) ; à masse nulle, une entité portée n'a pas de proxy ; les autres proxies restent des murs. Au deuxième palier du gouverneur, le transport des entités autres que les joueurs s'arrête ; ni la collision ni le transport d'un joueur. `/axion carry` dit qui porte qui.
@@ -4545,42 +4548,53 @@ En plus du champ, un auteur peut déclarer :
 
 ```text
 LIAISON
-  chaque collider REFITTABLE conserve ses points d'enveloppe (<= 256), liés au
-  même lattice que les sommets (compilé par C-28)
+  chaque forme d'un collider REFITTABLE devient un polyèdre convexe de repos ; il
+  se lie aux nœuds des régions de sa part dont dépend son volume (à l'exécution,
+  la première fois que le champ bouge ; une assembly intacte ne lie rien)
 
 DÉCLENCHEMENT
   un refit est planifié lorsque, depuis le dernier refit :
-      max_i |d_plastique_i - d_plastique_i_au_dernier_refit|
+      max_n |d_plastique_n - d_plastique_n_au_dernier_refit|
         > deformation.collider_refit_threshold   (défaut 0.04 m)
-    OU la part change d'étape de dommage
-    OU une déchirure est apparue dans la région
+      sur les nœuds n dont le collider dépend
+    OU REFIT_COLLIDERS le demande : la part change d'étape de dommage, une
+       déchirure est apparue dans la région
+    OU le champ est redevenu nul : la forme de repos revient
 
 EXÉCUTION (budgétée)
-  au plus budgets.max_collider_refits_per_tick refits par tick (défaut 8),
-  ordonnés par (visible par un joueur, énergie récente, ancienneté)
-  1. appliquer D(p) à chaque point d'enveloppe (même noyau, même champ)
-  2. recalculer l'enveloppe convexe (QuickHull sur <= 256 points : coût borné)
-  3. si le nombre de points dépasse 256 -> réduction par distance
-  4. remplacer la forme du collider dans Rapier (Collider::set_shape) sans
-     recréer le body ni perdre son état
-  5. recalculer masse et inertie du compound si la variation de volume
-     dépasse deformation.mass_update_threshold (défaut 5 %)
+  au plus budgets.max_collider_refits_per_tick refits par tick (défaut 8 ; 0 :
+  sans plafond), ordonnés par (attend depuis plus de 40 ticks, visible par un
+  joueur, énergie depuis le dernier refit, ancienneté) ; visible : un joueur à
+  moins de 64 blocs
+  1. couper chaque polyèdre par les plans du lattice, le pire écart d'abord, tant
+     qu'un morceau s'écarte du champ de plus du quart du seuil ; 64 morceaux au plus
+  2. appliquer D(p) aux sommets de chaque morceau (même champ que l'image)
+  3. reprendre l'enveloppe convexe de chacun : un convexe, ou un composé
+  4. remplacer la forme du collider dans Rapier sans recréer le body, sans réveil
+     et sans perdre son état (correctif P9)
+  5. si le volume a varié de plus de deformation.mass_update_threshold (défaut
+     5 %), recalculer centre et inertie À MASSE ÉGALE ; une masse déclarée reste
 
 VARIANTES DE COLLIDER
   une definition peut déclarer des colliders alternatifs par étape de dommage
   ("collider_variants": {"HEAVY": "body_collider_crushed"}). Ils sont utilisés
-  au niveau Q-0 et comme secours si le refit échoue.
+  au niveau Q-0 et comme secours si le refit échoue. (Pas encore écrit : ils
+  attendent les étapes de dommage.)
 
 ÉCART TOLÉRÉ
   la géométrie de collision peut retarder d'au plus collider_refit_threshold
   sur la géométrie visuelle. Cet écart est documenté, mesuré
-  (axion.deform.collider_lag_m) et exposé par le debug renderer.
+  (axion.deform.collider_lag_um, en micromètres) et exposé par le debug renderer.
 ```
 
-- R-1270 : un refit ne DOIT jamais réveiller un body endormi ni modifier sa vitesse. C'est un changement de forme, pas une impulsion.
-- R-1271 : si le re-hull échoue (points dégénérés), le collider **conserve sa forme précédente** et un compteur est incrémenté. Jamais de collider invalide.
-- R-1272 : le refit est interdit sur un collider `NO_REFIT` et sur tout collider de body `STATIC`.
+> **Pourquoi des morceaux** (ADR-238 D1, amendement A401) : l'enveloppe convexe unique que ce chapitre prescrivait ne peut pas être creuse. Un capot frappé en son milieu gardait
+> sa forme d'avant, et un joueur se posait au-dessus du creux.
+
+- R-1270 : un refit ne DOIT jamais réveiller un body endormi, ni ceux qu'il touche, ni modifier sa vitesse. C'est un changement de forme, pas une impulsion. Ce qui dormait posé sur une tôle qui s'enfonce sans être touchée y reste donc jusqu'à son prochain réveil.
+- R-1271 : si le re-hull échoue (points dégénérés), le collider **conserve sa forme précédente** et un compteur est incrémenté. Jamais de collider invalide. Il n'est retenté que si le champ bouge encore.
+- R-1272 : le refit est interdit sur un collider `NO_REFIT`. Il est permis sur tout type de body : une glissière fixe et une plateforme menée se plient comme un engin (CAP-127, ADR-238 D7, amendement A401 ; la règle l'interdisait sur un body `STATIC`).
 - R-1273 : le coût d'un refit est mesuré (B-21) et son budget est distinct de celui de la déformation.
+- R-1274 : **la forme est celle de l'instance** (CAP-123, ADR-238 D6, amendement A401). Au serveur, le solveur, les rayons, la place d'un passager et le balayage d'une boîte (R-714) lisent la forme refaite de cette assembly, la même pour tous, dès l'appel qui l'a posée. Une assembly intacte, ou redevenue droite, partage les formes de sa definition, sans copie ni calcul (INV-16).
 
 ## 14.10 Déchirure
 
@@ -6210,6 +6224,26 @@ T-1396 instantané : aller-retour au bit près, abîmé il est refusé et ne cha
 T-1397 IF-04, les commandes et les options à la frontière (A400, R-293, R-294, `ax-ffi/tests/deform_abi.rs`, `abi.rs`, `ax-model`)
 T-1398 résidus bornés et plafonnés, ressorts de `Q-4`, retour à zéro (A400, 14.5, R-1295, `ax-deform/tests/field.rs`)
 T-1399 les trois marches de la mémoire, sans rien perdre du plastique (A400, R-481, idem)
+T-1400 un champ nul ou affine ne coupe rien (A401, 14.9, `ax-refit/src/carve.rs`)
+T-1401 les morceaux pavent le convexe, quelconque ou non (A401, idem)
+T-1402 la découpe est bornée, et locale au creux (A401, idem)
+T-1403 plans bornés à 1 024 échantillons, bouts gardés (A401, idem)
+T-1404 un nuage plat n'est pas une forme (A401, R-1271, idem)
+T-1405 ce qui est éveillé descend dans le creux, sur un corps fixe ou mené ; un rayon le voit aussitôt (A401, R-652, CAP-127, `ax-physics/tests/refit.rs`)
+T-1406 la phase large suit dans l'appel ; un contact neuf réveille (A401, R-1270, idem)
+T-1407 masse gardée, centre et inertie recalculés au-delà du seuil, rendus au repos (A401, 14.9, idem)
+T-1408 une masse déclarée ou une charge posée reste (A401, R-622, idem)
+T-1409 une forme impossible est refusée (A401, R-1271, INV-13, idem)
+T-1410 intacte ou réparée, une assembly partage les formes de repos, au bit près (A401, R-1274, INV-16, `ax-refit/tests/refit.rs`)
+T-1411 sous le seuil rien, sur demande un refit (A401, 14.9, idem)
+T-1412 repère de la part, composé à fille `NO_REFIT`, formes courbes (A401, idem)
+T-1413 aucun collider n'attend plus de 41 ticks devant un flot plus urgent (A401, idem)
+T-1414 un champ perdu ou redonné rend la forme de repos (A401, idem)
+T-1415 dégradation : seuil doublé, puis deux refits par tick (A401, 25.6, idem)
+T-1416 `REFIT_COLLIDERS`, `refit_count` et le balayage par instance à la frontière (A401, R-1274, `ax-ffi/tests/refit_abi.rs`)
+T-1417 `REFITTABLE` sur un corps fixe, mené ou dynamique ; un collider suit les régions de sa pièce, au repère de ses chocs (A401, R-623, R-1272, `ax-ffi/src/definition.rs`, `refit.rs`)
+T-1418 une tôle pavée de deux régions suit chacune, sans fente (A401, CAP-128, `ax-refit/tests/refit.rs`)
+T-1419 le changement de forme silencieux de Rapier (A401, R-1270, correctif P9, `third_party/rapier3d/tests`)
 T-1540 déchirure : le même masque à tout niveau, seuil strict, ancrages ; le plastique au bit près avec ou sans (A408, T-859, `ax-deform/tests/tear.rs`)
 T-1541 l'écart ouvre la fente des deux côtés, borné, nul au contact d'une cellule intacte (A408, R-1281, idem)
 T-1542 région rompue au-delà de la part admise ; sans déchirure, le dépassement se signale (A408, R-1282, R-1283, idem)
@@ -9330,6 +9364,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A396 | 2026-12-29 | ADR-233 (chantier 11 de M6, CAP-130 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649 complétée (la lecture `terrainAhead`), tests T-1310 et T-1311 ; 21.11 : T-1310, T-1311 ; A.7 : CAP-130 tenue | API : `Assembly.terrainAhead`, `Assembly.MAX_TERRAIN_HORIZON`, `Assembly.MIN_TERRAIN_SPEED`, `TerrainAhead` (méthode `default`, `@Experimental`, rien de retiré) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; la garde de R-649 ne change pas d'un verdict (`TerrainGuard.leavesFollowed` interroge la marche que la lecture partage) ; le GameTest T-1311 n'est pas joué avant la recette de M6 ; A395 et A393 sont réservés à d'autres lots |
 | A398 | 2026-12-29 | ADR-235 (chantier 2 de M6, C-41, CAP-125 et CAP-126 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.33 : énergie = travail des impulsions sur le tick, partage entre les deux côtés, R-673 (1 GJ), appuis sans collider, auteur, métriques ; 13.5 : R-1180 (équilibre) ; 21.11 : T-1340 à T-1359 ; budgets et A.3 : `damage.max_impact_energy`, `damage.crush_speed`, `damage.author_memory_s` ; A.7 : CAP-125, CAP-126 | `SIM_OUT` 24 → 25 (section des impacts), `SIM_IN` 137 `SET_IMPACT_AUTHOR` (138 à 144 rendus) ; ABI laissée à 79 : aucun numéro n'était réservé ; ni format, ni protocole ; masse effective des événements corrigée ; `IMPACT_IN` se lit au chantier 3 ; contradiction avec R-1053 signalée, non tranchée ; rien n'est joué en jeu avant la recette de M6 |
 | A400 | 2026-12-29 | ADR-237 (chantier 4 de M6 ; choix recommandés, sous l'autonomie donnée par Killian) : le champ de déformation | 3.17 : `SET_DEFORM_REGIONS`, `SET_DEFORM_LEVEL`, `OBSERVE_DEFORM` ; 4.4 : `DEFORM_IN` ; 4.6 : R-293, R-294 ; 5.13 : R-481 (rien de plastique ne se perd) ; 5.12 : R-513 ; 5.61 : options de `deform` ; 14.2 : R-1201 ; 14.4 : R-1219 ; 14.5 : R-1229, table des niveaux ; 14.11 : table des budgets ; 21.11 : T-1380 à T-1399 ; 22.3 : enveloppe ; 25.2 ; A.7 : CAP-53 | ABI 79 → 80, `DET_KERNEL_VERSION` 1 → 2 (empreintes déterministes nouvelles : un client et un serveur de versions différentes passent en `SNAPSHOT`), kind de tampon 16, opcodes 153 à 155 ; ni protocole, ni schéma de definition, ni sauvegarde, ni clé de configuration |
+| A401 | 2026-12-29 | ADR-238 (chantier 5 de M6, C-45, CAP-123 côté serveur et CAP-127 ; choix recommandés, sous l'autonomie donnée par Killian) : la collision déformée | 3.17 : `REFIT_COLLIDERS` ; 5.24 : R-623 ; 5.31 : R-652 ; 5.37 : métriques, essais ; 5.44 : R-714 ; 14.9 réécrit : des convexes taillés au lieu d'une enveloppe, masse gardée, priorité à patience ; R-1270 et R-1271 précisées, R-1272 levée pour les corps fixes, R-1274 neuve ; 21.11 : T-1400 à T-1419 ; A.7 : CAP-123, CAP-127 | ABI 80 → 82, opcode 161, `refit_count` se remplit ; ni `SIM_OUT`, ni protocole, ni schéma de definition, ni sauvegarde, ni clé de configuration |
 | A408 | 2026-12-29 | ADR-245 (chantier 4b de M6 ; choix recommandés, sous l'autonomie donnée par Killian) : la déchirure, et les régions compilées lues par le moteur | 5.34 : métriques, essais ; 7.3 : `DEFM` et `STRC` lues avec `PHYS` ; 8.2 : `allow_tear` ; 14.4 : étape 7 ; 14.10 : R-1280 à R-1283 ; 21.11 : T-1540 à T-1549 ; 24.2 : la déchirure est à `Q-3`, comme R-1280 le dit, et non à `Q-4` ; A.7 : CAP-128 | aucun format : ni ABI, ni `DET_KERNEL_VERSION`, ni compilateur, ni protocole, ni schéma, ni sauvegarde, ni clé de configuration (`tear_enabled` et `tear_max_cells_per_region` existaient, elles sont lues) ; le masque n'est pas dans l'instantané (22.3) : un client arrivé en cours voit la bosse, pas la fente |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
@@ -10043,11 +10078,11 @@ ses trouvailles s'ajoutent ici.
 | CAP-120 | Commandes à portée de main : l'occupant d'un siège actionne sans se lever les boutons, leviers et portes de son véhicule que son siège déclare, et eux seuls, l'œil dans la cabine ou à l'air libre, à l'arrêt ou en marche ; prolonge CAP-118 — tenue pour le clic (`seats[].buttons`, R-794, A296, A297) | M5b |
 | CAP-121 | Registre de périphériques d'axe : un mod déclare par l'API un périphérique (manette, volant, pédalier, joystick) et la manière dont il alimente un axe de siège, sans que la liste fermée des sources d'un axe s'étende dans le moteur ; prolonge CAP-11 (« chaque liste fermée s'étend par un registre ») et CAP-60 ; proposée par ADR-208 (clôture, point 3) et ADR-223 D2, inscrite et affectée à M12 par Killian le 2026-12-26 (A374), car elle est de l'API, non de la physique | M12 |
 | CAP-122 | Piloter à la souris : libre, le joueur montre une direction du monde et le véhicule s'y tourne de lui-même ; dans un cercle au milieu de l'écran, l'écart du curseur au centre est la position du manche ; le créateur choisit siège par siège l'une, l'autre ou le clavier seul, règle les gains et les bornes, et peut laisser le joueur choisir ; vaut pour un avion, un véhicule à roues ou à chenilles, une tourelle, une pelleteuse ; complète CAP-60 et CAP-81 — **tenue le 2026-12-29** (ADR-230, amendement A393, R-1132) : `seats[].mouse`, au client, sans frontière changée. Restes écrits : un client réel et un film ; lire ou imposer le mode par l'API ; gains par assembly à chaud ; correction de tir, laissée au contenu | M5b |
-| CAP-123 | La collision déformée partout où elle est lue : le solveur, les joueurs qui marchent dessus, les passagers debout, les rayons et le monde prédit du conducteur voient la forme refitée de **cette** assembly, au même tick, et non celle de sa definition ; une assembly intacte garde la forme partagée, sans coût ; prolonge CAP-14 (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-123 | La collision déformée partout où elle est lue : le solveur, les joueurs qui marchent dessus, les passagers debout, les rayons et le monde prédit du conducteur voient la forme refitée de **cette** assembly, au même tick, et non celle de sa definition ; une assembly intacte garde la forme partagée, sans coût ; prolonge CAP-14 (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue au serveur** (ADR-238 D6, R-1274, amendement A401, T-856, T-1410, T-1416) ; reste le monde prédit du client (chantier 7) | M6 |
 | CAP-124 | Ce qui est monté sur une tôle la suit : roue, propulseur, surface portante, siège, vue, feu et capteur se déplacent et se désalignent avec la zone qui les porte ; à l'image par défaut, l'effet sur la conduite étant déclaré par la definition ; prédit ; prolonge R-941, qui ne parle que des sockets (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-125 | Les appuis sans collider frappent : une roue, une chenille, une patte ou un bogie, dont l'appui est un rayon, produit un impact des deux côtés (l'engin écrasé et la jante), sans qu'un engin arrêté sur un autre le ronge (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D5, amendement A398, T-1357 à T-1359) pour la roue, la chenille et la patte ; un bogie, tenu à sa voie, n'appuie sur aucun corps ; reste à voir en jeu, avec le champ | M6 |
 | CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D4, R-1180, amendement A398, T-1349, T-1350) ; reste à voir en jeu, avec le champ | M6 |
-| CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **collision tenue au natif** (ADR-238 D7, R-1272, amendement A401, T-855, T-1405, T-1417) ; reste à voir en jeu, avec le dommage | M6 |
 | CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue côté compilation** (ADR-234, amendement A397) : une pièce qui demande plus de 16 nœuds par axe est pavée, les nœuds des coutures se placent aux mêmes bits (table de coutures, validée), T-1339 ; **les régions sont lues par le moteur** (ADR-245, amendement A408, T-1546 à T-1548) : une assembly naît avec elles, un choc vise la maille de la pièce entière, et `touched` donne les tuiles qu'il atteint ; reste à envoyer le choc à chacune (chantier 3) et à recoudre les nœuds que la correction de non-inversion aurait écartés | M6 |
 | CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-130 | Le terrain prêt devant un engin : l'API dit jusqu'où les chunks de sa course sont complets et leurs entités chargées (ce que R-649 teste), au serveur et en lecture, pour qu'un mod règle sa vitesse par `forceMaxSpeed` ; le client ne le connaît pas et ne répond rien ; prolonge CAP-97 et CAP-107 ; demandée par Killian le 2026-12-29 (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue** (ADR-233, amendement A396) : `Assembly.terrainAhead(horizon)`, une lecture du serveur qui suit la marche et le prédicat de R-649, sans freiner ; le client la refuse (R-1755) plutôt que de la deviner ; T-1310 en pur, T-1311 en jeu **écrit, non joué** avant la recette de M6 | M6 |

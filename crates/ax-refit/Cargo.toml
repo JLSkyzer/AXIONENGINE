@@ -1,0 +1,27 @@
+[package]
+name = "ax-refit"
+description = "C-45 : refit des colliders au champ de deformation d'AXION ENGINE"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[dependencies]
+ax-math.workspace = true
+# DM-01 : le handle d'une assembly.
+ax-model.workspace = true
+# C-16 : la grille d'une region et le pas d'un noeud.
+ax-det.workspace = true
+# C-42 : le champ plastique que la forme suit.
+ax-deform.workspace = true
+# C-32 : le monde dont on change les formes.
+ax-physics.workspace = true
+# L'enveloppe d'un nuage, ses aretes et ses faces ; le meme `parry3d` que `rapier3d`.
+parry3d.workspace = true

@@ -37,6 +37,8 @@ ax-mem.workspace = true
 # B-19 : le champ de déformation, sur le pool de jobs du moteur.
 ax-deform.workspace = true
 ax-det.workspace = true
+# B-21 : le refit des colliders sous ce champ.
+ax-refit.workspace = true
 ax-jobs.workspace = true
 # ADR-146 §4 : bench-decomp appelle la décomposition (VHACD) comme ax-asset, au même parry3d.
 parry3d.workspace = true
@@ -105,6 +107,11 @@ path = "src/bin/bench_vehicles.rs"
 [[bin]]
 name = "bench-deform"
 path = "src/bin/bench_deform.rs"
+
+# B-21 : cout d'un refit de collider, selon la finesse du lattice et le nombre de morceaux (PARTIE 30.2).
+[[bin]]
+name = "bench-refit"
+path = "src/bin/bench_refit.rs"
 
 # B-18 : solveur d'impacts, impacts par seconde et cout par impact (PARTIE 30.2).
 [[bench]]

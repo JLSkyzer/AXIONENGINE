@@ -21,15 +21,16 @@ ajout dans le code est marqué `AXION`.
 
 | P7 | `src/dynamics/joint/generic_joint.rs`, `src/dynamics/solver/joint_constraint/joint_constraint_builder.rs` | `GenericJoint::axion_frame_velocity` (et `set_axion_frame_velocity`) : le premier repère d'un joint glisse sur son corps pendant le pas, d'un mouvement de vis constant dans ses propres axes (origine en `v·t + ½(ω × v)·t²`, axes tournés de `ω·t`, au second ordre, sans `sin` ni `cos`) ; chaque ligne vise la vitesse de ce repère, dans `rhs` comme dans `rhs_wo_bias`. Le guidage sur rails ([ADR-218](../../docs/decisions/ADR-218.md) D4) : un repère replacé à chaque pas sur une courbe projetterait la vitesse et en ôterait `1 − cos θ` par pas. Vitesse nulle : rien ne change. |
 | P8 | `src/pipeline/physics_hooks.rs`, `src/pipeline/mod.rs`, `src/dynamics/ccd/sweeps.rs` | `PhysicsHooks::axion_keep_sweep_hit` et `AxionSweepHit` : avant d'arrêter un corps rapide, le balayage de la collision continue soumet son impact (boîte touchée, point, normale, emprises du corps) au crochet, pour les colliders marqués `MODIFY_SOLVER_CONTACTS` — ce qui retire des contacts au solveur doit pouvoir retirer les impacts qui leur correspondent — et pour toute cible mobile, avec le rapprochement réel des deux pièces sur le pas (`closing`). Un impact refusé fait rejouer la paire pièce convexe par pièce convexe, sans la pièce refusée ; tant que le crochet garde tout, la fraction rendue est celle de Rapier, au bit près. Le crochet par défaut garde tout ([ADR-202](../../docs/decisions/ADR-202.md) D4, D5). |
+| P9 | `src/geometry/collider.rs`, `collider_components.rs`, `narrow_phase/pair_management.rs`, `narrow_phase/contacts.rs` | `Collider::axion_set_shape` : change la forme sans réveiller le corps ni ce qu'il touche, le refit d'un collider déformé étant un changement de forme et non une impulsion (R-1270, [ADR-238](../../docs/decisions/ADR-238.md) D3). Phase large, contacts et masse suivent comme avec `set_shape`. Un contact neuf avec un corps éveillé réveille l'autre comme avant ; un autre changement du même collider dans le même pas aussi. `set_shape` réveille comme avant, même appelé dans le même pas. |
 
 ## Monter de version
 
 1. Copier le nouveau paquet publié à la place de celui-ci (`~/.cargo/registry/src/*/rapier3d-<version>`).
-2. Réappliquer P0 à P8 : la différence avec le paquet d'origine se lit en comparant ce répertoire à
-   `rapier3d-0.35.3`. Le test de P4 se redéclare dans le `Cargo.toml` du paquet (`autotests = false`).
+2. Réappliquer P0 à P9 : la différence avec le paquet d'origine se lit en comparant ce répertoire à
+   `rapier3d-0.35.3`. Les tests de P4 et de P9 se redéclarent dans le `Cargo.toml` du paquet (`autotests = false`).
 3. Rejouer les tests de Rapier, depuis ce répertoire :
    `cargo test --release --features enhanced-determinism`.
 4. Rejouer `cargo test -p ax-physics --test joints` (T-330 à T-334), S-05, `--test restauration`, `--test couplings` et
    `--test couplings_charge` (P5), `--test rebase` et `--test attaches` (P6), `--test rails_guidage` et `--test rails`
-   (P7), `--test ccd_jointures`, `--test ccd`, `--test proxies` et `--test jointures` (P8).
+   (P7), `--test ccd_jointures`, `--test ccd`, `--test proxies` et `--test jointures` (P8), `--test refit` (P9).
 5. Mettre à jour ce fichier et ADR-152.

@@ -106,8 +106,8 @@ pub use world::{
     BodyWater, BogieId, BogieSnapshot, BogieSpec, BogieState, CellMaterials, ImpactCells,
     ImpactCounters, ImpactSettings, ImpactTarget, Migrated, MovingSurfaceSpec, PairExclusion,
     PhysicsWorld, Pose, RailControls, RailGuideError, RailRetention, RailSection, RailTrackId,
-    RebaseError, ResolvedImpact, SurfaceError, TrackEndMode, TransferError, WorldCounters,
-    AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS, JOIN_GAP, MAX_AXLES, MAX_BOGIES,
+    RebaseError, RefitShape, ResolvedImpact, SurfaceError, TrackEndMode, TransferError,
+    WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS, JOIN_GAP, MAX_AXLES, MAX_BOGIES,
     MAX_PAIR_EXCLUSIONS, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
 };
 pub use zones::{

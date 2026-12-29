@@ -9,6 +9,11 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- La collision suit la tôle (M6, chantier 5, C-45, ADR-238, amendement A401, CAP-123 côté serveur, CAP-127, R-1274, T-855 à T-858, T-1400 à T-1419) : un collider
+  dont le champ a bougé de plus de 4 cm est retaillé en convexes, 64 au plus, qui descendent dans le creux ; joueurs, mobs, rayons et solveur lisent au
+  serveur la forme de cet engin, une assembly intacte ou réparée partage celle de sa definition. Corps fixes et menés compris. Rien ne se
+  réveille, aucune vitesse ni aucune masse ne change ; 8 refits par tick, les plus proches d'un joueur d'abord. ABI 82, opcode 161, correctif P9 de Rapier,
+  métriques `axion.refit.*`. Le monde prédit du client et l'envoi des chocs au champ viennent avec les chantiers suivants ; rien n'a été joué en jeu.
 - La tôle se déchire, et le moteur lit les régions du compilateur (M6, chantier 4b, ADR-245, CAP-128, amendement A408, R-1280 à R-1283, T-1540 à T-1549) :
   une région annotée `allow_tear` s'ouvre là où un choc dépasse la rupture de son matériau, les mêmes cellules chez tous, sans changer un bit du champ ;
   trop déchirée, elle est signalée rompue ; sans déchirure, le dépassement se signale aussi. Expérimental, éteint par défaut. Une assembly naît avec les régions

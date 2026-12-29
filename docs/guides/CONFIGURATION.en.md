@@ -92,7 +92,7 @@ ignored (R-1830).
 | `max_field_bytes_per_assembly` | integer | `262144` | `0..` | no | no | Maximum size of an assembly's deformation field, in bytes. |
 | `max_residual_vertices` | integer | `4096` | `0..` | no | no | Maximum number of vertices carrying a residual displacement outside the lattice. |
 | `collider_refit_threshold` | float | `0.04` | `0.005..0.25` | no | no | Gap, in metres, between visual and collision geometry beyond which the collider is refitted. |
-| `mass_update_threshold` | float | `0.05` | `0.0..` | no | no | Relative mass change from which inertial properties are recomputed. |
+| `mass_update_threshold` | float | `0.05` | `0.0..` | no | no | Relative volume change of a refitted collider from which its centre and inertia are recomputed, at constant mass. |
 | `elastic_release_s` | float | `5.0` | `0.0..` | no | no | Time for an elastic deformation to return to zero, in seconds. |
 | `tear_enabled` | boolean | `false` | `true \| false` | no | no | Enables mesh tearing. EXPERIMENTAL. |
 | `tear_max_cells_per_region` | float | `0.08` | `0.0..` | no | no | Maximum fraction of a region's cells that can be torn. |

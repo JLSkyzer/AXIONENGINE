@@ -5095,8 +5095,8 @@ Chantiers :
         chaque tuile (`DeformDefinition::touched`, un `seq` par copie) → chantier 3 ; bascule de matériau et masque à l'écran (schéma 2 de `DEFORM_OUT` à réserver) → chantier 6 ;
         régions d'un client sans assembly native → chantiers 6 et 7 ; masque dans l'instantané et la sauvegarde (version 2 à réserver) → chantiers 7 et 8 ; lire
         `take_ruptures`, et un matériau « tôle creuse » (~3e5 Pa) sans quoi une roue ne marque pas une tôle → chantier 9 ; coût au calme → chantier 12
-  - [ ] 5. **collision déformée** C-45 (Opus) : refit budgété, formes par instance (CAP-123, serveur), corps fixes et menés (CAP-127) ; T-855 à
-        T-858, B-21
+  - [x] 5. **collision déformée** C-45 (Opus) : refit budgété, formes par instance (CAP-123, serveur), corps fixes et menés (CAP-127) ; T-855 à
+        T-858, B-21 — **codé le 2026-12-29** (ADR-238, A401, T-1400 à T-1419, ABI 82, opcode 161). Restent : `collider_variants` et les niveaux Q-0, Q-1 de `collider_refit` (après le chantier 3) ; le chantier 3 envoie `REFIT_COLLIDERS` à un changement d'étape ; le monde prédit du client au chantier 7 ; coût au pire cas (B-21 rapide : 9,4 ms au p50 pour 8 refits de 64 convexes dans un tick) à trancher au chantier 12 ; rien joué en jeu
   - [ ] 6. **rendu** C-68 (Sonnet) : pages, variante déformée, normales, repli CPU, LOD, os et morphs ; T-815, T-851, T-853, T-908, T-910 à
         T-913, B-25
   - [ ] 7. **réseau et prédiction** (Opus) : impacts, empreintes, instantanés, arrivée en cours, monde prédit refité (CAP-123, client) ; T-821,

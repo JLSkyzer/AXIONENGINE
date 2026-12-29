@@ -1364,7 +1364,8 @@ fn apply_one(
         | opcode::ANIMATE_ASSEMBLY
         | opcode::SET_DEFORM_REGIONS
         | opcode::SET_DEFORM_LEVEL
-        | opcode::OBSERVE_DEFORM => {
+        | opcode::OBSERVE_DEFORM
+        | opcode::REFIT_COLLIDERS => {
             outcome.deferred += 1;
         }
         // Inconnu : ignoré, comme les genres d'événements (ADR-113/114).

@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 80 depuis le champ de déformation (C-42, ADR-237) : IF-04, {@code DEFORM_IN} et les opcodes
+     * {@code E-1002}. 82 depuis la collision déformée (C-45, ADR-238) : {@link #collideBox(long, int, int, long, int, double[],
+     * int, double[], double[])}, l'opcode {@code REFIT_COLLIDERS} (161) et {@code refit_count}, qui se remplit. 80 depuis le champ de déformation (C-42, ADR-237) : IF-04, {@code DEFORM_IN} et les opcodes
      * {@code SET_DEFORM_REGIONS} (153), {@code SET_DEFORM_LEVEL} (154) et {@code OBSERVE_DEFORM} (155). 79 depuis les roues escamotables (CAP-100, ADR-228) : les opcodes {@code SET_WHEEL_RETRACTS} (134) et
      * {@code SET_RETRACTIONS} (135), la position de chaque roue dans son rapport ({@code SIM_OUT}, schéma 24) et le bloc d'état
      * 16 ;
@@ -109,7 +110,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 80;
+    public static final int EXPECTED_ABI_VERSION = 82;
 
     /** Succès. */
     public static final int OK = 0;
@@ -281,6 +282,9 @@ public final class NativeBridge {
 
     static native int collideBoxDefinition(
             long ctx, long definition, int mode, double[] poses, int poseCount, double[] input, double[] out);
+
+    static native int collideBoxAssembly(long ctx, int index, int generation, long definition, int mode,
+            double[] poses, int poseCount, double[] input, double[] out);
 
     static native int renderPrepare(long ctx, byte[] camera, float partialTick, long budgetNs, long[] out);
 
@@ -1133,6 +1137,34 @@ public final class NativeBridge {
      */
     public static int collideBox(
             long ctx, long definition, int mode, double[] poses, int poseCount, double[] input, double[] out) {
+        checkCollide(poses, poseCount, input, out);
+        CROSSINGS.increment();
+        return collideBoxDefinition(ctx, definition, mode, poses, poseCount, input, out);
+    }
+
+    /**
+     * Comme {@link #collideBox}, contre les formes d'une assembly : celles que sa déformation a refaites, sinon celles de sa
+     * definition (ADR-238 D6, CAP-123). Le serveur seul : le monde d'un client ne tient pas ces formes.
+     *
+     * @param ctx jeton de contexte
+     * @param index l'index du handle de l'assembly
+     * @param generation sa génération
+     * @param definition empreinte de sa definition
+     * @param mode {@link #COLLIDE_SWEEP} ou {@link #COLLIDE_PENETRATION}
+     * @param poses la pose monde de chaque corps
+     * @param poseCount le nombre de corps
+     * @param input la boîte, puis son déplacement
+     * @param out la réponse, celle de {@link #collideBox}
+     * @return comme {@link #collideBox} ; une assembly inconnue du natif a les formes de sa definition
+     */
+    public static int collideBox(long ctx, int index, int generation, long definition, int mode, double[] poses,
+            int poseCount, double[] input, double[] out) {
+        checkCollide(poses, poseCount, input, out);
+        CROSSINGS.increment();
+        return collideBoxAssembly(ctx, index, generation, definition, mode, poses, poseCount, input, out);
+    }
+
+    private static void checkCollide(double[] poses, int poseCount, double[] input, double[] out) {
         if (poses == null || poseCount <= 0 || poses.length < poseCount * COLLIDE_POSE) {
             throw new IllegalArgumentException("une pose compte " + COLLIDE_POSE + " valeurs, par corps");
         }
@@ -1142,8 +1174,6 @@ public final class NativeBridge {
         if (out == null || out.length < COLLIDE_OUTPUT) {
             throw new IllegalArgumentException("la réponse compte " + COLLIDE_OUTPUT + " valeurs");
         }
-        CROSSINGS.increment();
-        return collideBoxDefinition(ctx, definition, mode, poses, poseCount, input, out);
     }
 
     // --- Cycle de rendu (IF-05, ADR-154) ------------------------------------

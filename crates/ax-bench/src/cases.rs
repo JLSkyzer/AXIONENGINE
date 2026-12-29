@@ -531,9 +531,266 @@ pub mod deformation {
     }
 }
 
+/// B-21 — refit de collider : le coût d'une forme refaite, selon la finesse du lattice et le nombre de creux.
+pub mod refit {
+    use super::{BTreeMap, CiCase, Value};
+    use crate::measure::{measure, MeasureConfig};
+    use crate::result::Run;
+    use ax_deform::{
+        Clock, DeformDefinition, DeformMaterial, DeformSettings, DeformStore, RegionDef, Serial,
+    };
+    use ax_det::{DentMaterial, DetRng, ImpactCodes, QuantizedImpact};
+    use ax_math::{Quat, Vec3};
+    use ax_model::dm::commands::RefitColliders;
+    use ax_model::dm::geometry::WorldTransform;
+    use ax_model::dm::handle::Handle;
+    use ax_model::dm::integrity::DeformRegionDesc;
+    use ax_physics::{
+        AssemblyBody, BodyCollider, BodyDesc, BodyKind, CollisionGroups, ContactMaterial, Shape,
+        SimDriver,
+    };
+    use ax_refit::{RefitLimits, RefitReport, RefitStore, RestAssembly, RestCollider, RestPart};
+    use std::hint::black_box;
+    use std::sync::Arc;
+
+    /// Demi-cotes de la tole mesuree : un capot.
+    const HALF: [f32; 3] = [0.8, 0.05, 0.7];
+    /// Le cas de non-regression CI : colliders, lattice et chocs.
+    pub const CI: (u32, [u8; 3], u32) = (8, [13, 2, 11], 4);
+
+    /// Des toles qui passent d'un champ a un autre : chaque tick les refait toutes.
+    pub struct Sheets {
+        fields: [DeformStore; 2],
+        turn: usize,
+        physics: SimDriver,
+        refit: RefitStore,
+        colliders: u32,
+    }
+
+    impl Sheets {
+        /// `colliders` assemblies d'une tole, `impacts` chocs sur chacune.
+        #[must_use]
+        pub fn new(colliders: u32, lattice: [u8; 3], impacts: u32) -> Self {
+            // Une seule definition : le collider reste lie a ses regions d'un champ a l'autre.
+            let definition = Arc::new(DeformDefinition::new(vec![region(lattice)]).expect("tole"));
+            let mut physics = SimDriver::new();
+            let mut refit = RefitStore::new(RefitLimits {
+                per_tick: 0,
+                ..RefitLimits::default()
+            });
+            let collider = BodyCollider {
+                shape: Shape::Cuboid { half_extents: HALF },
+                density: 200.0,
+                material: ContactMaterial::default(),
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            };
+            let rest = RestAssembly::new(vec![vec![RestCollider {
+                collider: collider.clone(),
+                part: Some(RestPart {
+                    index: 0,
+                    translation: Vec3::ZERO,
+                    rotation: Quat::IDENTITY,
+                    regions: None,
+                }),
+                refittable: true,
+                kept_children: Vec::new(),
+            }]]);
+            let rest = Arc::new(rest.expect("un collider suit"));
+            for index in 0..colliders {
+                let handle = Handle::new(index, 1);
+                physics
+                    .create_assembly_bodies(
+                        0,
+                        handle,
+                        WorldTransform {
+                            position: [f64::from(index) * 4.0, 0.0, 0.0],
+                            rotation: [0.0, 0.0, 0.0, 1.0],
+                        },
+                        &[AssemblyBody {
+                            node: 0,
+                            translation: Vec3::ZERO,
+                            rotation: Quat::IDENTITY,
+                            kind: BodyKind::Dynamic,
+                            colliders: vec![collider.clone()],
+                            desc: BodyDesc::undeclared(2),
+                        }],
+                        &[],
+                        CollisionGroups::from_masks(u32::MAX, u32::MAX),
+                        0.0,
+                        false,
+                    )
+                    .expect("assembly");
+                refit.attach(handle, Arc::clone(&rest));
+            }
+            let fields = [0x0B21, 0x1B21].map(|seed| {
+                let mut store = DeformStore::new(DeformSettings {
+                    enabled: true,
+                    max_bytes: usize::MAX,
+                    max_assembly_bytes: usize::MAX,
+                    max_deformed: usize::MAX,
+                    max_residuals: 0,
+                    elastic_release_s: 5.0,
+                    shown: false,
+                    record: false,
+                    tear: false,
+                    tear_max_share: 1.0,
+                });
+                let mut rng = DetRng::from_state(seed);
+                for index in 0..colliders {
+                    let handle = Handle::new(index, 1);
+                    store.declare(handle, Arc::clone(&definition), Clock::Simulation);
+                    for seq in 1..=impacts {
+                        store.queue(handle, impact(seq, &mut rng));
+                    }
+                }
+                store.step(Clock::Simulation, 0.05, None, &Serial);
+                store
+            });
+            let mut sheets = Self {
+                fields,
+                turn: 0,
+                physics,
+                refit,
+                colliders,
+            };
+            sheets.tick();
+            sheets
+        }
+
+        /// Un tick : l'autre champ, et toutes les formes a refaire.
+        pub fn tick(&mut self) -> RefitReport {
+            self.turn ^= 1;
+            for index in 0..self.colliders {
+                self.refit
+                    .request(Handle::new(index, 1), RefitColliders::ALL);
+            }
+            self.refit
+                .step(&mut self.fields[self.turn], &mut self.physics)
+        }
+
+        /// Convexes de toutes les formes refaites.
+        #[must_use]
+        pub fn pieces(&self) -> usize {
+            (0..self.colliders)
+                .filter_map(|index| self.refit.shapes(Handle::new(index, 1)))
+                .flatten()
+                .map(ax_physics::PreparedBody::len)
+                .sum()
+        }
+    }
+
+    fn region(res: [u8; 3]) -> RegionDef {
+        let nodes: u32 = res.iter().map(|r| u32::from(*r)).product();
+        let desc = DeformRegionDesc {
+            name_hash: 0,
+            root_node: 0,
+            part: 0,
+            res,
+            flags: 0,
+            obb_center: [0.0; 3],
+            obb_half: HALF,
+            obb_rot: [0.0, 0.0, 0.0, 1.0],
+            thickness: 0.002,
+            max_disp: 0.3,
+            anchor_mask_offset: 0,
+            node_count: nodes,
+            hull_binding_offset: 0,
+            hull_binding_count: 0,
+            material: 0,
+            _pad: 0,
+        };
+        let sheet = DeformMaterial {
+            dent: DentMaterial {
+                hardness_pressure: 3.0e6,
+                deformation_resistance: 1.0,
+                spread_factor: 1.0,
+                thickness_spread: 1.0,
+                yield_strength: 2.5e8,
+                plasticity: 0.8,
+            },
+            damping: 0.1,
+            fracture_strength: 4.0e8,
+        };
+        RegionDef::new(&desc, &sheet, &vec![0; (nodes as usize).div_ceil(8)]).expect("region")
+    }
+
+    fn impact(seq: u32, rng: &mut DetRng) -> QuantizedImpact {
+        let compact = |v: f32| v.to_bits() >> 8;
+        let mut within = |half: f32| ((rng.next_f32() * 2.0 - 1.0) * half * 1024.0) as i32;
+        QuantizedImpact::from_codes(ImpactCodes {
+            seq,
+            region: 0,
+            flags: 0,
+            author: 0,
+            point: [within(0.6), 51, within(0.5)],
+            // L'octaedre de +Y.
+            normal: [0, 32_767],
+            shear: 0,
+            tangent: [0, 0],
+            deform_energy: compact(40_000.0),
+            stress: compact(4.0e9),
+            indenter_radius: compact(0.15),
+            contact_area: compact(0.4),
+        })
+        .expect("impact admis")
+    }
+
+    /// Mesure un tick qui refait `colliders` toles ; rend aussi leurs convexes.
+    #[must_use]
+    pub fn measure_refits(
+        colliders: u32,
+        lattice: [u8; 3],
+        impacts: u32,
+        config: &MeasureConfig,
+    ) -> (Vec<Run>, usize) {
+        let mut sheets = Sheets::new(colliders, lattice, impacts);
+        let runs = measure(config, || {
+            black_box(sheets.tick());
+        });
+        (runs, sheets.pieces())
+    }
+
+    /// Les parametres d'un cas, pour la provenance.
+    #[must_use]
+    pub fn parameters(colliders: u32, [x, y, z]: [u8; 3], impacts: u32) -> BTreeMap<String, Value> {
+        [
+            ("colliders_per_tick", Value::from(colliders)),
+            ("impacts", Value::from(impacts)),
+            ("lattice", Value::from(format!("{x}x{y}x{z}"))),
+            ("threads", Value::from(1)),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
+    }
+
+    /// Cas de non-regression B-21 : un tick au plafond par defaut de refits.
+    #[must_use]
+    pub fn ci_case(config: &MeasureConfig) -> CiCase {
+        let (colliders, lattice, impacts) = CI;
+        CiCase {
+            benchmark: "B-21",
+            parameters: parameters(colliders, lattice, impacts),
+            runs: measure_refits(colliders, lattice, impacts, config).0,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::measure::MeasureConfig;
+
+    // Le cas mesure bien des refits, et tous : sinon B-21 chronometrerait le vide.
+    #[test]
+    fn b21_chaque_tick_refait_toutes_les_toles() {
+        let mut sheets = super::refit::Sheets::new(3, [13, 2, 11], 4);
+        for _ in 0..4 {
+            let report = sheets.tick();
+            assert_eq!((report.applied, report.failed, report.pending), (3, 0, 0));
+        }
+        assert!(sheets.pieces() > 6);
+    }
 
     // Une configuration minuscule : juste de quoi verifier que les cas
     // s'executent et produisent des echantillons, sans tenir une seconde.

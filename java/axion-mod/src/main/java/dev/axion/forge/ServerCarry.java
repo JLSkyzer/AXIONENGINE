@@ -451,7 +451,7 @@ public final class ServerCarry {
         }
         double[] input = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, 0.0, -reach, 0.0};
         double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
-        int code = AxionEntities.collider().collide(key, NativeBridge.COLLIDE_SWEEP, poses,
+        int code = AxionEntities.collider(assembly).collide(key, NativeBridge.COLLIDE_SWEEP, poses,
                 poses.length / NativeBridge.COLLIDE_POSE, input, out);
         return code == NativeBridge.OK && out[0] > 0.5 && out[4] >= AssemblyCollision.WALKABLE ? out : null;
     }

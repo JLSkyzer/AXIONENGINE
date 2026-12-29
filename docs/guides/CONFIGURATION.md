@@ -92,7 +92,7 @@ alors ignorée (R-1830).
 | `max_field_bytes_per_assembly` | entier | `262144` | `0..` | non | non | Taille maximale du champ de déformation d'une assembly, en octets. |
 | `max_residual_vertices` | entier | `4096` | `0..` | non | non | Nombre maximal de sommets portant un déplacement résiduel hors lattice. |
 | `collider_refit_threshold` | flottant | `0.04` | `0.005..0.25` | non | non | Écart, en mètres, entre géométrie visuelle et géométrie de collision au-delà duquel le collider est réajusté. |
-| `mass_update_threshold` | flottant | `0.05` | `0.0..` | non | non | Variation relative de masse à partir de laquelle les propriétés inertielles sont recalculées. |
+| `mass_update_threshold` | flottant | `0.05` | `0.0..` | non | non | Variation relative de volume d'un collider refait à partir de laquelle son centre et son inertie sont recalculés, à masse égale. |
 | `elastic_release_s` | flottant | `5.0` | `0.0..` | non | non | Temps de retour à zéro d'une déformation élastique, en secondes. |
 | `tear_enabled` | booléen | `false` | `true \| false` | non | non | Active la déchirure du maillage. EXPERIMENTAL. |
 | `tear_max_cells_per_region` | flottant | `0.08` | `0.0..` | non | non | Fraction maximale des cellules d'une région pouvant être déchirées. |

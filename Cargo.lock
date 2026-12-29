@@ -90,6 +90,7 @@ dependencies = [
  "ax-mem",
  "ax-model",
  "ax-physics",
+ "ax-refit",
  "ax-scene",
  "criterion",
  "parry3d",
@@ -151,6 +152,7 @@ dependencies = [
  "ax-model",
  "ax-net",
  "ax-physics",
+ "ax-refit",
  "ax-render-prep",
  "ax-scene",
  "ax-telemetry",
@@ -202,6 +204,18 @@ dependencies = [
  "ax-model",
  "ax-vehicle",
  "rapier3d",
+]
+
+[[package]]
+name = "ax-refit"
+version = "1.0.0"
+dependencies = [
+ "ax-deform",
+ "ax-det",
+ "ax-math",
+ "ax-model",
+ "ax-physics",
+ "parry3d",
 ]
 
 [[package]]

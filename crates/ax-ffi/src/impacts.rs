@@ -3,6 +3,7 @@
 
 use crate::definition::GENERIC_STEEL;
 use ax_asset::deform::{world_transforms, Affine};
+use ax_deform::compiled::Placement;
 use ax_deform::CompiledRegions;
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::definition::SummaryNode;
@@ -75,23 +76,35 @@ pub(crate) fn targets(
                     thickness: cells.thickness,
                 });
                 let place = &regions.placements()[rank];
-                (target.part_translation, target.part_rotation) = anatomy
-                    .get(place.root as usize)
-                    .filter(|root| root.body as usize == body)
-                    .map_or_else(
-                        || rest_pose(&world, roots, body, &place.to_asset),
-                        |root| {
-                            (
-                                Vec3::from_array(root.translation),
-                                Quat::from_array(root.rotation),
-                            )
-                        },
-                    );
+                (target.part_translation, target.part_rotation) =
+                    region_pose(anatomy, &world, roots, body, place);
             }
         }
         slot.push(target);
     }
     targets
+}
+
+/// Le repère d'une région vu du corps `body` : la pose de sa racine dans ce corps, ou sa pose de repos si un joint l'en détache.
+pub(crate) fn region_pose(
+    anatomy: &[SummaryNode],
+    world: &[Affine],
+    roots: &[u32],
+    body: usize,
+    place: &Placement,
+) -> (Vec3, Quat) {
+    anatomy
+        .get(place.root as usize)
+        .filter(|root| root.body as usize == body)
+        .map_or_else(
+            || rest_pose(world, roots, body, &place.to_asset),
+            |root| {
+                (
+                    Vec3::from_array(root.translation),
+                    Quat::from_array(root.rotation),
+                )
+            },
+        )
 }
 
 /// Un repère rigide de l'asset, vu du corps `body` à la pose de repos. Une région peut s'étendre sur un corps qu'un joint détache de

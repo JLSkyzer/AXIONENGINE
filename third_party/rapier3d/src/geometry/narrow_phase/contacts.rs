@@ -1,3 +1,4 @@
+// Modified for AXION ENGINE (ADR-152, ADR-238, 2026-12-29): a quiet shape change (P9). See third_party/rapier3d/AXION.md.
 //! `NarrowPhase::compute_contacts`: the per-step contact-update drivers
 //! (single-threaded loop and broadcast parallel-for over the update
 //! candidates), plus the deferred solver-graph coloring pass.
@@ -333,8 +334,24 @@ impl NarrowPhase {
             // Wake rule (whole-island sleep): starts wake unconditionally; stops
             // never wake (touching implies same island, so a moving support means the
             // island is already awake — support loss can't strand a sleeping body).
+            let mut wakes = any_active_contact;
             if any_active_contact {
-                strong_wake_sleeping_side(islands, bodies, parent1, parent2);
+                // AXION (P9): a contact that a quiet shape change starts between two bodies that both
+                // rest wakes neither.
+                let quiet = {
+                    let pair = &self.contact_graph.graph.edges[edge_id as usize].weight;
+                    colliders[pair.collider1].changes.axion_is_quiet()
+                        || colliders[pair.collider2].changes.axion_is_quiet()
+                };
+                let moving = [parent1, parent2].into_iter().flatten().any(|h| {
+                    bodies
+                        .get(h)
+                        .is_some_and(|rb| !rb.is_fixed() && !rb.activation.sleeping)
+                });
+                wakes = !quiet || moving;
+                if wakes {
+                    strong_wake_sleeping_side(islands, bodies, parent1, parent2);
+                }
                 let body_info = |h: Option<crate::dynamics::RigidBodyHandle>| {
                     h.map(|h| {
                         let rb = &bodies[h];
@@ -348,7 +365,7 @@ impl NarrowPhase {
                 ));
             }
 
-            islands.interaction_changed(bodies, parent1, parent2, any_active_contact);
+            islands.interaction_changed(bodies, parent1, parent2, wakes);
             // Persistent islands: a touching transition links/unlinks the
             // pair's contact edge (link merges the two islands).
             if any_active_contact {

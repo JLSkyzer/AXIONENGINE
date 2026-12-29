@@ -44,9 +44,6 @@ pub(crate) const E_PHYSICS_UNDER_ANIMATED: i32 = -7002;
 /// dont la part ne nomme pas de matériau, ou qui n'est d'aucune part (R-1032, ADR-149 D2).
 pub(crate) const GENERIC_STEEL: u16 = 0;
 
-/// Type de corps dynamique (DM-08).
-const BODY_DYNAMIC: u8 = 2;
-
 /// Ce que la compilation lit de l'asset : ses nodes, ses colliders et leurs annexes, sa section
 /// `ANIM` s'il en a une, et ses os.
 #[derive(Debug, Clone, Copy)]
@@ -88,8 +85,7 @@ pub(crate) struct CompiledDefinition {
     pub groups: CollisionGroups,
     /// L'animation que le serveur joue, si un collider dépend d'un node animé (R-1430).
     pub animation: Option<ServerAnimation>,
-    /// Les colliders de l'asset, marqués : groupes, matériau, `REFITTABLE`. Le refit de la
-    /// déformation (C-42, M6) les lira ; les corps en portent déjà les formes.
+    /// Les colliders de l'asset, marqués : groupes, matériau, `REFITTABLE`. Les corps en portent déjà les formes.
     #[allow(dead_code)]
     pub colliders: Vec<ColliderDesc>,
     /// Les enfants de composés, marqués comme leur composé.
@@ -114,6 +110,8 @@ pub(crate) struct CompiledDefinition {
     pub impact_targets: Vec<Vec<ax_physics::ImpactTarget>>,
     /// Ses régions de déformation, chacune avec sa part et son matériau.
     pub regions: Option<std::sync::Arc<crate::deform::DefinitionRegions>>,
+    /// Ses colliders au repos, que la déformation suit (C-45, ADR-238) ; `None` si aucun ne se refait.
+    pub rest: Option<std::sync::Arc<ax_refit::RestAssembly>>,
     /// Les colliders de chaque corps, formes construites, pour le balayage d'une boîte (ADR-178 D1) :
     /// bâtis au premier appel, puis gardés avec la definition.
     pub prepared: std::sync::OnceLock<Vec<ax_physics::PreparedBody>>,
@@ -832,7 +830,7 @@ fn finish(
     (clips, nodes): (Vec<SummaryClip>, Vec<u32>),
 ) -> Result<CompiledDefinition, Refusal> {
     let header = &definition.header;
-    let prepared = prepare(
+    let mut prepared = prepare(
         &entries,
         joints,
         &definition.jam_points,
@@ -843,9 +841,10 @@ fn finish(
         asset.anim,
     )
     .map_err(|message| Refusal::invalid(None, message))?;
+    let verdict = std::mem::replace(&mut prepared.animation, AnimationVerdict::Still);
 
     let mut warnings = Vec::new();
-    let animation = match prepared.animation {
+    let animation = match verdict {
         AnimationVerdict::Played(animation) => Some(*animation),
         AnimationVerdict::Still => None,
         AnimationVerdict::RootAnimated(rank) => {
@@ -892,9 +891,19 @@ fn finish(
         })
     });
 
+    let rest = crate::refit::rest(
+        &prepared,
+        asset.nodes,
+        &colliders,
+        &children,
+        &impact_targets,
+        asset.regions.map(|regions| (&**regions, &*roots)),
+    );
+
     Ok(CompiledDefinition {
         impact_targets,
         regions,
+        rest,
         self_collision: header.flags & definition_flags::SELF_COLLISION != 0,
         assembly_mass,
         roots,
@@ -1013,8 +1022,8 @@ fn resolve(
 
 /// Les colliders de l'asset et les enfants de leurs composés, marqués : chacun sous les groupes
 /// de l'assembly (R-980) et au matériau de sa part la plus proche, l'acier générique sans
-/// (ADR-149 D2) ; `REFITTABLE` sous une part déformable d'une assembly dynamique, sauf `NO_REFIT`
-/// (R-623).
+/// (ADR-149 D2) ; `REFITTABLE` sous une part déformable, sauf `NO_REFIT` (R-623) — quel que soit le type du
+/// corps : une glissière plie comme une carrosserie (R-1272, CAP-127).
 ///
 /// Une part se définit par son `root_node` : ses colliders sont ceux que porte ce node ou l'un de
 /// ses descendants. La part se reconnaît au nom du node, comme Java le faisait : deux nodes du même
@@ -1051,7 +1060,6 @@ fn mark(
             deformable.push(hash);
         }
     }
-    let refit = header.physics.body_type == BODY_DYNAMIC && !deformable.is_empty();
 
     for (index, node) in asset.nodes.iter().enumerate() {
         let collider = node.collider;
@@ -1063,7 +1071,7 @@ fn mark(
             .clone()
             .find_map(|hash| materials.iter().find(|(root, _)| *root == hash))
             .map(|(_, material)| *material);
-        let refittable = refit && chain.clone().any(|hash| deformable.contains(&hash));
+        let refittable = chain.clone().any(|hash| deformable.contains(&hash));
         let target = &mut colliders[collider as usize];
         let compound = match target.shape {
             ColliderShape::Compound {
@@ -1988,8 +1996,80 @@ mod tests {
         );
     }
 
+    /// T-1417 — la part d'un collider au repos : celle de la definition, au repère où ses chocs arrivent ; si l'asset porte ses
+    /// régions, celles de sa pièce, et elles seules.
     #[test]
-    fn r623_rien_n_est_refittable_sur_une_assembly_qui_n_est_pas_dynamique() {
+    fn t1417_un_collider_au_repos_connait_sa_part_et_son_repere() {
+        let (mut nodes, mut colliders, mut children) = caisse_composee();
+        // Un asset peut porter les deux drapeaux : le refus l'emporte.
+        colliders[2].flags = collider_flags::NO_REFIT | collider_flags::REFITTABLE;
+        children[1].flags = collider_flags::NO_REFIT;
+        let mut whole = definition(Vec::new());
+        pieces(&mut whole);
+        whole.parts[0].flags = part_flags::DEFORMABLE;
+        let rest =
+            |definition: &Definition,
+             nodes: &[NodeDesc],
+             regions: Option<&std::sync::Arc<ax_deform::CompiledRegions>>| {
+                let view = AssetView {
+                    children: &children,
+                    regions,
+                    ..asset(nodes, &colliders)
+                };
+                let compiled = compile(definition, &view).unwrap();
+                compiled.rest.expect("un collider se refait")
+            };
+        let of = |collider: &ax_refit::RestCollider| {
+            let part = collider.part.as_ref()?;
+            Some((part.index, part.regions.clone(), part.translation.x))
+        };
+        let own = rest(&whole, &nodes, None);
+        let own = &own.bodies()[0];
+        assert_eq!(of(&own[1]), Some((0, None, 2.0)));
+        assert_eq!(of(&own[2]), Some((1, None, 4.0)));
+        assert_eq!(
+            own.iter().map(|c| c.refittable).collect::<Vec<_>>(),
+            [false, true, false],
+            "la base n'a pas de part, la porte est figée"
+        );
+        assert_eq!(own[1].kept_children, [1]);
+
+        // L'asset porte deux régions : la pièce 0 a la base pour racine, la pièce 1 la caisse, qui porte la porte.
+        let regions = std::sync::Arc::new(crate::impacts::tests::regions(&nodes));
+        for (node, part) in nodes.iter_mut().zip([0, 1, 1]) {
+            node.part = part;
+        }
+        let tied = rest(&whole, &nodes, Some(&regions));
+        let tied = &tied.bodies()[0];
+        assert_eq!(of(&tied[0]), Some((0, Some(vec![0]), 0.0)));
+        assert_eq!(of(&tied[1]), Some((0, Some(vec![1]), 2.0)));
+        assert_eq!(of(&tied[2]), Some((1, Some(vec![1]), 2.0)));
+        assert_eq!(
+            tied.iter().map(|c| c.refittable).collect::<Vec<_>>(),
+            [true, true, false],
+            "une région suffit (R-623), NO_REFIT l'emporte"
+        );
+        // Le collider nomme sa région : elle l'emporte sur la pièce du node.
+        nodes[1].region = 0;
+        let named = rest(&whole, &nodes, Some(&regions));
+        assert_eq!(of(&named.bodies()[0][1]), Some((0, Some(vec![0]), 0.0)));
+        nodes[1].region = NONE_U16;
+        // Une pièce sans région ne suit pas celle d'une autre.
+        nodes[1].part = 7;
+        let bare = rest(&whole, &nodes, Some(&regions));
+        assert_eq!(of(&bare.bodies()[0][1]), None);
+        nodes[1].part = 1;
+
+        // La porte sur son propre corps : la région de la caisse, vue de ce corps au repos (ADR-245 D7).
+        whole.bodies = vec![corps(NONE_U32, 0.0)];
+        whole.joints = vec![charniere(1)];
+        let split = rest(&whole, &nodes, Some(&regions));
+        assert_eq!(split.bodies()[1].len(), 1);
+        assert_eq!(of(&split.bodies()[1][0]), Some((1, Some(vec![1]), -2.0)));
+    }
+
+    #[test]
+    fn t1417_une_piece_deformable_est_refittable_sur_un_corps_fixe_ou_mene() {
         let (nodes, colliders, children) = caisse_composee();
         let view = AssetView {
             children: &children,
@@ -1997,13 +2077,27 @@ mod tests {
         };
         let mut definition = definition(Vec::new());
         pieces(&mut definition);
-        definition.header.physics = BodyDesc::undeclared(1);
-        let compiled = compile(&definition, &view).unwrap();
-        assert!(compiled
-            .colliders
-            .iter()
-            .chain(&compiled.children)
-            .all(|c| c.flags & collider_flags::REFITTABLE == 0));
+        let marked = |body_type: u8, definition: &mut Definition| {
+            definition.header.physics = BodyDesc::undeclared(body_type);
+            let compiled = compile(definition, &view).unwrap();
+            assert!(compiled.rest.is_some(), "type {body_type}");
+            compiled
+                .colliders
+                .iter()
+                .chain(&compiled.children)
+                .map(|c| c.flags & collider_flags::REFITTABLE != 0)
+                .collect::<Vec<_>>()
+        };
+        let dynamic = marked(2, &mut definition);
+        assert!(dynamic.contains(&true));
+        // ADR-238 D7 : R-1272 le refusait à une glissière ; CAP-127 le demande.
+        assert_eq!(marked(0, &mut definition), dynamic, "fixe");
+        assert_eq!(marked(1, &mut definition), dynamic, "mené");
+        // Une part que rien ne déforme ne se refait pas, et l'assembly n'a rien à suivre.
+        for part in &mut definition.parts {
+            part.flags &= !part_flags::DEFORMABLE;
+        }
+        assert!(compile(&definition, &view).unwrap().rest.is_none());
     }
 
     /// Une section `ANIM` d'un clip, `tourner`, qui tourne le node `target`.

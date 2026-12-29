@@ -41,15 +41,16 @@ use crate::abi::{
     axion_asset_compile, axion_asset_diagnostics, axion_asset_geometry, axion_asset_load,
     axion_asset_materials, axion_asset_poll, axion_asset_texture, axion_asset_unload,
     axion_asset_warnings, axion_box_touches_assembly, axion_buffer_acquire, axion_buffer_release,
-    axion_collide_box_definition, axion_debug_fill, axion_definition_compile,
-    axion_definition_remove, axion_deform_apply, axion_deform_digest, axion_deform_repair,
-    axion_deform_replay, axion_deform_snapshot_apply, axion_deform_snapshot_write,
-    axion_det_profile, axion_init, axion_last_error, axion_metrics_export, axion_net_compress,
-    axion_net_decompress, axion_render_debug, axion_render_prepare, axion_render_release,
-    axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_clusters, axion_sim_collect,
-    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult,
-    ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT,
-    AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
+    axion_collide_box_assembly, axion_collide_box_definition, axion_debug_fill,
+    axion_definition_compile, axion_definition_remove, axion_deform_apply, axion_deform_digest,
+    axion_deform_repair, axion_deform_replay, axion_deform_snapshot_apply,
+    axion_deform_snapshot_write, axion_det_profile, axion_init, axion_last_error,
+    axion_metrics_export, axion_net_compress, axion_net_decompress, axion_render_debug,
+    axion_render_prepare, axion_render_release, axion_set_quality, axion_shutdown,
+    axion_sim_cancel, axion_sim_clusters, axion_sim_collect, axion_sim_submit, AxionBufferInfo,
+    AxionCollectResult, AxionDetProfile, AxionRenderResult, ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT,
+    AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER,
+    AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::quality::QualityProfile;
@@ -255,6 +256,11 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "collideBoxDefinition".into(),
             sig: "(JJI[DI[D[D)I".into(),
             fn_ptr: jni_collide_box_definition as *mut c_void,
+        },
+        NativeMethod {
+            name: "collideBoxAssembly".into(),
+            sig: "(JIIJI[DI[D[D)I".into(),
+            fn_ptr: jni_collide_box_assembly as *mut c_void,
         },
         NativeMethod {
             name: "assemblyRaycast".into(),
@@ -1334,15 +1340,88 @@ extern "system" fn jni_collide_box_definition(
     input: JDoubleArray,
     out: JDoubleArray,
 ) -> jint {
+    collide_box(
+        &env,
+        &poses,
+        pose_count,
+        &input,
+        &out,
+        |poses, input, out| {
+            // SAFETY: `collide_box` donne des tampons de la taille que l'ABI lit et écrit.
+            unsafe {
+                axion_collide_box_definition(
+                    ctx as u64,
+                    definition as u64,
+                    mode as u32,
+                    poses,
+                    pose_count as u32,
+                    input,
+                    out,
+                )
+            }
+        },
+    )
+}
+
+/// `NativeBridge.collideBoxAssembly(long, int, int, long, int, double[], int, double[], double[])` (ADR-238 D6) : le même
+/// balayage, contre les formes de l'assembly.
+#[allow(clippy::too_many_arguments)]
+extern "system" fn jni_collide_box_assembly(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    index: jint,
+    generation: jint,
+    definition: jlong,
+    mode: jint,
+    poses: JDoubleArray,
+    pose_count: jint,
+    input: JDoubleArray,
+    out: JDoubleArray,
+) -> jint {
+    let assembly = u64::from(index as u32) | u64::from(generation as u32) << 32;
+    collide_box(
+        &env,
+        &poses,
+        pose_count,
+        &input,
+        &out,
+        |poses, input, out| {
+            // SAFETY: `collide_box` donne des tampons de la taille que l'ABI lit et écrit.
+            unsafe {
+                axion_collide_box_assembly(
+                    ctx as u64,
+                    assembly,
+                    definition as u64,
+                    mode as u32,
+                    poses,
+                    pose_count as u32,
+                    input,
+                    out,
+                )
+            }
+        },
+    )
+}
+
+/// Copie les poses et l'entrée d'un balayage hors de la JVM, l'appelle, et rend sa réponse.
+fn collide_box(
+    env: &JNIEnv,
+    poses: &JDoubleArray,
+    pose_count: jint,
+    input: &JDoubleArray,
+    out: &JDoubleArray,
+    sweep: impl FnOnce(*const f64, *const f64, *mut f64) -> i32,
+) -> jint {
     if poses.is_null() || input.is_null() || out.is_null() || pose_count <= 0 {
         return AXION_E_INVALID_BUFFER;
     }
     let count = pose_count as usize;
     let wanted = count * AXION_COLLIDE_POSE;
     let lengths = (
-        env.get_array_length(&poses),
-        env.get_array_length(&input),
-        env.get_array_length(&out),
+        env.get_array_length(poses),
+        env.get_array_length(input),
+        env.get_array_length(out),
     );
     let (Ok(poses_length), Ok(input_length), Ok(out_length)) = lengths else {
         return AXION_E_INVALID_BUFFER;
@@ -1355,25 +1434,14 @@ extern "system" fn jni_collide_box_definition(
     }
     let mut placed = vec![0.0f64; wanted];
     let mut values = [0.0f64; AXION_COLLIDE_INPUT];
-    if env.get_double_array_region(&poses, 0, &mut placed).is_err()
-        || env.get_double_array_region(&input, 0, &mut values).is_err()
+    if env.get_double_array_region(poses, 0, &mut placed).is_err()
+        || env.get_double_array_region(input, 0, &mut values).is_err()
     {
         return AXION_E_INVALID_BUFFER;
     }
     let mut answer = [0.0f64; AXION_COLLIDE_OUTPUT];
-    // SAFETY: `placed`, `values` et `answer` sont des tampons locaux de la taille que l'ABI lit et écrit.
-    let code = unsafe {
-        axion_collide_box_definition(
-            ctx as u64,
-            definition as u64,
-            mode as u32,
-            placed.as_ptr(),
-            pose_count as u32,
-            values.as_ptr(),
-            answer.as_mut_ptr(),
-        )
-    };
-    if code == AXION_OK && env.set_double_array_region(&out, 0, &answer).is_err() {
+    let code = sweep(placed.as_ptr(), values.as_ptr(), answer.as_mut_ptr());
+    if code == AXION_OK && env.set_double_array_region(out, 0, &answer).is_err() {
         return AXION_E_INVALID_BUFFER;
     }
     code

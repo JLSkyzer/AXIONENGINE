@@ -1,3 +1,4 @@
+// Modified for AXION ENGINE (ADR-152, ADR-238, 2026-12-29): a quiet shape change (P9). See third_party/rapier3d/AXION.md.
 use crate::alloc_prelude::*;
 use crate::dynamics::{CoefficientCombineRule, MassProperties, RigidBodyHandle, RigidBodySet};
 #[cfg(feature = "dim3")]
@@ -528,6 +529,18 @@ impl Collider {
 
     /// Sets the shape of this collider.
     pub fn set_shape(&mut self, shape: SharedShape) {
+        self.changes.insert(ColliderChanges::SHAPE);
+        self.changes.remove(ColliderChanges::AXION_QUIET); // AXION (P9)
+        self.shape = shape;
+    }
+
+    /// AXION (P9): like [`Self::set_shape`], but wakes neither the parent body nor the bodies it
+    /// touches. A new contact with an awake body still wakes, as any contact does.
+    pub fn axion_set_shape(&mut self, shape: SharedShape) {
+        // A plain change already made in this step keeps its wake-up.
+        if !self.changes.contains(ColliderChanges::SHAPE) {
+            self.changes.insert(ColliderChanges::AXION_QUIET);
+        }
         self.changes.insert(ColliderChanges::SHAPE);
         self.shape = shape;
     }

@@ -37,6 +37,7 @@ pub mod asset_store;
 mod definition;
 mod deform;
 mod impacts;
+mod refit;
 
 /// INV-08, R-480 (ADR-133 D2) : toute allocation de la bibliothèque native passe par
 /// l'allocateur compteur d'`ax-mem`, qui l'impute à son arène — celles de `rapier`, du

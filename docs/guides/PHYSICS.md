@@ -1136,5 +1136,5 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 
 Racine fixe d'un véhicule prédit (grue à pied), animation qui mène un moteur (`drives_joint`, R-932, signalée au chargement), joints entre assemblies (C-48,
 M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
-chaîne de dommage et déformation (C-41..C-45, M6), pilotage des
+chaîne de dommage et rendu de la déformation (M6, en cours : voir [Les chocs](DAMAGE.md)), pilotage des
 véhicules (M5).

@@ -293,8 +293,8 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Maximum number of vertices carrying a residual displacement outside the lattice."),
     f("deformation.collider_refit_threshold", 0.04, 0.005, 0.25, "Écart, en mètres, entre géométrie visuelle et géométrie de collision au-delà duquel le collider est réajusté.")
         .en("Gap, in metres, between visual and collision geometry beyond which the collider is refitted."),
-    fp("deformation.mass_update_threshold", 0.05, "Variation relative de masse à partir de laquelle les propriétés inertielles sont recalculées.")
-        .en("Relative mass change from which inertial properties are recomputed."),
+    fp("deformation.mass_update_threshold", 0.05, "Variation relative de volume d'un collider refait à partir de laquelle son centre et son inertie sont recalculés, à masse égale.")
+        .en("Relative volume change of a refitted collider from which its centre and inertia are recomputed, at constant mass."),
     fp("deformation.elastic_release_s", 5.0, "Temps de retour à zéro d'une déformation élastique, en secondes.")
         .en("Time for an elastic deformation to return to zero, in seconds."),
     b("deformation.tear_enabled", false, "Active la déchirure du maillage. EXPERIMENTAL.")

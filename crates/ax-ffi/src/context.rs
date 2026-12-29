@@ -103,6 +103,7 @@ struct SessionMetrics {
     sim_invalid_states: MetricId,
     sim_bounds_unavailable: MetricId,
     deform: DeformMetrics,
+    refit: crate::refit::RefitMetrics,
     /// Octets vivants de chaque arène, dans l'ordre d'[`ArenaClass::ALL`] (§31.1, INV-08).
     memory: [MetricId; ArenaClass::ALL.len()],
     /// La chaîne d'assets, par étape (§31.1, R-500).
@@ -205,6 +206,8 @@ pub struct Session {
     definitions: HashMap<u64, CompiledDefinition>,
     /// Les champs de déformation (C-42, ADR-237).
     deform: Deformation,
+    /// Les colliders qui suivent ces champs (C-45, ADR-238).
+    refit: ax_refit::RefitStore,
     /// Détenu pour la durée de la session : c'est lui qui garantit l'unicité du
     /// contexte dans le processus (R-450).
     _guard: ContextGuard,
@@ -242,6 +245,8 @@ pub struct DeformLimits {
     pub settings: DeformSettings,
     /// `render.max_deform_pages_per_frame`.
     pub max_pages: usize,
+    /// Le refit des colliders (C-45).
+    pub refit: ax_refit::RefitLimits,
 }
 
 /// Ce que rend le travail d'une compilation (ADR-139).
@@ -316,6 +321,40 @@ impl Session {
     /// La déformation de la session (C-42).
     pub(crate) fn deform(&mut self) -> &mut Deformation {
         &mut self.deform
+    }
+
+    /// Les colliders qui suivent les champs (C-45).
+    pub(crate) fn refit(&mut self) -> &mut ax_refit::RefitStore {
+        &mut self.refit
+    }
+
+    /// Les formes qu'une assembly balaie : les siennes si son champ les a refaites, sinon celles de sa definition (ADR-238 D6).
+    /// `None` pour une definition inconnue.
+    pub(crate) fn collision_shapes(
+        &self,
+        assembly: Handle,
+        definition: u64,
+    ) -> Option<&[ax_physics::PreparedBody]> {
+        match self.refit.shapes(assembly) {
+            Some(own) => Some(own),
+            None => self
+                .definition(definition)
+                .map(CompiledDefinition::prepared_bodies),
+        }
+    }
+
+    /// Étape 12 (R-660, R-1273) : les colliders dont le champ s'est écarté se refont dans leur budget, qui n'est pas celui de la
+    /// déformation. Rend le nombre de colliders refaits.
+    pub(crate) fn step_refit(&mut self) -> u32 {
+        let started = Instant::now();
+        let report = self.refit.step(&mut self.deform.store, &mut self.physics);
+        let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let metrics = &self.metrics;
+        metrics
+            .refit
+            .record(&metrics.registry, &report, self.refit.deformed(), nanos);
+        self.cycle_stages.record(Stage::ColliderRefit, nanos);
+        report.applied + report.restored
     }
 
     /// La déformation et les tampons, ensemble : les pages et les instantanés vont de l'une aux autres.
@@ -1147,6 +1186,7 @@ pub fn open(
         animation_stats: AnimationStats::default(),
         definitions: HashMap::new(),
         deform: Deformation::new(deform.settings, deform.max_pages),
+        refit: ax_refit::RefitStore::new(deform.refit),
         _guard: guard,
     });
     Ok(token)
@@ -1231,6 +1271,7 @@ fn build_metrics() -> SessionMetrics {
     let sim_invalid_states = counter("axion.sim.invalid_states");
     let sim_bounds_unavailable = counter("axion.sim.bounds_unavailable");
     let deform = DeformMetrics::register(&mut builder);
+    let refit = crate::refit::RefitMetrics::register(&mut builder);
     // ADR-192 D5 : les assemblies que le palier `SAFE` tient figées.
     let sim_safe_held = builder
         .gauge("axion.sim.safe_held", "count")
@@ -1313,6 +1354,7 @@ fn build_metrics() -> SessionMetrics {
         sim_invalid_states,
         sim_bounds_unavailable,
         deform,
+        refit,
         memory,
         assets,
     }
@@ -1412,6 +1454,7 @@ pub fn close(token: u64) -> Result<AllocationBalance, i32> {
             let (render_buffers, render_bytes) = crate::render::close(token);
             // Une assembly encore déclarée n'est pas une fuite : la fermeture rend son champ, et le compte doit tomber juste.
             session.deform.store.clear();
+            session.refit.clear();
             let balance = AllocationBalance {
                 live_buffers: session.buffers.live_buffers() + render_buffers,
                 live_bytes: session.buffers.total_bytes() + render_bytes,
@@ -1509,6 +1552,7 @@ mod tests {
                     record: false,
                 },
                 max_pages: 16,
+                refit: ax_refit::RefitLimits::default(),
             },
         )
     }

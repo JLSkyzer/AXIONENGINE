@@ -1,3 +1,4 @@
+// Modified for AXION ENGINE (ADR-152, ADR-238, 2026-12-29): a quiet shape change (P9). See third_party/rapier3d/AXION.md.
 use crate::alloc_prelude::*;
 use crate::dynamics::{CoefficientCombineRule, MassProperties, RigidBodyHandle, RigidBodyType};
 use crate::geometry::{InteractionGroups, Shape, SharedShape};
@@ -31,6 +32,8 @@ bitflags::bitflags! {
         const PARENT_EFFECTIVE_DOMINANCE = 1 << 7; // NF update.
         /// Flag indicating that whether or not the collider is enabled was changed.
         const ENABLED_OR_DISABLED = 1 << 8; // BF & NF updates.
+        /// AXION (P9): the shape was changed by `Collider::axion_set_shape`, which wakes nothing.
+        const AXION_QUIET = 1 << 9;
     }
 }
 
@@ -41,6 +44,18 @@ impl Default for ColliderChanges {
 }
 
 impl ColliderChanges {
+    /// AXION (P9): only a quiet shape change (and the mass-properties that follow it) happened. Any
+    /// other change made in the same step wakes as usual.
+    pub(crate) fn axion_is_quiet(self) -> bool {
+        self.contains(ColliderChanges::AXION_QUIET)
+            && (self
+                & !(ColliderChanges::AXION_QUIET
+                    | ColliderChanges::SHAPE
+                    | ColliderChanges::LOCAL_MASS_PROPERTIES
+                    | ColliderChanges::IN_MODIFIED_SET))
+                .is_empty()
+    }
+
     /// Do these changes justify a broad-phase update?
     pub fn needs_broad_phase_update(self) -> bool {
         self.intersects(

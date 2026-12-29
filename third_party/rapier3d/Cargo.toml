@@ -120,6 +120,11 @@ path = "tests/additional_solver_iterations.rs"
 name = "axion_fixed_body_insert_keeps_partner_asleep"
 path = "tests/axion_fixed_body_insert_keeps_partner_asleep.rs"
 
+# AXION ENGINE (ADR-238, P9) : une forme changée sans bruit ne réveille personne.
+[[test]]
+name = "axion_quiet_shape_change"
+path = "tests/axion_quiet_shape_change.rs"
+
 [[test]]
 name = "broad_phase_pair_filter"
 path = "tests/broad_phase_pair_filter.rs"

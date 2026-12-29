@@ -178,8 +178,8 @@ public final class AssemblyCollision {
         int bestBody = 0;
         int bestCollider = -1;
         for (Placed assembly : placed) {
-            int code = AxionEntities.collider().collide(assembly.key(), NativeBridge.COLLIDE_SWEEP, assembly.poses(),
-                    assembly.count(), input, out);
+            int code = AxionEntities.collider(assembly.assembly()).collide(assembly.key(),
+                    NativeBridge.COLLIDE_SWEEP, assembly.poses(), assembly.count(), input, out);
             if (code != NativeBridge.OK) {
                 // La definition n'est pas (encore) compilée au natif de ce côté : cette assembly n'arrête personne.
                 continue;
@@ -237,7 +237,7 @@ public final class AssemblyCollision {
             if (poses == null) {
                 continue;
             }
-            int code = AxionEntities.collider().collide(key, NativeBridge.COLLIDE_PENETRATION, poses,
+            int code = AxionEntities.collider(assembly).collide(key, NativeBridge.COLLIDE_PENETRATION, poses,
                     poses.length / NativeBridge.COLLIDE_POSE, input, out);
             if (code == NativeBridge.OK && out[0] > 0.5 && out[2] > deepest) {
                 deepest = out[2];

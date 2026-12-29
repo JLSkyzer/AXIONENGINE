@@ -1909,6 +1909,28 @@ public final class AxionRuntime {
                 : -1;
     }
 
+    /**
+     * Comme {@link #collideBox}, contre les formes d'une assembly du serveur (ADR-238 D6) : celles que sa déformation a
+     * refaites, sinon celles de sa definition.
+     *
+     * @param index l'index du handle de l'assembly
+     * @param generation sa génération
+     * @param definition empreinte de sa definition
+     * @param mode balayage ou enfoncement
+     * @param poses la pose monde de chaque corps, 7 valeurs chacun
+     * @param poseCount le nombre de corps
+     * @param input la boîte, puis le déplacement : 9 valeurs
+     * @param out la réponse : 8 valeurs
+     * @return le code de l'ABI ; {@code -1} sans runtime natif
+     */
+    public int collideAssembly(int index, int generation, long definition, int mode, double[] poses, int poseCount,
+            double[] input, double[] out) {
+        return hasNativeRuntime()
+                ? dev.axion.bridge.NativeBridge.collideBox(outcome.context(), index, generation, definition, mode, poses,
+                        poseCount, input, out)
+                : -1;
+    }
+
     /** {@return {@code physics.player_proxy_mass}, en kg (ADR-178 D6) ; 0 sans runtime natif} */
     public double playerProxyMass() {
         return hasNativeRuntime() ? outcome.config().getFloat("physics.player_proxy_mass") : 0.0;

@@ -1,3 +1,4 @@
+// Modified for AXION ENGINE (ADR-152, ADR-238, 2026-12-29): a quiet shape change (P9). See third_party/rapier3d/AXION.md.
 //! Contact/intersection pair lifecycle: collider removal, user-change handling,
 //! pair insertion/removal in the interaction graphs (with persistent
 //! solver-structure mirroring), and broad-phase event registration.
@@ -237,7 +238,12 @@ impl NarrowPhase {
                     // so that the narrow-phase properly takes into account the change in, e.g.,
                     // collision groups. Waking up the modified collider's parent isn't enough because
                     // it could be a fixed or kinematic body which don't propagate the wake-up state.
-                    if let Some(islands) = islands.as_deref_mut() {
+                    //
+                    // AXION (P9): a quiet shape change wakes nobody.
+                    if let Some(islands) = islands
+                        .as_deref_mut()
+                        .filter(|_| !co.changes.axion_is_quiet())
+                    {
                         if let Some(co_parent) = &co.parent {
                             islands.wake_up(bodies, co_parent.handle, true);
                         }
@@ -541,7 +547,10 @@ impl NarrowPhase {
                         clear_pair_solver_color(&mut self.body_solver_color_masks, &mut ctct);
 
                         if ctct.has_any_active_contact() {
-                            if let Some(islands) = islands {
+                            // AXION (P9): two bodies a quiet shape change parted stay asleep.
+                            let quiet =
+                                co1.changes.axion_is_quiet() || co2.changes.axion_is_quiet();
+                            if let Some(islands) = islands.filter(|_| !quiet) {
                                 if let Some(co_parent1) = &co1.parent {
                                     islands.wake_up(bodies, co_parent1.handle, true);
                                 }

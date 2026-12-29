@@ -372,7 +372,7 @@ public final class CarrySupports {
     public static double[] settled(AxionEntity assembly, double[] poses, int body, AABB box, double[] contact) {
         double[] normal = new double[3];
         int[] rank = {-1};
-        double drop = settle(AxionEntities.collider(), assembly.collisionKey(), poses, body, box,
+        double drop = settle(AxionEntities.collider(assembly), assembly.collisionKey(), poses, body, box,
                 AxionEntities.carryTolerance() + SETTLE_SLACK, normal, rank);
         contact[0] = rank[0];
         System.arraycopy(normal, 0, contact, 1, 3);

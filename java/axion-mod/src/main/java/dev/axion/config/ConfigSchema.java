@@ -536,7 +536,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.FLOAT_RANGE, 0.0, Double.MAX_VALUE, List.of()),
                     false,
                     false,
-                    "Variation relative de masse à partir de laquelle les propriétés inertielles sont recalculées."),
+                    "Variation relative de volume d'un collider refait à partir de laquelle son centre et son inertie sont recalculés, à masse égale."),
             new Option(
                     "deformation.elastic_release_s",
                     Kind.FLOAT,

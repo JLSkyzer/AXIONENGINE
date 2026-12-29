@@ -1,7 +1,8 @@
 # Les chocs
 
 Ce que le moteur calcule quand quelque chose heurte, écrase ou presse une assembly (C-41, [ADR-235](../decisions/ADR-235.md)).
-Aujourd'hui, il calcule les impacts ; ce qu'ils abîment et déforment arrive avec les autres chantiers de M6.
+Aujourd'hui, il calcule les impacts et plie la collision avec le champ de déformation ; ce qu'ils abîment, et ce qui se voit, arrive avec les
+autres chantiers de M6.
 
 ## Ce qu'un choc transmet
 
@@ -46,6 +47,26 @@ charge de repos : rouler ne l'abîme pas, retomber d'un saut, si.
 
 Chaque impact porte l'entité responsable : le conducteur de l'engin qui frappe, sinon celui qui l'a poussé. Une voiture poussée contre une
 autre désigne donc le pousseur. Le moteur s'en souvient `damage.author_memory_s` secondes.
+
+## La collision suit la tôle
+
+Un creux se voit, et il se touche : le solveur, les joueurs et les mobs, les passagers debout et les rayons lisent la forme pliée de **cet** engin.
+Une assembly intacte partage les formes de sa definition et ne coûte rien ; réparée jusqu'au bout, elle les reprend.
+
+- Tout collider d'une part déformable suit, sur un corps dynamique, **fixe** (une glissière) ou **mené** (une plateforme). Pour en figer un,
+  pose [`no_refit`](ASSETS.md) sur lui : un châssis qui doit rester droit, par exemple.
+- La forme se refait quand la tôle a bougé de plus de `deformation.collider_refit_threshold` (4 cm) depuis la dernière fois, à raison de
+  `budgets.max_collider_refits_per_tick` (8) par tick ; les autres attendent leur tour, au plus près d'un joueur d'abord. L'écart entre ce qu'on voit
+  et ce qu'on touche est donc de cet ordre.
+- La forme pliée est faite de convexes, 64 au plus par collider : une tôle très froissée est suivie moins finement.
+- **Se plier n'est pas un choc** : rien ne se réveille, aucune vitesse ne change. Un objet endormi sur une tôle qui s'enfonce sous lui y reste
+  jusqu'à ce que quelque chose le réveille.
+- **La masse ne change pas.** Au-delà de `deformation.mass_update_threshold` (5 % de volume), le centre de masse et l'inertie suivent la forme ; une masse
+  déclarée dans la definition reste entière.
+
+`/axion metrics` donne `axion.refit.*` (refaits, rendus droits, échoués, en attente, durée) et `axion.deform.collider_lag_um`, le plus grand retard en
+attente, en micromètres. Côté client, un joueur est encore arrêté par la forme d'avant : la prédiction suivra dans un chantier de M6. Le détail
+est dans [ADR-238](../decisions/ADR-238.md).
 
 ## Hypothèses et limites
 

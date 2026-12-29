@@ -42,6 +42,7 @@ use ax_model::dm::animation::AnimCommand;
 use ax_model::dm::attachments::AttachmentReport;
 use ax_model::dm::commands::{
     create_assembly_flags, opcode, restored_joint_flags, AnimateAssembly, CreateAssembly,
+    RefitColliders,
 };
 use ax_model::dm::debug::{debug_flags, encode_debug_payload, overlay};
 use ax_model::dm::definition::{summary_flags, Definition, DefinitionRefusal, DefinitionSummary};
@@ -75,6 +76,9 @@ use ax_physics::{
 /// 78 depuis le réservoir largable (ADR-229, CAP-102) : opcode `SET_ATTACHMENT_FEEDS` (136, en-tête de 40 octets : l'attache,
 /// le nombre de versements, ce que chaque réserve de chaque extrémité accepte par seconde ; puis 8 octets par versement) ; ni
 /// `DEFN`, ni bloc d'état, ni `SIM_OUT` n'y changent.
+/// 82 depuis la collision déformée (ADR-238, C-45) : `axion_collide_box_assembly`, le balayage d'une boîte contre les formes d'une
+/// instance, l'opcode `REFIT_COLLIDERS` (161, 12 octets) et `refit_count`, qui se remplit ; ni `DEFN`, ni bloc d'état, ni `SIM_OUT`
+/// n'y changent.
 /// 80 depuis le champ de déformation (ADR-237, C-42) : IF-04 (`axion_deform_apply`, `_replay`, `_digest`, `_snapshot_write`,
 /// `_snapshot_apply`, `_repair`), le tampon `DEFORM_IN` (kind 16, schéma 1) et les opcodes `SET_DEFORM_REGIONS` (153, en-tête
 /// de 24 octets), `SET_DEFORM_LEVEL` (154, 12 octets) et `OBSERVE_DEFORM` (155, 12 octets) ; noyau déterministe 2.
@@ -204,7 +208,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 80;
+pub const AXION_ABI_VERSION: u32 = 82;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2603,6 +2607,7 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
         if let Some(handle) = read_handle_at(payload, 0) {
             session.forget_animation(handle);
             session.deform().store.forget(handle);
+            session.refit().detach(handle);
         }
     }
     for (op, payload) in &deformation {
@@ -2614,6 +2619,12 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
             }
             opcode::SET_DEFORM_LEVEL => session.deform().set_level(payload),
             opcode::OBSERVE_DEFORM => session.deform().observe(payload),
+            opcode::REFIT_COLLIDERS if payload.len() == RefitColliders::BYTES => {
+                if let Some(handle) = read_handle_at(payload, 0) {
+                    let part = u16::from_le_bytes([payload[8], payload[9]]);
+                    session.refit().request(handle, part);
+                }
+            }
             _ => {}
         }
     }
@@ -2624,11 +2635,12 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
 }
 
 /// Les commandes que la déformation lit (ADR-237).
-const DEFORM_OPCODES: [u32; 4] = [
+const DEFORM_OPCODES: [u32; 5] = [
     opcode::SET_PHYSICS_MATERIALS,
     opcode::SET_DEFORM_REGIONS,
     opcode::SET_DEFORM_LEVEL,
     opcode::OBSERVE_DEFORM,
+    opcode::REFIT_COLLIDERS,
 ];
 
 /// Le handle `{index, generation}` à la position `at` d'un payload, s'il y tient.
@@ -2749,6 +2761,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     let moving_surfaces = compiled.moving_surfaces.clone();
     let impact_targets = compiled.impact_targets.clone();
     let regions = compiled.regions.clone();
+    let rest = compiled.rest.clone();
     let physics = session.physics();
     let Some(created) = physics.create_assembly_bodies_coupled(
         header.dimension,
@@ -2863,6 +2876,11 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
         {
             session.set_last_error(refusal.to_string());
         }
+    }
+    // ADR-238 D7 : ses colliders suivent son champ ; ceux d'un proxy de client sont au monde prédit (chantier 7).
+    match rest.filter(|_| !kinematic) {
+        Some(rest) => session.refit().attach(header.handle, rest),
+        None => session.refit().detach(header.handle),
     }
     // R-1430 : le serveur ne joue l'animation que si un collider en dépend.
     if let Some(animation) = animation {
@@ -3043,6 +3061,61 @@ pub unsafe extern "C" fn axion_collide_box_definition(
     input: *const f64,
     out: *mut f64,
 ) -> i32 {
+    // SAFETY: l'appelant tient les mêmes promesses.
+    unsafe { collide_box(ctx, None, definition, mode, poses, pose_count, input, out) }
+}
+
+/// Comme [`axion_collide_box_definition`], contre les formes de l'assembly `assembly` (`index | generation << 32`) : celles que
+/// sa déformation a refaites, sinon celles de sa definition (ADR-238 D6, CAP-123). Un handle que le natif ne connaît pas n'a pas
+/// de formes à lui. C'est ce que le serveur appelle ; un client balaie sa definition.
+///
+/// # Safety
+///
+/// Comme [`axion_collide_box_definition`].
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn axion_collide_box_assembly(
+    ctx: u64,
+    assembly: u64,
+    definition: u64,
+    mode: u32,
+    poses: *const f64,
+    pose_count: u32,
+    input: *const f64,
+    out: *mut f64,
+) -> i32 {
+    let handle = Handle::new(assembly as u32, (assembly >> 32) as u32);
+    // SAFETY: l'appelant tient les mêmes promesses.
+    unsafe {
+        collide_box(
+            ctx,
+            Some(handle),
+            definition,
+            mode,
+            poses,
+            pose_count,
+            input,
+            out,
+        )
+    }
+}
+
+/// Le travail des deux balayages.
+///
+/// # Safety
+///
+/// Comme [`axion_collide_box_definition`].
+#[allow(clippy::too_many_arguments)]
+unsafe fn collide_box(
+    ctx: u64,
+    assembly: Option<Handle>,
+    definition: u64,
+    mode: u32,
+    poses: *const f64,
+    pose_count: u32,
+    input: *const f64,
+    out: *mut f64,
+) -> i32 {
     shielded(Some(ctx), || {
         if poses.is_null() || input.is_null() || out.is_null() || pose_count == 0 {
             return AXION_E_INVALID_BUFFER;
@@ -3074,8 +3147,10 @@ pub unsafe extern "C" fn axion_collide_box_definition(
         let max = DVec3::new(values[3], values[4], values[5]);
         let motion = Vec3::new(values[6] as f32, values[7] as f32, values[8] as f32);
         let answer = context::with(ctx, false, |session| {
-            let compiled = session.definition(definition)?;
-            let bodies = compiled.prepared_bodies();
+            let bodies = match assembly {
+                Some(handle) => session.collision_shapes(handle, definition)?,
+                None => session.definition(definition)?.prepared_bodies(),
+            };
             if bodies.len() != count {
                 return Some(Err(AXION_E_INVALID_BUFFER));
             }
@@ -3161,6 +3236,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             session.step_simulation(SERVER_TICK_DT);
             // Étape 9 : les impacts du tick, puis le retour élastique (C-42, ADR-237).
             session.step_deformation(Clock::Simulation, SERVER_TICK_DT);
+            // Étape 12 : la collision suit le champ (C-45, ADR-238).
+            let refits = session.step_refit();
             // Étape 15 (C-40) : la récolte des états et des événements, écrits pour Java.
             let serialization = std::time::Instant::now();
             let reports = session.physics().collect_reports();
@@ -3295,6 +3372,7 @@ pub unsafe extern "C" fn axion_sim_collect(
             AxionCollectResult {
                 state_count: u32::try_from(states.len()).unwrap_or(u32::MAX),
                 event_count: u32::try_from(events.len()).unwrap_or(u32::MAX),
+                refit_count: refits,
                 flags: if degraded { AXION_SIM_DEGRADED } else { 0 },
                 ..AxionCollectResult::default()
             }
@@ -3434,10 +3512,13 @@ struct DeformOptions {
     elastic_release_s: f32,
     tear: bool,
     tear_max_share: f32,
+    refit_threshold: f32,
+    mass_threshold: f32,
+    max_refits: u64,
 }
 
 /// Chemins des options de la déformation retenues par la frontière (ADR-237). Son budget de temps est un des budgets de durée.
-const DEFORM_PATHS: [&str; 9] = [
+const DEFORM_PATHS: [&str; 12] = [
     "deformation.enabled",
     "budgets.deform_mem_bytes",
     "deformation.max_field_bytes_per_assembly",
@@ -3447,6 +3528,9 @@ const DEFORM_PATHS: [&str; 9] = [
     "deformation.elastic_release_s",
     "deformation.tear_enabled",
     "deformation.tear_max_cells_per_region",
+    "deformation.collider_refit_threshold",
+    "deformation.mass_update_threshold",
+    "budgets.max_collider_refits_per_tick",
 ];
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
@@ -3592,6 +3676,11 @@ impl AppliedConfig {
                 record: false,
             },
             max_pages: cap(options.max_pages),
+            refit: ax_refit::RefitLimits {
+                threshold: options.refit_threshold,
+                mass_threshold: options.mass_threshold,
+                per_tick: size(options.max_refits),
+            },
         }
     }
 
@@ -3607,6 +3696,12 @@ impl AppliedConfig {
             ParsedValue::Float(value) if path == "deformation.elastic_release_s" => {
                 options.elastic_release_s = *value as f32;
             }
+            ParsedValue::Float(value) if path == "deformation.collider_refit_threshold" => {
+                options.refit_threshold = *value as f32;
+            }
+            ParsedValue::Float(value) if path == "deformation.mass_update_threshold" => {
+                options.mass_threshold = *value as f32;
+            }
             ParsedValue::Int(value) => {
                 let slot = match path {
                     "budgets.deform_mem_bytes" => &mut options.max_bytes,
@@ -3614,6 +3709,7 @@ impl AppliedConfig {
                     "budgets.max_deformed_assemblies" => &mut options.max_deformed,
                     "deformation.max_residual_vertices" => &mut options.max_residuals,
                     "render.max_deform_pages_per_frame" => &mut options.max_pages,
+                    "budgets.max_collider_refits_per_tick" => &mut options.max_refits,
                     _ => return DEFORM_PATHS.contains(&path),
                 };
                 *slot = u64::try_from(*value).unwrap_or(0);
@@ -3834,6 +3930,23 @@ mod tests {
         }
         let limits = AppliedConfig::from_defaults().deform_limits(Side::Client);
         assert_eq!(limits.max_pages, 256);
+        assert_eq!(limits.refit, ax_refit::RefitLimits::default());
+        let mut tuned = AppliedConfig::from_defaults();
+        for (path, value) in [
+            (
+                "deformation.collider_refit_threshold",
+                ParsedValue::Float(0.1),
+            ),
+            ("deformation.mass_update_threshold", ParsedValue::Float(0.2)),
+            ("budgets.max_collider_refits_per_tick", ParsedValue::Int(3)),
+        ] {
+            assert!(tuned.accept_deform(path, &value), "{path}");
+        }
+        let tuned = tuned.deform_limits(Side::Server).refit;
+        assert_eq!(
+            (tuned.threshold, tuned.mass_threshold, tuned.per_tick),
+            (0.1, 0.2, 3)
+        );
         assert_eq!(
             limits.settings,
             DeformSettings {

@@ -26,6 +26,7 @@ workspace désigne.
 | `ax-scene` | C-30 | Graphe de scène : propagation, états de node, visibilité |
 | `ax-anim` | C-37 | Animation : bibliothèque de clips, échantillonnage glTF à curseur, quatre couches, blending TRS, crossfade (ADR-155) |
 | `ax-deform` | C-42 | Champ de déformation : magasin par assembly, cinq niveaux de vue, élastique, résidus, ressorts, budgets et éviction, instantané (ADR-237) |
+| `ax-refit` | C-45 | Collision déformée : colliders taillés en convexes sous le champ, budget et priorité des refits, formes par instance (ADR-238) |
 | `ax-net` | C-51 | Formats denses du réseau : bloc d'impacts, empreintes par région (ADR-232) ; ce que Java transporte sans le lire |
 | `ax-render-prep` | C-64 | Préparation du rendu : caméra, candidats, culling de distance et de frustum (ADR-154) ; C-82 l'y rejoindra en M9 |
 | `ax-cli` | C-74 | Outil `axion-cli` : compile et inspecte un A3D par le même code que le jeu (R-830) |

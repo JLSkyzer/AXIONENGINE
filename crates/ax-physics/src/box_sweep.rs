@@ -10,6 +10,7 @@
 //! double ; le calcul se fait en simple précision **autour du centre de la boîte**, où tout est petit.
 
 use crate::body::{BodyCollider, BodyError, Shape};
+use crate::world::RefitShape;
 use ax_math::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{self, ShapeCastOptions, ShapeCastStatus};
 use rapier3d::parry::shape::{FeatureId, Shape as ParryShape};
@@ -62,6 +63,18 @@ impl PreparedBody {
         self.colliders.len()
     }
 
+    /// Vrai si aucune de ses formes n'est concave : ni trimesh, ni champ de hauteurs, ni composé qui en porte (INV-13).
+    #[must_use]
+    pub fn all_convex(&self) -> bool {
+        fn convex(shape: &dyn ParryShape) -> bool {
+            match shape.as_compound() {
+                Some(compound) => compound.shapes().iter().all(|(_, piece)| convex(&**piece)),
+                None => shape.is_convex(),
+            }
+        }
+        self.colliders.iter().all(|c| convex(&*c.shape))
+    }
+
     /// Vrai si le corps n'a aucun collider utilisable.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -82,6 +95,42 @@ impl PreparedBody {
             })
             .filter(|y| y.is_finite())
             .reduce(f32::min)
+    }
+}
+
+impl PreparedBody {
+    /// Remplace la forme d'un collider par celle de l'instance (ADR-238 D6), à la même pose et sous le même rang. Un composé
+    /// compte ses convexes un à un : chacun rend ses faces, qu'un composé tairait. Sans effet pour un rang absent.
+    pub fn reshape(&mut self, rank: usize, shape: &RefitShape) {
+        let Some(first) = self.colliders.iter().position(|c| c.rank == rank) else {
+            return;
+        };
+        let PreparedCollider {
+            translation,
+            rotation,
+            ..
+        } = self.colliders[first];
+        self.colliders.retain(|c| c.rank != rank);
+        let shared = shape.shared();
+        let pieces: Vec<PreparedCollider> = match shared.as_compound() {
+            Some(compound) => compound
+                .shapes()
+                .iter()
+                .map(|(pose, piece)| PreparedCollider {
+                    rank,
+                    shape: piece.clone(),
+                    translation: translation + rotation * pose.translation,
+                    rotation: rotation * pose.rotation,
+                })
+                .collect(),
+            None => vec![PreparedCollider {
+                rank,
+                shape: shared.clone(),
+                translation,
+                rotation,
+            }],
+        };
+        self.colliders.splice(first..first, pieces);
     }
 }
 

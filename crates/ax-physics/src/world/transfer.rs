@@ -434,6 +434,9 @@ impl PhysicsWorld {
             if let Some(material) = self.collider_materials.remove(old) {
                 dest.collider_materials.insert(*new, material);
             }
+            if let Some(mass) = self.refit_masses.remove(old) {
+                dest.refit_masses.insert(*new, mass);
+            }
             if let Some(target) = self.impacts.targets.remove(old) {
                 dest.impacts.targets.insert(*new, target);
             }
@@ -694,6 +697,8 @@ mod tests {
         };
         let collider = d.inner.bodies[b.handle()].colliders()[0];
         d.collider_materials.insert(collider, frottant);
+        d.keep_collider_masses(&[collider]);
+        let poids = d.refit_masses[&collider].held;
         let masse = d.body_mass(b).expect("masse");
 
         let [_, n, _] = migrer(&mut s, &[MIGRE]);
@@ -734,6 +739,11 @@ mod tests {
         );
         let nouveau = a.inner.bodies[n.handle()].colliders()[0];
         assert_eq!(a.collider_materials.get(&nouveau), Some(&frottant));
+        assert_eq!(
+            a.refit_masses.get(&nouveau).map(|m| m.held),
+            Some(poids),
+            "ADR-238 D4"
+        );
         assert!(
             !s.depart.velocity_limits.contains_key(&b),
             "rien ne reste au départ"

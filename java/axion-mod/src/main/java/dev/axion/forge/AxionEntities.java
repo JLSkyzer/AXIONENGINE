@@ -111,6 +111,8 @@ public final class AxionEntities {
 
     /** Le balayage d'une boîte contre une definition posée (ADR-178 D1) ; sans runtime, rien n'est heurté. */
     private static volatile Collider collider = (definition, mode, poses, count, input, out) -> -1;
+    private static volatile InstanceCollider instanceCollider =
+            (index, generation, definition, mode, poses, count, input, out) -> -1;
 
     /** Les entités sont-elles arrêtées par les assemblies (ADR-178 D7) ? Faux sans runtime. */
     private static volatile java.util.function.BooleanSupplier carry = () -> false;
@@ -207,6 +209,7 @@ public final class AxionEntities {
         rays = runtime::raycastAssembly;
         boxes = runtime::boxTouchesAssembly;
         collider = runtime::collideBox;
+        instanceCollider = runtime::collideAssembly;
         carry = runtime::playerCarry;
         entityPush = runtime::entityPush;
         carryTolerance = runtime::carryTolerance;
@@ -349,9 +352,39 @@ public final class AxionEntities {
         return boxes;
     }
 
-    /** {@return le balayage d'une boîte contre une definition posée (ADR-178 D1)} */
-    static Collider collider() {
-        return collider;
+    /** Le balayage d'une boîte contre les formes d'une assembly (ADR-238 D6), vu de l'entité. */
+    @FunctionalInterface
+    interface InstanceCollider {
+        /**
+         * @param index l'index du handle de l'assembly
+         * @param generation sa génération
+         * @param definition empreinte de sa definition
+         * @param mode balayage ou enfoncement
+         * @param poses la pose monde de chaque corps
+         * @param count le nombre de corps
+         * @param input la boîte, puis le déplacement
+         * @param out la réponse
+         * @return le code de l'ABI, négatif en cas d'erreur
+         */
+        int collide(int index, int generation, long definition, int mode, double[] poses, int count, double[] input,
+                double[] out);
+
+        /** {@return le balayage contre les formes de l'assembly de ce handle} */
+        default Collider of(int index) {
+            return (definition, mode, poses, count, input, out) ->
+                    collide(index, AssemblyRuntime.GENERATION, definition, mode, poses, count, input, out);
+        }
+    }
+
+    /**
+     * {@return le balayage d'une boîte contre une assembly posée} (ADR-178 D1, ADR-238 D6) Au serveur, contre les formes que sa
+     * déformation a refaites ; chez un client, contre celles de sa definition, que son monde prédit partage.
+     *
+     * @param assembly l'assembly
+     */
+    static Collider collider(AxionEntity assembly) {
+        return assembly.level().isClientSide() ? collider
+                : instanceCollider.of(AssemblyRuntime.handleIndexOf(assembly));
     }
 
     /** {@return vrai si les entités sont arrêtées par les assemblies, {@code physics.player_carry}} */

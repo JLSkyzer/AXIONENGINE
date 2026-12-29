@@ -389,12 +389,12 @@ final class AssemblyRays {
                 .orElse(null);
     }
 
-    /** {@return l'impact contre les colliders de la definition posés là où l'assembly est connue, ou {@code null}} */
+    /** {@return l'impact contre les colliders de l'assembly posés là où elle est connue, ou {@code null}} */
     static Touch posed(AxionEntity assembly, Vec3 from, Vec3 motion) {
         return posed(assembly, assembly.collisionPoses(), from, motion);
     }
 
-    /** {@return l'impact contre les colliders de la definition à ces poses de ses corps, ou {@code null}} */
+    /** {@return l'impact contre les colliders de l'assembly à ces poses de ses corps, ou {@code null}} */
     static Touch posed(AxionEntity assembly, double[] poses, Vec3 from, Vec3 motion) {
         long key = assembly.collisionKey();
         if (key == 0L || poses == null) {
@@ -404,12 +404,13 @@ final class AssemblyRays {
         double[] input = {from.x - HALF, from.y - HALF, from.z - HALF, from.x + HALF, from.y + HALF, from.z + HALF,
             motion.x, motion.y, motion.z};
         double[] out = new double[NativeBridge.COLLIDE_OUTPUT];
+        AxionEntities.Collider collider = AxionEntities.collider(assembly);
         // Le balayage laisse sortir une boîte déjà dedans : le départ à l'intérieur se juge d'abord.
-        if (AxionEntities.collider().collide(key, NativeBridge.COLLIDE_PENETRATION, poses, count, input, out)
+        if (collider.collide(key, NativeBridge.COLLIDE_PENETRATION, poses, count, input, out)
                 == NativeBridge.OK && out[0] > 0.5) {
             return new Touch((int) out[1], (int) out[6], 0.0, from, motion.normalize().reverse());
         }
-        if (AxionEntities.collider().collide(key, NativeBridge.COLLIDE_SWEEP, poses, count, input, out)
+        if (collider.collide(key, NativeBridge.COLLIDE_SWEEP, poses, count, input, out)
                 != NativeBridge.OK || out[0] <= 0.5) {
             return null;
         }

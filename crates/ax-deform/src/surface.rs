@@ -84,6 +84,63 @@ pub fn move_vertex(
     }
 }
 
+/// Où un point tombe dans une grille : ses huit nœuds et leurs poids. Un point hors de la boîte se ramène à son bord, comme un
+/// sommet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchorage {
+    /// Les huit nœuds de sa cellule.
+    pub nodes: [u16; 8],
+    /// Leurs poids, de somme 1.
+    pub weights: [f32; 8],
+}
+
+impl Anchorage {
+    /// Situe un point de l'espace de la part.
+    #[must_use]
+    pub fn find(lattice: &Lattice, point: [f32; 3]) -> Self {
+        let cell = CellAt::find(lattice, point);
+        Self {
+            // Une grille compte 16³ nœuds au plus.
+            nodes: cell.nodes.map(|node| node as u16),
+            weights: core::array::from_fn(|corner| cell.weight(corner)),
+        }
+    }
+
+    /// Le déplacement plastique du point, en mètres ; nul pour une région dont aucun nœud n'a bougé (`steps` vide).
+    #[must_use]
+    pub fn plastic(&self, region: &RegionDef, steps: &[Step3]) -> [f32; 3] {
+        let mut out = [0.0; 3];
+        if steps.is_empty() {
+            return out;
+        }
+        for (node, weight) in self.nodes.iter().zip(self.weights) {
+            let moved = plastic_displacement(region, steps, usize::from(*node));
+            for (o, m) in out.iter_mut().zip(moved) {
+                *o += m * weight;
+            }
+        }
+        out
+    }
+}
+
+/// Carré de la distance d'un point à la boîte d'une grille ; nul dedans.
+#[must_use]
+pub fn distance2(lattice: &Lattice, point: [f32; 3]) -> f32 {
+    let origin = lattice.origin();
+    (0..3)
+        .map(|axis| {
+            let (along, length) = (lattice.axes()[axis], lattice.cell()[axis]);
+            let at = (0..3)
+                .map(|c| (point[c] - origin[c]) * along[c])
+                .sum::<f32>()
+                / length;
+            let end = length * f32::from(lattice.res()[axis] - 1);
+            let over = (-at).max(at - end).max(0.0);
+            over * over
+        })
+        .sum()
+}
+
 /// Le déplacement plastique d'un nœud d'une région, en mètres.
 #[must_use]
 pub fn plastic_displacement(region: &RegionDef, nodes: &[Step3], node: usize) -> [f32; 3] {

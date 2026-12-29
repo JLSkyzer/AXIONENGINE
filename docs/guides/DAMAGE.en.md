@@ -1,7 +1,8 @@
 # Impacts
 
 What the engine computes when something hits, crushes or presses on an assembly (C-41, [ADR-235](../decisions/ADR-235.md)).
-Today it computes the impacts; what they damage and deform comes with the other work items of M6.
+Today it computes the impacts and bends the collision along the deformation field; what they damage, and what is shown, comes with the
+other work items of M6.
 
 ## What an impact carries
 
@@ -44,6 +45,26 @@ resting load: driving does not damage it, landing from a jump does.
 
 Each impact carries the entity responsible: the driver of the machine that hits, otherwise whoever pushed it. A car pushed into another
 one therefore names the pusher. The engine remembers it for `damage.author_memory_s` seconds.
+
+## Collision follows the metal
+
+A dent can be seen, and touched: the solver, players and mobs, standing passengers and rays all read the bent shape of **this** machine. An intact
+assembly shares the shapes of its definition and costs nothing; fully repaired, it goes back to them.
+
+- Every collider of a deformable part follows, on a dynamic, **fixed** (a guard rail) or **driven** (a platform) body. To freeze one, put
+  [`no_refit`](ASSETS.en.md) on it: a chassis that must stay straight, for instance.
+- A shape is rebuilt once the metal has moved by more than `deformation.collider_refit_threshold` (4 cm) since the last time, at
+  `budgets.max_collider_refits_per_tick` (8) per tick; the others wait their turn, those near a player first. The gap between what you see and what
+  you touch is therefore of that order.
+- The bent shape is made of convex pieces, 64 at most per collider: a badly crumpled sheet is followed less finely.
+- **Bending is not a hit**: nothing wakes up, no velocity changes. An object asleep on a sheet that sinks beneath it stays there until something
+  wakes it.
+- **Mass does not change.** Beyond `deformation.mass_update_threshold` (5 % of volume), the centre of mass and the inertia follow the shape; a mass
+  declared in the definition stays untouched.
+
+`/axion metrics` gives `axion.refit.*` (rebuilt, straightened, failed, waiting, duration) and `axion.deform.collider_lag_um`, the largest pending lag, in
+micrometres. On the client, a player is still stopped by the former shape: prediction will follow in another M6 work package. Details are in
+[ADR-238](../decisions/ADR-238.md).
 
 ## Assumptions and limits
 

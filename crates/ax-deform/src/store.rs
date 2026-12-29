@@ -216,6 +216,8 @@ struct Assembly {
     owed: f32,
     fields: Vec<Option<Box<Field>>>,
     dormant: Option<Dormant>,
+    /// Déjà inscrite dans [`DeformStore::take_moved`].
+    moved: bool,
 }
 
 impl Assembly {
@@ -357,6 +359,8 @@ pub struct DeformStore {
     applied: Vec<(Handle, QuantizedImpact)>,
     /// Ruptures que personne n'a encore lues, une par région au plus, par assembly puis région.
     ruptures: Vec<Rupture>,
+    /// Celles dont le plastique a changé depuis la dernière lecture.
+    moved: Vec<Handle>,
     stats: DeformStats,
     dormant_bytes: usize,
 }
@@ -429,6 +433,7 @@ impl DeformStore {
             scratch: Scratch::default(),
             applied: Vec::new(),
             ruptures: Vec::new(),
+            moved: Vec::new(),
             stats: DeformStats::default(),
             dormant_bytes: 0,
         }
@@ -448,7 +453,10 @@ impl DeformStore {
             owed: 0.0,
             fields: Vec::new(),
             dormant: None,
+            // Redéclarée, elle a peut-être perdu un champ que sa collision suit.
+            moved: true,
         };
+        self.moved.push(handle);
         self.assemblies.insert(key(handle), assembly);
     }
 
@@ -833,6 +841,7 @@ impl DeformStore {
     fn absorb(&mut self, key: (u32, u32), assembly: &mut Assembly, task: &mut Task) {
         let level = assembly.level.unwrap_or(self.level);
         let definition = Arc::clone(&assembly.definition);
+        let mut moved = false;
         for work in &mut task.work[..task.used] {
             let region = &definition.regions()[work.region];
             let rank = work.region;
@@ -846,6 +855,7 @@ impl DeformStore {
                 field.dirty_slabs |= work.dirty_slabs;
                 field.version = field.version.wrapping_add(work.plastic_changes);
                 field.mark_plastic(region, level, work.dirty_slabs);
+                moved = true;
             }
             field.energy += work.energy;
             field.max_strain = field.max_strain.max(work.strain);
@@ -921,6 +931,9 @@ impl DeformStore {
                 field.pending[DeformLayer::Residual as usize] = u16::MAX;
             }
             self.stats.inverted_cells += u64::from(work.inverted + work.elastic_inverted);
+        }
+        if moved {
+            self.mark_moved(key, assembly);
         }
         self.settle_assembly(key, assembly, task.dt);
     }
@@ -1207,6 +1220,58 @@ impl DeformStore {
         mask
     }
 
+    /// Les assemblies dont le champ plastique a changé depuis le dernier appel, chacune une fois : un impact appliqué, un
+    /// instantané, une réparation, des régions redonnées. Une assembly oubliée entre-temps peut y rester. `out` est vidé
+    /// d'abord. C'est ce que lit le refit des colliders (C-45), qui ne parcourt donc jamais celles que rien n'a touchées.
+    pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
+        out.clear();
+        for handle in self.moved.drain(..) {
+            if let Some(assembly) = self.assemblies.get_mut(key(handle)) {
+                if core::mem::take(&mut assembly.moved) {
+                    out.push(handle);
+                }
+            }
+        }
+    }
+
+    fn mark_moved(&mut self, key: (u32, u32), assembly: &mut Assembly) {
+        if !core::mem::replace(&mut assembly.moved, true) {
+            self.moved.push(Handle::new(key.0, key.1));
+        }
+    }
+
+    /// Les régions d'une assembly ; `None` si elle est inconnue.
+    #[must_use]
+    pub fn definition(&self, handle: Handle) -> Option<&Arc<DeformDefinition>> {
+        Some(&self.assemblies.get(key(handle))?.definition)
+    }
+
+    /// Lit le champ plastique de chaque région dans `out`, au rang de la région : un vecteur vide pour celle dont aucun nœud
+    /// n'a bougé. Rend l'énergie absorbée depuis l'origine, toutes régions réunies ; `None` si l'assembly est inconnue. Les
+    /// vecteurs de `out` resservent d'un appel à l'autre.
+    pub fn read_plastic(&self, handle: Handle, out: &mut Vec<Vec<Step3>>) -> Option<f32> {
+        let assembly = self.assemblies.get(key(handle))?;
+        out.resize_with(assembly.definition.regions().len(), Vec::new);
+        out.iter_mut().for_each(Vec::clear);
+        if let Some(dormant) = &assembly.dormant {
+            for blob in self.blobs(assembly) {
+                out[usize::from(blob.region)] = blob.nodes;
+            }
+            return Some(dormant.kept.iter().map(|kept| kept.energy).sum());
+        }
+        let mut energy = 0.0;
+        for (rank, field) in assembly.fields.iter().enumerate() {
+            let Some(field) = field else { continue };
+            energy += field.energy;
+            if field.plastic.held() > 0 {
+                let nodes = assembly.definition.regions()[rank].lattice.node_count();
+                out[rank].resize(nodes, [0; 3]);
+                field.plastic.load_steps(&self.arena, &mut out[rank]);
+            }
+        }
+        Some(energy)
+    }
+
     /// Le champ élastique d'une région, en mètres ; vide sans.
     #[must_use]
     pub fn elastic(&self, handle: Handle, region: u16) -> Vec<[f32; 3]> {
@@ -1380,6 +1445,7 @@ impl DeformStore {
             }
         }
         self.deformed += usize::from(!was && assembly.deformed());
+        self.mark_moved(key, assembly);
         self.settle_assembly(key, assembly, 0.0);
         Ok(())
     }
@@ -1421,6 +1487,9 @@ impl DeformStore {
         } else {
             Err(RepairError::Memory)
         };
+        if changed.is_ok_and(|regions| regions > 0) {
+            self.mark_moved(key, &mut assembly);
+        }
         self.settle_assembly(key, &mut assembly, 0.0);
         self.assemblies.insert_back(key, assembly);
         changed

@@ -14,7 +14,7 @@ use ax_asset::import::{ImportLimits, SourceFormat};
 use ax_asset::options::AssetOptions;
 use ax_det::{ImpactCodes, QuantizedImpact};
 use ax_model::buffer::{BufferHeader, BufferKind, HEADER_BYTES};
-use ax_model::dm::commands::{create_assembly_flags, opcode, CommandStreamHeader};
+use ax_model::dm::commands::{create_assembly_flags, opcode, CommandStreamHeader, RefitColliders};
 use ax_model::dm::deform::DeformBlock;
 use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::handle::Handle;
@@ -128,7 +128,8 @@ fn put(ctx: u64, kind: BufferKind, bytes: &[u8], count: usize) {
     view[HEADER_BYTES..HEADER_BYTES + bytes.len()].copy_from_slice(bytes);
 }
 
-fn tick(ctx: u64, commands: &[(u32, Vec<u8>)]) {
+/// Joue un tick ; rend les colliders refaits.
+fn tick(ctx: u64, commands: &[(u32, Vec<u8>)]) -> u32 {
     let mut stream = CommandStreamHeader::CURRENT_SCHEMA.to_le_bytes().to_vec();
     stream.extend_from_slice(&0u32.to_le_bytes());
     for (op, payload) in commands {
@@ -144,6 +145,7 @@ fn tick(ctx: u64, commands: &[(u32, Vec<u8>)]) {
         assert_eq!(axion_sim_submit(ctx, 1, commands.len() as u32, 0), AXION_OK);
         assert_eq!(axion_sim_collect(ctx, u64::MAX, &raw mut result), AXION_OK);
     }
+    result.refit_count
 }
 
 fn materials(yield_strength: f32) -> (u32, Vec<u8>) {
@@ -269,4 +271,9 @@ fn t1548_une_assembly_nait_avec_les_regions_de_son_asset() {
     strike(ctx, axion_deform_apply, hard);
     assert_ne!(digest(ctx, hard).expect("champ"), marked);
     assert_eq!(digest(ctx, first).expect("champ"), marked);
+
+    // T-1416 — la collision suit les régions de l'asset, sans que la definition n'en dise rien (ADR-238 D8).
+    let mut refit = [first.index.to_le_bytes(), first.generation.to_le_bytes()].concat();
+    refit.extend_from_slice(&u32::from(RefitColliders::ALL).to_le_bytes());
+    assert_eq!(tick(ctx, &[(opcode::REFIT_COLLIDERS, refit)]), 1);
 }

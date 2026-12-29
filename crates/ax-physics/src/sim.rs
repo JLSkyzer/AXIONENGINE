@@ -33,7 +33,7 @@ use crate::world::vehicles::{
 };
 use crate::world::{
     AttachEnd, AttachmentSpec, BirthClock, BodyLoad, BodyReports, CellMaterials, PhysicsWorld,
-    RebaseError, WorldCounters,
+    RebaseError, RefitShape, WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, AttachmentFeed};
@@ -1801,6 +1801,50 @@ impl SimDriver {
             sim.world
                 .set_collider_local(id, index, translation, rotation)
         })
+    }
+
+    /// Remplace la forme d'un collider d'une assembly, comme [`PhysicsWorld::refit_collider`] : `body` est le rang du corps
+    /// dans l'assembly, `index` celui du collider dans le corps. Faux si l'un d'eux n'existe pas.
+    #[allow(clippy::too_many_arguments)]
+    pub fn refit_collider(
+        &mut self,
+        handle: Handle,
+        body: usize,
+        index: usize,
+        shape: &RefitShape,
+        rest: bool,
+        mass_threshold: f32,
+    ) -> bool {
+        let Some((key, id)) = self
+            .routes
+            .get(&handle_key(handle))
+            .and_then(|(key, bodies)| Some((*key, *bodies.get(body)?)))
+        else {
+            return false;
+        };
+        self.dimensions.get_mut(&key).is_some_and(|sim| {
+            sim.world
+                .refit_collider(id, index, shape, rest, mass_threshold)
+        })
+    }
+
+    /// Dit si un joueur de la dimension d'une assembly est à moins de `radius` blocs de son corps racine. Faux sans joueur,
+    /// ou pour une assembly inconnue.
+    #[must_use]
+    pub fn assembly_near_observer(&self, handle: Handle, radius: f64) -> bool {
+        let Some((dimension, root)) = self.assembly_body(handle) else {
+            return false;
+        };
+        let Some(world) = self.assembly_world_ref(handle) else {
+            return false;
+        };
+        let Some(pose) = world.pose(root) else {
+            return false;
+        };
+        let at = world.origin().to_world(pose.translation);
+        self.observers(dimension)
+            .iter()
+            .any(|observer| observer.distance_squared(at) <= radius * radius)
     }
 
     /// Nombre de colliders de toutes les dimensions : les feuilles des arbres de la phase

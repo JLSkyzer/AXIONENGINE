@@ -189,6 +189,8 @@ pub mod opcode {
     pub const SET_DEFORM_LEVEL: u32 = 154;
     /// Dit qu'une assembly est vue, et à quelle distance ([`super::ObserveDeform`]). ADR-237, R-481.
     pub const OBSERVE_DEFORM: u32 = 155;
+    /// Demande le refit des colliders d'une assembly, sans attendre le seuil ([`super::RefitColliders`]). ADR-238, C-45.
+    pub const REFIT_COLLIDERS: u32 = 161;
 
     /// La commande d'un marcheur : avance et virage, pas de côté, hauteur du corps, allure imposée et pied imposé de chaque patte
     /// ([`super::SetLegCommand`], puis `count` [`super::LegFootOrder`]). ADR-219 D3, D9, CAP-64.
@@ -2575,6 +2577,27 @@ impl ObserveDeform {
     pub const BYTES: usize = 12;
 }
 
+/// Payload de `REFIT_COLLIDERS` (ADR-238) : les colliders de la part se refont au plus tôt, dans le budget, dès que leur
+/// champ a bougé, même sous le seuil. Une part qui change d'étape ou une déchirure l'envoient (14.9).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefitColliders {
+    /// L'assembly.
+    pub handle: Handle,
+    /// La part ; [`RefitColliders::ALL`], toutes.
+    pub part: u16,
+    /// Nul.
+    pub reserved: u16,
+}
+
+impl RefitColliders {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+
+    /// Toutes les parts.
+    pub const ALL: u16 = u16::MAX;
+}
+
 /// En-tête de `SET_PHYSICS_MATERIALS` (ADR-149) : la table des matériaux de la session.
 ///
 /// Suivi **dans le même payload** de `count` [`super::physics::PhysicsMaterial`] de
@@ -3220,6 +3243,7 @@ mod tests {
         assert_eq!(opcode::SET_DEFORM_REGIONS, 153);
         assert_eq!(opcode::SET_DEFORM_LEVEL, 154);
         assert_eq!(opcode::OBSERVE_DEFORM, 155);
+        assert_eq!(opcode::REFIT_COLLIDERS, 161);
         assert_eq!(size_of::<SetDeformRegions>(), SetDeformRegions::BYTES);
         assert_eq!(offset_of!(SetDeformRegions, region_count), 8);
         assert_eq!(offset_of!(SetDeformRegions, sample_count), 12);
@@ -3230,6 +3254,8 @@ mod tests {
         assert_eq!(size_of::<SetDeformLevel>(), SetDeformLevel::BYTES);
         assert_eq!(size_of::<ObserveDeform>(), ObserveDeform::BYTES);
         assert_eq!(offset_of!(ObserveDeform, distance), 8);
+        assert_eq!(size_of::<RefitColliders>(), RefitColliders::BYTES);
+        assert_eq!(offset_of!(RefitColliders, part), 8);
         assert_eq!(size_of::<crate::dm::integrity::DeformRegionDesc>(), 88);
     }
 

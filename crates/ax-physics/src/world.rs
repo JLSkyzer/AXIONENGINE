@@ -67,6 +67,8 @@ pub use rails::{
 };
 mod rebase;
 pub use rebase::RebaseError;
+mod refit;
+pub use refit::RefitShape;
 mod safe;
 mod solids;
 pub mod state;
@@ -831,6 +833,9 @@ pub struct PhysicsWorld {
     ccd_declared: HashSet<BodyId>,
     /// La masse d'origine des corps dont un réglage a mis la masse à l'échelle (ADR-167 D6) ou chargés (ADR-217 D7).
     mass_origins: HashMap<BodyId, MassProperties>,
+    /// Ce que pèse chaque collider dont la forme a été refaite, ou dont la masse est passée dans l'origine de son corps
+    /// (ADR-238 D4).
+    refit_masses: HashMap<ColliderHandle, refit::RefitMass>,
     /// Le facteur de `mass` de chaque corps mis à l'échelle (ADR-167 D6), 1 sans entrée : les charges se composent
     /// après lui (ADR-217 D7). Consultée par clé, jamais itérée (R-1020).
     mass_factors: HashMap<BodyId, f32>,
@@ -1110,6 +1115,7 @@ impl PhysicsWorld {
             ccd_threshold: HashMap::new(),
             ccd_declared: HashSet::new(),
             mass_origins: HashMap::new(),
+            refit_masses: HashMap::new(),
             mass_factors: HashMap::new(),
             body_loads: HashMap::new(),
             body_water: HashMap::new(),
@@ -1376,7 +1382,7 @@ impl PhysicsWorld {
             return;
         }
         self.mass_factors.insert(id, factor);
-        self.compose_body_mass(id, &colliders);
+        self.compose_body_mass(id, &colliders, true);
     }
 
     /// Pose les charges portées d'un corps (ADR-217 D7) : chacune est un pavé plein, de masse, de centre, de rotation
@@ -1401,7 +1407,7 @@ impl PhysicsWorld {
         } else if self.body_loads.remove(&id).is_none() {
             return true;
         }
-        self.compose_body_mass(id, &colliders);
+        self.compose_body_mass(id, &colliders, true);
         true
     }
 
@@ -1471,9 +1477,12 @@ impl PhysicsWorld {
     /// Recompose la masse d'un corps dynamique depuis son origine : la masse d'origine, mise à l'échelle par `mass`,
     /// puis ses charges (ADR-167 D6, ADR-217 D7). La première fois, ses propriétés — densités de ses colliders et masse
     /// déclarée — sont gardées comme origine et passent toutes en masse déclarée. Sans facteur réglé, l'origine sert
-    /// telle quelle.
-    fn compose_body_mass(&mut self, id: BodyId, colliders: &[ColliderHandle]) {
+    /// telle quelle. `wake` réveille le corps : un réglage le fait, un refit non (R-1270).
+    fn compose_body_mass(&mut self, id: BodyId, colliders: &[ColliderHandle], wake: bool) {
         let handle = id.handle();
+        if !self.mass_origins.contains_key(&id) {
+            self.keep_collider_masses(colliders);
+        }
         let origin = *self
             .mass_origins
             .entry(id)
@@ -1496,7 +1505,7 @@ impl PhysicsWorld {
             None => base,
         };
         let body = &mut self.inner.bodies[handle];
-        body.set_additional_mass_properties(total, true);
+        body.set_additional_mass_properties(total, wake);
         body.recompute_mass_properties_from_colliders(&self.inner.colliders);
     }
 
@@ -1524,6 +1533,16 @@ impl PhysicsWorld {
             .bodies
             .get(id.handle())
             .map(|body| body.mass_properties().world_com)
+    }
+
+    /// Le tenseur d'inertie d'un corps autour de son centre de masse, dans son repère ; `None` pour un corps absent.
+    #[must_use]
+    pub fn body_inertia(&self, id: BodyId) -> Option<Mat3> {
+        self.inner.bodies.get(id.handle()).map(|body| {
+            body.mass_properties()
+                .local_mprops
+                .reconstruct_inertia_matrix()
+        })
     }
 
     /// Avance la simulation d'au plus `max_substeps` sous-pas de `fixed_dt`,
@@ -4932,6 +4951,7 @@ impl PhysicsWorld {
             for collider in &colliders {
                 self.collider_materials.remove(collider);
                 self.cell_materials.remove(collider);
+                self.refit_masses.remove(collider);
                 self.world_solids.remove_collider(*collider);
             }
             self.forget_impact_body(&colliders);
