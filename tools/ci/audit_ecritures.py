@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """T-437 (R-1711, ADR-153 D8) : audit des fichiers écrits pendant une session de GameTests.
 
-R-1711 : AXION n'écrit rien en dehors du NBT de ses entités, de l'unique SavedData `axion_registry` et de
-`<gameDir>/axion/` ; `config/axion-*.toml`, qu'écrit le système de configuration de Forge, est admis
+R-1711 : AXION n'écrit rien en dehors du NBT de ses entités, de l'unique SavedData `axion_registry`, de
+`<gameDir>/axion/` et du dossier `axion/` du monde (`<gameDir>/world/axion/`, où vit le journal latéral, ADR-241
+D10, amendement A404) ; `config/axion-*.toml`, qu'écrit le système de configuration de Forge, est admis
 (lecture de R-1711 tranchée par Killian). L'audit a deux volets, que `runGameTestServer` enchaîne.
 
 1. Les écritures Java, par Java Flight Recorder : la JVM du serveur enregistre chaque `jdk.FileWrite`, avec
    son chemin et sa pile (`audit_ecritures.jfc`), que `AuditEcrituresJfr.java` relit en flux, piles
    entières. Une écriture est d'AXION si la classe `dev.axion` la plus proche de l'écriture vient du code
-   livré (`build/classes/java/main`). Écrite par AXION lui-même, elle doit viser `<gameDir>/axion/` ou
-   `<gameDir>/config/axion-*.toml`, où que soit le fichier. Écrite par Minecraft ou Forge appelés par
+   livré (`build/classes/java/main`). Écrite par AXION lui-même, elle doit viser `<gameDir>/axion/`, `<gameDir>/world/axion/`
+   ou `<gameDir>/config/axion-*.toml`, où que soit le fichier (chemins normalisés : `./world/./axion` vaut `world/axion`). Écrite par Minecraft ou Forge appelés par
    AXION — la déconnexion d'un joueur abusif (R-1690) sauvegarde ses données —, elle doit viser un
    emplacement de Minecraft. Une ligne de log, journalisation entre les deux, va au journal du jeu.
 2. Le dossier de jeu, relevé avant et après la session : tout fichier créé, modifié ou supprimé hors des
@@ -39,6 +40,8 @@ from pathlib import Path
 # Ce qu'AXION peut écrire, relativement au dossier de jeu (R-1711).
 AXION_PERMIS = [re.compile(motif) for motif in (
     r"axion/.+",
+    # Le dossier `axion/` du monde : le journal latéral, ses fichiers temporaires et le journal mis de côté (ADR-241 D10, A404, A410).
+    r"world/axion/.+",
     r"config/axion-[a-z-]+\.toml",
     r"world/data/axion_registry\.dat",
 )]
@@ -114,7 +117,7 @@ def volet_jfr(dossier: Path, enregistrement: Path, classes: Path, java: str) -> 
     if sortie.returncode != 0:
         return [f"JFR : lecture impossible : {sortie.stderr.decode(errors='replace').strip()}"], Counter()
     livrees = classes_livrees(classes)
-    racine_axion = normal(str(dossier / "axion")) + os.sep
+    racines_axion = (normal(str(dossier / "axion")) + os.sep, normal(str(dossier / "world" / "axion")) + os.sep)
     config = normal(str(dossier / "config"))
     violations: list[str] = []
     bilan: Counter[str] = Counter()
@@ -136,7 +139,7 @@ def volet_jfr(dossier: Path, enregistrement: Path, classes: Path, java: str) -> 
                 bilan["Minecraft, appelé par AXION"] += int(nombre)
             else:
                 violations.append(f"JFR : {classe} fait écrire Minecraft hors de ses emplacements : {chemin} ({nombre} fois)")
-        elif cible.startswith(racine_axion) or (
+        elif cible.startswith(racines_axion) or (
                 os.path.dirname(cible) == config and re.fullmatch(r"axion-[a-z-]+\.toml", os.path.basename(cible))):
             bilan["AXION, emplacements permis"] += int(nombre)
         else:

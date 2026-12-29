@@ -1097,7 +1097,7 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
                     rootProject.file('.runs/gametest'), new File(auditEcritures, 'releve.json')
         }
     }
-    // T-437 (R-1711) : rien d'AXION hors du NBT de ses entités, d'axion_registry et de <gameDir>/axion/.
+    // T-437 (R-1711) : rien d'AXION hors du NBT de ses entités, d'axion_registry, de <gameDir>/axion/ et de <monde>/axion/ (le journal latéral).
     doLast {
         project.exec {
             commandLine python, rootProject.file('tools/ci/audit_ecritures.py'), 'verifier',

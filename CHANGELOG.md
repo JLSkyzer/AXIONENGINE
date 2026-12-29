@@ -262,6 +262,8 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- L'audit des écritures (T-437, R-1711) admet le dossier `axion/` du monde (M6, chantier 8, ADR-241 D14, amendement A410, T-1592) : le journal latéral y vit depuis A404, qui avait élargi R-1711 sans que l'audit suive ;
+  `runGameTestServer` sortait en code 1 une fois les GameTests passés. Rien d'autre dans le monde n'est admis ; l'audit a ses essais (`tools/ci/test_audit_ecritures.py`), rejoués par la CI et `local_ci.py`.
 - Deux défauts de la sauvegarde, vus par la CI sur les GameTests du chantier 8 (ADR-241 D13, T-1591) : une assembly rechargée puis sauvegardée le tick où son corps naît
   écrivait l'état neuf du natif par-dessus son NBT (santé pleine, étape 0, aucun champ) avant que le natif ait reçu l'état gardé, et le lui rendait perdu : la sauvegarde ne lit plus le
   natif tant que le NBT attend d'être rendu. Rien n'est rejoué en jeu.
