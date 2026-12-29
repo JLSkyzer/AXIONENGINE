@@ -2074,7 +2074,7 @@ Chaque joint supporte limites, moteur (vitesse cible + force max), amortissement
 
 Spécifié en **PARTIE 13**.
 
-**Tests.** T-340..T-349, T-830..T-839.
+**Tests.** T-836..T-849 (amendement A394).
 
 ## 5.28 C-36 : Particle Solver
 
@@ -8354,7 +8354,7 @@ Acceptance : toutes les capacités de l'ANNEXE A.7 affectées à M5b, sa colonne
 
 ### M6 — Impacts et déformation continue *(jalon central)*
 ```text
-C-28, C-41, C-42, C-45, C-68, module deformation complet
+C-28, C-35, C-41, C-42, C-45, C-68, module deformation complet
 Livrable : un objet frappé se déforme réellement, visuellement et en collision,
            de façon persistante, à tous les niveaux de qualité.
 Acceptance :
@@ -8369,7 +8369,11 @@ Acceptance :
   - Q-0 à Q-4 tous fonctionnels et benchmarkés séparément (B-19)
   - refit budgété, collision cohérente à l'écart déclaré, jamais de trimesh
   - axion-cli deform identique au jeu
-Tests : T-800..T-819, T-895, T-830..T-849, T-851..T-858, B-18, B-19, B-21
+  - les capacités de l'ANNEXE A.7 affectées à M6 (R-2394 ; amendement A394)
+À juger en M7, faute de C-43, C-44 et C-46 : la réparation de 808b, la rupture
+           de 838, `break_joint`, `detach_part` et `spawn_debris` de 845
+Tests : T-800..T-828, T-895, T-830..T-849, T-851..T-858, T-431, T-493, T-908,
+        T-910..T-913, T-950, T-963, B-18, B-19, B-21, B-24, B-25
 ```
 
 ### M7 — Structure, rupture, détachement, réparation
@@ -8379,7 +8383,7 @@ Livrable : les pièces cassent, se détachent en débris déformés, et se répa
 Acceptance : rupture au seuil ; débris valides héritant de la déformation et de
              l'usure ; masse et compound mis à jour ; générations bornées ;
              réparation progressive et persistée ; révélation des internes.
-Tests : T-850, T-859..T-869, T-880..T-889, B-22
+Tests : T-850, T-859..T-869, T-880..T-889, T-951..T-953, B-22
 ```
 
 ### M8 — Particules unifiées
@@ -9132,6 +9136,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A390 | 2026-12-28 | ADR-168, précision du 2026-12-28 : le juge de T-415 comparait deux mondes à deux instants, et lisait le balancement de l'eau comme une réponse (défaut intermittent T-415 du sous-marin) | 21.11 : T-415 précisé, T-1280 à T-1282 | aucun code du moteur changé ; aucun seuil changé (0,04 mm, 5 mm, un pas d'écart, un et deux ticks) ; un engin que l'eau balance est jugé sur vingt pas au lieu de deux |
 | A391 | 2026-12-28 | ADR-212, précision du 2026-12-28 (suite) : une vitesse imposée par un mod ne rompt plus l'attente de R-649 | 5.30 : R-649 précisée, tests ; 21.11 : T-1290, T-1291, T-1278 joué à 20 ticks par seconde ; A.7 : CAP-97 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration, ni signature d'API (la description de `setLinearVelocity` et de `setAngularVelocity` est complétée) ; défaut corrigé : la demande du mod écrasait l'arrêt, l'engin entrait dans un chunk absent, y perdait son corps et ne demandait plus sa trajectoire |
 | A392 | 2026-12-28 | ADR-207, précision du 2026-12-28 : l'échelle effective rapportée d'une assembly retombe à 1 quand son réglage propre est retiré ou exempté dans un monde que plus rien ne juge, ou quand elle dort (défaut rapporté par un projet utilisateur, CAP-117, A181) | 3 : R-102 précisée ; 21.11 : T-1292 à T-1295 | aucun code du pas ne change : `effective_scales` ne se lit que pour le rapport (`BodyEnvironment`, `Assembly.distanceScale()`) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration, ni signature d'API ; défaut corrigé : après le retrait de la dernière échelle propre d'une dimension sans échelle, `Assembly.distanceScale()` gardait l'ancienne valeur (4 lu au lieu de 1) |
+| A394 | 2026-12-29 | ADR-231, audit 9, ouverture de M6 (choix recommandés, sous l'autonomie donnée par Killian) | 37.2 : bloc M6 complété (C-35, que la table des composants y affecte déjà ; essais T-820 à T-828 et T-910 à T-913, renvois T-431, T-493, T-908, T-950 et T-963, B-24 et B-25), et les parts de ses essais qui attendent M7 nommées (T-808b, rupture de T-838, `break_joint`, `detach_part` et `spawn_debris` de T-845) ; bloc M7 : T-951 à T-953 ; 5.27 : les essais de C-35 sont T-836 à T-849 (T-340 à T-349 appartiennent à d'autres composants) ; A.7 : CAP-123 à CAP-131 inscrites, jalons proposés, CAP-21 précisée | aucun code, aucune frontière ; les règles que l'audit juge à corriger (5.33, R-673, R-1180, R-1211, R-1272, 14.4, 21.6, 22.3) le seront par l'ADR de leur chantier ; A393 et CAP-122 sont réservés à un autre lot |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -9736,7 +9741,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-18 | Flottabilité paramétrable : points de flottaison, `gravity_scale` au schéma, densité par fluide ; l'eau fait partie du monde prédit ; précision de l'audit 8 (amendement A87) : tirant d'eau continu, forme de coque qui redresse, résistance de côté distincte de la résistance à l'avance, amortissement dans l'eau sans roues, traînée relative à l'eau et non au vent, densité propre à chaque fluide | M5b |
 | CAP-19 | Équilibre des deux-roues ; véhicules sur rails ; précision de l'audit 7 (amendement A52) : une voie tracée par une courbe du modèle, pas seulement par les rails de Minecraft ; inversions, la rame retenue par des roues dessus et dessous ; chaîne de montée et freins de station commandés par une variable ; précision de l'audit 8 (amendement A87) : l'équilibre est prédit et reste remplaçable par un contrôleur, qui lit l'attitude (CAP-79) | M5b |
 | CAP-20 | Usure des pneus dans le temps ; la météo agit sur l'adhérence | M5 — usure (R-1072) et route mouillée (R-1073) par ADR-176 ; le matériau sous chaque roue et la première couche de neige par ADR-180 (R-643, R-1040, 2026-11-25) ; mouillé dit par `/axion wear` ; grilles D7 : essai à deux joueurs le 2026-11-26 (ADR-176, `portage.py --valeurs`) ; matériau sous la roue à l'API et à la commande (ADR-181, R-1074, 2026-11-26) ; coût du sol réduit le 2026-11-26 ; le mouillé à l'API, `VehicleView.wet()` (R-1073, A57, 2026-12-09) ; **tenue pour M5 le 2026-12-09** : les +11 à 14 % du pas natif sur un monde plat viennent du collider de plus par tuile (roche-mère sous la terre), mesuré par passes alternées avec une surcharge qui les réunit (précision d'ADR-180, amendement A58) ; le réduire est une piste de M12 |
-| CAP-21 | Dégâts aux entités percutées réglables par definition et par part (aujourd'hui deux booléens globaux) | M6 |
+| CAP-21 | Dégâts aux entités percutées réglables par definition et par part (aujourd'hui deux booléens globaux) ; vaut aussi pour les occupants et les joueurs portés, seulement si la definition le déclare (précisée par l'audit 9, amendement A394) | M6 |
 | CAP-22 | Casse de blocs par une assembly, déclarée par la definition (10.8 l'annonce sans champ ni règle) | M7 |
 | CAP-23 | Feu, fumée et explosion émis par le contenu | M9b (M7 avant l'amendement A91) |
 | CAP-24 | Débris : ramassage, `consume_debris`, mode `dangling` déclarables | M7 |
@@ -9837,6 +9842,15 @@ ses trouvailles s'ajoutent ici.
 | CAP-119 | Poussée vectorielle : la poussée d'un propulseur s'incline autour d'un axe selon une entrée du conducteur (direction, lacet, tangage, roulis), sans second corps — tuyère de jet, hors-bord, hydrojet, poussée vectorielle de fusée ou d'avion ; une tuyère qui est le node d'un corps mobile suit déjà ce corps par CAP-77 ; tenue pour ce qui se déclare (`propulsion.thrusters[].gimbal`, ADR-213 tranche 6, A247) ; reste hors de la capacité : un angle mené par une source ou une variable | M5b |
 | CAP-120 | Commandes à portée de main : l'occupant d'un siège actionne sans se lever les boutons, leviers et portes de son véhicule que son siège déclare, et eux seuls, l'œil dans la cabine ou à l'air libre, à l'arrêt ou en marche ; prolonge CAP-118 — tenue pour le clic (`seats[].buttons`, R-794, A296, A297) | M5b |
 | CAP-121 | Registre de périphériques d'axe : un mod déclare par l'API un périphérique (manette, volant, pédalier, joystick) et la manière dont il alimente un axe de siège, sans que la liste fermée des sources d'un axe s'étende dans le moteur ; prolonge CAP-11 (« chaque liste fermée s'étend par un registre ») et CAP-60 ; proposée par ADR-208 (clôture, point 3) et ADR-223 D2, inscrite et affectée à M12 par Killian le 2026-12-26 (A374), car elle est de l'API, non de la physique | M12 |
+| CAP-123 | La collision déformée partout où elle est lue : le solveur, les joueurs qui marchent dessus, les passagers debout, les rayons et le monde prédit du conducteur voient la forme refitée de **cette** assembly, au même tick, et non celle de sa definition ; une assembly intacte garde la forme partagée, sans coût ; prolonge CAP-14 (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-124 | Ce qui est monté sur une tôle la suit : roue, propulseur, surface portante, siège, vue, feu et capteur se déplacent et se désalignent avec la zone qui les porte ; à l'image par défaut, l'effet sur la conduite étant déclaré par la definition ; prédit ; prolonge R-941, qui ne parle que des sockets (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-125 | Les appuis sans collider frappent : une roue, une chenille, une patte ou un bogie, dont l'appui est un rayon, produit un impact des deux côtés (l'engin écrasé et la jante), sans qu'un engin arrêté sur un autre le ronge (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-130 | Le terrain prêt devant un engin : l'API dit jusqu'où les chunks de sa course sont complets et leurs entités chargées (ce que R-649 teste), au serveur et en lecture, pour qu'un mod règle sa vitesse par `forceMaxSpeed` ; le client ne le connaît pas et ne répond rien ; prolonge CAP-97 et CAP-107 ; demandée par Killian le 2026-12-29 (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-131 | Le choc étalé : l'écrasement de la tôle freine l'engin sur sa course au lieu d'un arrêt en un sous-pas, l'énergie prise par la déformation étant ôtée au mouvement ; prédit (audit 9, ADR-231, amendement A394 ; jalon proposé) | M7 |
 
 Hors périmètre, par décision de Killian du 2026-11-10 : construire en jeu des véhicules ou des objets à partir
 de blocs de Minecraft. AXION importe des modèles 3D (ADR-160 D2).

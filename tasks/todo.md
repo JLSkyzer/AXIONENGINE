@@ -30,9 +30,9 @@ chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails), 12 (marcheurs) et les co
 corrigés le 2026-12-25 par ADR-225 (chenille chargée, seuil de téléportation), ADR-212/R-649 (véhicule rapide qui garde son
 conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (assiette vue) clos (A275) ; dossier de décision de la clôture du jalon : ADR-227 (proposé),
 chantier 9 livré avec un reste nommé — voir la section M5b. La recette de M5b est jouée (A370, restes nommés en fin de
-section M5b). **Prochaine étape : M6, qui s'ouvre par son audit (D8) avant tout code.** Le vol à 350 m/s sur terrain neuf reste une limite mesurée de la machine (environ 40 chunks/s générés, 109 requis ; Killian, 2026-12-29), essai conservé tel quel ; la tenue de l'engin connue du client (ABI et protocole) attend sa décision.
-Valeurs du jour (2026-12-25, `1ecadc0e`) : ABI 76, protocole `AXION-39`, schéma de definition 18, `DEFN` 14, bloc d'état
-natif 15, schéma NBT 9, `SIM_OUT` 23.
+section M5b). **Jalon courant : M6, ouvert par son audit le 2026-12-29** ([ADR-231](../docs/decisions/ADR-231.md), A394) ; prochaine étape : chantiers 0 et 11, voir la section M6. Le vol à 350 m/s sur terrain neuf reste une limite mesurée de la machine (environ 40 chunks/s générés, 109 requis ; Killian, 2026-12-29), essai conservé tel quel ; la tenue de l'engin connue du client (ABI et protocole) attend sa décision.
+Valeurs du jour (2026-12-29, `616d3b7d`) : ABI 79, protocole `AXION-40`, schéma de definition 18, `DEFN` 14, bloc d'état
+natif 16, schéma NBT 9, `SIM_OUT` 24.
 
 **CI disponible de nouveau depuis le 2026-10-03** : le dépôt est public, les jobs GitHub
 Actions sont gratuits sur les quatre plateformes de la matrice (run 37147205392, vert). En
@@ -5013,7 +5013,7 @@ les commits cités sont ceux de `master`.
     · [x] 3e série (2026-12-28, version du mod plafonnant ces tâches à 5 ms par tick) : couloir pré-généré, plafond 5 ms 3/5 verts, tick p99 60 ms (contre 184 ms sans plafond), réglage coupé 5/5 verts p99 46 ms, plafond 2 ms 5/5 verts ; terrain neuf : jeu égal, VITESSE et T-416 toujours rouges 0/5. Le plafond règle l'essentiel du défaut, pas la totalité ; le choix du défaut revient à l'auteur du mod
     · [ ] demandes génériques de la session de l'univers spatial (2026-12-28, sans urgence), à ouvrir avec M13 : D11 gravité centrée sur un astre (CAP-66, loi en 1/r², lue par `VehicleView.environment()`), D12 densité d'air par points (hauteur, densité) interpolés à la place d'une seule exponentielle (CAP-63/CAP-70 ; écart mesuré 10,7 % de la densité au sol à 437 blocs), D13 plus de 64 zones par dimension et une zone accrochée à une assembly qui ne s'applique pas à elle-même. Observation non instruite : un engin libre dans une zone à 1,6 m/s² tombe à 1,44 (−10 %), contre 92 à 95 % de l'attendu avec `applyForce` ; cause non établie, à isoler avant tout correctif
     · [ ] suite des demandes génériques de la même session (2026-12-28, à ouvrir avec M13) : D14 réveiller les corps endormis quand leur gravité change (`setEnvironment`, pose et retrait d'une zone d'environnement) : un engin au repos reste à 0 m/s après le changement ; D15 régler un champ d'environnement sans remplacer ceux que l'API ou un autre mod a posés (aujourd'hui `setEnvironment` remplace tout, et une valeur posée par l'API mais masquée par le fichier du serveur est perdue quand un autre appel redit l'environnement). Précision sur l'observation de D13 : l'écart « 1,44 au lieu de 1,6 » vient de l'amortissement linéaire voulu de l'exemple (`linear_damping` 0.05), rien à corriger côté moteur.
-    · [ ] demande de Killian pour l'audit d'ouverture de M6 (2026-12-29, « un petit bonus ») : une capacité où l'API dit **jusqu'où le terrain devant l'engin est prêt** (chunks complets et entités chargées, ce que R-649 teste déjà au serveur), en lecture, pour qu'un mod ralentisse un engin par `forceMaxSpeed` sur terrain neuf et le relâche sur terrain préchargé sans interroger Minecraft lui-même ; à chiffrer (thread, client) avant de la numéroter. Idée voisine, non décidée : un ralentissement progressif fait par le moteur avant un terrain absent, à la place de l'arrêt net de R-649
+    · [x] (devenue **CAP-130**, chantier 11 de M6, ADR-231 ; l'idée voisine n'est pas retenue) demande de Killian pour l'audit d'ouverture de M6 (2026-12-29, « un petit bonus ») : une capacité où l'API dit **jusqu'où le terrain devant l'engin est prêt** (chunks complets et entités chargées, ce que R-649 teste déjà au serveur), en lecture, pour qu'un mod ralentisse un engin par `forceMaxSpeed` sur terrain neuf et le relâche sur terrain préchargé sans interroger Minecraft lui-même ; à chiffrer (thread, client) avant de la numéroter. Idée voisine, non décidée : un ralentissement progressif fait par le moteur avant un terrain absent, à la place de l'arrêt net de R-649
     · [ ] manques de pilotage et de vues relevés avec Killian le 2026-12-29, à numéroter en capacités (A.7) à l'audit d'ouverture du jalon qui les prend ; affectation **proposée, non prononcée** : (a) écran de configuration du périphérique dans le jeu (affecter un axe en le bougeant, calibrer, aperçu des valeurs, à la place du fichier `[input]`) et (b) une touche dédiée pour chaque vue de caméra du véhicule (aujourd'hui F5 seule les fait défiler) : **M12**, avec CAP-121 (registre de périphériques d'axe) ; (c) une vue en incrustation, par exemple la caméra du dessous d'un avion dans un écran du cockpit (aucune trace dans les guides, à vérifier au CDC et au code avant de la numéroter) : **M9** (rendu avancé) ; (d) l'essai d'un vrai périphérique analogique : **repoussé à M14 (Release 1.0)**, ou plus tôt si quelqu'un le demande (Killian, 2026-12-29). La visée à la souris, libre ou dans un cercle, est traitée à part (CAP-122, ADR-230)
     · [ ] une session à deux joueurs réels, restée à Killian
     · bilan de la nuit du 27 au 28/12 (master `9d3bd062`, CI verte, snapshot Maven republié) : défauts anciens corrigés (T-415 citerne, `--luge --forces`, GEL, T-415 sous-marin),
@@ -5056,6 +5056,43 @@ les commits cités sont ceux de `master`.
 
 ---
 
+## M6 — Impacts et déformation continue (audit d'ouverture le 2026-12-29)
+
+- [x] **Audit 9, avant tout code** ([ADR-231](../docs/decisions/ADR-231.md), A394) : vision V7 (casse automobile et terrain d'essais de
+      choc), V1 à V6 rejouées. Lecture seule, rien n'a été exécuté. CAP-123 à CAP-131 inscrites, CAP-21 précisée.
+- **Règles du jalon** : un ADR de frontière par chantier, avant son code ; build et essais ciblés sans le jeu à chaque chantier ; le jeu une seule
+  fois, à la recette. `[EFFORT MAX]` se fait en « extra ». Les numéros de version se réservent au chantier 0, nulle part ailleurs.
+  Choix pris en l'absence de Killian : `local/decisions-m6.md`.
+- **Ordre** : 0 et 11 tout de suite ; 1, 2, 4 après 0 ; 3 après 2 ; 5 et 6 après 1 et 4 ; 7 après 2, 4 et 5 ; 8 après 3 et 4 ; 10 après 3, 4 et 5 ;
+  9 après 5 et 7 ; 12 après tout. Un chantier part dès que ses dépendances sont sur `master`.
+
+Chantiers :
+  - [ ] 0. **contrat commun** (Opus) : `ImpactDesc`, en-tête du champ, tampons, IF-04, paquet d'impact (énergie, `sigma`, `R_eff`, tangente ; le
+        serveur applique ce qu'il a arrondi), numéros de version réservés par chantier
+  - [ ] 1. **compilateur** C-28 (Sonnet ; Opus pour la couture) : régions, poids, ancrages, points d'enveloppe, graphe structurel, grandes pièces
+        (CAP-128) ; `max_disp` accordé à R-1211 ; T-800 à T-807
+  - [ ] 2. **impacts** C-41 (Opus) : énergie du tick, partage entre les deux côtés, indentation, agrégation, appuis sans collider (CAP-125), charge
+        lente (CAP-126) ; T-830 à T-835, T-830b à T-830h, B-18 ; d'abord le bilan d'énergie à 10 % sur cinq vitesses
+  - [ ] 3. **dommage** C-35 (Sonnet) : zones, santé, étapes, actions, sources de Minecraft, entités et occupants (CAP-21), cause `axion:damage`
+        (CAP-39), registre des sources (CAP-40), R-705 ; T-836 à T-849
+  - [ ] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19
+  - [ ] 5. **collision déformée** C-45 (Opus) : refit budgété, formes par instance (CAP-123, serveur), corps fixes et menés (CAP-127) ; T-855 à
+        T-858, B-21
+  - [ ] 6. **rendu** C-68 (Sonnet) : pages, variante déformée, normales, repli CPU, LOD, os et morphs ; T-815, T-851, T-853, T-908, T-910 à
+        T-913, B-25
+  - [ ] 7. **réseau et prédiction** (Opus) : impacts, empreintes, instantanés, arrivée en cours, monde prédit refité (CAP-123, client) ; T-821,
+        T-823 à T-827, part de T-424
+  - [ ] 8. **sauvegarde et état de départ** (Sonnet) : champ, santé, étapes par nom (CAP-38), épaves (CAP-129) ; T-828, T-431, B-24
+  - [ ] 9. **ce qui suit la tôle** (Sonnet) : CAP-124, sockets, porte désalignée, `drives_joint`, traînée ; T-950, T-963
+  - [ ] 10. **API, outils, attaches** (Sonnet) : services (CAP-11), écouteurs, `sweep` et `overlap`, transfert de dommage (CAP-15), overlay,
+        commandes ; T-895
+  - [ ] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance
+  - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
+- [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7.
+- [ ] Definition of Done : prononcée par Killian seul.
+
+---
+
 ## Jalons suivants
 
 Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charges_v1.0.md`
@@ -5069,12 +5106,12 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
 - [x] **M5** Véhicules, sièges, attaches, gouverneur, overlay — C-33, C-48, C-53, C-73, C-77 —
       **prononcé par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 »)
       · reprend l'étape 14 côté serveur (C-30), avec C-48 et C-53 (ADR-156 D6)
-- [ ] **M5b** Véhicules hors roues — C-33 : bateaux, avions, hélicoptères, deux-roues, rails (CAP-17 à CAP-19) ;
+- [x] **M5b** (prononcé par Killian le 2026-12-29, ADR-227) Véhicules hors roues — C-33 : bateaux, avions, hélicoptères, deux-roues, rails (CAP-17 à CAP-19) ;
       chenilles, sous-marins, plus léger que l'air, marcheurs, entrées progressives (CAP-60 à CAP-64, A22) ;
       scindé de M5 par Killian le 2026-11-10 (CDC 37.2, amendement A5)
       · joints commandés, surface mobile (CAP-77, CAP-78, A52), précisions de CAP-11 et CAP-34 ; CAP-79 à CAP-83
         (A87 ; jalon confirmé, A88)
-- [ ] **M6** Impacts et déformation continue *(jalon central)* — C-28, C-41, C-42, C-45, C-68
+- [ ] **M6** Impacts et déformation continue *(jalon central)* — C-28, C-35, C-41, C-42, C-45, C-68 — ouvert le 2026-12-29, voir sa section
       · **`[EFFORT MAX]`** sur tout le jalon, prévenir avant de commencer
 - [ ] **M7** Structure, rupture, détachement, réparation — C-43, C-44, C-46
 - [ ] **M8** Particules unifiées — C-36

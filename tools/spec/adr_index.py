@@ -13,7 +13,7 @@ RACINE = Path(__file__).resolve().parents[2]
 DOSSIER = RACINE / "docs" / "decisions"
 
 SUJETS = [
-    ("Capacités exigées et organisation", [160, 161]),
+    ("Capacités exigées et organisation", [160, 161, 231]),
     ("Jalons et Definition of Done", [125, 128, 130, 137, 141, 144, 146, 196, 221, 227]),
     ("Sièges et véhicules", [158, 159, 163, 167, 168, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 182, 183, 184, 185, 189, 204, 208, 209, 212, 213, 214, 215, 216, 217, 218, 219, 220, 228, 229]),
     ("Definitions et contenu", [109, 132, 134, 145, 156]),

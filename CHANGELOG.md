@@ -9,6 +9,9 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- M6 (impacts et déformation continue) est ouvert par son audit (ADR-231, amendement A394) : état réel du code relevé, vision V7 (casse automobile et terrain
+  d'essais de choc), neuf capacités inscrites (CAP-123 à CAP-131, jalons proposés), treize chantiers avec leur graphe de dépendances, bloc M6 du CDC complété.
+  Aucun code : rien ne change en jeu.
 - M5b est terminé : Definition of Done prononcée par Killian le 2026-12-29 (ADR-227). Le vol à 350 m/s sur terrain neuf reste une limite mesurée de la machine (génération de terrain d'environ 40 chunks/s contre 109 requis), essai conservé sans seuil élargi (ADR-212). Jalon suivant : M6.
 
 - Vol à 350 m/s sur terrain neuf (R-649, ADR-212) : quatre réglages des niveaux de billet du couloir essayés et écartés (12 passes, plus 3 de l'état de départ), sans changement de code. La tenue vient du débit de génération de Minecraft (37 à 41 chunks par seconde sur le mini PC, 109 nécessaires), pas de son ordre. `T-416` et `VITESSE` restent rouges.
