@@ -17,6 +17,8 @@ unsafe_code = "deny"
 missing_docs = "warn"
 
 [dependencies]
+# DM-13 : l'impact que le noyau arrondit avant de l'appliquer (ADR-232). `ax-model` ne depend de rien.
+ax-model.workspace = true
 # C-16 : empreinte de champ (`digest64`). Retenu par 32.2, licence BSD-2-Clause.
 # La version est epinglee au correctif pres : une implementation d'empreinte qui
 # changerait invaliderait toute reconstruction deja repliquee. Les vecteurs d'or

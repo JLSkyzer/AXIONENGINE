@@ -53,10 +53,16 @@
 //! sous conditions, et n'en écrire aucun est la façon la plus sûre de n'avoir
 //! rien à vérifier.
 //!
-//! Exigences : R-510..R-517. Invariants : INV-14. Tests : T-820..T-822.
+//! # L'impact arrondi
+//!
+//! [`impact`] tient la règle qui rend la reconstruction possible (R-292, ADR-232) : le noyau de déformation ne reçoit
+//! qu'un impact déjà arrondi à la forme du réseau, au serveur comme chez le client.
+//!
+//! Exigences : R-292, R-510..R-517. Invariants : INV-14. Tests : T-820..T-822.
 
 pub mod digest;
 pub mod divergence;
+pub mod impact;
 pub mod kernel;
 pub mod profile;
 pub mod rng;
@@ -65,6 +71,7 @@ pub use digest::{digest64, digest_field, mix64};
 pub use divergence::{
     DivergenceResponse, DivergenceTracker, DEFAULT_DIVERGENCE_TOLERANCE, DIVERGENCE_TOLERANCE_PATH,
 };
+pub use impact::{ImpactCodes, ImpactError, KernelImpact, QuantizedImpact};
 pub use kernel::{clamp, dequantize_i8, falloff, inv_sqrt, quantize_i8, smooth01, QUANT_MAX};
 pub use profile::{
     current_entry, det_profile, det_profile_string, is_in_validation_matrix, is_matrix_target,

@@ -1,0 +1,23 @@
+[package]
+name = "ax-net"
+description = "C-51 : formats reseau denses d'AXION ENGINE"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints.rust]
+# `deny` et non `forbid` : la bibliotheque ne contient aucun bloc `unsafe`, mais
+# `forbid` interdirait a un test d'installer un allocateur compteur (INV-08).
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[dependencies]
+# C-16 : l'impact arrondi, que le reseau ecrit tel que le noyau l'applique (R-292).
+ax-det.workspace = true
+
+[dev-dependencies]
+ax-model.workspace = true

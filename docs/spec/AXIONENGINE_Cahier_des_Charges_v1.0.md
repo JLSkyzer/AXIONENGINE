@@ -1037,11 +1037,12 @@ pub struct DeformFieldHeader {
     pub velocity_offset: u32,      // f16[node_count*3], 0 sauf Q = ULTRA
     pub dirty_slabs: u32,          // bitset de tranches modifiées (max 32 tranches)
     pub version:     u32,          // incrémenté à chaque modification plastique
-    pub energy:      f32,          // J cumulés dans la région
+    pub energy:      f32,          // J cumulés dans la région ; jamais en demi-précision (A395)
     pub max_strain:  f32,          // déformation relative maximale atteinte
     pub flags:       u32,          // HAS_RESIDUAL, TORN, SATURATED
     pub residual_offset: u32,      // liste éparse (vertex_index u32, disp i8[3], _pad u8)
     pub residual_count:  u32,
+    pub last_seq:    u32,          // seq du dernier impact appliqué, 0 avant le premier (R-1676, A395)
 }
 ```
 
@@ -1059,22 +1060,28 @@ pub struct ImpactDesc {
     pub other:         AssemblyHandle,   // {0,0} si monde ou entité vanilla
     pub part:          u16, pub zone: u16, pub region: u16, pub _pad: u16,
     pub point_local:   [f32;3],   // espace de part, quantifié 1/1024 m
-    pub normal_local:  [f32;3],   // quantifié i8 par composante à la sérialisation
+    pub normal_local:  [f32;3],   // octaèdre 2 x i16 à l'arrondi (R-1675)
+    pub tangent_local: [f32;3],   // direction du glissement, lue si shear_energy > 0 (A395)
     pub energy:        f32,       // J effectivement absorbés
     pub normal_energy: f32,       // J composante normale
     pub shear_energy:  f32,       // J composante tangentielle
+    pub deform_energy: f32,       // J, E_def de 14.4 (A395)
+    pub stress:        f32,       // Pa, sigma de 14.4 (A395)
+    pub indenter_radius: f32,     // m, R_eff de 13.3bis (A395)
     pub effective_mass:f32,       // kg
     pub contact_area:  f32,       // m²
     pub rel_speed:     f32,       // m/s
     pub material_self: u16, pub material_other: u16,
     pub source:        u8,        // CONTACT | EXPLOSION | PROJECTILE | FIRE | API | FALL | CRUSH
     pub flags:         u8,        // SHARP, BLUNT, THERMAL, CONTINUOUS
+    pub _pad2:         u16,
     pub seq:           u32,       // numéro de séquence déterministe par assembly
+    pub author:        u32,       // identifiant d'entité de l'auteur, 0 : personne (A395)
 }
 ```
 
 - R-220 : l'`ImpactDesc` est l'**unique** entrée du système de dommage. Les dégâts d'origine Minecraft (explosion, projectile, feu, chute) sont convertis en `ImpactDesc` par C-50 avant d'atteindre C-35 (exigence 10).
-- R-221 : `seq` est monotone par assembly et sert à l'ordre déterministe de reconstruction côté client.
+- R-221 : `seq` est monotone par assembly, à partir de 1, et sert à l'ordre déterministe de reconstruction côté client. Il est attribué **après** le tri et l'agrégation : l'ordre des `seq` est l'ordre d'application (R-1676, ADR-232, amendement A395). `author` nomme qui conduisait, tirait ou a poussé en dernier ; il voyage avec l'impact et n'entre pas dans le calcul du champ.
 
 ## 3.14 DM-14 : Intégrité structurelle
 
@@ -1334,6 +1341,7 @@ AXION_BUF_EVENTS         événements physiques, dommage, rupture, détachement
 AXION_BUF_IMPACT_IN      impacts d'origine Minecraft (explosion, projectile, feu, API)
 AXION_BUF_DEFORM_OUT     pages de champ de déformation modifiées (client : upload GPU)
 AXION_BUF_DEFORM_NET     paquets de déformation sérialisés (serveur -> réseau)
+AXION_BUF_DEFORM_IN      les mêmes, reçus du réseau (client -> Rust) ; kind 16, réservé au chantier 4 de M6 (A395)
 AXION_BUF_RENDER_OUT     instances visibles, matrices, palettes, décalques, LOD
 AXION_BUF_SHADOW_OUT     instances de la passe d'ombre
 AXION_BUF_ASSET_IN/OUT   compilation d'assets
@@ -1344,6 +1352,7 @@ AXION_BUF_DEBUG          géométrie de debug
 
 - R-270 : un tampon peut être réalloué entre deux ticks ; Java re-acquiert quand `generation` change ; usage d'une vue périmée = `E-2002`.
 - R-271 : little-endian imposé ; en-tête de 32 octets (magic `AXNB`, kind, generation, schema_version, payload_len, element_count, crc32c optionnel).
+- R-272 : charge des tampons de déformation, au schéma 1 (ADR-232, amendement A395). `IMPACT_IN` : des `ExternalImpact` de 64 octets, en coordonnées du monde. `DEFORM_OUT` : des `DeformPage`, en-tête de 32 octets puis une page **entière** de 256 éléments, inutilisés à zéro. `DEFORM_NET` et `DEFORM_IN` : des `DeformBlock`, en-tête de 16 octets puis le bloc de R-1675, complété à 8 octets ; Java n'en lit que l'en-tête. Aucun ne fixe le nombre de régions d'une assembly.
 
 ## 4.5 IF-03 : cycle de simulation
 
@@ -1377,14 +1386,15 @@ typedef struct {
 ## 4.6 IF-04 : déformation
 
 ```c
-/* Applique un lot d'impacts et renvoie les pages de champ modifiées. */
+/* Applique un lot d'impacts et renvoie les pages de champ modifiées.
+   apply et replay lisent des DeformBlock de DEFORM_IN : des impacts déjà arrondis (R-292). */
 int32_t axion_deform_apply(uint64_t ctx, uint32_t impact_count, uint32_t* out_page_count);
 
 /* Reconstruction client : rejoue des impacts reçus du serveur, dans l'ordre de seq. */
 int32_t axion_deform_replay(uint64_t ctx, uint32_t impact_count, uint32_t* out_page_count);
 
-/* Empreinte d'un champ, pour détection de divergence. */
-int32_t axion_deform_digest(uint64_t ctx, uint64_t assembly, uint64_t* out_digest);
+/* Empreintes datées des régions déformées, au format de R-1677 (A395). */
+int32_t axion_deform_digest(uint64_t ctx, uint64_t assembly, uint8_t* out, size_t capacity, size_t* out_len);
 
 /* Application d'un instantané autoritatif (resynchronisation). */
 int32_t axion_deform_snapshot_apply(uint64_t ctx, uint64_t assembly, const uint8_t* blob, size_t len);
@@ -1397,7 +1407,8 @@ int32_t axion_deform_repair(uint64_t ctx, uint64_t assembly, uint32_t part, floa
 ```
 
 - R-290 : `axion_deform_apply` et `axion_deform_replay` utilisent **le même noyau** (C-16) et produisent des champs bit-identiques pour la même séquence d'impacts, dans la portée définie en 5.12bis. Hors de cette portée, le mode de réplication `SNAPSHOT` s'applique et la correction est préservée (INV-14).
-- R-291 : `axion_deform_digest` renvoie un hachage 64 bits du champ plastique quantifié de toutes les régions de l'assembly, calculé dans un ordre fixe.
+- R-291 : `axion_deform_digest` renvoie, pour **chaque** région déformée, un hachage 64 bits de son champ plastique quantifié, calculé dans l'ordre des nœuds, et le `seq` du dernier impact qu'il compte (ADR-232, amendement A395 : une empreinte par assembly ne disait pas quelle région renvoyer).
+- R-292 : **seul un impact arrondi au format du réseau entre dans le noyau.** Le serveur arrondit l'impact, applique les valeurs relues, et envoie ces mêmes entiers ; le client relit les mêmes valeurs, bit à bit. Le type que le noyau prend (`KernelImpact`) ne se construit que d'un impact arrondi. Un impact hors bornes est refusé et nommé (`E-8020`), jamais ramené en silence (ADR-232, amendement A395).
 
 ## 4.7 IF-05 : cycle de rendu
 
@@ -2190,12 +2201,13 @@ Pour chaque manifold retenu (impulsion normale > physics.contact_event_threshold
  5. localisation : point converti en espace de part ; part, zone et région
     déterminées par le collider touché (chaque collider porte part/zone/region)
  6. sous-zone : la zone la plus profonde contenant le point (parent_zone)
- 7. construction de l'ImpactDesc, seq attribué par un compteur par assembly
+ 7. construction de l'ImpactDesc, sans seq ; tri de R-670
  8. agrégation : deux impacts sur la même part, dans la même cellule de lattice,
     au cours du même tick, sont fusionnés (somme des énergies, normale pondérée)
+ 9. seq attribué par un compteur par assembly, dans l'ordre obtenu (A395)
 ```
 
-- R-670 : les impacts sont **triés** par `(assembly, part, region, cell_index, seq)` avant traitement, afin de garantir la reproductibilité et la reconstruction client (INV-14).
+- R-670 : les impacts sont **triés** par `(assembly, part, region, cell_index, rang de collecte)`, agrégés, puis numérotés, afin de garantir la reproductibilité et la reconstruction client (INV-14 ; amendement A395 : `seq` suit le tri au lieu d'y entrer).
 - R-671 : le nombre d'impacts traités par tick est plafonné (`damage.max_impacts_per_tick`, défaut 512). Au-delà, les impacts sont agrégés par cellule de lattice (jamais perdus silencieusement) et un compteur d'agrégation est incrémenté.
 - R-672 : les impacts d'énergie inférieure à `damage.min_impact_energy` (défaut 5 J) ne produisent ni dommage ni déformation, mais peuvent produire de l'usure (rayure) si `SHARP`.
 - R-673 : l'énergie d'un impact est plafonnée par `damage.max_impact_energy` (défaut 5 MJ) pour empêcher toute explosion numérique depuis une valeur aberrante.
@@ -4337,7 +4349,8 @@ v_i          f16[3], vitesse de nœud, niveau Q-4 uniquement
 
 ```text
 ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
-         contrainte sigma, matériau M, région R, drapeaux
+         contrainte sigma, rayon R_eff, tangente T, shear_ratio, drapeaux,
+         tous relus de l'impact arrondi (R-292) ; matériau M, région R
 
  1. profondeur nominale (même modèle d'indentation qu'en 13.3bis, appliqué à
     la seule fraction d'énergie destinée à la déformation) :
@@ -4375,7 +4388,7 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
  5. contrainte de non-inversion : après application, chaque cellule dont le
     jacobien devient négatif voit ses nœuds ramenés par bissection (au plus
     4 itérations) jusqu'à jacobien positif
- 6. accumulation : R.energy += E_def ; R.max_strain = max(...)
+ 6. accumulation : R.energy += E_def ; R.max_strain = max(...) ; R.last_seq = seq
  7. déchirure (si R.flags & ALLOW_TEAR et sigma_local > M.fracture_strength) :
     marquer la cellule TORN -> voir 14.10
  8. marquer les tranches modifiées dans dirty_slabs ; version += 1
@@ -5736,7 +5749,7 @@ C2S_Handshake (ADR-150 D4) :
 | `S2C_AssemblySpawn` | S→C | apparition | definition, transform, états de parts, intégrités, **empreinte de champ + instantané compressé si déformée**, usure, attaches |
 | `S2C_AssemblyDespawn` | S→C | disparition | handle, raison |
 | `S2C_Snapshot` | S→C | `snapshot_rate_hz` | delta d'états des assemblies visibles |
-| `S2C_Impacts` | S→C | à l'occurrence | **lot d'`ImpactDesc` compacts** (source de la reconstruction) |
+| `S2C_Impacts` | S→C | à l'occurrence | **lot d'impacts arrondis**, un bloc par assembly (21.6 ; source de la reconstruction) |
 | `S2C_DamageState` | S→C | au changement | états de parts, intégrités de liaisons, canaux d'usure modifiés |
 | `S2C_Structural` | S→C | à l'occurrence | ruptures de liaisons, détachements (avec identifiant de la nouvelle assembly) |
 | `S2C_DeformSnapshot` | S→C | resynchronisation | champ plastique quantifié d'une région, zstd |
@@ -5749,7 +5762,7 @@ C2S_Handshake (ADR-150 D4) :
 | `C2S_Carried` | C→S | à chaque tick où le joueur est porté (protocole 21, ADR-185, amendement A36) | sa place sur l'assembly : identifiant réseau varint, corps u8, place dans le repère du corps 3 x varint zigzag au 1/256 de bloc |
 | `C2S_Azimuth` | C→S | quand il change d'un pas, à la fin d'un tick, et une fois par seconde sinon, tant que le joueur est debout sur un siège (protocole 38, ADR-209, amendement A351) | l'azimut de son corps dans le repère du siège : identifiant réseau varint, siège u8, azimut u8 au 360/256 de degré |
 | `C2S_Interact` | C→S | action | montée, descente, interaction, réparation demandée |
-| `C2S_Ack` | C→S | par snapshot | dernier snapshot reçu, **empreintes de champ des assemblies proches** |
+| `C2S_Ack` | C→S | par snapshot | dernier snapshot reçu, **empreintes datées des régions déformées des assemblies proches** (R-1677) |
 
 - R-1650 : tout paquet reçu est validé (taille, bornes, cohérence, appartenance). Un paquet invalide est ignoré et journalisé ; il ne lève jamais d'exception dans le pipeline Netty (`E-5001`).
 - R-1651 : taille maximale d'un paquet AXION : 32 KiB ; au-delà, fragmentation ordonnée.
@@ -5827,10 +5840,11 @@ Entrée d'assembly dans un snapshot :
 
 ```text
 SERVEUR
-  1. applique les impacts, produit le champ plastique quantifié
-  2. envoie les ImpactDesc compacts aux clients dans le rayon de synchronisation
+  1. arrondit les impacts au format ci-dessous, applique les valeurs relues (R-292),
+     produit le champ plastique quantifié
+  2. envoie ces impacts arrondis aux clients dans le rayon de synchronisation
   3. joint périodiquement (toutes les net.digest_interval_ticks, défaut 40)
-     une empreinte 64 bits par assembly déformée
+     une empreinte 64 bits par région déformée, datée de son last_seq (R-1677)
 
 CLIENT
   4. rejoue les impacts reçus, dans l'ordre de seq, avec le noyau C-16
@@ -5838,21 +5852,28 @@ CLIENT
   6. renvoie ses empreintes dans C2S_Ack
 
 RESYNCHRONISATION
-  7. si le serveur constate une empreinte différente, il envoie un
+  7. si le serveur constate une empreinte différente au même last_seq, il envoie un
      S2C_DeformSnapshot de la ou des régions divergentes (champ i8 zstd)
   8. le client applique l'instantané et repart de là
 ```
 
-**Format compact d'un `ImpactDesc` réseau (32 octets) :**
+**Format d'un bloc d'impacts (R-1675, amendement A395), un par assembly dans `S2C_Impacts` :**
 
 ```text
-assembly     varint
-part         u8      zone u8      region u8      flags u8
-point_local  3 x i16 quantifié 1/1024 m dans l'OBB de la région
-normal_local 3 x i8  octonormalisé
-energy       f16     normal_energy f16    shear_energy f16
-area         f16     effective_mass f16
-seq          varint
+S2C_Impacts  count varint, puis par assembly : identifiant réseau varint, longueur varint, bloc
+bloc         count varint, puis par impact, little-endian :
+  seq        varint           écart avec l'impact précédent du bloc, le premier avec 0 ; jamais nul
+  region     varint
+  flags      u8
+  author     varint           identifiant d'entité, 0 : personne
+  point      3 x varint zigzag  1/1024 m, espace de part, ±(2^20 - 1)
+  normal     2 x i16          octaèdre
+  shear      u8               part tangentielle de l'énergie, 1/255
+  tangent    2 x i16          octaèdre ; absente quand shear vaut 0
+  E_def      u24              flottant compact : les 24 bits hauts d'un f32
+  sigma      u24              flottant compact
+  R_eff      u24              flottant compact
+  area       u24              flottant compact
 ```
 
 - R-1670 : **aucune donnée par nœud de lattice ni par sommet n'est envoyée en régime normal** (INV-15). Le trafic de déformation est proportionnel au nombre d'impacts, pas à la complexité géométrique.
@@ -5860,6 +5881,9 @@ seq          varint
 - R-1672 : un client qui rejoint en cours de partie reçoit l'instantané complet dans `S2C_AssemblySpawn`, jamais l'historique des impacts.
 - R-1673 : les impacts sont émis en **lots** (un paquet par tick au plus, contenant tous les impacts de ce tick pour les assemblies visibles), avec un plafond `net.max_impacts_per_packet` (défaut 64) ; l'excédent est reporté ou remplacé par un instantané si le retard devient important.
 - R-1674 : la réparation est répliquée de la même manière (événement `S2C_Repair`, reconstruction déterministe).
+- R-1675 : un impact pèse 24 à 44 octets. Une valeur n'a qu'une écriture : un varint trop long est refusé. Aucune énergie n'est en demi-précision, qui plafonne à 65 504 J : le choc de référence, une tonne à 12 m/s, en porte 72 000. La part, la zone, les énergies totale, normale et tangentielle et la masse effective n'y sont pas : le client ne les lirait pas (ADR-232, amendement A395).
+- R-1676 : l'ordre des `seq` est l'ordre d'application ; des trous sont normaux, un impact sans déformation ne partant pas. Chaque région garde le `seq` du dernier impact appliqué (`last_seq`), que tout instantané porte ; un impact qui ne le dépasse pas est déjà dans le champ et ne se rejoue pas (amendement A395).
+- R-1677 : les empreintes sont **par région et datées** : `count varint`, puis par région, rangs croissants, `region varint | last_seq varint | digest u64`. À `last_seq` égal, deux empreintes différentes sont une divergence, et cette région seule est renvoyée ; à `last_seq` différent, un choc est en route et rien ne se conclut (amendement A395).
 
 ## 21.7 Interpolation client
 
@@ -5886,7 +5910,7 @@ seq          varint
 - R-1690 : limitation de débit C→S (`net.max_packets_per_second`, défaut 40) ; abus soutenu → déconnexion. Les `C2S_Input`, les `C2S_Carried` et le reste (acquittements) se comptent chacun à part, sous le même plafond ; les `C2S_Azimuth` avec les `C2S_Carried`, un joueur étant porté ou passager, jamais les deux (amendement A351) ; un fragment se compte avec le reste (ADR-185 et ADR-186, amendements A36 et A37).
 - R-1691 : toute donnée décompressée est bornée ; un `S2C_Registry` ou un `S2C_DeformSnapshot` malformé ne peut pas provoquer d'allocation non bornée.
 - R-1692 : aucun paquet ne transporte de chemin de fichier, de nom de classe ou de donnée sérialisée Java.
-- R-1693 : les `ImpactDesc` reçus par le client sont **validés et bornés** avant rejeu (énergie, aire, indices) ; un impact invalide est ignoré et déclenche une demande d'instantané.
+- R-1693 : les `ImpactDesc` reçus par le client sont **validés et bornés** avant rejeu (énergie, aire, indices) ; un impact invalide écarte son bloc entier et déclenche une demande d'instantané (amendement A395 : les suivants, rejoués sans lui, donneraient un autre champ).
 
 ## 21.10 Budgets réseau
 
@@ -6072,6 +6096,19 @@ T-1305 le curseur ne sort pas de son cercle, y reste ou revient, et sa zone mort
 T-1306 le curseur poussé au bord droit de son cercle tourne la voiture à droite ; recentré, elle va droit (A393, `ViseeGameTests`)
 T-1310 jusqu'où le terrain devant un engin est prêt : distance au bord du premier chunk non suivi, horizon, vitesse nulle ou sous 0,5 m/s, ensemble, et la garde de R-649 inchangée sur 20 000 cas (A396, R-649, CAP-130, `TerrainAheadTest`)
 T-1311 un engin lancé lit `terrainAhead` : la distance est celle que Minecraft donne chunk par chunk, un horizon plus court dit « prêt », rien n'est forcé (A396, R-649, CAP-130, GameTest `unEnginLitJusquOuLeTerrainEstPret`, écrit, non joué avant la recette de M6)
+T-1320 disposition des types de M6 : taille, alignement et place de chaque champ ; natures d'impact au même bit en Java
+       (A395, DM-12, DM-13, `dm/impact.rs`, `dm/deform.rs`, `BoundedImpactSpecsTest`)
+T-1321 chaque élément de tampon fait l'aller-retour au bit près ; tronqué ou impossible, il est refusé (A395, R-272, idem)
+T-1322 un flottant compact relu puis arrondi rend son code, croît avec lui, erreur d'au plus 2^-16 (A395, R-1675, `ax-det/tests/impact.rs`)
+T-1323 une direction relue est unitaire à 1e-6, à moins de 0,01° ; les axes exacts ; les bits relus figés (A395, R-292, idem)
+T-1324 un point de la grille se relit exactement ; hors de la plage, refusé (A395, R-1675, idem)
+T-1325 ce que le client relit d'un bloc est au bit près ce que le serveur applique ; l'auteur n'y change rien ; octets
+       figés ; toute région jusqu'à 65 534 (A395, R-292, R-1675, idem et `ax-net/tests/impact.rs`)
+T-1326 72 000 J et 1 GJ, au bout d'une coque de 60 m, tiennent ; un choc droit n'exige pas de tangente (A395, R-1675, `ax-det/tests/impact.rs`)
+T-1327 un bloc tronqué, altéré à chaque bit ou quelconque est refusé et nommé, sans panique ni allocation ; aucun impact hors
+       bornes n'entre dans le noyau (A395, R-292, R-1691, R-1693, idem et `ax-net/tests/impact.rs`)
+T-1328 un impact pèse 24 à 44 octets, 32 au plus en moyenne sur un véhicule de 8 m sans auteur (A395, R-1675, `ax-net/tests/impact.rs`)
+T-1329 empreintes par région : aller-retour, refus, et un choc en route n'est pas une divergence (A395, R-1677, `ax-net/tests/digest.rs`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -6152,11 +6189,11 @@ axion:leg_names list     le nom de chaque patte de axion:legs, dans le même ord
                          absente sans elle (idem)
 axion:rev       int      révision de la definition à laquelle l'état a été écrit ; axion:sha  string  empreinte
                          SHA-256 de son contenu (ADR-175 D3, amendement A26)
-axion:parts     byte[]   8 octets par part : stage, flags, health u8, integrity u8,
-                         absorbed f16, deform_max f16
+axion:parts     byte[]   12 octets par part : stage, flags, health u8, integrity u8,
+                         absorbed f32, deform_max f32 (amendement A395 : en f16, l'énergie plafonnait à 65 504 J)
 axion:links     byte[]   2 octets par liaison : integrity u8, flags u8
 axion:deform    byte[]   blob binaire : nombre de régions, puis par région
-                         (index u16, res u8[3], quant_step f16, données i8 zstd)
+                         (voir 22.3)
 axion:wear      byte[]   4 octets par zone de surface
 axion:decals    byte[]   décalques marquants (16 octets chacun)
 axion:dangling  list     parts détachées encore rattachées
@@ -6210,10 +6247,12 @@ axion:nodes     compound état des nodes que les actions ont changé, par nom : 
 
 ```text
 Par région déformée :
-  index u16 | res u8[3] | quant_step f16 | flags u8
+  index u16 | res u8[3] | quant_step f32 | flags u8 | last_seq u32
   données : node_count * 3 octets i8, compressés zstd niveau 3
 Optimisation : les régions dont tous les nœuds sont nuls ne sont pas écrites.
 ```
+
+`quant_step` en `f32` et `last_seq` : amendement A395. Le pas arrondi en `f16` aurait rendu d'autres déplacements, contre R-1721.
 
 - R-1720 : la sérialisation est effectuée **en natif** (C-42) et transmise à Java comme un blob opaque, ce qui évite toute traversée FFI par nœud.
 - R-1721 : au chargement, le champ est restauré tel quel, sans rejeu d'impacts : le rechargement est donc exact et instantané (T-828).
@@ -9173,6 +9212,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A392 | 2026-12-28 | ADR-207, précision du 2026-12-28 : l'échelle effective rapportée d'une assembly retombe à 1 quand son réglage propre est retiré ou exempté dans un monde que plus rien ne juge, ou quand elle dort (défaut rapporté par un projet utilisateur, CAP-117, A181) | 3 : R-102 précisée ; 21.11 : T-1292 à T-1295 | aucun code du pas ne change : `effective_scales` ne se lit que pour le rapport (`BodyEnvironment`, `Assembly.distanceScale()`) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration, ni signature d'API ; défaut corrigé : après le retrait de la dernière échelle propre d'une dimension sans échelle, `Assembly.distanceScale()` gardait l'ancienne valeur (4 lu au lieu de 1) |
 | A393 | 2026-12-29 | ADR-230 (demande de Killian du 2026-12-29 ; choix recommandés, sous son autonomie) : piloter à la souris, libre ou dans un cercle, à côté du clavier, au choix du créateur siège par siège | 12.8 : R-1132 ; 21.11 : T-1296 à T-1306 ; 23.4 : R-1783, `seats[].mouse` au schéma 18 ; A.3 : `[input]`, quatre clés `stick_*` ; A.7 : CAP-122 ajoutée et tenue | ni ABI, ni opcode, ni message, ni protocole, ni `DEFN`, ni bloc d'état, ni sauvegarde ; deux touches de plus (`Z`, `V`) ; aucun client réel n'a encore joué ces modes |
 | A394 | 2026-12-29 | ADR-231, audit 9, ouverture de M6 (choix recommandés, sous l'autonomie donnée par Killian) | 37.2 : bloc M6 complété (C-35, que la table des composants y affecte déjà ; essais T-820 à T-828 et T-910 à T-913, renvois T-431, T-493, T-908, T-950 et T-963, B-24 et B-25), et les parts de ses essais qui attendent M7 nommées (T-808b, rupture de T-838, `break_joint`, `detach_part` et `spawn_debris` de T-845) ; bloc M7 : T-951 à T-953 ; 5.27 : les essais de C-35 sont T-836 à T-849 (T-340 à T-349 appartiennent à d'autres composants) ; A.7 : CAP-123 à CAP-131 inscrites, jalons proposés, CAP-21 précisée | aucun code, aucune frontière ; les règles que l'audit juge à corriger (5.33, R-673, R-1180, R-1211, R-1272, 14.4, 21.6, 22.3) le seront par l'ADR de leur chantier ; A393 et CAP-122 sont réservés à un autre lot |
+| A395 | 2026-12-29 | ADR-232, chantier 0 de M6 (choix recommandés, sous l'autonomie donnée par Killian) : le contrat commun de l'impact et du champ | 3.12 : `last_seq` ; 3.13 : tangente, `E_def`, `sigma`, `R_eff` et auteur, R-221 précisée ; 4.4 : R-272, `DEFORM_IN` réservé ; 4.6 : R-291 (empreinte par région, signature d'`axion_deform_digest`), R-292 ; 5.33 : `seq` après l'agrégation, R-670 ; 14.4 : entrées ; 21.6 : format d'impact remplacé, R-1675 à R-1677 ; 21.9 : R-1693 ; 21.11 : T-1320 à T-1329 ; 22.2 et 22.3 : énergie et pas en `f32`, `last_seq` | aucun numéro vivant ne change (ABI 79, `AXION-40`, NBT 9, rien n'écrivant encore ces clés) ; schéma 1 pour `IMPACT_IN`, `DEFORM_OUT` et `DEFORM_NET` ; crate `ax-net` ; numéros de M6 réservés dans ADR-232 ; aucun comportement en jeu |
 | A396 | 2026-12-29 | ADR-233 (chantier 11 de M6, CAP-130 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649 complétée (la lecture `terrainAhead`), tests T-1310 et T-1311 ; 21.11 : T-1310, T-1311 ; A.7 : CAP-130 tenue | API : `Assembly.terrainAhead`, `Assembly.MAX_TERRAIN_HORIZON`, `Assembly.MIN_TERRAIN_SPEED`, `TerrainAhead` (méthode `default`, `@Experimental`, rien de retiré) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; la garde de R-649 ne change pas d'un verdict (`TerrainGuard.leavesFollowed` interroge la marche que la lecture partage) ; le GameTest T-1311 n'est pas joué avant la recette de M6 ; A395 et A393 sont réservés à d'autres lots |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |

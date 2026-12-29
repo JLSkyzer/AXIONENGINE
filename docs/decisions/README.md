@@ -11,6 +11,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-232](ADR-232.md) | Le contrat commun de M6 : l'impact, le champ, leurs formats et les numéros de version | 2026-12-29 | accepté |
 | [ADR-231](ADR-231.md) | Audit 9 (2026-12-29) — l'ouverture de M6 | 2026-12-29 | accepté |
 | [ADR-161](ADR-161.md) | L'organisation du dépôt | 2026-11-10 | accepté |
 | [ADR-160](ADR-160.md) | Les capacités que le CDC ne prévoyait pas : inscrites, jamais oubliées | 2026-11-10 | accepté |

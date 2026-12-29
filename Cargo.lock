@@ -115,6 +115,7 @@ dependencies = [
 name = "ax-det"
 version = "1.0.0"
 dependencies = [
+ "ax-model",
  "xxhash-rust",
 ]
 
@@ -165,6 +166,14 @@ version = "1.0.0"
 [[package]]
 name = "ax-model"
 version = "1.0.0"
+
+[[package]]
+name = "ax-net"
+version = "1.0.0"
+dependencies = [
+ "ax-det",
+ "ax-model",
+]
 
 [[package]]
 name = "ax-physics"

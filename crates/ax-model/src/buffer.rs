@@ -194,6 +194,11 @@ impl BufferKind {
     ///   palette —, la table des meshes à dessiner, un par dessin au repos, puis celle des matrices ;
     /// - `RENDER_DEBUG` = 2 (ADR-155, tranche 6b) : la charge de `DEBUG`, pour les overlays de
     ///   l'animation ;
+    /// - `IMPACT_IN` = 1 (ADR-232) : [`ExternalImpact`](crate::dm::impact::ExternalImpact)`[n]`, 64 octets chacun ;
+    /// - `DEFORM_OUT` = 1 (ADR-232) : [`DeformPage`](crate::dm::deform::DeformPage)`[n]`, l'en-tête de 32 octets et la
+    ///   page entière de chacune ;
+    /// - `DEFORM_NET` = 1 (ADR-232) : [`DeformBlock`](crate::dm::deform::DeformBlock)`[n]`, les impacts d'une assembly
+    ///   tels que le réseau les porte ;
     /// - tous les autres kinds : 0, leur charge n'est pas encore versionnée.
     #[must_use]
     pub const fn schema_version(self) -> u32 {
@@ -203,6 +208,7 @@ impl BufferKind {
             BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
+            BufferKind::ImpactIn | BufferKind::DeformOut | BufferKind::DeformNet => 1,
             _ => 0,
         }
     }
@@ -562,6 +568,8 @@ mod tests {
                 BufferKind::Debug | BufferKind::RenderDebug => 2,
                 BufferKind::SimOut => 24,
                 BufferKind::AssetOut => 1,
+                // ADR-232 : le contrat commun de M6.
+                BufferKind::ImpactIn | BufferKind::DeformOut | BufferKind::DeformNet => 1,
                 _ => 0,
             };
             assert_eq!(kind.schema_version(), attendue, "{kind}");

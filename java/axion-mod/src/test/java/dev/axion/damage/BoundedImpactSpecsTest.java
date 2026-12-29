@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.axion.api.damage.ImpactFlag;
 import dev.axion.api.damage.ImpactSource;
 import dev.axion.api.damage.ImpactSpec;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import net.minecraft.world.phys.Vec3;
@@ -99,5 +102,17 @@ class BoundedImpactSpecsTest {
                 .effectiveMass(1f)
                 .source(API);
         assertThrows(IllegalArgumentException.class, incomplet::build, "énergie jamais donnée");
+    }
+
+    @Test
+    @DisplayName("T-1320, ADR-232 : la nature d'un impact est le bit de même rang au natif")
+    void lesNaturesSontLesBitsDuNatif() throws IOException {
+        Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "impact.rs");
+        String rust = Files.readString(source);
+        for (ImpactFlag flag : ImpactFlag.values()) {
+            String bit = "pub const " + flag.name() + ": u8 = 1 << " + flag.ordinal() + ";";
+            assertTrue(rust.contains(bit), () -> "absent de impact.rs : " + bit);
+        }
+        assertEquals(4, ImpactFlag.values().length, "un bit de plus au natif ? impact_flags::ALL");
     }
 }

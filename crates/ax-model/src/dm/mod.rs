@@ -12,8 +12,8 @@
 //! # Ce qui est transcrit
 //!
 //! DM-02 et DM-04 (transformations, meshes, sommets), DM-03 et DM-11 (nodes,
-//! parts), DM-06 (colliders), DM-12 et DM-14 (régions de déformation, graphe
-//! structurel), et les plafonds de [`limits`]. Ce sont ceux que le validateur
+//! parts), DM-06 (colliders), DM-12 à DM-14 (régions et champ de déformation, impact,
+//! graphe structurel), et les plafonds de [`limits`]. Ce sont ceux que le validateur
 //! C-22 examine. DM-05 (matériaux) et le descripteur de texture d'ADR-122 sont
 //! venus avec C-26, DM-10 (squelette, animations) avec C-37 (ADR-155), DM-18 (profil de qualité) avec
 //! C-77.
@@ -27,8 +27,10 @@ pub mod attachments;
 pub mod commands;
 pub mod debug;
 pub mod definition;
+pub mod deform;
 pub mod geometry;
 pub mod handle;
+pub mod impact;
 pub mod integrity;
 pub mod joints;
 pub mod limits;

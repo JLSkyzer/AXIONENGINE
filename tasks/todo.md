@@ -30,7 +30,7 @@ chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails), 12 (marcheurs) et les co
 corrigés le 2026-12-25 par ADR-225 (chenille chargée, seuil de téléportation), ADR-212/R-649 (véhicule rapide qui garde son
 conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (assiette vue) clos (A275) ; dossier de décision de la clôture du jalon : ADR-227 (proposé),
 chantier 9 livré avec un reste nommé — voir la section M5b. La recette de M5b est jouée (A370, restes nommés en fin de
-section M5b). **Jalon courant : M6, ouvert par son audit le 2026-12-29** ([ADR-231](../docs/decisions/ADR-231.md), A394) ; prochaine étape : chantiers 0 et 11, voir la section M6. Le vol à 350 m/s sur terrain neuf reste une limite mesurée de la machine (environ 40 chunks/s générés, 109 requis ; Killian, 2026-12-29), essai conservé tel quel ; la tenue de l'engin connue du client (ABI et protocole) attend sa décision.
+section M5b). **Jalon courant : M6, ouvert par son audit le 2026-12-29** ([ADR-231](../docs/decisions/ADR-231.md), A394) ; chantier 0 codé (ADR-232) ; voir la section M6. Le vol à 350 m/s sur terrain neuf reste une limite mesurée de la machine (environ 40 chunks/s générés, 109 requis ; Killian, 2026-12-29), essai conservé tel quel ; la tenue de l'engin connue du client (ABI et protocole) attend sa décision.
 Valeurs du jour (2026-12-29, `616d3b7d`) : ABI 79, protocole `AXION-40`, schéma de definition 18, `DEFN` 14, bloc d'état
 natif 16, schéma NBT 9, `SIM_OUT` 24.
 
@@ -5067,14 +5067,14 @@ les commits cités sont ceux de `master`.
 - [x] **Audit 9, avant tout code** ([ADR-231](../docs/decisions/ADR-231.md), A394) : vision V7 (casse automobile et terrain d'essais de
       choc), V1 à V6 rejouées. Lecture seule, rien n'a été exécuté. CAP-123 à CAP-131 inscrites, CAP-21 précisée.
 - **Règles du jalon** : un ADR de frontière par chantier, avant son code ; build et essais ciblés sans le jeu à chaque chantier ; le jeu une seule
-  fois, à la recette. `[EFFORT MAX]` se fait en « extra ». Les numéros de version se réservent au chantier 0, nulle part ailleurs.
+  fois, à la recette. `[EFFORT MAX]` se fait en « extra ». Les numéros de version sont réservés dans ADR-232, nulle part ailleurs.
   Choix pris en l'absence de Killian : `local/decisions-m6.md`.
 - **Ordre** : 0 et 11 tout de suite ; 1, 2, 4 après 0 ; 3 après 2 ; 5 et 6 après 1 et 4 ; 7 après 2, 4 et 5 ; 8 après 3 et 4 ; 10 après 3, 4 et 5 ;
   9 après 5 et 7 ; 12 après tout. Un chantier part dès que ses dépendances sont sur `master`.
 
 Chantiers :
-  - [ ] 0. **contrat commun** (Opus) : `ImpactDesc`, en-tête du champ, tampons, IF-04, paquet d'impact (énergie, `sigma`, `R_eff`, tangente ; le
-        serveur applique ce qu'il a arrondi), numéros de version réservés par chantier
+  - [x] 0. **contrat commun** ([ADR-232](../docs/decisions/ADR-232.md), A395, T-1320 à T-1329) : `ImpactDesc` avec son auteur, en-tête du champ, tampons, IF-04
+        figée, `ax-net` (impacts arrondis, empreintes par région), numéros de version de tout M6. Ouvre 1, 2 et 4 une fois sur `master`
   - [ ] 1. **compilateur** C-28 (Sonnet ; Opus pour la couture) : régions, poids, ancrages, points d'enveloppe, graphe structurel, grandes pièces
         (CAP-128) ; `max_disp` accordé à R-1211 ; T-800 à T-807
   - [ ] 2. **impacts** C-41 (Opus) : énergie du tick, partage entre les deux côtés, indentation, agrégation, appuis sans collider (CAP-125), charge

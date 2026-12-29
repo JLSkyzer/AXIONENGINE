@@ -18,6 +18,7 @@ chargée par le mod (`ax-ffi`).
 | `ax-physics` | C-31 : monde physique (Rapier) |
 | `ax-vehicle` | C-33 : modèle de véhicule (suspension, pneus, motopropulseur) |
 | `ax-anim` | C-37 : animation |
+| `ax-net` | C-51 : formats denses du réseau (impacts, empreintes de déformation) |
 | `ax-render-prep` | C-64 : préparation du rendu (culling, LOD) |
 | `ax-bench` | C-72 : harnais de benchmarks |
 | `ax-cli` | C-74 : l'outil en ligne de commande `axion-cli` |

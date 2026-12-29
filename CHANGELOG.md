@@ -15,6 +15,9 @@ Definition of Done (PARTIE 37.3).
   (`TerrainGuard.firstUnfollowed`), sur la place de l'engin et de son ensemble attaché ; la garde ne change d'aucun verdict (20 000 cas rejoués contre
   l'ancienne). La lecture ne ralentit rien : le mod règle sa vitesse par `forceMaxSpeed`, comme le guide le montre. Au serveur seul. Le GameTest
   n'a pas encore été joué : il l'est à la recette de M6. Ni protocole, ni format, ni ABI ne changent.
+- Contrat commun de M6 (ADR-232, amendement A395, R-272, R-292, R-1675 à R-1677, T-1320 à T-1329) : l'impact et le champ de déformation ont leurs types, leurs tampons et leur
+  format de réseau. Le serveur arrondira un choc comme il l'envoie avant de l'appliquer ; le choc porte son auteur ; les empreintes sont par région et datées ; aucune énergie n'est plus en
+  demi-précision. Nouveau crate `ax-net`. Les numéros de version de tout M6 sont réservés. Rien ne change en jeu.
 - M6 (impacts et déformation continue) est ouvert par son audit (ADR-231, amendement A394) : état réel du code relevé, vision V7 (casse automobile et terrain
   d'essais de choc), neuf capacités inscrites (CAP-123 à CAP-131, jalons proposés), treize chantiers avec leur graphe de dépendances, bloc M6 du CDC complété.
   Aucun code : rien ne change en jeu.
