@@ -136,8 +136,8 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
-| [ADR-240](ADR-240.md) | Le champ de déformation par le réseau : impacts, instantanés, empreintes, et une seule forme chez le client | 2026-12-29 | accepté |
 | [ADR-241](ADR-241.md) | La sauvegarde du champ et de l'état de dommage : par nom, en nombres complets, sans rien perdre en silence | 2026-12-29 | accepté |
+| [ADR-240](ADR-240.md) | Le champ de déformation par le réseau : impacts, instantanés, empreintes, et une seule forme chez le client | 2026-12-29 | accepté |
 | [ADR-186](ADR-186.md) | Les messages du client au serveur se comptent par genre (R-1690) | 2026-11-27 | accepté |
 | [ADR-169](ADR-169.md) | Le rattrapage de la course de connexion de Forge 47, chez le joueur | 2026-11-14 | accepté |
 | [ADR-153](ADR-153.md) | La persistance de M4 : schéma NBT 3, état restauré à la création (ABI 8), journal latéral, `CustomData` | 2026-10-25 | accepté |

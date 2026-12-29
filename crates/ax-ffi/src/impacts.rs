@@ -55,10 +55,21 @@ pub(crate) fn targets(
         } else {
             carrier.and_then(|node| nearest_part(nodes, parts, node))
         };
-        let region = if collider.region == NONE_U16 {
-            carrier.map_or(NONE_U16, |node| nodes[node].region)
-        } else {
+        // Un collider généré (« chassis_collider ») ne porte aucune région : ses chocs arrivent sur la pièce qui le porte, dont la
+        // première région est celle que `refit::followed` lui fait suivre. Sans cela, un coup sur lui abîmerait la santé de sa
+        // pièce sans jamais creuser sa tôle.
+        let region = if collider.region != NONE_U16 {
             collider.region
+        } else {
+            carrier
+                .map(|node| nodes[node].region)
+                .filter(|region| *region != NONE_U16)
+                .or_else(|| {
+                    let (regions, _) = regions?;
+                    let part = nodes[carrier?].part;
+                    first_region_of_part(regions, part)
+                })
+                .unwrap_or(NONE_U16)
         };
         let zone = if zones.is_empty() {
             collider.damage_zone
@@ -111,6 +122,19 @@ pub(crate) fn targets(
         slot.push(target);
     }
     targets
+}
+
+/// La première région rigide de la pièce de l'asset `part`, [`NONE`](NONE_U16) à défaut : celle dont `refit::followed` prend le
+/// repère pour la collision de cette pièce.
+fn first_region_of_part(regions: &CompiledRegions, part: u16) -> Option<u16> {
+    if part == NONE_U16 {
+        return None;
+    }
+    (0u16..)
+        .zip(regions.descs())
+        .zip(regions.placements())
+        .find(|((_, desc), place)| desc.part == part && place.rigid)
+        .map(|((rank, _), _)| rank)
 }
 
 /// Le repère d'une région vu du corps `body` : la pose de sa racine dans ce corps, ou sa pose de repos si un joint l'en détache.
@@ -572,6 +596,45 @@ pub(crate) mod tests {
         let target = &found[0][0];
         assert!((target.part_translation - Vec3::new(3.0, 5.0, 0.0)).length() < 1.0e-5);
         assert!(target.part_rotation.dot(Quat::from_array(turn)).abs() > 0.999_99);
+    }
+
+    /// T-1499 — un collider généré, porté par un node sans région, frappe la première région de la pièce de ce node : sans elle,
+    /// un coup abîme la santé de la pièce sans jamais creuser sa tôle. Une région que le collider ou son node nomme l'emporte, et
+    /// une pièce sans région n'en donne pas.
+    #[test]
+    fn t1499_un_collider_sans_region_frappe_la_premiere_region_de_sa_piece() {
+        // Le node 0 est la caisse ; le node 1, le collider généré que porte la pièce 1 (la porte), sans région ; le node 2, un
+        // collider de la pièce 7, que l'asset n'a pas de région pour.
+        let mut nodes = [
+            node(NONE_U32, NONE_U32, 0),
+            node(0, 0, NONE_U16),
+            node(0, 1, NONE_U16),
+            node(0, 2, 0),
+        ];
+        nodes[1].part = 1;
+        nodes[2].part = 7;
+        let regions = regions(&nodes);
+        let anatomy = [pose(0, 0.0), pose(0, 0.0), pose(0, 0.0), pose(0, 0.0)];
+        let colliders = [
+            boite(NONE_U16, NONE_U16, NONE_U16),
+            boite(NONE_U16, NONE_U16, NONE_U16),
+            boite(NONE_U16, NONE_U16, 1),
+        ];
+        let found = targets(
+            1,
+            &colliders,
+            &nodes,
+            &anatomy,
+            &[0],
+            Some((&regions, &[0])),
+            &[],
+        );
+        assert_eq!(found[0][0].region, 1, "la première région de sa pièce");
+        assert_eq!(found[0][1].region, NONE_U16, "une pièce sans région");
+        assert_eq!(found[0][2].region, 1, "la région que le collider nomme");
+        // Sans régions d'asset, rien ne change.
+        let bare = targets(1, &colliders, &nodes, &anatomy, &[0], None, &[]);
+        assert_eq!(bare[0][0].region, NONE_U16);
     }
 
     /// T-1548 — la part et le matériau d'une région : ceux de sa plus proche part, la racine et l'acier générique à défaut.

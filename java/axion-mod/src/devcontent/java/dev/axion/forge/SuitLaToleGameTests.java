@@ -1,6 +1,7 @@
 package dev.axion.forge;
 
 import dev.axion.entity.FollowBlock;
+import dev.axion.seat.SeatPlacement;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -26,11 +27,21 @@ public final class SuitLaToleGameTests {
 
     private static final float[] IDENTITE = {0f, 0f, 0f, 1f};
 
-    /** Les coups portés d'un tick à l'autre : assez pour dépasser la limite d'élasticité d'une tôle creuse. */
-    private static final int COUPS = 6;
+    /**
+     * L'énergie d'une collision de route, en joules : un véhicule de 1,5 t à 20 m/s. En dessous, une tôle de 2 mm ne garde rien :
+     * le champ ne retient que des déplacements d'un demi-pas au moins (4 mm), et les 20 kJ d'un coup de {@code hurt} ordinaire
+     * (200 points) en restent à des fractions de pas, jamais assez pour déplacer un node (T-1499).
+     */
+    private static final float COLLISION = 3.0e5f;
 
-    /** Les points de dégât d'un coup : 200 J le point sans profil, soit 40 kJ. */
-    private static final float DEGATS = 200f;
+    /** Les points de dégât qui valent {@link #COLLISION} d'un coup, à 100 J le point sans profil. */
+    private static final float DEGATS = COLLISION / 100f;
+
+    /** Le {@code ImpactFlag.BLUNT} des coups de l'API : un contact large, qui enfonce. */
+    private static final int BLUNT = 1 << 1;
+
+    /** L'origine {@code api} des coups que {@code Entity.hurt} ne porte pas. */
+    private static final int ORIGINE_API = 4;
 
     /** Les roues du véhicule d'essai. */
     private static final int ROUES = 4;
@@ -51,11 +62,26 @@ public final class SuitLaToleGameTests {
         return plus;
     }
 
-    /** Frappe l'assembly {@link #COUPS} fois, comme un coup ordinaire de {@code Entity.hurt} (R-705). */
+    /** Frappe l'assembly d'un coup ordinaire de {@code Entity.hurt} (R-705) : au milieu de sa boîte, sans type particulier. */
     private static void frapper(GameTestHelper helper, AxionEntity assembly) {
-        for (int coup = 0; coup < COUPS; coup++) {
-            assembly.hurt(helper.getLevel().damageSources().generic(), DEGATS);
+        assembly.hurt(helper.getLevel().damageSources().generic(), DEGATS);
+    }
+
+    /**
+     * Frappe la tôle juste au-dessus du volant, comme le ferait un impact de l'API (ADR-243). Un coup de {@code hurt} tombe au
+     * milieu de la boîte, sur la surface du collider qui en est la plus proche : à plus de 30 cm de ce qui est monté sur la tôle,
+     * qu'un creux de 12 cm de rayon n'atteint jamais. Le natif pose le point sur le collider le plus proche, la région est
+     * celle de sa pièce.
+     */
+    private static void frapperLeVolant(AxionEntity assembly) {
+        int volant = assembly.assetNodeNames().indexOf("volant");
+        SeatPlacement.Pose pose = assembly.nodePose(volant);
+        if (pose == null) {
+            throw new GameTestAssertException("le volant n'a pas de pose : " + volant);
         }
+        assembly.queueHit(new DamageIntake.Hit(false, new double[] {pose.x(), pose.y() + 0.15, pose.z()},
+                new float[] {0f, 1f, 0f}, COLLISION, 0f, dev.axion.physics.SimCommandStream.NO_SOURCE, ORIGINE_API, BLUNT, 0,
+                "axion:api"));
     }
 
     /** Pose le véhicule d'essai sur la dalle et lui laisse le temps de se poser. */
@@ -78,7 +104,7 @@ public final class SuitLaToleGameTests {
                 helper.assertTrue(assembly.follow().unchanged() || plusGrandDecalage(assembly) == 0.0,
                         "intacte, rien ne bouge");
                 fait[0] = true;
-                frapper(helper, assembly);
+                frapperLeVolant(assembly);
                 throw new GameTestAssertException("en attente de la tôle");
             }
             double decalage = plusGrandDecalage(assembly);
@@ -102,7 +128,7 @@ public final class SuitLaToleGameTests {
                     helper.assertTrue(!assembly.wheelJammed(roue), "intacte, aucune roue n'est grippée");
                 }
                 fait[0] = true;
-                frapper(helper, assembly);
+                frapperLeVolant(assembly);
                 throw new GameTestAssertException("en attente de la tôle");
             }
             FollowBlock block = assembly.follow();

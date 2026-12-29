@@ -6321,6 +6321,7 @@ T-1495 Java : le bloc de suivi se lit octet par octet ; trop court, périmé, re
 T-1496 ce que le pas pose au monde physique : le décalage de chaque roue, propulseur et surface demandés, les roues grippées, le facteur de traînée ; rien pour ce qui n'est pas demandé (A405, R-1053, R-1100, `ax-refit/tests/follow.rs`)
 T-1497 une definition sans la section se comporte exactement comme avant : aucun décalage, aucun grippage, aucune hausse de traînée (A405, INV, `FollowTest`)
 T-1498 en jeu, **écrits et compilés, non joués avant la recette de M6** : T-950 (une porte désalignée), T-961 (un passage de roue enfoncé), T-963 (une carrosserie froissée traîne plus) (A405, R-1053, R-1100, R-932)
+T-1499 un coup de Minecraft creuse la tôle par la vraie frontière : la région d'un collider généré vient de la pièce de son node ; le volant suit, la traînée monte (A405, CAP-124, R-705, `follow_damage_abi.rs`)
 T-950 un siège se pose où la tôle l'a mis, sa rotation reste la sienne (A405, R-941, `SeatPlacementTest`)
 T-1420 un tampon de pages abîmé s'arrête à la première page fautive, sans panique ; les précédentes sont lues (A402, R-1240, `DeformStoreTest`)
 T-1421 seules les pages sales partent au GPU, au plus `render.max_deform_pages_per_frame` par frame, le reste à la suivante ; leur contenu est celui reçu (A402, R-1240, T-912, T-913, idem)
