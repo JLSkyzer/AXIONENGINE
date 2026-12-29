@@ -1,6 +1,6 @@
 //! T-820 — R-513 : rejeu des vecteurs d'or du noyau déterministe.
 //!
-//! Le fichier `tests/golden/kernel-v{N}.txt` fige dix mille cas d'entrée-sortie.
+//! Le fichier `tests/golden/kernel-v{N}.txt` fige dix mille cas d'entrée-sortie au moins.
 //! Ce test les rejoue et compare bit à bit. Rejoué sur chaque configuration de
 //! la matrice de validation (5.12bis), il constate qu'elles calculent toutes la
 //! même chose — c'est le seul moyen de voir une divergence **avant** qu'un
@@ -102,14 +102,13 @@ fn t820_le_fichier_est_celui_de_la_version_courante_du_noyau() {
 }
 
 #[test]
-fn t820_le_fichier_compte_les_dix_mille_cas_de_r513() {
+fn t820_le_fichier_compte_au_moins_les_dix_mille_cas_de_r513() {
     let contenu = lire();
     let entete = entete(&contenu);
     let lignes = lignes_de_cas(&contenu);
 
-    assert_eq!(
-        lignes.len(),
-        10_000,
+    assert!(
+        lignes.len() >= 10_000,
         "R-513 impose dix mille cas ; le fichier en porte {}",
         lignes.len()
     );
@@ -120,6 +119,16 @@ fn t820_le_fichier_compte_les_dix_mille_cas_de_r513() {
         entete.cases,
         lignes.len()
     );
+}
+
+#[test]
+fn t1394_la_version_2_n_a_change_aucune_sortie_de_la_version_1() {
+    // Les cas anciens restent en tête du fichier nouveau, entrées et sorties : la différence entre deux versions se lit.
+    let ancien = chemin().with_file_name("kernel-v1.txt");
+    let ancien = lignes_de_cas(&std::fs::read_to_string(ancien).expect("vecteurs de la version 1"));
+    let courant = lignes_de_cas(&lire());
+    assert_eq!(ancien.len(), 10_000);
+    assert_eq!(ancien[..], courant[..ancien.len()]);
 }
 
 #[test]

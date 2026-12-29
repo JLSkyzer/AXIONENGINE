@@ -28,11 +28,13 @@ use ax_model::config::{self, ConfigScope, ParsedValue};
 use crate::assembly;
 use crate::asset_store::{decode_render_asset, requested_sections};
 use crate::context;
+use crate::deform::Deformation;
 use crate::render;
 use ax_asset::a3d::{announced_total_size, A3dLimits, HEADER_BYTES as A3D_HEADER_BYTES};
 use ax_asset::compile::CompileOptions;
 use ax_asset::import::{ImportLimits, SourceFormat};
 use ax_asset::options::AssetOptions;
+use ax_deform::{Clock, DeformLevel, DeformSettings, RepairError, SnapshotError};
 use ax_jobs::{CpuShare, JobBudgets, JobKind, Side, WorkerPolicy};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::budgets::Budget;
@@ -73,6 +75,9 @@ use ax_physics::{
 /// 78 depuis le réservoir largable (ADR-229, CAP-102) : opcode `SET_ATTACHMENT_FEEDS` (136, en-tête de 40 octets : l'attache,
 /// le nombre de versements, ce que chaque réserve de chaque extrémité accepte par seconde ; puis 8 octets par versement) ; ni
 /// `DEFN`, ni bloc d'état, ni `SIM_OUT` n'y changent.
+/// 80 depuis le champ de déformation (ADR-237, C-42) : IF-04 (`axion_deform_apply`, `_replay`, `_digest`, `_snapshot_write`,
+/// `_snapshot_apply`, `_repair`), le tampon `DEFORM_IN` (kind 16, schéma 1) et les opcodes `SET_DEFORM_REGIONS` (153, en-tête
+/// de 24 octets), `SET_DEFORM_LEVEL` (154, 12 octets) et `OBSERVE_DEFORM` (155, 12 octets) ; noyau déterministe 2.
 /// 79 depuis les roues escamotables (ADR-228, CAP-100) : opcodes `SET_WHEEL_RETRACTS` (134, en-tête de 12 octets puis 48
 /// par roue escamotable) et `SET_RETRACTIONS` (135, en-tête de 12 octets puis 8 par roue : commande, position),
 /// `SIM_OUT` schéma 24 (`retraction` dans `WheelReport`, pris sur ses deux octets réservés) et bloc d'état natif version
@@ -199,7 +204,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 79;
+pub const AXION_ABI_VERSION: u32 = 80;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -218,6 +223,12 @@ pub const AXION_E_INVALID_BUFFER: i32 = -2002;
 /// R-322 : le bilan des allocations est rendu à `axion_shutdown`. Un bilan non
 /// nul n'empêche pas l'arrêt — il le signale.
 pub const AXION_E_LEAK: i32 = -2003;
+
+/// Mémoire de déformation épuisée (`E-8001`) : des impacts ont été refusés, le champ est intact.
+pub const AXION_E_DEFORM_MEMORY: i32 = -8001;
+
+/// Un bloc d'impacts refusé (`E-8020`, R-1693) ; les autres ont servi.
+pub const AXION_E_DEFORM_IMPACT: i32 = -8020;
 
 /// Configuration refusée.
 ///
@@ -432,6 +443,7 @@ pub unsafe extern "C" fn axion_init(
             render::RenderLimits {
                 max_skinned_instances: applied.max_skinned_instances,
             },
+            applied.deform_limits(side),
         ) {
             Ok(token) => token,
             Err(code) => return code,
@@ -572,7 +584,14 @@ pub unsafe extern "C" fn axion_set_quality(ctx: u64, q: *const QualityProfile) -
         let Some(profile) = QualityProfile::from_bytes(bytes) else {
             return AXION_E_INVALID_BUFFER;
         };
-        match crate::render::with(ctx, |render| render.set_quality(profile)) {
+        if let Err(code) = crate::render::with(ctx, |render| render.set_quality(profile)) {
+            return code;
+        }
+        // `from_bytes` a borné chaque niveau à Q-4.
+        let level = DeformLevel::from_u8(profile.deformation).unwrap_or_default();
+        match context::with(ctx, false, |session| {
+            session.deform().store.set_level(level)
+        }) {
             Ok(()) => AXION_OK,
             Err(code) => code,
         }
@@ -1176,6 +1195,293 @@ pub unsafe extern "C" fn axion_asset_diagnostics(ctx: u64, job_id: u32, out_size
                 AXION_OK
             }
             Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Le handle d'une assembly dans un `u64` d'IF-04 : l'index aux 32 bits bas, la génération aux 32 bits hauts.
+const fn assembly_of(raw: u64) -> Handle {
+    Handle::new(raw as u32, (raw >> 32) as u32)
+}
+
+/// Applique `impact_count` impacts arrondis (IF-04, R-292) : les `DeformBlock` de `DEFORM_IN`, puis ceux qui attendaient. Le
+/// temps n'avance pas : c'est le pas de simulation qui le fait. Dépose les pages de champ à montrer dans `DEFORM_OUT` et leur
+/// nombre dans `out_page_count` ; `0` côté serveur, que personne ne regarde. Avec `impact_count` nul, ne fait que cela : la
+/// partie en solo lit ainsi les pages du champ que son serveur tient.
+///
+/// Rend `E-8020` si un bloc a été refusé (R-1693) et `E-8001` si la mémoire a manqué : `axion_last_error` nomme le premier
+/// refus, les autres blocs ont servi et les pages sont là. `E-2002` : `DEFORM_IN` est illisible.
+///
+/// # Safety
+///
+/// `out_page_count` doit être accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_apply(
+    ctx: u64,
+    impact_count: u32,
+    out_page_count: *mut u32,
+) -> i32 {
+    // SAFETY: le contrat de l'appel passe tel quel.
+    unsafe { deform_impacts(ctx, impact_count, out_page_count, Clock::Simulation, 0.0) }
+}
+
+/// Rejoue `impact_count` impacts reçus du serveur (IF-04, R-290), puis fait avancer d'un tick le retour élastique des assemblies
+/// déclarées `REPLAYED`. Le reste est celui d'[`axion_deform_apply`]. À appeler à chaque tick du client, sans impact aussi.
+///
+/// # Safety
+///
+/// `out_page_count` doit être accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_replay(
+    ctx: u64,
+    impact_count: u32,
+    out_page_count: *mut u32,
+) -> i32 {
+    // SAFETY: le contrat de l'appel passe tel quel.
+    unsafe {
+        deform_impacts(
+            ctx,
+            impact_count,
+            out_page_count,
+            Clock::Replay,
+            SERVER_TICK_DT,
+        )
+    }
+}
+
+/// Le corps commun d'[`axion_deform_apply`] et d'[`axion_deform_replay`].
+///
+/// # Safety
+///
+/// `out_page_count` doit être accessible en écriture.
+unsafe fn deform_impacts(
+    ctx: u64,
+    impact_count: u32,
+    out_page_count: *mut u32,
+    clock: Clock,
+    dt: f32,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_page_count.is_null() {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let outcome = context::with(ctx, false, |session| {
+            let mut refusal = None;
+            if impact_count > 0 {
+                let (deform, buffers) = session.deform_and_buffers();
+                let raw = buffers
+                    .get_mut(BufferKind::DeformIn)
+                    .map(|buffer| buffer.as_slice())
+                    .filter(|raw| {
+                        BufferHeader::read(raw).is_ok_and(|h| h.kind == BufferKind::DeformIn)
+                    })
+                    .ok_or(AXION_E_INVALID_BUFFER)?;
+                match deform.queue_blocks(&raw[HEADER_BYTES..], impact_count) {
+                    Ok(first) => refusal = first,
+                    Err(cause) => {
+                        session.set_last_error(cause);
+                        return Err(AXION_E_INVALID_BUFFER);
+                    }
+                }
+            }
+            let before = session.deform().store.stats().refused_memory;
+            session.step_deformation(clock, dt);
+            let starved = session.deform().store.stats().refused_memory > before;
+            let (deform, buffers) = session.deform_and_buffers();
+            let mut pages = Vec::new();
+            let count = deform.write_pages(&mut pages);
+            if count > 0 {
+                buffers
+                    .write_payload(BufferKind::DeformOut, &pages)
+                    .ok_or(AXION_E_INVALID_BUFFER)?;
+            }
+            let code = if let Some(refusal) = refusal {
+                session.set_last_error(refusal);
+                AXION_E_DEFORM_IMPACT
+            } else if starved {
+                session.set_last_error("E-8001 : mémoire de déformation épuisée, impacts refusés");
+                AXION_E_DEFORM_MEMORY
+            } else {
+                AXION_OK
+            };
+            Ok((count, code))
+        });
+        match outcome {
+            Ok(Ok((count, code))) => {
+                // SAFETY: `out_page_count` non nul, écarté ci-dessus ; accessible en écriture, contrat de l'appel.
+                unsafe { out_page_count.write(count) };
+                code
+            }
+            Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Copie les empreintes datées des régions déformées d'une assembly (IF-04, R-291, R-1677) : le bloc d'`ax_net::digest`.
+///
+/// `out_len` reçoit toujours la longueur complète, `0` pour une assembly intacte ; rien n'est écrit si `capacity` ne suffit pas. Rend `E-2001` si l'assembly n'a
+/// pas de région déclarée.
+///
+/// # Safety
+///
+/// `out` doit pointer sur `capacity` octets accessibles en écriture, `out_len` sur un `usize` accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_digest(
+    ctx: u64,
+    assembly: u64,
+    out: *mut u8,
+    capacity: usize,
+    out_len: *mut usize,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_len.is_null() || (out.is_null() && capacity != 0) {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let outcome = context::with(ctx, false, |session| {
+            let digests = session
+                .deform()
+                .store
+                .digest(assembly_of(assembly))
+                .ok_or(AXION_E_INVALID_HANDLE)?;
+            let mut bytes = Vec::new();
+            // Un bloc d'empreintes n'est jamais vide : intacte, l'assembly n'en a pas.
+            if !digests.is_empty() {
+                ax_net::digest::write_block(&digests, &mut bytes)
+                    .map_err(|_| AXION_E_INVALID_BUFFER)?;
+            }
+            Ok(bytes)
+        });
+        match outcome {
+            Ok(Ok(bytes)) => {
+                // SAFETY: `out_len` non nul, écarté ci-dessus ; accessible en écriture, contrat de l'appel.
+                unsafe { out_len.write(bytes.len()) };
+                if bytes.len() <= capacity {
+                    // SAFETY: `out` couvre `capacity` octets, contrat de l'appel ; les deux zones sont disjointes.
+                    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+                }
+                AXION_OK
+            }
+            Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Écrit l'instantané compact d'une assembly dans `NET_OUT` (IF-04, 22.3), et sa taille dans `out_len`. Le tampon peut avoir été
+/// agrandi (R-270) : Java réacquiert sa vue avant de lire. Rend `E-2001` si l'assembly n'a pas de région déclarée.
+///
+/// # Safety
+///
+/// `out_len` doit être accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_snapshot_write(
+    ctx: u64,
+    assembly: u64,
+    out_len: *mut u32,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_len.is_null() {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let outcome = context::with(ctx, false, |session| {
+            let (deform, buffers) = session.deform_and_buffers();
+            let mut bytes = Vec::new();
+            if !deform
+                .store
+                .write_snapshot(assembly_of(assembly), None, &mut bytes)
+            {
+                return Err(AXION_E_INVALID_HANDLE);
+            }
+            buffers
+                .write_payload(BufferKind::NetOut, &bytes)
+                .and_then(|len| u32::try_from(len).ok())
+                .ok_or(AXION_E_INVALID_BUFFER)
+        });
+        match outcome {
+            Ok(Ok(len)) => {
+                // SAFETY: `out_len` non nul, écarté ci-dessus ; accessible en écriture, contrat de l'appel.
+                unsafe { out_len.write(len) };
+                AXION_OK
+            }
+            Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Remplace le champ d'une assembly par un instantané autoritatif, sans rejeu (IF-04, R-1721).
+///
+/// Rend `E-2001` si l'assembly n'a pas de région déclarée, `E-8001` si la mémoire manque, `E-2002` si l'instantané est refusé —
+/// `axion_last_error` dit pourquoi. Le champ n'a alors pas changé.
+///
+/// # Safety
+///
+/// `blob` doit pointer sur `len` octets lisibles.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_snapshot_apply(
+    ctx: u64,
+    assembly: u64,
+    blob: *const u8,
+    len: usize,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if blob.is_null() || len as u64 > AXION_NET_MAX_PAYLOAD {
+            return AXION_E_INVALID_BUFFER;
+        }
+        // SAFETY: `blob` non nul, et `len` octets lisibles par le contrat de l'appel.
+        let bytes = unsafe { std::slice::from_raw_parts(blob, len) };
+        let outcome = context::with(ctx, false, |session| {
+            let result = session
+                .deform()
+                .store
+                .apply_snapshot(assembly_of(assembly), bytes);
+            if let Err(error) = result {
+                session.set_last_error(error.to_string());
+            }
+            result
+        });
+        match outcome {
+            Ok(Ok(())) => AXION_OK,
+            Ok(Err(SnapshotError::Unknown)) => AXION_E_INVALID_HANDLE,
+            Ok(Err(SnapshotError::Memory)) => AXION_E_DEFORM_MEMORY,
+            Ok(Err(_)) => AXION_E_INVALID_BUFFER,
+            Err(code) => code,
+        }
+    })
+}
+
+/// Ramène vers zéro le champ d'une part — ou de toutes avec `part` à `u32::MAX` — de la fraction `amount`, dans `]0, 1]`
+/// (IF-04, R-1299). `1` l'efface.
+///
+/// Rend `E-2001` si l'assembly n'a pas de région déclarée, `E-2002` si `amount` sort de ses bornes ou si `part` ne peut
+/// pas être un rang de part, `E-8001` si la mémoire manque pour réveiller le champ.
+///
+/// # Safety
+///
+/// Aucun pointeur n'est déréférencé ; `unsafe` par symétrie avec le reste de l'ABI.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_repair(
+    ctx: u64,
+    assembly: u64,
+    part: u32,
+    amount: f32,
+) -> i32 {
+    shielded(Some(ctx), || {
+        let part = match part {
+            u32::MAX => None,
+            part => match u16::try_from(part) {
+                Ok(part) => Some(part),
+                Err(_) => return AXION_E_INVALID_BUFFER,
+            },
+        };
+        let outcome = context::with(ctx, false, |session| {
+            let deform: &mut Deformation = session.deform();
+            deform.store.repair(assembly_of(assembly), part, amount)
+        });
+        match outcome {
+            Ok(Ok(_)) => AXION_OK,
+            Ok(Err(RepairError::Unknown)) => AXION_E_INVALID_HANDLE,
+            Ok(Err(RepairError::Amount)) => AXION_E_INVALID_BUFFER,
+            Ok(Err(RepairError::Memory)) => AXION_E_DEFORM_MEMORY,
+            Err(code) => code,
         }
     })
 }
@@ -2285,6 +2591,29 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
     for payload in &removed {
         if let Some(handle) = read_handle_at(payload, 0) {
             session.forget_animation(handle);
+            session.deform().store.forget(handle);
+        }
+    }
+    // ADR-237 : la déformation vit dans la session. La table des matériaux d'abord, que les régions du même flux désignent.
+    let Ok(deformation) = ax_physics::commands_of(&bytes, command_count, &DEFORM_OPCODES) else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    for (_, payload) in deformation
+        .iter()
+        .filter(|(op, _)| *op == opcode::SET_PHYSICS_MATERIALS)
+    {
+        session.deform().set_materials(payload);
+    }
+    for (op, payload) in &deformation {
+        match *op {
+            opcode::SET_DEFORM_REGIONS => {
+                if let Err(refusal) = session.deform().set_regions(payload) {
+                    session.set_last_error(refusal.to_string());
+                }
+            }
+            opcode::SET_DEFORM_LEVEL => session.deform().set_level(payload),
+            opcode::OBSERVE_DEFORM => session.deform().observe(payload),
+            _ => {}
         }
     }
     match ax_physics::apply_command_stream(session.physics(), &bytes, command_count) {
@@ -2292,6 +2621,14 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
         Err(_) => AXION_E_INVALID_BUFFER,
     }
 }
+
+/// Les commandes que la déformation lit (ADR-237).
+const DEFORM_OPCODES: [u32; 4] = [
+    opcode::SET_PHYSICS_MATERIALS,
+    opcode::SET_DEFORM_REGIONS,
+    opcode::SET_DEFORM_LEVEL,
+    opcode::OBSERVE_DEFORM,
+];
 
 /// Le handle `{index, generation}` à la position `at` d'un payload, s'il y tient.
 fn read_handle_at(payload: &[u8], at: usize) -> Option<Handle> {
@@ -2805,6 +3142,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             session.record_stage(Stage::Animation, elapsed_ns(animation));
             // Le pas, mesuré ; FM-21 décide sur sa durée (§25.5).
             session.step_simulation(SERVER_TICK_DT);
+            // Étape 9 : les impacts du tick, puis le retour élastique (C-42, ADR-237).
+            session.step_deformation(Clock::Simulation, SERVER_TICK_DT);
             // Étape 15 (C-40) : la récolte des états et des événements, écrits pour Java.
             let serialization = std::time::Instant::now();
             let reports = session.physics().collect_reports();
@@ -3045,6 +3384,8 @@ struct AppliedConfig {
     max_skinned_instances: u32,
     /// Options du monde physique (ADR-123 §1), réunies en [`SimSettings`] à l'ouverture.
     physics: PhysicsOptions,
+    /// Options de la déformation (ADR-237).
+    deform: DeformOptions,
 }
 
 /// Options du monde physique telles que reçues, avant leur réunion en [`SimSettings`] : le
@@ -3063,6 +3404,29 @@ struct PhysicsOptions {
     max_active_bodies: u32,
     impacts: ax_physics::ImpactSettings,
 }
+
+/// Options de la déformation telles que reçues (ADR-237).
+#[derive(Debug, Clone, Copy, Default)]
+struct DeformOptions {
+    enabled: bool,
+    max_bytes: u64,
+    max_assembly_bytes: u64,
+    max_deformed: u64,
+    max_residuals: u64,
+    max_pages: u64,
+    elastic_release_s: f32,
+}
+
+/// Chemins des options de la déformation retenues par la frontière (ADR-237). Son budget de temps est un des budgets de durée.
+const DEFORM_PATHS: [&str; 7] = [
+    "deformation.enabled",
+    "budgets.deform_mem_bytes",
+    "deformation.max_field_bytes_per_assembly",
+    "budgets.max_deformed_assemblies",
+    "deformation.max_residual_vertices",
+    "render.max_deform_pages_per_frame",
+    "deformation.elastic_release_s",
+];
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
 const PHYSICS_PATHS: [&str; 18] = [
@@ -3128,6 +3492,7 @@ impl AppliedConfig {
                 max_active_bodies: 0,
                 impacts: ax_physics::ImpactSettings::default(),
             },
+            deform: DeformOptions::default(),
         };
         for path in Self::interesting_paths() {
             if let Some(option) = ConfigScope::ALL
@@ -3151,6 +3516,7 @@ impl AppliedConfig {
             MAX_SKINNED_INSTANCES_PATH,
         ];
         paths.extend(PHYSICS_PATHS);
+        paths.extend(DEFORM_PATHS);
         paths.extend(
             Budget::ALL
                 .iter()
@@ -3182,6 +3548,52 @@ impl AppliedConfig {
             sim_budget_ns: self.budgets.get(Budget::SimNsPerTick),
             impacts: options.impacts,
         }
+    }
+
+    /// Réunit les options de la déformation. Le côté client affiche ; il est aussi, en solo, celui du serveur.
+    fn deform_limits(&self, side: Side) -> context::DeformLimits {
+        let options = self.deform;
+        let size = |value: u64| usize::try_from(value).unwrap_or(usize::MAX);
+        // Un plafond nul est l'absence de plafond, comme les autres budgets.
+        let cap = |value: u64| if value == 0 { usize::MAX } else { size(value) };
+        context::DeformLimits {
+            settings: DeformSettings {
+                enabled: options.enabled,
+                max_bytes: cap(options.max_bytes),
+                max_assembly_bytes: cap(options.max_assembly_bytes),
+                max_deformed: cap(options.max_deformed),
+                max_residuals: size(options.max_residuals),
+                elastic_release_s: options.elastic_release_s,
+                shown: side == Side::Client,
+                // Le réseau (chantier 7) lit les impacts appliqués ; sans lecteur, les retenir ne ferait que grossir.
+                record: false,
+            },
+            max_pages: cap(options.max_pages),
+        }
+    }
+
+    /// Retient une option de la déformation ; rend vrai si `path` en est une.
+    fn accept_deform(&mut self, path: &str, parsed: &ParsedValue) -> bool {
+        let options = &mut self.deform;
+        match parsed {
+            ParsedValue::Bool(value) if path == "deformation.enabled" => options.enabled = *value,
+            ParsedValue::Float(value) if path == "deformation.elastic_release_s" => {
+                options.elastic_release_s = *value as f32;
+            }
+            ParsedValue::Int(value) => {
+                let slot = match path {
+                    "budgets.deform_mem_bytes" => &mut options.max_bytes,
+                    "deformation.max_field_bytes_per_assembly" => &mut options.max_assembly_bytes,
+                    "budgets.max_deformed_assemblies" => &mut options.max_deformed,
+                    "deformation.max_residual_vertices" => &mut options.max_residuals,
+                    "render.max_deform_pages_per_frame" => &mut options.max_pages,
+                    _ => return DEFORM_PATHS.contains(&path),
+                };
+                *slot = u64::try_from(*value).unwrap_or(0);
+            }
+            _ => return DEFORM_PATHS.contains(&path),
+        }
+        true
     }
 
     /// Retient une option du monde physique ; rend vrai si `path` en est une.
@@ -3243,7 +3655,7 @@ impl AppliedConfig {
 
     /// Retient une valeur, si elle en fait partie.
     fn accept(&mut self, path: &str, parsed: &ParsedValue) {
-        if self.accept_physics(path, parsed) {
+        if self.accept_physics(path, parsed) || self.accept_deform(path, parsed) {
             return;
         }
         if path == MAX_COMPILED_BYTES_PATH
@@ -3380,6 +3792,36 @@ mod tests {
         let applied = AppliedConfig::from_defaults();
         assert!(applied.max_compiled_bytes > 0);
         assert!(applied.native_mem_bytes > 0);
+    }
+
+    /// T-1397 — chaque option de la déformation vient du registre, et arrive à sa place.
+    #[test]
+    fn t1397_les_options_de_deformation_viennent_du_registre() {
+        for path in DEFORM_PATHS {
+            assert!(
+                ConfigScope::ALL
+                    .into_iter()
+                    .any(|scope| config::find(scope, path).is_some()),
+                "{path} absent du registre"
+            );
+        }
+        let limits = AppliedConfig::from_defaults().deform_limits(Side::Client);
+        assert_eq!(limits.max_pages, 256);
+        assert_eq!(
+            limits.settings,
+            DeformSettings {
+                enabled: true,
+                max_bytes: 128 << 20,
+                max_assembly_bytes: 256 << 10,
+                max_deformed: 256,
+                max_residuals: 4096,
+                elastic_release_s: 5.0,
+                shown: true,
+                record: false,
+            }
+        );
+        let server = AppliedConfig::from_defaults().deform_limits(Side::Server);
+        assert!(!server.settings.shown);
     }
 
     /// La troncature tombe toujours sur une frontière de caractère : un message

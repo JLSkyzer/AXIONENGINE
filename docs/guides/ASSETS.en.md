@@ -150,3 +150,12 @@ An unknown or invalid option gets the model refused (`E-7001`); a missing `schem
 - In game: `/axion assets list` and `/axion status` say which models are ready or refused, the log says why.
 - From AXION's repository, the `axion-cli` tool (`validate`, `inspect`, `compile`) reads a model on its own:
   `cargo run -p ax-cli --release -- validate my_model.glb`.
+- `axion-cli deform` dents an `.a3d` without starting the game, with the same computation, and writes the result as OBJ:
+
+  ```bash
+  cargo run -p ax-cli --release -- deform my_model.a3d --impact 0,0.6,2 --normal 0,0,1 --energy 200000 -o hit.obj
+  ```
+
+  The point and the normal (pointing out of the panel) are in model space, in metres; the energy is in joules. Repeating
+  `--impact` chains hits. For now a single steel region covers the whole model: the preview shows the shape of a hit, not yet
+  your definition's regions or materials.

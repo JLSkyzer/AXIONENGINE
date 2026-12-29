@@ -5089,7 +5089,7 @@ Chantiers :
         rien n'a été joué en jeu, à la recette ; D5 non fait
   - [ ] 3. **dommage** C-35 (Sonnet) : zones, santé, étapes, actions, sources de Minecraft, entités et occupants (CAP-21), cause `axion:damage`
         (CAP-39), registre des sources (CAP-40), R-705 ; T-836 à T-849
-  - [ ] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19
+  - [x] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19 — **codé le 2026-12-29** (ADR-237, A400, T-1380 à T-1399, ABI 80, noyau 2). Restent : rejouer `kernel-v2.txt` sur Linux et macOS par la CI puis relever leurs drapeaux (`MATRICE-DETERMINISTE.md`) ; la **déchirure** (R-1280 à R-1283, T-859), qu'aucun chantier n'a ; lire dans `deform` les régions compilées par le chantier 1
   - [ ] 5. **collision déformée** C-45 (Opus) : refit budgété, formes par instance (CAP-123, serveur), corps fixes et menés (CAP-127) ; T-855 à
         T-858, B-21
   - [ ] 6. **rendu** C-68 (Sonnet) : pages, variante déformée, normales, repli CPU, LOD, os et morphs ; T-815, T-851, T-853, T-908, T-910 à

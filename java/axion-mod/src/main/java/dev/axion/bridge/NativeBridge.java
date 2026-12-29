@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 79 depuis les roues escamotables (CAP-100, ADR-228) : les opcodes {@code SET_WHEEL_RETRACTS} (134) et
+     * {@code E-1002}. 80 depuis le champ de déformation (C-42, ADR-237) : IF-04, {@code DEFORM_IN} et les opcodes
+     * {@code SET_DEFORM_REGIONS} (153), {@code SET_DEFORM_LEVEL} (154) et {@code OBSERVE_DEFORM} (155). 79 depuis les roues escamotables (CAP-100, ADR-228) : les opcodes {@code SET_WHEEL_RETRACTS} (134) et
      * {@code SET_RETRACTIONS} (135), la position de chaque roue dans son rapport ({@code SIM_OUT}, schéma 24) et le bloc d'état
      * 16 ;
      * 78 depuis le réservoir largable (ADR-229, CAP-102) : l'opcode {@code SET_ATTACHMENT_FEEDS} (136) ;
@@ -108,7 +109,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 79;
+    public static final int EXPECTED_ABI_VERSION = 80;
 
     /** Succès. */
     public static final int OK = 0;
@@ -127,6 +128,12 @@ public final class NativeBridge {
 
     /** Tampon ou pointeur invalide ({@code E-2002}). */
     public static final int E_INVALID_BUFFER = -2002;
+
+    /** Mémoire de déformation épuisée ({@code E-8001}) : des impacts ont été refusés, le champ est intact. */
+    public static final int E_DEFORM_MEMORY = -8001;
+
+    /** Un bloc d'impacts refusé ({@code E-8020}, R-1693) ; les autres ont servi. */
+    public static final int E_DEFORM_IMPACT = -8020;
 
     /** Capacité du tampon de lecture des messages d'erreur, en octets. */
     private static final int ERROR_BUFFER_BYTES = 4096;
@@ -232,6 +239,18 @@ public final class NativeBridge {
     static native int netCompress(long ctx, long inputLength, long[] out);
 
     static native int netDecompress(long ctx, long inputLength, long maxOutput, long[] out);
+
+    static native int deformApply(long ctx, int impactCount, long[] out);
+
+    static native int deformReplay(long ctx, int impactCount, long[] out);
+
+    static native int deformDigest(long ctx, long assembly, byte[] out);
+
+    static native int deformSnapshotWrite(long ctx, long assembly, long[] out);
+
+    static native int deformSnapshotApply(long ctx, long assembly, byte[] blob);
+
+    static native int deformRepair(long ctx, long assembly, int part, float amount);
 
     static native int simSubmit(long ctx, long tick, int commandCount, int impactCount);
 
@@ -586,6 +605,115 @@ public final class NativeBridge {
         }
         CROSSINGS.increment();
         return netDecompress(ctx, inputLength, maxOutput, out);
+    }
+
+    // --- Champ de déformation (IF-04, C-42, ADR-237) -----------------------
+
+    /** Toutes les parts d'une assembly, pour {@link #repairDeformation}. */
+    public static final int ALL_PARTS = -1;
+
+    /**
+     * {@return une assembly telle qu'IF-04 la désigne : l'index aux 32 bits bas, la génération aux 32 bits hauts}
+     *
+     * @param index rang du handle
+     * @param generation génération du handle
+     */
+    public static long deformAssembly(int index, int generation) {
+        return Integer.toUnsignedLong(index) | ((long) generation << 32);
+    }
+
+    /**
+     * Applique les impacts arrondis de {@code DEFORM_IN}, puis dépose dans {@code DEFORM_OUT} les pages de champ à montrer. Le
+     * temps n'avance pas : le pas de simulation le fait. Sans impact, l'appel ne fait que rendre les pages : c'est ainsi que la
+     * partie en solo lit le champ que son serveur tient.
+     *
+     * @param ctx jeton de contexte
+     * @param impactCount impacts de tous les blocs de {@code DEFORM_IN}
+     * @param out tableau d'au moins un élément, qui reçoit le nombre de pages, impact refusé ou non
+     * @return {@link #OK} ; {@link #E_DEFORM_IMPACT} ou {@link #E_DEFORM_MEMORY} si des impacts ont été refusés, les autres
+     *     ayant servi ; {@link #E_INVALID_BUFFER} si le tampon est illisible
+     */
+    public static int applyDeformation(long ctx, int impactCount, long[] out) {
+        requireSlot(out);
+        CROSSINGS.increment();
+        return deformApply(ctx, impactCount, out);
+    }
+
+    /**
+     * Rejoue les impacts reçus d'un serveur (R-290), puis fait avancer d'un tick le retour élastique des assemblies déclarées
+     * rejouées. À appeler à chaque tick du client, sans impact aussi. Le reste est celui de {@link #applyDeformation}.
+     *
+     * @param ctx jeton de contexte
+     * @param impactCount impacts de tous les blocs de {@code DEFORM_IN}
+     * @param out tableau d'au moins un élément, qui reçoit le nombre de pages
+     * @return comme {@link #applyDeformation}
+     */
+    public static int replayDeformation(long ctx, int impactCount, long[] out) {
+        requireSlot(out);
+        CROSSINGS.increment();
+        return deformReplay(ctx, impactCount, out);
+    }
+
+    /**
+     * Copie les empreintes datées des régions déformées d'une assembly (R-291, R-1677), opaques pour Java.
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param out reçoit le bloc s'il y tient
+     * @return la longueur complète du bloc, ou un code négatif : {@link #E_INVALID_HANDLE} sans région déclarée
+     */
+    public static int digestDeformation(long ctx, long assembly, byte[] out) {
+        CROSSINGS.increment();
+        return deformDigest(ctx, assembly, out);
+    }
+
+    /**
+     * Dépose l'instantané compact d'une assembly dans {@code NET_OUT} (22.3) ; la vue se réacquiert avant de lire (R-270).
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param out tableau d'au moins un élément, qui reçoit la taille
+     * @return {@link #OK}, ou {@link #E_INVALID_HANDLE} sans région déclarée
+     */
+    public static int writeDeformSnapshot(long ctx, long assembly, long[] out) {
+        requireSlot(out);
+        CROSSINGS.increment();
+        return deformSnapshotWrite(ctx, assembly, out);
+    }
+
+    /**
+     * Remplace le champ d'une assembly par un instantané autoritatif, sans rejeu (R-1721). Refusé, il ne change rien.
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param blob l'instantané
+     * @return {@link #OK} ; {@link #E_INVALID_HANDLE} sans région déclarée ; {@link #E_INVALID_BUFFER} si l'instantané est
+     *     refusé ; {@link #E_DEFORM_MEMORY} si la mémoire manque
+     */
+    public static int applyDeformSnapshot(long ctx, long assembly, byte[] blob) {
+        CROSSINGS.increment();
+        return deformSnapshotApply(ctx, assembly, blob);
+    }
+
+    /**
+     * Ramène le champ d'une part vers zéro (R-1299).
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param part rang de la part, ou {@link #ALL_PARTS}
+     * @param amount fraction rendue, de 0 exclu à 1 compris, qui efface le champ
+     * @return {@link #OK} ; {@link #E_INVALID_HANDLE} sans région déclarée ; {@link #E_INVALID_BUFFER} pour une fraction ou
+     *     une part hors bornes ; {@link #E_DEFORM_MEMORY} si la mémoire manque
+     */
+    public static int repairDeformation(long ctx, long assembly, int part, float amount) {
+        CROSSINGS.increment();
+        return deformRepair(ctx, assembly, part, amount);
+    }
+
+    private static void requireSlot(long[] out) {
+        if (out == null || out.length < 1) {
+            throw new IllegalArgumentException("le tableau de sortie compte au moins un élément");
+        }
     }
 
     /**

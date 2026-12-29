@@ -74,6 +74,64 @@ pub struct DeformRegionDesc {
 }
 
 impl DeformRegionDesc {
+    /// Taille sur la frontière, en octets : celle de la structure.
+    pub const BYTES: usize = 88;
+
+    /// Écrit la région à la fin de `out`, en little-endian, dans la disposition figée.
+    pub fn write_le(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.name_hash.to_le_bytes());
+        out.extend_from_slice(&self.root_node.to_le_bytes());
+        out.extend_from_slice(&self.part.to_le_bytes());
+        out.extend_from_slice(&self.res);
+        out.extend_from_slice(&[self.flags, 0, 0]);
+        for value in self
+            .obb_center
+            .iter()
+            .chain(&self.obb_half)
+            .chain(&self.obb_rot)
+            .chain([&self.thickness, &self.max_disp])
+        {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in [
+            self.anchor_mask_offset,
+            self.node_count,
+            self.hull_binding_offset,
+            self.hull_binding_count,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.material.to_le_bytes());
+        out.extend_from_slice(&self._pad.to_le_bytes());
+    }
+
+    /// Relit une région écrite par [`Self::write_le`], ou `None` si `bytes` est trop court. Les valeurs ne sont pas jugées :
+    /// c'est à qui s'en sert.
+    #[must_use]
+    pub fn read_le(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("borne"));
+        let real = |at: usize| f32::from_bits(word(at));
+        Some(Self {
+            name_hash: u64::from_le_bytes(bytes[..8].try_into().expect("borne")),
+            root_node: word(8),
+            part: u16::from_le_bytes([bytes[12], bytes[13]]),
+            res: [bytes[14], bytes[15], bytes[16]],
+            flags: bytes[17],
+            obb_center: [real(20), real(24), real(28)],
+            obb_half: [real(32), real(36), real(40)],
+            obb_rot: [real(44), real(48), real(52), real(56)],
+            thickness: real(60),
+            max_disp: real(64),
+            anchor_mask_offset: word(68),
+            node_count: word(72),
+            hull_binding_offset: word(76),
+            hull_binding_count: word(80),
+            material: u16::from_le_bytes([bytes[84], bytes[85]]),
+            _pad: u16::from_le_bytes([bytes[86], bytes[87]]),
+        })
+    }
+
     /// Indique si la région porte ce drapeau.
     #[must_use]
     pub const fn has(&self, flag: u8) -> bool {
@@ -407,7 +465,7 @@ impl StructuralPartDesc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::mem::size_of;
+    use core::mem::{offset_of, size_of};
 
     fn region() -> DeformRegionDesc {
         DeformRegionDesc {
@@ -496,8 +554,44 @@ mod tests {
     }
 
     #[test]
+    fn t1397_une_region_traverse_la_frontiere_a_la_disposition_de_la_structure() {
+        let desc = DeformRegionDesc {
+            name_hash: 0x0102_0304_0506_0708,
+            root_node: 9,
+            part: 10,
+            res: [4, 5, 6],
+            flags: 3,
+            obb_center: [1.0, 2.0, 3.0],
+            obb_half: [4.0, 5.0, 6.0],
+            obb_rot: [0.1, 0.2, 0.3, 0.4],
+            thickness: 0.002,
+            max_disp: 0.2,
+            anchor_mask_offset: 11,
+            node_count: 120,
+            hull_binding_offset: 12,
+            hull_binding_count: 13,
+            material: 14,
+            _pad: 0,
+        };
+        let mut bytes = Vec::new();
+        desc.write_le(&mut bytes);
+        assert_eq!(bytes.len(), DeformRegionDesc::BYTES);
+        assert_eq!(DeformRegionDesc::read_le(&bytes), Some(desc));
+        assert_eq!(DeformRegionDesc::read_le(&bytes[1..]), None);
+        // Chaque champ à la place que lui donne `repr(C)`.
+        assert_eq!(bytes[offset_of!(DeformRegionDesc, res)], 4);
+        assert_eq!(bytes[offset_of!(DeformRegionDesc, flags)], 3);
+        let at = offset_of!(DeformRegionDesc, obb_center);
+        assert_eq!(bytes[at..at + 4], 1.0f32.to_le_bytes());
+        let at = offset_of!(DeformRegionDesc, thickness);
+        assert_eq!(bytes[at..at + 4], 0.002f32.to_le_bytes());
+        assert_eq!(bytes[offset_of!(DeformRegionDesc, node_count)], 120);
+        assert_eq!(bytes[offset_of!(DeformRegionDesc, material)], 14);
+    }
+
+    #[test]
     fn les_descripteurs_ne_portent_pas_de_remplissage_implicite() {
-        assert_eq!(size_of::<DeformRegionDesc>(), 88);
+        assert_eq!(size_of::<DeformRegionDesc>(), DeformRegionDesc::BYTES);
         assert_eq!(size_of::<StructuralLinkDesc>(), 56);
         assert_eq!(size_of::<HullBindingDesc>(), HullBindingDesc::BYTES);
         assert_eq!(size_of::<SeamNodeDesc>(), SeamNodeDesc::BYTES);

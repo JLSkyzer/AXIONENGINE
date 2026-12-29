@@ -15,13 +15,14 @@
 //! # Sous-commandes
 //!
 //! `compile`, `inspect`, `diff`, `validate`, `lod` et `bench-asset` sont celles
-//! que la chaîne d'assets d'aujourd'hui (C-21..C-24) permet. `deform` et `replay` dépendent de
-//! composants de la M6 (C-28, C-41, C-42) et viendront avec eux ; elles ne sont
-//! pas encore déclarées, plutôt que reconnues et refusées.
+//! que la chaîne d'assets (C-21..C-24) permet ; `deform` applique des impacts par le champ du jeu (C-42).
+//! `replay` dépend de composants à venir de la M6 et viendra avec eux ; elle n'est pas encore
+//! déclarée, plutôt que reconnue et refusée.
 
 mod args;
 mod bench_cmd;
 mod compile_cmd;
+mod deform_cmd;
 mod diff_cmd;
 mod inspect_cmd;
 mod lod_cmd;
@@ -35,6 +36,7 @@ pub use bench_cmd::bench_asset;
 pub use compile_cmd::{
     asset_id_of, compile_source, max_source_bytes, options, source_hash, summary, CompiledOutput,
 };
+pub use deform_cmd::{deform, DeformArgs, Deformed, ImpactArgs};
 pub use diff_cmd::diff;
 pub use inspect_cmd::{inspect, max_compiled_bytes};
 pub use lod_cmd::lod;
@@ -67,6 +69,9 @@ USAGE :
                        [--static-body] [--options <fichier>]
     axion-cli lod <fichier.a3d> --ratios 1,0.5,0.25
     axion-cli bench-asset <source> [--static-body] [--options <fichier>]
+    axion-cli deform <fichier.a3d> --impact x,y,z --energy J --normal x,y,z
+                     [--radius m] [--stress Pa] [--impact …]… [--res nx,ny,nz]
+                     [--thickness m] [--max-disp m] -o <sortie.obj>
     axion-cli mannequin [<dossier>] [--force]
     axion-cli help
 
@@ -84,6 +89,15 @@ COMMANDES :
     bench-asset
               Mesure la compilation d'une source par le harnais (B-09) :
               centiles sur plusieurs exécutions. Mesure locale, non publiable.
+    deform    Applique une suite d'impacts à un asset par le champ de déformation du
+              jeu, l'exporte en OBJ et donne l'empreinte du champ (R-830).
+              Chaque --impact ouvre un choc, au point donné dans l'espace de
+              l'asset ; --energy (joules qui vont à la déformation), --normal
+              (sortante), --radius (indenteur, 0.05 m) et --stress (pression
+              d'indentation du matériau) le règlent, et valent pour les suivants.
+              Une région couvre l'asset entier, en acier générique : --res
+              (12,8,12 nœuds), --thickness (0.001 m), --max-disp (moitié de la plus
+              petite dimension).
     mannequin Écrit le mannequin du joueur de Minecraft, aux vraies cotes, en GLB :
               joueur_large.glb et joueur_fin.glb, avec leurs poses debout,
               accroupi et assis (ADR-177 D2). Dans <dossier> (« mannequin » par
@@ -94,7 +108,7 @@ OPTIONS DE COMPILATION (PARTIE 6.4) :
     Comme le jeu, compile, validate et bench-asset lisent le <source>.axion.json
     voisin de la source s'il existe ; --options en désigne un autre.
 
-Les commandes deform et replay arrivent avec la déformation (M6).";
+La commande replay arrive avec la reconstruction du réseau (M6).";
 
 /// Ce qui empêche une commande d'aboutir.
 #[derive(Debug, Clone, PartialEq)]

@@ -74,6 +74,9 @@ public final class BufferKinds {
     /** Géométrie de debug du contexte de rendu : overlays de l'animation. */
     public static final int RENDER_DEBUG = 15;
 
+    /** Impacts arrondis à appliquer au champ, Java vers le natif. */
+    public static final int DEFORM_IN = 16;
+
     /** Version du schéma de la charge de {@code SIM_OUT}, lue à l'octet 12 de l'en-tête. */
     public static final int SIM_OUT_SCHEMA = 24;
 
@@ -100,4 +103,7 @@ public final class BufferKinds {
 
     /** Version du schéma de la charge de {@code RENDER_DEBUG}, lue à l'octet 12 de l'en-tête. */
     public static final int RENDER_DEBUG_SCHEMA = 2;
+
+    /** Version du schéma de la charge de {@code DEFORM_IN}, lue à l'octet 12 de l'en-tête. */
+    public static final int DEFORM_IN_SCHEMA = 1;
 }

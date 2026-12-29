@@ -10,7 +10,7 @@ use ax_asset::compile::CompileOptions;
 use ax_asset::import::SourceFormat;
 use ax_bench::MeasureConfig;
 use ax_cli::{
-    bench_asset, compile_source, diff, inspect, is_options_file, lod, mannequin_files,
+    bench_asset, compile_source, deform, diff, inspect, is_options_file, lod, mannequin_files,
     mannequin_report, max_compiled_bytes, options, parse, read_options, sibling_options_path,
     sibling_path, summary, validate_container, validate_options, validate_source, CliError,
     Command, SourceArgs, PROGRAM, USAGE,
@@ -54,6 +54,14 @@ fn run(args: &[String]) -> Result<Vec<String>, CliError> {
         }
         Command::Mannequin { dir, force } => {
             mannequin(dir.as_deref().unwrap_or("mannequin"), force)
+        }
+        Command::Deform(args) => {
+            let limits = A3dLimits::new(max_compiled_bytes());
+            let deformed = deform(&read(&args.file)?, limits, &args)?;
+            write(&args.output, deformed.obj.as_bytes())?;
+            let mut lines = deformed.lines;
+            lines.push(format!("  écrit : {}", args.output));
+            Ok(lines)
         }
         Command::BenchAsset { source } => {
             let source = Source::open(&source)?;

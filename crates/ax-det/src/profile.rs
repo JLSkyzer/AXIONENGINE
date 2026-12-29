@@ -107,7 +107,8 @@ pub struct MatrixEntry {
 ///
 /// Le drapeau [`MatrixEntry::validated`] distingue ce que le cahier des charges
 /// **vise** de ce qu'une exécution a **constaté**. Les deux ne coïncident pas
-/// aujourd'hui, et les confondre serait exactement ce que R-516 interdit.
+/// aujourd'hui, et les confondre serait exactement ce que R-516 interdit. Un nouveau noyau remet tous les drapeaux à `false` :
+/// ceux du noyau 2 se relèvent à mesure que chaque configuration rejoue `kernel-v2.txt`.
 pub const VALIDATION_MATRIX: [MatrixEntry; 5] = [
     MatrixEntry {
         arch: "x86_64",
@@ -119,19 +120,19 @@ pub const VALIDATION_MATRIX: [MatrixEntry; 5] = [
         arch: "x86_64",
         os: "linux",
         env: "gnu",
-        validated: true,
+        validated: false,
     },
     MatrixEntry {
         arch: "aarch64",
         os: "macos",
         env: "none",
-        validated: true,
+        validated: false,
     },
     MatrixEntry {
         arch: "x86_64",
         os: "macos",
         env: "none",
-        validated: true,
+        validated: false,
     },
     MatrixEntry {
         // `linux-aarch64` est « best effort, non bloquant » en 34.2, et GitHub

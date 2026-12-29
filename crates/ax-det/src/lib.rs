@@ -58,8 +58,13 @@
 //! [`impact`] tient la règle qui rend la reconstruction possible (R-292, ADR-232) : le noyau de déformation ne reçoit
 //! qu'un impact déjà arrondi à la forme du réseau, au serveur comme chez le client.
 //!
-//! Exigences : R-292, R-510..R-517. Invariants : INV-14. Tests : T-820..T-822.
+//! # Le noyau d'impact
+//!
+//! [`dent`] applique un impact arrondi à une région (14.4, ADR-237) : profondeur, rayon, part plastique, non-inversion.
+//!
+//! Exigences : R-292, R-510..R-517, R-1220. Invariants : INV-14. Tests : T-820..T-822.
 
+pub mod dent;
 pub mod digest;
 pub mod divergence;
 pub mod impact;
@@ -67,6 +72,7 @@ pub mod kernel;
 pub mod profile;
 pub mod rng;
 
+pub use dent::{Dent, DentLaw, DentMaterial, Lattice, Settled, Step3};
 pub use digest::{digest64, digest_field, mix64};
 pub use divergence::{
     DivergenceResponse, DivergenceTracker, DEFAULT_DIVERGENCE_TOLERANCE, DIVERGENCE_TOLERANCE_PATH,
@@ -89,4 +95,7 @@ pub use rng::DetRng;
 /// C'est la seule chose qui sépare une correction d'un champ qui se déchire :
 /// sans incrément, deux extrémités qui ne calculent plus pareil continueraient
 /// de se croire d'accord.
-pub const DET_KERNEL_VERSION: u32 = 1;
+///
+/// 2 depuis le noyau d'impact ([`dent`], ADR-237) : aucune sortie de la version 1 n'a bougé, mais une extrémité qui ne
+/// sait pas appliquer un impact ne doit pas se croire capable de reconstruire.
+pub const DET_KERNEL_VERSION: u32 = 2;

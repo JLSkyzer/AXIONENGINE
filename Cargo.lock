@@ -83,6 +83,9 @@ version = "1.0.0"
 dependencies = [
  "ax-anim",
  "ax-asset",
+ "ax-deform",
+ "ax-det",
+ "ax-jobs",
  "ax-math",
  "ax-mem",
  "ax-model",
@@ -100,6 +103,8 @@ version = "1.0.0"
 dependencies = [
  "ax-asset",
  "ax-bench",
+ "ax-deform",
+ "ax-det",
  "ax-model",
  "ax-scene",
 ]
@@ -109,6 +114,18 @@ name = "ax-core"
 version = "1.0.0"
 dependencies = [
  "ax-model",
+]
+
+[[package]]
+name = "ax-deform"
+version = "1.0.0"
+dependencies = [
+ "ax-asset",
+ "ax-det",
+ "ax-jobs",
+ "ax-mem",
+ "ax-model",
+ "ax-net",
 ]
 
 [[package]]
@@ -126,11 +143,13 @@ dependencies = [
  "ax-anim",
  "ax-asset",
  "ax-core",
+ "ax-deform",
  "ax-det",
  "ax-jobs",
  "ax-math",
  "ax-mem",
  "ax-model",
+ "ax-net",
  "ax-physics",
  "ax-render-prep",
  "ax-scene",

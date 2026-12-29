@@ -19,12 +19,13 @@ workspace désigne.
 | `ax-math` | C-11 | Types mathématiques (`glam`), origine flottante |
 | `ax-mem` | C-13 | Arènes, pool de pages de déformation, comptage des allocations |
 | `ax-jobs` | C-12 | Pool dédié, annulation, deadlines, granularité adaptative |
-| `ax-det` | C-16 | Noyau déterministe scalaire, `DetRng`, empreinte de champ, impact arrondi (ADR-232), matrice de validation, vecteurs d'or |
+| `ax-det` | C-16 | Noyau déterministe scalaire, `DetRng`, empreinte de champ, impact arrondi (ADR-232), noyau d'impact (ADR-237), matrice de validation, vecteurs d'or |
 | `ax-telemetry` | C-15 | Registre de métriques, métriques de budget, export JSON |
 | `ax-model` | DM-* | Structures du modèle, registre des budgets, configuration, génération Java |
 | `ax-asset` | C-21..C-24 | Import de sources, validation, optimizer, conteneur A3D |
 | `ax-scene` | C-30 | Graphe de scène : propagation, états de node, visibilité |
 | `ax-anim` | C-37 | Animation : bibliothèque de clips, échantillonnage glTF à curseur, quatre couches, blending TRS, crossfade (ADR-155) |
+| `ax-deform` | C-42 | Champ de déformation : magasin par assembly, cinq niveaux de vue, élastique, résidus, ressorts, budgets et éviction, instantané (ADR-237) |
 | `ax-net` | C-51 | Formats denses du réseau : bloc d'impacts, empreintes par région (ADR-232) ; ce que Java transporte sans le lire |
 | `ax-render-prep` | C-64 | Préparation du rendu : caméra, candidats, culling de distance et de frustum (ADR-154) ; C-82 l'y rejoindra en M9 |
 | `ax-cli` | C-74 | Outil `axion-cli` : compile et inspecte un A3D par le même code que le jeu (R-830) |

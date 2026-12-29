@@ -33,7 +33,7 @@
 use std::ffi::c_void;
 
 use jni::objects::{JByteArray, JClass, JDoubleArray, JLongArray, JObject};
-use jni::sys::{jdouble, jint, jlong, JNI_ERR, JNI_VERSION_1_6};
+use jni::sys::{jdouble, jfloat, jint, jlong, JNI_ERR, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 
 use crate::abi::{
@@ -42,13 +42,14 @@ use crate::abi::{
     axion_asset_materials, axion_asset_poll, axion_asset_texture, axion_asset_unload,
     axion_asset_warnings, axion_box_touches_assembly, axion_buffer_acquire, axion_buffer_release,
     axion_collide_box_definition, axion_debug_fill, axion_definition_compile,
-    axion_definition_remove, axion_det_profile, axion_init, axion_last_error, axion_metrics_export,
-    axion_net_compress, axion_net_decompress, axion_render_debug, axion_render_prepare,
-    axion_render_release, axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_clusters,
-    axion_sim_collect, axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile,
-    AxionRenderResult, ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT, AXION_COLLIDE_INPUT,
-    AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT,
-    AXION_RAY_OUTPUT,
+    axion_definition_remove, axion_deform_apply, axion_deform_digest, axion_deform_repair,
+    axion_deform_replay, axion_deform_snapshot_apply, axion_deform_snapshot_write,
+    axion_det_profile, axion_init, axion_last_error, axion_metrics_export, axion_net_compress,
+    axion_net_decompress, axion_render_debug, axion_render_prepare, axion_render_release,
+    axion_set_quality, axion_shutdown, axion_sim_cancel, axion_sim_clusters, axion_sim_collect,
+    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult,
+    ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT,
+    AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::quality::QualityProfile;
@@ -169,6 +170,36 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "netDecompress".into(),
             sig: "(JJJ[J)I".into(),
             fn_ptr: jni_net_decompress as *mut c_void,
+        },
+        NativeMethod {
+            name: "deformApply".into(),
+            sig: "(JI[J)I".into(),
+            fn_ptr: jni_deform_apply as *mut c_void,
+        },
+        NativeMethod {
+            name: "deformReplay".into(),
+            sig: "(JI[J)I".into(),
+            fn_ptr: jni_deform_replay as *mut c_void,
+        },
+        NativeMethod {
+            name: "deformDigest".into(),
+            sig: "(JJ[B)I".into(),
+            fn_ptr: jni_deform_digest as *mut c_void,
+        },
+        NativeMethod {
+            name: "deformSnapshotWrite".into(),
+            sig: "(JJ[J)I".into(),
+            fn_ptr: jni_deform_snapshot_write as *mut c_void,
+        },
+        NativeMethod {
+            name: "deformSnapshotApply".into(),
+            sig: "(JJ[B)I".into(),
+            fn_ptr: jni_deform_snapshot_apply as *mut c_void,
+        },
+        NativeMethod {
+            name: "deformRepair".into(),
+            sig: "(JJIF)I".into(),
+            fn_ptr: jni_deform_repair as *mut c_void,
         },
         NativeMethod {
             name: "simSubmit".into(),
@@ -937,6 +968,149 @@ fn net_size(env: &JNIEnv, out: &JLongArray, call: impl FnOnce(*mut u64) -> i32) 
         Ok(()) => AXION_OK,
         Err(_) => AXION_E_INVALID_BUFFER,
     }
+}
+
+/// `NativeBridge.deformApply(long, int, long[])` (IF-04) : le nombre de pages déposées dans `DEFORM_OUT`, dans le premier élément
+/// du tableau, même quand un impact a été refusé.
+extern "system" fn jni_deform_apply(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    impact_count: jint,
+    out: JLongArray,
+) -> jint {
+    deform_pages(&env, impact_count, &out, |count, pages| {
+        // SAFETY: le pointeur désigne une variable locale de l'appelant.
+        unsafe { axion_deform_apply(ctx as u64, count, pages) }
+    })
+}
+
+/// `NativeBridge.deformReplay(long, int, long[])` (IF-04, R-290) : comme `deformApply`, pour le client.
+extern "system" fn jni_deform_replay(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    impact_count: jint,
+    out: JLongArray,
+) -> jint {
+    deform_pages(&env, impact_count, &out, |count, pages| {
+        // SAFETY: le pointeur désigne une variable locale de l'appelant.
+        unsafe { axion_deform_replay(ctx as u64, count, pages) }
+    })
+}
+
+/// Appelle une opération qui dépose des pages, et rend leur nombre dans le premier élément de `out`, quel que soit le code : un
+/// refus d'impact n'empêche pas les pages des autres.
+fn deform_pages(
+    env: &JNIEnv,
+    impact_count: jint,
+    out: &JLongArray,
+    call: impl FnOnce(u32, *mut u32) -> i32,
+) -> jint {
+    let Ok(impact_count) = u32::try_from(impact_count) else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    if out.is_null() || !matches!(env.get_array_length(out), Ok(length) if length >= 1) {
+        return AXION_E_INVALID_BUFFER;
+    }
+    let mut pages: u32 = 0;
+    let code = call(impact_count, &raw mut pages);
+    match env.set_long_array_region(out, 0, &[jlong::from(pages)]) {
+        Ok(()) => code,
+        Err(_) => AXION_E_INVALID_BUFFER,
+    }
+}
+
+/// `NativeBridge.deformDigest(long, long, byte[])` (IF-04, R-291) : la longueur complète du bloc d'empreintes, écrit si le tableau
+/// suffit, ou un code négatif.
+extern "system" fn jni_deform_digest(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    assembly: jlong,
+    out: JByteArray,
+) -> jint {
+    if out.is_null() {
+        return AXION_E_INVALID_BUFFER;
+    }
+    let capacity = match env.get_array_length(&out) {
+        Ok(length) => length.max(0) as usize,
+        Err(_) => return AXION_E_INVALID_BUFFER,
+    };
+    let mut scratch = vec![0u8; capacity];
+    let mut length: usize = 0;
+    // SAFETY: `scratch` fait `capacity` octets, et `length` est local.
+    let code = unsafe {
+        axion_deform_digest(
+            ctx as u64,
+            assembly as u64,
+            scratch.as_mut_ptr(),
+            capacity,
+            &raw mut length,
+        )
+    };
+    if code != AXION_OK {
+        return code;
+    }
+    if length <= capacity
+        && env
+            .set_byte_array_region(&out, 0, bytemuck_cast(&scratch[..length]))
+            .is_err()
+    {
+        return AXION_E_INVALID_BUFFER;
+    }
+    jint::try_from(length).unwrap_or(jint::MAX)
+}
+
+/// `NativeBridge.deformSnapshotWrite(long, long, long[])` (IF-04) : la taille de l'instantané déposé dans `NET_OUT`, dans le premier
+/// élément du tableau.
+extern "system" fn jni_deform_snapshot_write(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    assembly: jlong,
+    out: JLongArray,
+) -> jint {
+    net_size(&env, &out, |size| {
+        let mut length: u32 = 0;
+        // SAFETY: `length` est local.
+        let code =
+            unsafe { axion_deform_snapshot_write(ctx as u64, assembly as u64, &raw mut length) };
+        // SAFETY: `size` désigne une variable locale de `net_size`.
+        unsafe { size.write(u64::from(length)) };
+        code
+    })
+}
+
+/// `NativeBridge.deformSnapshotApply(long, long, byte[])` (IF-04, R-1721).
+extern "system" fn jni_deform_snapshot_apply(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    assembly: jlong,
+    blob: JByteArray,
+) -> jint {
+    if blob.is_null() {
+        return AXION_E_INVALID_BUFFER;
+    }
+    let Ok(bytes) = env.convert_byte_array(&blob) else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    // SAFETY: `bytes` reste vivant pendant l'appel.
+    unsafe { axion_deform_snapshot_apply(ctx as u64, assembly as u64, bytes.as_ptr(), bytes.len()) }
+}
+
+/// `NativeBridge.deformRepair(long, long, int, float)` (IF-04, R-1299).
+extern "system" fn jni_deform_repair(
+    _env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    assembly: jlong,
+    part: jint,
+    amount: jfloat,
+) -> jint {
+    // SAFETY: aucun pointeur n'est déréférencé. `-1` porte les bits de `u32::MAX` : toutes les parts.
+    unsafe { axion_deform_repair(ctx as u64, assembly as u64, part as u32, amount) }
 }
 
 /// `NativeBridge.simCancel(long)` (IF-03).

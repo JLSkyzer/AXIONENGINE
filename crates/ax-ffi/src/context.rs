@@ -13,10 +13,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::asset_store::{AssetStore, DefinitionSections, LoadedAsset};
 use crate::cpu_clock;
 use crate::definition::CompiledDefinition;
+use crate::deform::{DeformMetrics, Deformation};
 use ax_asset::a3d::A3dLimits;
 use ax_asset::compile::{CompileError, CompiledAsset};
 use ax_asset::import::ImportLimits;
 use ax_core::{BufferPool, ContextGuard, RuntimeState};
+use ax_deform::{Clock, DeformSettings};
 use ax_jobs::{JobBudgets, JobKind, JobSystem, Side, WorkerPolicy};
 use ax_jobs::{JobHandle, JobOutcome};
 use ax_mem::{ArenaClass, ArenaCounter, MemoryError};
@@ -100,6 +102,7 @@ struct SessionMetrics {
     sim_velocity_clamps: MetricId,
     sim_invalid_states: MetricId,
     sim_bounds_unavailable: MetricId,
+    deform: DeformMetrics,
     /// Octets vivants de chaque arène, dans l'ordre d'[`ArenaClass::ALL`] (§31.1, INV-08).
     memory: [MetricId; ArenaClass::ALL.len()],
     /// La chaîne d'assets, par étape (§31.1, R-500).
@@ -200,6 +203,8 @@ pub struct Session {
     /// Les definitions compilées, par empreinte (étape 5 de C-27, ADR-156 D5) : une compilation
     /// remplace la précédente, un refus la retire.
     definitions: HashMap<u64, CompiledDefinition>,
+    /// Les champs de déformation (C-42, ADR-237).
+    deform: Deformation,
     /// Détenu pour la durée de la session : c'est lui qui garantit l'unicité du
     /// contexte dans le processus (R-450).
     _guard: ContextGuard,
@@ -228,6 +233,15 @@ pub struct AssetLimits {
     pub source: ImportLimits,
     /// Plafond de l'arène `PERSISTENT`, en octets (`budgets.native_mem_bytes`).
     pub persistent_bytes: usize,
+}
+
+/// Ce que la configuration dit de la déformation (ADR-237).
+#[derive(Debug, Clone, Copy)]
+pub struct DeformLimits {
+    /// Les réglages du magasin.
+    pub settings: DeformSettings,
+    /// `render.max_deform_pages_per_frame`.
+    pub max_pages: usize,
 }
 
 /// Ce que rend le travail d'une compilation (ADR-139).
@@ -297,6 +311,43 @@ impl Session {
     #[must_use]
     pub fn side(&self) -> Side {
         self.side
+    }
+
+    /// La déformation de la session (C-42).
+    pub(crate) fn deform(&mut self) -> &mut Deformation {
+        &mut self.deform
+    }
+
+    /// La déformation et les tampons, ensemble : les pages et les instantanés vont de l'une aux autres.
+    pub(crate) fn deform_and_buffers(&mut self) -> (&mut Deformation, &mut BufferPool) {
+        (&mut self.deform, &mut self.buffers)
+    }
+
+    /// Fait avancer les champs de `clock` de `dt` secondes sur le pool, et juge `budgets.deformation_ns_per_tick` sur le temps
+    /// mural : c'est lui que le thread appelant paie, ses attentes comprises (INV-19).
+    pub(crate) fn step_deformation(&mut self, clock: Clock, dt: f32) {
+        if !self.deform.store.busy() {
+            return;
+        }
+        let limit = self.budgets.get(Budget::DeformationNsPerTick);
+        let started = Instant::now();
+        let report = self.deform.step(clock, dt, limit, self.jobs.as_deref());
+        if report.assemblies == 0 {
+            return;
+        }
+        let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let metrics = &self.metrics;
+        metrics.deform.record_step(&metrics.registry, nanos);
+        metrics.budgets.report(
+            &metrics.registry,
+            Budget::DeformationNsPerTick,
+            nanos,
+            limit,
+        );
+        // Le pas de simulation suit l'ordre de R-660 ; le rejeu n'en fait pas partie.
+        if clock == Clock::Simulation && self.sim_pending {
+            self.cycle_stages.record(Stage::Deformation, nanos);
+        }
     }
 
     /// Pilote du cycle de simulation (C-31, IF-03).
@@ -677,6 +728,18 @@ impl Session {
             .set(metrics.sim_bounds_unavailable, counters.bounds_unavailable);
 
         self.record_memory(false);
+        metrics.deform.publish(&metrics.registry, &self.deform);
+        let memory = self.deform.store.memory();
+        metrics.budgets.report_consumed(
+            &metrics.registry,
+            Budget::DeformMemBytes,
+            memory.used_bytes() as u64,
+        );
+        metrics.budgets.report_consumed(
+            &metrics.registry,
+            Budget::MaxDeformedAssemblies,
+            self.deform.store.deformed() as u64,
+        );
 
         let Some(jobs) = self.jobs.as_ref() else {
             return;
@@ -687,14 +750,14 @@ impl Session {
     }
 
     /// Juge les budgets de durée que paient les travaux du pool, sur ce qu'ils y ont passé
-    /// depuis le tick précédent (INV-19). La simulation, mesurée sur le thread appelant,
-    /// l'est par `record_step`.
+    /// depuis le tick précédent (INV-19). La simulation et la déformation, mesurées sur le thread
+    /// appelant, le sont par `record_step` et `step_deformation`.
     fn record_job_budgets(&mut self) {
         let Some(jobs) = self.jobs.as_ref() else {
             return;
         };
         for budget in Budget::ALL {
-            if budget == Budget::SimNsPerTick
+            if matches!(budget, Budget::SimNsPerTick | Budget::DeformationNsPerTick)
                 || !JobKind::ALL.iter().any(|kind| kind.budget() == budget)
             {
                 continue;
@@ -1019,6 +1082,7 @@ pub fn open(
     assets: AssetLimits,
     physics: SimSettings,
     render: crate::render::RenderLimits,
+    deform: DeformLimits,
 ) -> Result<u64, i32> {
     let mut slot = sessions();
     if slot.is_some() {
@@ -1081,6 +1145,7 @@ pub fn open(
         sim_tick: 0,
         animation_stats: AnimationStats::default(),
         definitions: HashMap::new(),
+        deform: Deformation::new(deform.settings, deform.max_pages),
         _guard: guard,
     });
     Ok(token)
@@ -1164,6 +1229,7 @@ fn build_metrics() -> SessionMetrics {
     let sim_velocity_clamps = counter("axion.sim.velocity_clamps");
     let sim_invalid_states = counter("axion.sim.invalid_states");
     let sim_bounds_unavailable = counter("axion.sim.bounds_unavailable");
+    let deform = DeformMetrics::register(&mut builder);
     // ADR-192 D5 : les assemblies que le palier `SAFE` tient figées.
     let sim_safe_held = builder
         .gauge("axion.sim.safe_held", "count")
@@ -1245,6 +1311,7 @@ fn build_metrics() -> SessionMetrics {
         sim_velocity_clamps,
         sim_invalid_states,
         sim_bounds_unavailable,
+        deform,
         memory,
         assets,
     }
@@ -1311,6 +1378,8 @@ pub struct AllocationBalance {
     pub live_assets: usize,
     /// Octets encore comptés dans l'arène `PERSISTENT` (INV-08).
     pub persistent_bytes: usize,
+    /// Octets encore comptés dans l'arène `DEFORM` une fois tous les champs rendus.
+    pub deform_bytes: usize,
 }
 
 impl AllocationBalance {
@@ -1321,6 +1390,7 @@ impl AllocationBalance {
             && self.live_bytes == 0
             && self.live_assets == 0
             && self.persistent_bytes == 0
+            && self.deform_bytes == 0
     }
 }
 
@@ -1339,11 +1409,14 @@ pub fn close(token: u64) -> Result<AllocationBalance, i32> {
             // Le rendu se ferme d'abord : il tient une part du pool de jobs, qui ne s'arrête
             // qu'avec sa dernière référence (R-482).
             let (render_buffers, render_bytes) = crate::render::close(token);
+            // Une assembly encore déclarée n'est pas une fuite : la fermeture rend son champ, et le compte doit tomber juste.
+            session.deform.store.clear();
             let balance = AllocationBalance {
                 live_buffers: session.buffers.live_buffers() + render_buffers,
                 live_bytes: session.buffers.total_bytes() + render_bytes,
                 live_assets: session.assets.live(),
                 persistent_bytes: session.persistent.used_bytes(),
+                deform_bytes: session.deform.store.memory().used_bytes(),
             };
             *slot = None;
             Ok(balance)
@@ -1420,6 +1493,19 @@ mod tests {
             SimSettings::default(),
             crate::render::RenderLimits {
                 max_skinned_instances: 64,
+            },
+            DeformLimits {
+                settings: DeformSettings {
+                    enabled: true,
+                    max_bytes: 1 << 20,
+                    max_assembly_bytes: 1 << 18,
+                    max_deformed: 16,
+                    max_residuals: 0,
+                    elastic_release_s: 5.0,
+                    shown: false,
+                    record: false,
+                },
+                max_pages: 16,
             },
         )
     }

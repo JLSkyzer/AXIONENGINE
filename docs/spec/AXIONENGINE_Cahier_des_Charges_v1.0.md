@@ -1178,6 +1178,10 @@ pub struct Attach {
 }
 // SET_ATTACHMENT_FEEDS { id, count, limits_a: [f32; 4], limits_b: [f32; 4] } : 40 octets, puis count (8 au plus)
 // AttachmentFeed { from: u8, store: u8, targets: u8, _pad: u8, rate: f32 } : 8 octets (R-1079, ADR-229).
+// SET_DEFORM_REGIONS { handle, region_count, sample_count, anchor_bytes, flags } : 24 octets, puis les DeformRegionDesc (88 octets),
+// les sommets de résidu { region, vertex, position } (20 octets, triés) et les masques d'ancrages. Drapeau REPLAYED : l'assembly suit un
+// serveur (R-290). SET_DEFORM_LEVEL { handle, level } (R-1230 ; u32::MAX : le niveau de la session) et OBSERVE_DEFORM { handle, distance: f32 }
+// (R-481) : 12 octets (ADR-237).
 // DETACH { id } et SET_ATTACHMENT_LENGTH { id, target } : 8 octets. AttachmentReport (24 octets) en
 // section de SIM_OUT (schéma 7) ; ATTACH et DETACH_ATTACHMENT (cause dans node_a) en événements.
 ```
@@ -1341,7 +1345,7 @@ AXION_BUF_EVENTS         événements physiques, dommage, rupture, détachement
 AXION_BUF_IMPACT_IN      impacts d'origine Minecraft (explosion, projectile, feu, API)
 AXION_BUF_DEFORM_OUT     pages de champ de déformation modifiées (client : upload GPU)
 AXION_BUF_DEFORM_NET     paquets de déformation sérialisés (serveur -> réseau)
-AXION_BUF_DEFORM_IN      les mêmes, reçus du réseau (client -> Rust) ; kind 16, réservé au chantier 4 de M6 (A395)
+AXION_BUF_DEFORM_IN      les mêmes, reçus du réseau (client -> Rust) ; kind 16, schéma 1 (A395, A400)
 AXION_BUF_RENDER_OUT     instances visibles, matrices, palettes, décalques, LOD
 AXION_BUF_SHADOW_OUT     instances de la passe d'ombre
 AXION_BUF_ASSET_IN/OUT   compilation d'assets
@@ -1352,7 +1356,7 @@ AXION_BUF_DEBUG          géométrie de debug
 
 - R-270 : un tampon peut être réalloué entre deux ticks ; Java re-acquiert quand `generation` change ; usage d'une vue périmée = `E-2002`.
 - R-271 : little-endian imposé ; en-tête de 32 octets (magic `AXNB`, kind, generation, schema_version, payload_len, element_count, crc32c optionnel).
-- R-272 : charge des tampons de déformation, au schéma 1 (ADR-232, amendement A395). `IMPACT_IN` : des `ExternalImpact` de 64 octets, en coordonnées du monde. `DEFORM_OUT` : des `DeformPage`, en-tête de 32 octets puis une page **entière** de 256 éléments, inutilisés à zéro. `DEFORM_NET` et `DEFORM_IN` : des `DeformBlock`, en-tête de 16 octets puis le bloc de R-1675, complété à 8 octets ; Java n'en lit que l'en-tête. Aucun ne fixe le nombre de régions d'une assembly.
+- R-272 : charge des tampons de déformation, au schéma 1 (ADR-232, amendement A395). `IMPACT_IN` : des `ExternalImpact` de 64 octets, en coordonnées du monde. `DEFORM_OUT` : des `DeformPage`, en-tête de 32 octets puis une page **entière** de 256 éléments, inutilisés à zéro. `DEFORM_NET` et `DEFORM_IN` (vivant depuis A400) : des `DeformBlock`, en-tête de 16 octets puis le bloc de R-1675, complété à 8 octets ; Java n'en lit que l'en-tête. Aucun ne fixe le nombre de régions d'une assembly.
 
 ## 4.5 IF-03 : cycle de simulation
 
@@ -1386,7 +1390,7 @@ typedef struct {
 ## 4.6 IF-04 : déformation
 
 ```c
-/* Applique un lot d'impacts et renvoie les pages de champ modifiées.
+/* Applique un lot d'impacts et renvoie les pages de champ modifiées. N'avance pas le temps (R-293).
    apply et replay lisent des DeformBlock de DEFORM_IN : des impacts déjà arrondis (R-292). */
 int32_t axion_deform_apply(uint64_t ctx, uint32_t impact_count, uint32_t* out_page_count);
 
@@ -1402,13 +1406,16 @@ int32_t axion_deform_snapshot_apply(uint64_t ctx, uint64_t assembly, const uint8
 /* Extraction d'un instantané compact (réseau ou persistance). */
 int32_t axion_deform_snapshot_write(uint64_t ctx, uint64_t assembly, uint32_t* out_len);
 
-/* Réparation : restaure progressivement le champ vers zéro. */
+/* Réparation : ramène le champ vers zéro de la fraction amount, dans ]0, 1] ; part u32::MAX : toutes. */
 int32_t axion_deform_repair(uint64_t ctx, uint64_t assembly, uint32_t part, float amount);
 ```
 
 - R-290 : `axion_deform_apply` et `axion_deform_replay` utilisent **le même noyau** (C-16) et produisent des champs bit-identiques pour la même séquence d'impacts, dans la portée définie en 5.12bis. Hors de cette portée, le mode de réplication `SNAPSHOT` s'applique et la correction est préservée (INV-14).
 - R-291 : `axion_deform_digest` renvoie, pour **chaque** région déformée, un hachage 64 bits de son champ plastique quantifié, calculé dans l'ordre des nœuds, et le `seq` du dernier impact qu'il compte (ADR-232, amendement A395 : une empreinte par assembly ne disait pas quelle région renvoyer).
 - R-292 : **seul un impact arrondi au format du réseau entre dans le noyau.** Le serveur arrondit l'impact, applique les valeurs relues, et envoie ces mêmes entiers ; le client relit les mêmes valeurs, bit à bit. Le type que le noyau prend (`KernelImpact`) ne se construit que d'un impact arrondi. Un impact hors bornes est refusé et nommé (`E-8020`), jamais ramené en silence (ADR-232, amendement A395).
+
+- R-293 : **deux horloges** (ADR-237, amendement A400). Le champ d'une assembly que ce côté simule avance à l'étape 9 du pas de simulation (R-660) ; celui d'une assembly déclarée `REPLAYED`, dans `axion_deform_replay`, un tick par appel. `axion_deform_apply` n'avance jamais le temps : sans impact, il ne fait que rendre les pages à montrer, `render.max_deform_pages_per_frame` au plus. En solo, client et serveur partagent un contexte (R-450) : un même champ n'avance ainsi qu'une fois.
+- R-294 : **un refus partiel ne coûte pas le reste.** Un bloc d'impacts illisible est écarté entier (R-1693), les autres servent, et l'appel rend `E-8020` ; faute de mémoire, il rend `E-8001`. `out_page_count` est écrit dans les deux cas, et `axion_last_error` nomme le premier refus. Un instantané refusé ne change rien au champ (ADR-237).
 
 ## 4.7 IF-05 : cycle de rendu
 
@@ -1627,7 +1634,7 @@ SCRATCH      par job, remis à zéro en fin de job
 ```
 
 - R-480 : aucune allocation native n'échappe au comptage (INV-08).
-- R-481 : l'arène `DEFORM` est un allocateur de blocs de taille fixe (pages de 1 KiB) avec liste libre ; le dépassement de `budgets.deform_mem_bytes` déclenche : (1) compactage des champs saturés vers une résolution inférieure, (2) éviction des champs des assemblies les plus éloignées et les moins récemment vues, (3) refus de nouvelles déformations avec `E-8001` et métrique.
+- R-481 : l'arène `DEFORM` est un allocateur de blocs de taille fixe (pages de 1 KiB) avec liste libre ; le dépassement de `budgets.deform_mem_bytes` déclenche : (1) abandon des couches transitoires (élastique, vitesses, résidus) des assemblies vues il y a le plus longtemps, (2) éviction de leur champ plastique vers un instantané compressé hors de l'arène, réveillé au bit près au premier impact ou regard, (3) refus de nouvelles déformations avec `E-8001` et métrique. Le champ plastique ne perd jamais de résolution : un côté à court de mémoire divergerait de l'autre (ADR-237, amendement A400).
 - R-482 : bilan non nul à l'arrêt = échec de test (T-016).
 
 **Tests.** T-180, T-181, T-016, T-809.
@@ -1672,7 +1679,7 @@ pub mod det {
 - R-510 : les crates utilisant `det` sont compilés sans `fast-math`, avec contraction FMA désactivée (`-C llvm-args=-fp-contract=off` et `-C target-feature=-fma` sur les cibles concernées). Aucune fonction transcendante de la bibliothèque standard (`sin`, `cos`, `exp`, `powf`, `cbrt`) n'est utilisée dans un chemin déterministe ; seules `+ - * / sqrt` et les fonctions de `det` sont autorisées.
 - R-511 : les opérations SIMD dans un chemin déterministe utilisent des largeurs de vecteur **fixées à la compilation** (aucun dispatch runtime sur les capacités du CPU) et un ordre de réduction fixé.
 - R-512 : `DetRng` est une PCG32 à graine explicite dérivée de `(assembly_uuid, impact.seq)` ; aucun appel à un générateur global.
-- R-513 : le noyau est couvert par des **vecteurs d'or** : 10 000 cas d'entrée/sortie versionnés, rejoués sur chaque configuration de la matrice de validation (T-820). Une divergence sur une configuration de la matrice est un défaut **bloquant**.
+- R-513 : le noyau est couvert par des **vecteurs d'or** : 10 000 cas d'entrée/sortie versionnés au moins, rejoués sur chaque configuration de la matrice de validation (T-820). Une divergence sur une configuration de la matrice est un défaut **bloquant**. Au noyau 2, ils sont 11 500 : ceux du noyau 1, inchangés, et 1 500 du noyau d'impact (ADR-237, amendement A400).
 
 ### 5.12bis Portée de la garantie déterministe
 
@@ -2255,7 +2262,9 @@ Spécifié intégralement en **PARTIE 14**.
 
 **Budget.** `budgets.deformation_ns_per_tick` (défaut 1,5 ms), `budgets.deform_mem_bytes` (défaut 128 MiB).
 
-**Tests.** T-808..T-828.
+**Metrics.** `axion.deform.` : `applied`, `stale`, `refused`, `refused_memory`, `refused_count`, `inverted_cells`, `deferred`, `compacted`, `evicted`, `woken`, `refused_regions`, `refused_blocks`, `assemblies`, `dormant_bytes`, `step_ns` (ADR-237, amendement A400).
+
+**Tests.** T-808..T-828, tenus par T-1380 à T-1399 (ADR-237).
 
 ## 5.35 C-43 : Structural Integrity
 
@@ -2602,8 +2611,9 @@ axion-cli compile <src> -o <out.a3d> [--options options.json]
 axion-cli inspect <file.a3d>          structure, sections, régions, graphe structurel
 axion-cli validate <file.a3d|json>
 axion-cli lod <file.a3d> --ratios ...
-axion-cli deform <file.a3d> --impact x,y,z --energy J --normal x,y,z -o out.obj
-          (applique une séquence d'impacts hors jeu et exporte le résultat)
+axion-cli deform <file.a3d> --impact x,y,z --energy J --normal x,y,z [--radius m] [--stress Pa]
+                 [--impact …]… [--res nx,ny,nz] [--thickness m] [--max-disp m] -o out.obj
+          (applique une séquence d'impacts hors jeu et exporte le résultat ; chaque --impact ouvre un choc)
 axion-cli diff <a.a3d> <b.a3d>
 axion-cli replay <incident.json>
 axion-cli bench-asset <src>
@@ -4359,7 +4369,7 @@ Tangente déformée :
 ```
 
 - R-1200 : `cof(F)` est calculé **analytiquement** dans le vertex shader et dans le solveur CPU. Aucune recalcul de normales par parcours de triangles n'est nécessaire — c'est ce qui rend la déformation compatible avec des meshes très denses sans coût CPU (exigence 8).
-- R-1201 : lorsque `det(F) <= 0` (inversion locale), la normale est conservée et un compteur `axion.deform.inverted_cells` est incrémenté. Le champ est alors localement clampé au tick suivant.
+- R-1201 : lorsque `det(F) <= 0` (inversion locale), la normale est conservée et un compteur `axion.deform.inverted_cells` est incrémenté. Le champ est alors localement clampé au tick suivant. Le champ plastique, lui, ne s'inverse jamais (14.4, étape 5) : seul l'élastique peut encore le faire.
 - R-1202 : un node portant `NO_DEFORM_NORMALS` conserve ses normales d'origine (utile pour les surfaces où la modification des normales produirait des artefacts, par exemple une texture plate).
 
 ## 14.3 Composantes du champ
@@ -4427,6 +4437,7 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
  8. marquer les tranches modifiées dans dirty_slabs ; version += 1
 ```
 
+- R-1219 : **les termes de ce noyau** (ADR-237, amendement A400). `cell_size` : la plus grande arête d'une cellule. `max_radius` : la plus grande dimension de l'OBB. `R.max_strain` : une borne supérieure de ‖F − I‖ sur les cellules touchées. `max_disp` borne la **longueur** du déplacement d'un nœud, dans toute direction (INV-18). L'étape 5 juge les jacobiens des huit coins de chaque cellule touchée, sur le plastique **quantifié seul** ; un nœud à corriger revient à mi-chemin de sa valeur d'avant l'impact, quatre fois au plus, puis à cette valeur : l'état d'avant étant sain, le champ le reste toujours. Un déplacement plastique de moins d'un demi-pas s'arrondit à zéro et ne s'accumule pas : de tout petits chocs répétés ne font pas de bosse.
 - R-1220 : toutes les opérations de ce noyau utilisent exclusivement `+ - * / sqrt` et les fonctions de `det` (C-16). Aucune fonction transcendante. Ordre d'itération des nœuds fixé par index croissant.
 - R-1221 : le retour élastique est intégré chaque tick : `d_élastique_i *= (1 - M.damping·dt)`, avec seuil d'annulation. Au niveau `Q-4`, un ressort amorti est intégré à la place, produisant une oscillation de tôle.
 - R-1222 : l'accumulation est **naturellement correcte** : deux impacts successifs au même endroit s'additionnent dans le champ plastique, en saturant à `max_disp` (T-812).
@@ -4435,12 +4446,13 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
 
 | Niveau | Champ plastique | Champ élastique | Résidu par sommet | Solveur masse-ressort | Normales | Refit de collider | Usage |
 |---|---|---|---|---|---|---|---|
-| `Q-0 OFF` | non | non | non | non | — | variantes de collider | fallback : variantes de mesh uniquement |
-| `Q-1 LOW` | oui, lattice ≤ 6³ | non | non | non | gradient analytique | au franchissement d'étape | machines modestes |
-| `Q-2 MEDIUM` | oui, lattice ≤ 10³ | oui | non | non | gradient analytique | seuil de déplacement | défaut |
-| `Q-3 HIGH` | oui, lattice ≤ 14³ | oui | oui, borné | non | gradient + résidu | seuil de déplacement | recommandé |
-| `Q-4 ULTRA` | oui, lattice ≤ 16³ | oui | oui | oui (plis, oscillations, propagation entre nœuds) | gradient + résidu | seuil réduit | machines puissantes |
+| `Q-0 OFF` | tenu, non montré | non | non | non | — | variantes de collider | fallback : variantes de mesh uniquement |
+| `Q-1 LOW` | oui, vue ≤ 6³ | non | non | non | gradient analytique | au franchissement d'étape | machines modestes |
+| `Q-2 MEDIUM` | oui, vue ≤ 10³ | oui | non | non | gradient analytique | seuil de déplacement | défaut |
+| `Q-3 HIGH` | oui, vue ≤ 14³ | oui | oui, borné | non | gradient + résidu | seuil de déplacement | recommandé |
+| `Q-4 ULTRA` | oui, entier (≤ 16³) | oui | oui | oui (plis, oscillations, propagation entre nœuds) | gradient + résidu | seuil réduit | machines puissantes |
 
+- R-1229 : **le champ plastique est tenu à la résolution compilée à tout niveau, `Q-0` compris, des deux côtés** (ADR-237, amendement A400). Le niveau ne borne que la **vue** déposée dans `DEFORM_OUT` : la moyenne entière des nœuds que chaque nœud de la vue représente, nulle si l'un d'eux est ancré. Un côté que personne ne regarde ne tient ni élastique, ni vitesses, ni résidus. Un résidu est borné au quart de `max_disp`.
 - R-1230 : le niveau s'applique **par assembly**, choisi par le gouverneur de qualité à partir du niveau global, de la distance à la caméra et du budget restant.
 - R-1231 : la **baisse de niveau ne perd jamais le champ plastique** : elle réduit la résolution effective par sous-échantillonnage (moyenne des nœuds), ce qui conserve l'aspect général du dommage. La remontée de niveau ré-interpole. Le champ persisté est toujours celui de la résolution compilée, jamais celui du niveau courant (INV-18).
 - R-1232 : le niveau `Q-0` reste **visuellement cohérent** : les étapes de dommage déclenchent les variantes de mesh, et l'objet paraît endommagé sans être déformé. C'est le fallback obligatoire de tout le système (exigence 25 : « désactivation → fallback fonctionnel »).
@@ -4579,12 +4591,12 @@ VARIANTES DE COLLIDER
 
 | Ressource | Budget | Comportement en surcharge |
 |---|---|---|
-| Temps CPU par tick | `budgets.deformation_ns_per_tick` (1,5 ms) | traitement par lot avec report borné ; baisse de niveau par C-77 |
-| Mémoire de champ | `budgets.deform_mem_bytes` (128 MiB) | compactage par sous-échantillonnage, puis éviction LRU des assemblies lointaines, puis refus avec `E-8001` |
-| Mémoire par assembly | `deformation.max_field_bytes_per_assembly` (256 KiB) | sous-échantillonnage automatique de la région la plus grande |
-| Assemblies déformées simultanées | `budgets.max_deformed_assemblies` (256) | les assemblies excédentaires conservent leur champ mais ne reçoivent plus de nouveaux impacts déformants ; elles reçoivent toujours le dommage structurel |
+| Temps CPU par tick | `budgets.deformation_ns_per_tick` (1,5 ms) | traitement par lot avec report borné à 4 ticks, qui ne change pas le champ obtenu ; baisse de niveau par C-77 |
+| Mémoire de champ | `budgets.deform_mem_bytes` (128 MiB) | couches transitoires rendues, puis champs endormis compressés, des moins récemment vues ; puis refus avec `E-8001` (R-481) |
+| Mémoire par assembly | `deformation.max_field_bytes_per_assembly` (256 KiB) | couches transitoires de l'assembly rendues ; son plastique, borné par 32 régions de 16³ nœuds, reste entier |
+| Assemblies déformées simultanées | `budgets.max_deformed_assemblies` (256) | une assembly encore intacte au-delà du compte ne se déforme pas ; une assembly déjà déformée reste servie ; toutes reçoivent le dommage structurel |
 | Pages uploadées par frame | `render.max_deform_pages_per_frame` (256) | report d'une frame, borné |
-| Résidus par assembly | `deformation.max_residual_vertices` (4096) | les résidus les plus faibles sont fusionnés dans le champ |
+| Résidus par assembly | `deformation.max_residual_vertices` (4096) | les résidus les plus forts restent, les autres sont abandonnés : les fondre dans le champ le ferait dépendre du niveau |
 
 **Règles de performance obligatoires :**
 
@@ -6174,6 +6186,27 @@ T-1356 la section des impacts de `SIM_OUT` 25 et l'opcode 137, des deux côtés 
 T-1357 une roue écrase ce qu'elle porte, à l'arrêt ne le ronge pas, et au-delà de trois charges marque l'engin (A398, CAP-125)
 T-1358 une chenille écrase ce qu'elle porte, puis s'arrête de l'enfoncer (A398, CAP-125)
 T-1359 une patte marque ce qu'elle foule, puis s'arrête (A398, CAP-125)
+T-1380 le même champ à tout niveau, sur un et quatre threads, budget de temps nul compris ; niveau changé en route
+       (A400, R-1229, R-1233, R-1292, `ax-deform/tests/field.rs`)
+T-1381 mêmes impacts, mêmes empreintes, appliqués ou rejoués ; un impact déjà compté ne se rejoue pas (A400, R-290, R-1676, idem)
+T-1382 choc à sa mesure, accumulé, saturé ; un demi-pas répété ne laisse pas de bosse (A400, R-1219, R-1222, idem et `ax-det/tests/dent.rs`)
+T-1383 sous la limite tout revient, au-dessus la bosse reste ; chaque horloge n'avance que les siennes (A400, R-293, idem)
+T-1384 profondeur de l'indentation, résistance en diviseur (A400, 13.3bis, `ax-det/tests/dent.rs`)
+T-1385 un bord soudé ne bouge ni en plastique, ni en élastique, ni dans la vue réduite (A400, R-1229, `ax-deform/tests/field.rs`)
+T-1386 aucune cellule ne reste retournée ; correction par moitiés, puis retour (A400, R-1219, `ax-det/tests/dent.rs`)
+T-1387 max_disp tenu dans toute direction ; région ou matériau malsain refusé (A400, INV-18, idem)
+T-1388 intacte ou réparée, une assembly ne coûte ni page ni pas ; réparation par part (A400, INV-16, R-1299, `ax-deform/tests/field.rs`)
+T-1389 normale analytique contre surface déplacée (A400, R-1200, idem)
+T-1390 aucune allocation dans la boucle chaude après échauffement (A400, R-1290, `ax-deform/tests/no_allocation.rs`)
+T-1391 axion-cli deform : le champ du magasin, un OBJ creusé où le choc tombe, l'impossible refusé (A400, R-830, `ax-cli`)
+T-1392 baisse puis remontée de niveau : champ gardé ; la vue est la moyenne des nœuds (A400, R-1231, `ax-deform/tests/field.rs`)
+T-1393 mille objets sous plafond ; report borné ; les pages reprennent où elles s'étaient arrêtées (A400, 14.11, idem)
+T-1394 vecteurs d'or du noyau 2, ceux du noyau 1 inchangés ; poids d'un impact sans FMA (A400, R-513, `ax-det/tests`)
+T-1395 par blocs de huit nœuds, les bits du scalaire (A400, R-1291, `ax-det/tests/dent.rs`)
+T-1396 instantané : aller-retour au bit près, abîmé il est refusé et ne change rien (A400, R-1721, `ax-deform/tests/field.rs`)
+T-1397 IF-04, les commandes et les options à la frontière (A400, R-293, R-294, `ax-ffi/tests/deform_abi.rs`, `abi.rs`, `ax-model`)
+T-1398 résidus bornés et plafonnés, ressorts de `Q-4`, retour à zéro (A400, 14.5, R-1295, `ax-deform/tests/field.rs`)
+T-1399 les trois marches de la mémoire, sans rien perdre du plastique (A400, R-481, idem)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -6315,6 +6348,8 @@ Par région déformée :
   index u16 | res u8[3] | quant_step f32 | flags u8 | last_seq u32
   données : node_count * 3 octets i8, compressés zstd niveau 3
 Optimisation : les régions dont tous les nœuds sont nuls ne sont pas écrites.
+Enveloppe (A400) : version u8 (1) | portée u8 | nombre de régions u16, puis chaque région : les 14 octets ci-dessus,
+                   la longueur des données u32, les données. Portée entière : une région absente est nulle.
 ```
 
 `quant_step` en `f32` et `last_seq` : amendement A395. Le pas arrondi en `f16` aurait rendu d'autres déplacements, contre R-1721.
@@ -6899,10 +6934,10 @@ La surcharge est ce que le moteur fait quand le budget est dépassé ; le repli,
 | Hooks à vide | `budgets.idle_hook_ns` | 50 000 | both | un tick sans rien à simuler n'appelle ni les fournisseurs ni le natif (R-403) | rien d'autre à différer : le dépassement se dit une fois au journal |
 | Soumission FFI | `budgets.submit_ns` | 200 000 | both | les créations d'assemblies s'étalent sur les ticks suivants (R-280) | quatre créations par tick au moins ; les autres commandes partent toujours |
 | Mémoire native | `budgets.native_mem_bytes` | 512 MiB | both | l'arène persistante refuse l'asset qui la dépasserait | boîte de remplacement à sa place |
-| Mémoire de déformation | `budgets.deform_mem_bytes` | 128 MiB | both | sous-échantillonnage, puis éviction LRU des assemblies lointaines (14), M6 | refus avec `E-8001` |
+| Mémoire de déformation | `budgets.deform_mem_bytes` | 128 MiB | both | couches transitoires rendues, puis champs endormis sans perte (R-481) | refus avec `E-8001` |
 | Mémoire GPU | `budgets.gpu_mem_bytes` | 512 MiB | client | déchargement LRU des assets non visibles, puis LOD et mips réduits (R-750) | le dépassement restant se dit au journal ; la qualité de déformation s'y ajoute en M6 |
 | Bodies actifs | `budgets.max_active_bodies` | 2048 | serveur | les plus éloignés et les plus anciens s'endorment, un ensemble attaché en entier (R-613) | ils restent endormis, jamais supprimés |
-| Assemblies déformées | `budgets.max_deformed_assemblies` | 256 | both | les excédentaires gardent leur champ sans nouveaux impacts déformants (14), M6 | elles reçoivent toujours le dommage structurel |
+| Assemblies déformées | `budgets.max_deformed_assemblies` | 256 | both | une assembly intacte au-delà du compte ne se déforme pas (14.11) | elles reçoivent toujours le dommage structurel |
 | Refits de collider par tick | `budgets.max_collider_refits_per_tick` | 8 | serveur | les refits en trop attendent, par ordre de priorité (14.9), M6 | le collider garde sa forme (R-1271) |
 | Instances visibles | `budgets.max_visible_instances` | 512 | client | toute la frame descend d'un niveau de détail | les retenus les plus lointains sont écartés |
 | Triangles par frame | `budgets.max_triangles_frame` | 3 000 000 | client | un cran de la chaîne de dégradation du rendu (R-847) | au dernier cran, plus rien à réduire : le dépassement reste compté |
@@ -9281,6 +9316,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A397 | 2026-12-29 | ADR-234 (chantier 1 de M6, CAP-128 ; choix recommandés, sous l'autonomie donnée par Killian) : le compilateur de déformation, les grandes pièces et le réseau structurel | 5.15 : plafond de `max_disp` d'une coque, hiérarchie de parts acyclique ; 5.21 : pavage (3b), formule de rigidité de bord corrigée, `no_deform`, octets compilés et `max_regions` (13), R-592 précisée, FM-12 ; 6.4 : options effectives ; 7.3 : disposition de `DEFM` et `STRC`, conteneur 1.2 ; 8.2 : annotations de déformation ; 14.3 : R-1211 pour une coque ; 15.1, 15.3, 15.7 : réseau à boucles, T-850 ; 21.11 : T-1330 à T-1339 ; A.7 : CAP-128 tenue côté compilation | compilateur 16 → 17 (les assets se recompilent) ; conteneur A3D 1.1 → 1.2 (sections `DEFM`, `STRC` écrites, jamais auparavant) ; `E-8010` et `E-8011` employés tels que l'annexe les déclare ; `VERSION_MINOR` 2 ; aucune ABI, aucun protocole, aucun schéma de definition ; `ax-model` : `HullBindingDesc`, `SeamNodeDesc`, `StructuralPartDesc`, drapeau `TILED` ; n'écrit ni moteur de déformation, ni rendu, ni réseau ; le test T-800 du validateur qui figeait le quart est corrigé avec sa raison ; A395, A393 et A396 sont d'autres lots |
 | A396 | 2026-12-29 | ADR-233 (chantier 11 de M6, CAP-130 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649 complétée (la lecture `terrainAhead`), tests T-1310 et T-1311 ; 21.11 : T-1310, T-1311 ; A.7 : CAP-130 tenue | API : `Assembly.terrainAhead`, `Assembly.MAX_TERRAIN_HORIZON`, `Assembly.MIN_TERRAIN_SPEED`, `TerrainAhead` (méthode `default`, `@Experimental`, rien de retiré) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; la garde de R-649 ne change pas d'un verdict (`TerrainGuard.leavesFollowed` interroge la marche que la lecture partage) ; le GameTest T-1311 n'est pas joué avant la recette de M6 ; A395 et A393 sont réservés à d'autres lots |
 | A398 | 2026-12-29 | ADR-235 (chantier 2 de M6, C-41, CAP-125 et CAP-126 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.33 : énergie = travail des impulsions sur le tick, partage entre les deux côtés, R-673 (1 GJ), appuis sans collider, auteur, métriques ; 13.5 : R-1180 (équilibre) ; 21.11 : T-1340 à T-1359 ; budgets et A.3 : `damage.max_impact_energy`, `damage.crush_speed`, `damage.author_memory_s` ; A.7 : CAP-125, CAP-126 | `SIM_OUT` 24 → 25 (section des impacts), `SIM_IN` 137 `SET_IMPACT_AUTHOR` (138 à 144 rendus) ; ABI laissée à 79 : aucun numéro n'était réservé ; ni format, ni protocole ; masse effective des événements corrigée ; `IMPACT_IN` se lit au chantier 3 ; contradiction avec R-1053 signalée, non tranchée ; rien n'est joué en jeu avant la recette de M6 |
+| A400 | 2026-12-29 | ADR-237 (chantier 4 de M6 ; choix recommandés, sous l'autonomie donnée par Killian) : le champ de déformation | 3.17 : `SET_DEFORM_REGIONS`, `SET_DEFORM_LEVEL`, `OBSERVE_DEFORM` ; 4.4 : `DEFORM_IN` ; 4.6 : R-293, R-294 ; 5.13 : R-481 (rien de plastique ne se perd) ; 5.12 : R-513 ; 5.61 : options de `deform` ; 14.2 : R-1201 ; 14.4 : R-1219 ; 14.5 : R-1229, table des niveaux ; 14.11 : table des budgets ; 21.11 : T-1380 à T-1399 ; 22.3 : enveloppe ; 25.2 ; A.7 : CAP-53 | ABI 79 → 80, `DET_KERNEL_VERSION` 1 → 2 (empreintes déterministes nouvelles : un client et un serveur de versions différentes passent en `SNAPSHOT`), kind de tampon 16, opcodes 153 à 155 ; ni protocole, ni schéma de definition, ni sauvegarde, ni clé de configuration |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -9923,7 +9959,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-50 | Recharger en développement : relancer l'enregistrement, relire JSON et GLB sans redémarrer, renvoyer le registre aux clients — tenue (`/axion dev reload` ; `DevReloadTest`, `RechargementDevGameTests` ; audit du 2026-11-18) | M5 |
 | CAP-51 | Ce que les administrateurs et les modpacks réglaient sans code (matériaux, blocs d'un mod tiers, équilibrage) : une voie décidée, ou l'abandon assumé — tenue (`axion-server-overrides.toml`, ADR-165 ; `ServerOverridesTest` ; audit du 2026-11-18) | M5 |
 | CAP-52 | Garde de compatibilité binaire de l'API : un outil en CI, des méthodes `default` sur toute interface qu'un addon implémente — outil en place (2026-12-04 : japicmp en CI contre un commit de référence, hors `@Experimental`, ADR-162 précision) ; **tenue pour M5** (A86) : la surface nouvelle reste `@Experimental` au prononcé, le choix de ce qui passe `@Stable` est renvoyé à M13 | M5 |
-| CAP-53 | Parallélisme et fréquence mesurés puis étendus : part du travail sur le thread principal et sur le pool natif, usage réel des cœurs, mesurés avec le gouverneur ; chaque jalon sort du thread principal ce qu'il ajoute ; chaque sous-système choisit sa fréquence de sous-pas sur mesure (comme les 720 Hz des véhicules) — demande de Killian, 2026-11-10 — tenue pour M5 : première mesure du serveur le 2026-11-25 (`docs/mesures/CAP-53-serveur-2026-11-25.md`), du client le 2026-11-26 (`docs/mesures/CAP-53-client-2026-11-26.md`), fréquences de la physique et du groupe motopropulseur le même jour (`docs/mesures/CAP-53-sous-pas-2026-11-26.md`), attaches, corde et treuil selon le pas physique le 2026-12-03 (`docs/mesures/CAP-53-attaches-2026-12-03.md`), échantillonnage natif de l'animation le 2026-12-04 (`docs/mesures/CAP-53-animation-2026-12-04.md`), prédiction du client sur son fil principal le 2026-12-05 (`docs/mesures/CAP-53-prediction-2026-12-05.md`) ; l'extension proposée a été tranchée par ADR-195 (accepté le 2026-12-05, R-1685, amendement A49) : pas de parallélisme pour la prise du volant, la prédiction s'échauffe à la connexion ; la passe du serveur avec des joueurs connectés le 2026-12-11 (`docs/mesures/CAP-53-serveur-joueurs-2026-12-11.md`, amendement A80) montre le budget de simulation dépassé à partir de 32 véhicules à couplage accompagnés d'un corps posé chacun, le gouverneur descendant au palier `SAFE` ; aucune extension du parallélisme n'est décidée sur ce relevé | M5 (mesure), puis chaque jalon |
+| CAP-53 | Parallélisme et fréquence mesurés puis étendus : part du travail sur le thread principal et sur le pool natif, usage réel des cœurs, mesurés avec le gouverneur ; chaque jalon sort du thread principal ce qu'il ajoute ; chaque sous-système choisit sa fréquence de sous-pas sur mesure (comme les 720 Hz des véhicules) — demande de Killian, 2026-11-10 — tenue pour M5 : première mesure du serveur le 2026-11-25 (`docs/mesures/CAP-53-serveur-2026-11-25.md`), du client le 2026-11-26 (`docs/mesures/CAP-53-client-2026-11-26.md`), fréquences de la physique et du groupe motopropulseur le même jour (`docs/mesures/CAP-53-sous-pas-2026-11-26.md`), attaches, corde et treuil selon le pas physique le 2026-12-03 (`docs/mesures/CAP-53-attaches-2026-12-03.md`), échantillonnage natif de l'animation le 2026-12-04 (`docs/mesures/CAP-53-animation-2026-12-04.md`), prédiction du client sur son fil principal le 2026-12-05 (`docs/mesures/CAP-53-prediction-2026-12-05.md`) ; l'extension proposée a été tranchée par ADR-195 (accepté le 2026-12-05, R-1685, amendement A49) : pas de parallélisme pour la prise du volant, la prédiction s'échauffe à la connexion ; la passe du serveur avec des joueurs connectés le 2026-12-11 (`docs/mesures/CAP-53-serveur-joueurs-2026-12-11.md`, amendement A80) montre le budget de simulation dépassé à partir de 32 véhicules à couplage accompagnés d'un corps posé chacun, le gouverneur descendant au palier `SAFE` ; aucune extension du parallélisme n'est décidée sur ce relevé ; M6 : la déformation se répartit par assembly sur le pool natif, le tick l'attend encore (ADR-237 D8), B-19 la mesure et le chantier 12 la mesurera en jeu | M5 (mesure), puis chaque jalon |
 | CAP-54 | Écrans dans le monde : une surface d'un modèle déclarée écran, plusieurs par assembly, affiche une toile dessinée par une application enregistrée par l'API (référence 1280×720, adaptée aux proportions de la surface : ni coupée, ni déformée, toute la surface servie) ; affichage seul, ou interactif sans GUI — on vise au réticule, un curseur suit sur l'écran, clics et molette vont à l'écran et passent par le serveur ; zoom à la touche C tenue, comme OptiFine, réassignable ; démonstration sur le combiné et l'écran central de la Charger — demande de Killian, 2026-11-11 | M9 |
 | CAP-55 | Anticrénelage des modèles AXION : leurs bords sont lissés sans toucher aux pixels de Minecraft (le CDC exclut tout post-traitement plein écran) — par exemple un MSAA limité à leurs pixels —, en option du client (éteint, ×2, ×4, ×8) ; repli dit au journal là où le backend ne le permet pas (shaderpack) — demande de Killian, 2026-11-11 | M9 |
 | CAP-56 | Mannequin du joueur à l'échelle du jeu, pour Blender et les autres outils : ses vraies cotes, lues dans le code de Minecraft (modèles large et fin) ; articulé aux pivots du jeu ; poses debout, accroupi et assis tel qu'AXION assoit un joueur (posé au node `SEAT`, décalage de monture compris) ; un GLB à texture neutre rangée au format d'un skin, pas celle de Mojang ; généré par le moteur et vérifié par un test, pour ne jamais diverger du placement réel — demande de Killian, 2026-11-12 — **tenue pour M5** (fichier et guide) par ADR-177 12b (2026-11-25) : `joueur_large.glb` et `joueur_fin.glb` écrits par `./gradlew genMannequin`, chaque sommet jugé contre le dessin du jeu par le banc de rendu, `axion-cli mannequin` ; grille D7 d'ADR-177 vérifiée ; la part M9 reste | M5 (fichier et guide), M9 (« insérer le mannequin sur ce siège » dans l'addon Blender, C-75) |

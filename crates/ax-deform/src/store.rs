@@ -1,0 +1,1552 @@
+//! Les champs de toutes les assemblies d'un côté : leurs impacts en attente, leurs budgets, leurs pages à montrer.
+//!
+//! ```text
+//! queue() ──> file par assembly ──step()──> tâches (parallèles par assembly) ──> pages de l'arène DEFORM
+//!                                                                                  │
+//!                          write_pages() : DEFORM_OUT <── vue du niveau courant <───┘
+//! ```
+//!
+//! Une assembly intacte n'est ici qu'une définition partagée et un rang : aucune page, aucun pas (INV-16).
+
+use crate::level::{bucket, effective_res, DeformLevel, View};
+use crate::pages::{
+    residual_bytes, vector_bytes, PlasticLayer, WideLayer, PLASTIC_PER_PAGE, WIDE_PER_PAGE,
+};
+use crate::region::{DeformDefinition, RegionDef};
+use crate::snapshot::{self, RegionBlob, SnapshotError};
+use crate::task::{Runner, Task, Transients};
+use ax_det::dent::{cell_nodes, cell_state, settle};
+use ax_det::{dequantize_i8, digest_field, QuantizedImpact, Step3};
+use ax_mem::{ArenaClass, ArenaCounter, PageArena, DEFORM_PAGE_BYTES};
+use ax_model::dm::deform::{
+    field_flags, DeformFieldHeader, DeformLayer, DeformPage, ResidualEntry, PAGE_NODES,
+};
+use ax_model::dm::handle::Handle;
+use ax_net::digest::RegionDigest;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Ticks qu'un impact attend au plus quand le budget de temps manque ; au-delà il passe devant le budget (14.11).
+pub const MAX_WAIT: u64 = 4;
+
+/// Impacts en attente d'une assembly au plus. Au-delà ils se refusent et se comptent.
+pub const MAX_QUEUE: usize = 4096;
+
+/// Pages plastiques d'une région au plus.
+const PLASTIC_PAGES: usize = 16;
+
+/// Ce que la configuration impose au champ.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeformSettings {
+    /// `deformation.enabled`.
+    pub enabled: bool,
+    /// `budgets.deform_mem_bytes`.
+    pub max_bytes: usize,
+    /// `deformation.max_field_bytes_per_assembly`.
+    pub max_assembly_bytes: usize,
+    /// `budgets.max_deformed_assemblies`.
+    pub max_deformed: usize,
+    /// `deformation.max_residual_vertices`.
+    pub max_residuals: usize,
+    /// `deformation.elastic_release_s`.
+    pub elastic_release_s: f32,
+    /// Ce côté affiche : il tient l'élastique et les résidus, et prépare des pages. Faux au serveur, que personne ne
+    /// regarde.
+    pub shown: bool,
+    /// Retient les impacts appliqués, pour les envoyer ([`DeformStore::take_applied`]). Vrai au serveur.
+    pub record: bool,
+}
+
+/// Qui fait avancer le temps d'une assembly.
+///
+/// Un client distant tient deux mondes : celui qu'il prédit et celui que le serveur lui raconte. Sans cette marque, un même
+/// tick ferait avancer deux fois le retour élastique d'un champ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Clock {
+    /// Le pas de simulation : le serveur, et la partie en solo.
+    #[default]
+    Simulation,
+    /// Le rejeu des impacts reçus : le client d'un serveur distant.
+    Replay,
+}
+
+/// L'exécution sur le thread de l'appelant.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Serial;
+
+impl Runner for Serial {
+    fn width(&self) -> usize {
+        1
+    }
+
+    fn run(&self, tasks: &mut Vec<Task>) {
+        for task in tasks {
+            task.execute();
+        }
+    }
+}
+
+/// Un champ alloué.
+#[derive(Debug, Default)]
+struct Field {
+    plastic: PlasticLayer,
+    elastic: WideLayer,
+    velocity: WideLayer,
+    residual: WideLayer,
+    residual_count: usize,
+    /// Résidus que la dernière écriture a montrés : s'il en reste moins, les places libérées s'effacent.
+    residual_shown: usize,
+    dirty_slabs: u32,
+    version: u32,
+    energy: f32,
+    max_strain: f32,
+    flags: u32,
+    last_seq: u32,
+    /// Secondes depuis le dernier impact.
+    quiet: f32,
+    elastic_live: bool,
+    /// Pages de la vue à écrire, une par bit, par couche.
+    pending: [u16; 3],
+}
+
+impl Field {
+    fn transient_pages(&self) -> usize {
+        self.elastic.held() + self.velocity.held() + self.residual.held()
+    }
+
+    fn release_transients(&mut self, arena: &mut PageArena) {
+        // Ce qui était montré doit s'effacer à l'écran aussi.
+        if self.elastic.held() > 0 {
+            self.pending[DeformLayer::Elastic as usize] = u16::MAX;
+        }
+        if self.residual_count > 0 {
+            self.pending[DeformLayer::Residual as usize] = u16::MAX;
+        }
+        self.elastic.release(arena);
+        self.velocity.release(arena);
+        self.residual.release(arena);
+        self.residual_count = 0;
+        self.elastic_live = false;
+        self.flags &= !field_flags::HAS_RESIDUAL;
+    }
+
+    fn set_flag(&mut self, flag: u32, on: bool) {
+        self.flags = if on {
+            self.flags | flag
+        } else {
+            self.flags & !flag
+        };
+    }
+
+    /// Marque les pages de la vue qui couvrent des tranches modifiées (R-1293).
+    fn mark_plastic(&mut self, region: &RegionDef, level: DeformLevel, slabs: u32) {
+        let from = region.lattice.res();
+        let Some(to) = effective_res(from, level) else {
+            return;
+        };
+        let slab = usize::from(to[0]) * usize::from(to[1]);
+        for z in (0..usize::from(from[2])).filter(|z| slabs >> z & 1 == 1) {
+            let first = bucket(z, from[2], to[2]) * slab;
+            for page in first / PAGE_NODES..=(first + slab - 1) / PAGE_NODES {
+                self.pending[DeformLayer::Plastic as usize] |= 1 << page;
+            }
+        }
+    }
+
+    fn release(&mut self, arena: &mut PageArena) {
+        self.release_transients(arena);
+        self.plastic.release(arena);
+    }
+}
+
+/// Ce qu'un champ endormi garde hors de l'arène, à côté de son instantané.
+#[derive(Debug, Clone, Copy)]
+struct Kept {
+    region: u16,
+    energy: f32,
+    max_strain: f32,
+    version: u32,
+    last_seq: u32,
+    pending: [u16; 3],
+}
+
+#[derive(Debug)]
+struct Dormant {
+    blob: Vec<u8>,
+    kept: Vec<Kept>,
+}
+
+#[derive(Debug)]
+struct Assembly {
+    definition: Arc<DeformDefinition>,
+    clock: Clock,
+    level: Option<DeformLevel>,
+    /// Dernier tick où elle a été vue ou frappée, et sa distance d'alors.
+    seen: u64,
+    distance: f32,
+    queue: VecDeque<QuantizedImpact>,
+    waiting_since: u64,
+    /// Temps que son retour élastique n'a pas encore reçu.
+    owed: f32,
+    fields: Vec<Option<Box<Field>>>,
+    dormant: Option<Dormant>,
+}
+
+impl Assembly {
+    fn deformed(&self) -> bool {
+        self.dormant.is_some() || self.fields.iter().any(Option::is_some)
+    }
+
+    fn field(&self, region: usize) -> Option<&Field> {
+        self.fields.get(region)?.as_deref()
+    }
+
+    fn field_mut(&mut self, region: usize) -> Option<&mut Field> {
+        self.fields.get_mut(region)?.as_deref_mut()
+    }
+
+    fn pages(&self) -> usize {
+        self.fields
+            .iter()
+            .flatten()
+            .map(|f| f.plastic.held() + f.transient_pages())
+            .sum()
+    }
+}
+
+/// Compteurs depuis l'ouverture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DeformStats {
+    /// Impacts appliqués.
+    pub applied: u64,
+    /// Impacts déjà dans le champ, reçus par un instantané (R-1676).
+    pub stale: u64,
+    /// Refusés : aucune région ne leur répond, déformation coupée ou file pleine.
+    pub refused: u64,
+    /// Refusés faute de mémoire (`E-8001`).
+    pub refused_memory: u64,
+    /// Refusés parce que trop d'assemblies portent déjà un champ.
+    pub refused_count: u64,
+    /// Cellules retournées puis corrigées, plastiques et élastiques.
+    pub inverted_cells: u64,
+    /// Fois où une assembly a attendu le tick suivant, budget de temps épuisé.
+    pub deferred: u64,
+    /// Champs dont l'élastique, les vitesses ou les résidus ont été rendus faute de place.
+    pub compacted: u64,
+    /// Champs endormis faute de place.
+    pub evicted: u64,
+    /// Champs réveillés.
+    pub woken: u64,
+}
+
+/// Ce qu'un pas a fait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StepReport {
+    /// Assemblies traitées.
+    pub assemblies: u32,
+    /// Impacts appliqués.
+    pub impacts: u32,
+    /// Nœuds que les tâches ont parcourus.
+    pub nodes: u64,
+    /// Assemblies reportées.
+    pub deferred: u32,
+}
+
+/// L'état d'une région, tel que les métriques et les outils le lisent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RegionInfo {
+    /// L'en-tête de DM-12 ; ses positions sont celles d'un champ sans page manquante.
+    pub header: DeformFieldHeader,
+    /// Pages de l'arène tenues.
+    pub pages: usize,
+    /// Plus grand déplacement plastique, en mètres.
+    pub max_plastic: f32,
+}
+
+/// Ce qui empêche une réparation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepairError {
+    /// Assembly inconnue.
+    Unknown,
+    /// Une part hors de `]0, 1]`.
+    Amount,
+    /// La mémoire manque pour réveiller le champ (`E-8001`).
+    Memory,
+}
+
+/// Les champs d'un côté.
+#[derive(Debug)]
+pub struct DeformStore {
+    settings: DeformSettings,
+    level: DeformLevel,
+    arena: PageArena,
+    assemblies: Roster,
+    /// Celles qui ont du travail : un impact en attente, un élastique vivant, un champ nul à rendre.
+    active: BTreeSet<(u32, u32)>,
+    /// Celles qui ont des pages à écrire.
+    showing: BTreeSet<(u32, u32)>,
+    /// Où l'écriture des pages reprend.
+    cursor: Option<(u32, u32)>,
+    deformed: usize,
+    tick: u64,
+    idle: Vec<Task>,
+    round: Vec<Task>,
+    members: Vec<(u32, u32)>,
+    order: Vec<(bool, u64, (u32, u32))>,
+    scratch: Scratch,
+    applied: Vec<(Handle, QuantizedImpact)>,
+    stats: DeformStats,
+    dormant_bytes: usize,
+}
+
+#[derive(Debug, Default)]
+struct Scratch {
+    plastic: Vec<Step3>,
+    before: Vec<Step3>,
+    elastic: Vec<[f32; 3]>,
+    residual: Vec<ResidualEntry>,
+    view: View,
+    page: Vec<u8>,
+}
+
+fn key(handle: Handle) -> (u32, u32) {
+    (handle.index, handle.generation)
+}
+
+impl DeformStore {
+    /// Ouvre un magasin vide : aucune page n'est prise.
+    #[must_use]
+    pub fn new(settings: DeformSettings) -> Self {
+        Self {
+            settings,
+            level: DeformLevel::default(),
+            arena: PageArena::new(ArenaClass::Deform, DEFORM_PAGE_BYTES, settings.max_bytes),
+            assemblies: Roster::default(),
+            active: BTreeSet::new(),
+            showing: BTreeSet::new(),
+            cursor: None,
+            deformed: 0,
+            tick: 0,
+            idle: Vec::new(),
+            round: Vec::new(),
+            members: Vec::new(),
+            order: Vec::new(),
+            scratch: Scratch::default(),
+            applied: Vec::new(),
+            stats: DeformStats::default(),
+            dormant_bytes: 0,
+        }
+    }
+
+    /// Déclare une assembly et ses régions. La redéclarer remplace tout, champ compris.
+    pub fn declare(&mut self, handle: Handle, definition: Arc<DeformDefinition>, clock: Clock) {
+        self.forget(handle);
+        let assembly = Assembly {
+            definition,
+            clock,
+            level: None,
+            seen: self.tick,
+            distance: 0.0,
+            queue: VecDeque::new(),
+            waiting_since: 0,
+            owed: 0.0,
+            fields: Vec::new(),
+            dormant: None,
+        };
+        self.assemblies.insert(key(handle), assembly);
+    }
+
+    /// Oublie une assembly et rend toutes ses pages. Faux si elle n'était pas déclarée.
+    pub fn forget(&mut self, handle: Handle) -> bool {
+        let key = key(handle);
+        let Some(mut assembly) = self.assemblies.remove(key) else {
+            return false;
+        };
+        if assembly.deformed() {
+            self.deformed -= 1;
+        }
+        for field in assembly.fields.iter_mut().flatten() {
+            field.release(&mut self.arena);
+        }
+        if let Some(dormant) = assembly.dormant {
+            self.dormant_bytes -= dormant.blob.len();
+        }
+        self.active.remove(&key);
+        self.showing.remove(&key);
+        true
+    }
+
+    /// Régions d'une assembly ; `None` si elle est inconnue.
+    #[must_use]
+    pub fn region_count(&self, handle: Handle) -> Option<u16> {
+        Some(self.assemblies.get(key(handle))?.definition.region_count())
+    }
+
+    /// Assemblies déclarées.
+    #[must_use]
+    pub fn declared(&self) -> usize {
+        self.assemblies.0.len()
+    }
+
+    /// Règle le niveau de toutes les assemblies qui n'ont pas le leur.
+    pub fn set_level(&mut self, level: DeformLevel) {
+        if self.level == level {
+            return;
+        }
+        let keys: Vec<_> = self
+            .assemblies
+            .iter()
+            .filter(|(_, a)| a.level.is_none())
+            .map(|(k, _)| k)
+            .collect();
+        for key in keys {
+            self.relevel(key, self.level, level);
+        }
+        self.level = level;
+    }
+
+    /// Règle le niveau d'une assembly (R-1230) ; `None` : celui de toutes. Faux si elle est inconnue.
+    pub fn set_assembly_level(&mut self, handle: Handle, level: Option<DeformLevel>) -> bool {
+        let key = key(handle);
+        let Some(assembly) = self.assemblies.get_mut(key) else {
+            return false;
+        };
+        let from = assembly.level.unwrap_or(self.level);
+        assembly.level = level;
+        self.relevel(key, from, level.unwrap_or(self.level));
+        true
+    }
+
+    /// Passe une assembly d'un niveau à l'autre : les couches que le nouveau n'a pas se rendent, la vue se refait. Le
+    /// plastique ne bouge pas (R-1231).
+    fn relevel(&mut self, key: (u32, u32), from: DeformLevel, to: DeformLevel) {
+        if from == to || !self.settings.shown {
+            return;
+        }
+        let assembly = self.assemblies.get_mut(key).expect("assembly connue");
+        for field in assembly.fields.iter_mut().flatten() {
+            if !to.elastic() {
+                field.elastic.release(&mut self.arena);
+                field.elastic_live = false;
+            }
+            if !to.springs() {
+                field.velocity.release(&mut self.arena);
+            }
+            if !to.residual() {
+                field.residual.release(&mut self.arena);
+                field.residual_count = 0;
+                field.flags &= !field_flags::HAS_RESIDUAL;
+            }
+            field.pending = [u16::MAX; 3];
+        }
+        if let Some(dormant) = &mut assembly.dormant {
+            for kept in &mut dormant.kept {
+                kept.pending = [u16::MAX; 3];
+            }
+        }
+        if assembly.deformed() {
+            self.showing.insert(key);
+        }
+    }
+
+    /// Dit qu'une assembly est vue, et à quelle distance : c'est l'ordre dans lequel les champs se rendent quand la place
+    /// manque (R-481). Faux si elle est inconnue.
+    pub fn observe(&mut self, handle: Handle, distance: f32) -> bool {
+        let tick = self.tick;
+        self.assemblies.get_mut(key(handle)).is_some_and(|a| {
+            a.seen = tick;
+            a.distance = if distance >= 0.0 { distance } else { f32::MAX };
+            true
+        })
+    }
+
+    /// Met un impact arrondi en attente. Faux s'il est refusé : assembly ou région inconnue, déformation coupée, file
+    /// pleine ; le refus se compte.
+    pub fn queue(&mut self, handle: Handle, impact: QuantizedImpact) -> bool {
+        let key = key(handle);
+        let tick = self.tick;
+        let enabled = self.settings.enabled;
+        let queued = self.assemblies.get_mut(key).is_some_and(|assembly| {
+            if !enabled
+                || impact.codes().region >= assembly.definition.region_count()
+                || assembly.queue.len() >= MAX_QUEUE
+            {
+                return false;
+            }
+            if assembly.queue.is_empty() {
+                assembly.waiting_since = tick;
+            }
+            assembly.queue.push_back(impact);
+            true
+        });
+        if queued {
+            self.active.insert(key);
+        } else {
+            self.stats.refused += 1;
+        }
+        queued
+    }
+
+    /// Un pas des assemblies de `clock` : applique les impacts en attente, puis avance le retour élastique de `dt` secondes.
+    ///
+    /// `budget` borne le temps : une fois épuisé, les assemblies restantes attendent, [`MAX_WAIT`] pas au plus. Ce qui
+    /// attend ne change pas le résultat : chaque assembly applique ses impacts dans leur ordre. `dt` nul n'avance que les
+    /// impacts.
+    pub fn step(
+        &mut self,
+        clock: Clock,
+        dt: f32,
+        budget: Option<Duration>,
+        runner: &dyn Runner,
+    ) -> StepReport {
+        let mut report = StepReport::default();
+        self.tick += 1;
+        if self.active.is_empty() {
+            return report;
+        }
+        let start = Instant::now();
+        self.order.clear();
+        for key in &self.active {
+            let assembly = self
+                .assemblies
+                .get_mut(*key)
+                .expect("assembly active connue");
+            if assembly.clock != clock {
+                continue;
+            }
+            assembly.owed += dt;
+            let idle = assembly.queue.is_empty();
+            if idle && assembly.owed <= 0.0 {
+                continue;
+            }
+            // Les impacts d'abord, le plus ancien en tête ; puis les retours élastiques, le plus en retard en tête.
+            let rank = if idle {
+                u64::MAX - u64::from(assembly.owed.to_bits())
+            } else {
+                assembly.waiting_since
+            };
+            self.order.push((idle, rank, *key));
+        }
+        self.order.sort_unstable();
+        let width = runner.width().max(1);
+        let mut at = 0;
+        while at < self.order.len() {
+            let late = budget.is_some_and(|b| at > 0 && start.elapsed() >= b);
+            if late {
+                let (idle, since, _) = self.order[at];
+                if idle || self.tick.saturating_sub(since) <= MAX_WAIT {
+                    report.deferred = (self.order.len() - at) as u32;
+                    self.stats.deferred += u64::from(report.deferred);
+                    break;
+                }
+            }
+            let end = (at + width).min(self.order.len());
+            self.members.clear();
+            self.members
+                .extend(self.order[at..end].iter().map(|(_, _, key)| *key));
+            at = end;
+            self.run_round(runner, &mut report);
+        }
+        report
+    }
+
+    fn run_round(&mut self, runner: &dyn Runner, report: &mut StepReport) {
+        let members = core::mem::take(&mut self.members);
+        let mut round = core::mem::take(&mut self.round);
+        let mut reserved = 0;
+        for key in &members {
+            let mut task = self.idle.pop().unwrap_or_default();
+            let mut assembly = self.lift(*key).expect("assembly active connue");
+            reserved += self.prepare(*key, &mut assembly, &members, reserved, &mut task);
+            self.assemblies.insert_back(*key, assembly);
+            for work in &task.work[..task.used] {
+                report.impacts += work.impacts.len() as u32;
+                report.nodes += work.plastic.len() as u64;
+            }
+            round.push(task);
+        }
+        runner.run(&mut round);
+        assert_eq!(round.len(), members.len(), "une tâche a été perdue");
+        for (key, mut task) in members.iter().zip(round.drain(..)) {
+            let mut assembly = self.lift(*key).expect("assembly active connue");
+            self.absorb(*key, &mut assembly, &mut task);
+            self.assemblies.insert_back(*key, assembly);
+            report.assemblies += 1;
+            self.idle.push(task);
+        }
+        self.round = round;
+        self.members = members;
+    }
+
+    fn lift(&mut self, key: (u32, u32)) -> Option<Box<Assembly>> {
+        self.assemblies.lift(key)
+    }
+
+    /// Prépare la tâche d'une assembly et rend les pages qu'elle pourra prendre. Un impact sans place se refuse ici, avant
+    /// d'avoir rien changé.
+    fn prepare(
+        &mut self,
+        key: (u32, u32),
+        assembly: &mut Assembly,
+        pinned: &[(u32, u32)],
+        reserved: usize,
+        task: &mut Task,
+    ) -> usize {
+        task.used = 0;
+        task.definition = Some(Arc::clone(&assembly.definition));
+        task.dt = core::mem::take(&mut assembly.owed);
+        let level = assembly.level.unwrap_or(self.level);
+        if !assembly.queue.is_empty() {
+            assembly.seen = self.tick;
+            let count = assembly.queue.len() as u64;
+            if !assembly.deformed() && self.deformed >= self.settings.max_deformed {
+                self.stats.refused_count += count;
+                assembly.queue.clear();
+            } else if !self.wake(assembly, pinned, reserved) {
+                self.stats.refused_memory += count;
+                assembly.queue.clear();
+            }
+        }
+        let definition = Arc::clone(&assembly.definition);
+        let sampled = definition
+            .regions()
+            .iter()
+            .filter(|r| !r.samples.is_empty())
+            .count()
+            .max(1);
+        let mut taken = 0;
+        for (rank, region) in definition.regions().iter().enumerate() {
+            let hit = assembly
+                .queue
+                .iter()
+                .any(|i| usize::from(i.codes().region) == rank);
+            let live = assembly
+                .field(rank)
+                .is_some_and(|f| task.dt > 0.0 && f.elastic_live);
+            if !hit && !live {
+                continue;
+            }
+            let mut transients = if self.settings.shown {
+                Transients {
+                    elastic: level.elastic(),
+                    springs: level.springs(),
+                    residual: level.residual() && !region.samples.is_empty(),
+                }
+            } else {
+                Transients::default()
+            };
+            let cap = (self.settings.max_residuals / sampled)
+                .min(region.samples.len())
+                .min(32 * WIDE_PER_PAGE);
+            let base_seq = assembly.field(rank).map_or(0, |f| f.last_seq);
+            let work = task.next();
+            work.region = rank;
+            work.base_seq = base_seq;
+            let mut last = base_seq;
+            for impact in &assembly.queue {
+                if usize::from(impact.codes().region) == rank {
+                    if impact.codes().seq > last {
+                        last = impact.codes().seq;
+                        work.impacts.push(impact.kernel());
+                    } else {
+                        self.stats.stale += 1;
+                    }
+                }
+            }
+            if work.impacts.is_empty() && !live {
+                task.used -= 1;
+                continue;
+            }
+            let count = work.impacts.len() as u64;
+            let mut wanted = missing_pages(assembly.field(rank), region, transients, cap);
+            if !self.fit_assembly(assembly, rank, wanted, task)
+                || !self.make_room(pinned, reserved + taken + wanted)
+            {
+                // Sans place pour le transitoire, la bosse compte plus que son rebond.
+                if let Some(field) = assembly.field_mut(rank) {
+                    field.release_transients(&mut self.arena);
+                }
+                self.stats.compacted += 1;
+                transients = Transients::default();
+                wanted = missing_pages(assembly.field(rank), region, transients, cap);
+                if count == 0 || !self.make_room(pinned, reserved + taken + wanted) {
+                    self.stats.refused_memory += count;
+                    task.used -= 1;
+                    continue;
+                }
+            }
+            taken += wanted;
+            self.stats.applied += count;
+            if assembly.field(rank).is_none() {
+                self.deformed += usize::from(!assembly.deformed());
+                assembly
+                    .fields
+                    .resize_with(definition.regions().len(), || None);
+                assembly.fields[rank] = Some(Box::default());
+            }
+            let field = assembly.field_mut(rank).expect("champ créé");
+            if count > 0 {
+                field.quiet = 0.0;
+                field.last_seq = last;
+            }
+            let nodes = region.lattice.node_count();
+            let work = task.work[..task.used].last_mut().expect("travail préparé");
+            work.transients = transients;
+            work.residual_cap = cap;
+            work.dt = task.dt;
+            work.remaining = self.settings.elastic_release_s - field.quiet;
+            work.plastic.resize(nodes, [0; 3]);
+            field.plastic.load_steps(&self.arena, &mut work.plastic);
+            work.elastic
+                .resize(if transients.elastic { nodes } else { 0 }, [0.0; 3]);
+            field.elastic.load_vectors(&self.arena, &mut work.elastic);
+            work.velocity
+                .resize(if transients.springs { nodes } else { 0 }, [0.0; 3]);
+            field.velocity.load_vectors(&self.arena, &mut work.velocity);
+            if transients.residual {
+                // Un sommet de plus touché chaque tick ferait sinon grandir la liste en pleine boucle (R-1290).
+                work.reserve_residuals(region.samples.len());
+                field.residual.load_residuals(
+                    &self.arena,
+                    field.residual_count,
+                    &mut work.residual,
+                );
+            }
+        }
+        if self.settings.record {
+            let handle = Handle::new(key.0, key.1);
+            for impact in &assembly.queue {
+                let codes = impact.codes();
+                let kept = task.work[..task.used].iter().any(|w| {
+                    w.region == usize::from(codes.region)
+                        && !w.impacts.is_empty()
+                        && codes.seq > w.base_seq
+                });
+                if kept {
+                    self.applied.push((handle, *impact));
+                }
+            }
+        }
+        assembly.queue.clear();
+        taken
+    }
+
+    /// Range le résultat d'une tâche, puis décide de ce que l'assembly garde.
+    fn absorb(&mut self, key: (u32, u32), assembly: &mut Assembly, task: &mut Task) {
+        let level = assembly.level.unwrap_or(self.level);
+        let definition = Arc::clone(&assembly.definition);
+        for work in &mut task.work[..task.used] {
+            let region = &definition.regions()[work.region];
+            let field = assembly.field_mut(work.region).expect("champ préparé");
+            const RESERVED: &str = "place réservée avant la tâche";
+            if work.dirty_slabs != 0 {
+                field
+                    .plastic
+                    .store_steps(&mut self.arena, &work.plastic)
+                    .expect(RESERVED);
+                field.dirty_slabs |= work.dirty_slabs;
+                field.version = field.version.wrapping_add(work.plastic_changes);
+                field.mark_plastic(region, level, work.dirty_slabs);
+            }
+            field.energy += work.energy;
+            field.max_strain = field.max_strain.max(work.strain);
+            field.set_flag(field_flags::SATURATED, work.saturated);
+            if work.transients.elastic {
+                field
+                    .elastic
+                    .store_vectors(&mut self.arena, &work.elastic)
+                    .expect(RESERVED);
+                field
+                    .velocity
+                    .store_vectors(&mut self.arena, &work.velocity)
+                    .expect(RESERVED);
+                if field.elastic_live || work.elastic_live {
+                    field.pending[DeformLayer::Elastic as usize] = u16::MAX;
+                }
+                field.elastic_live = work.elastic_live;
+            }
+            if work.transients.residual && !work.impacts.is_empty() {
+                field
+                    .residual
+                    .store_residuals(&mut self.arena, &work.residual)
+                    .expect(RESERVED);
+                field.residual_count = work.residual.len();
+                field.set_flag(field_flags::HAS_RESIDUAL, field.residual_count > 0);
+                field.pending[DeformLayer::Residual as usize] = u16::MAX;
+            }
+            self.stats.inverted_cells += u64::from(work.inverted + work.elastic_inverted);
+        }
+        self.settle_assembly(key, assembly, task.dt);
+    }
+
+    /// Fait vieillir les champs, rend ceux qui sont nuls depuis assez longtemps (R-1295, R-1299), et range l'assembly
+    /// parmi celles qui ont du travail ou des pages à montrer.
+    fn settle_assembly(&mut self, key: (u32, u32), assembly: &mut Assembly, dt: f32) {
+        let was = assembly.deformed();
+        let shown = self.settings.shown;
+        let release = self.settings.elastic_release_s;
+        let mut working = !assembly.queue.is_empty();
+        let mut showing = false;
+        for slot in &mut assembly.fields {
+            let Some(field) = slot else { continue };
+            field.quiet += dt;
+            let empty = field.plastic.held() == 0 && !field.elastic_live;
+            let written = !shown || field.pending == [0; 3];
+            if empty && field.quiet >= release && written {
+                field.release(&mut self.arena);
+                *slot = None;
+                continue;
+            }
+            working |= field.elastic_live || empty;
+            showing |= field.pending != [0; 3];
+        }
+        if assembly.dormant.is_none() && assembly.fields.iter().all(Option::is_none) {
+            assembly.fields.clear();
+        }
+        if was && !assembly.deformed() {
+            self.deformed -= 1;
+        }
+        if working {
+            self.active.insert(key);
+        } else {
+            self.active.remove(&key);
+        }
+        if showing && shown {
+            self.showing.insert(key);
+        }
+    }
+
+    /// Tient le plafond d'une assembly (`deformation.max_field_bytes_per_assembly`) : ses plus grandes régions rendent leurs
+    /// couches transitoires. Faux si cela ne suffit pas ; le plastique seul n'est jamais refusé pour ce plafond.
+    fn fit_assembly(
+        &mut self,
+        assembly: &mut Assembly,
+        rank: usize,
+        wanted: usize,
+        task: &Task,
+    ) -> bool {
+        let limit = self.settings.max_assembly_bytes / DEFORM_PAGE_BYTES;
+        while assembly.pages() + wanted > limit {
+            let busy = |r: usize| r == rank || task.work[..task.used].iter().any(|w| w.region == r);
+            let largest = assembly
+                .fields
+                .iter_mut()
+                .enumerate()
+                .filter(|(r, _)| !busy(*r))
+                .filter_map(|(r, f)| f.as_mut().map(|f| (f.transient_pages(), r, f)))
+                .filter(|(pages, _, _)| *pages > 0)
+                .max_by_key(|(pages, r, _)| (*pages, core::cmp::Reverse(*r)));
+            let Some((_, _, field)) = largest else {
+                return false;
+            };
+            field.release_transients(&mut self.arena);
+            self.stats.compacted += 1;
+        }
+        true
+    }
+
+    fn free_pages(&self) -> usize {
+        let counter = self.arena.counter();
+        (counter.limit_bytes() - counter.used_bytes()) / DEFORM_PAGE_BYTES
+    }
+
+    /// Garantit `needed` pages libres (R-481) : d'abord les couches transitoires des assemblies vues il y a le plus
+    /// longtemps, les plus lointaines d'abord ; puis leurs champs entiers, endormis dans un instantané compressé et exact.
+    /// Celles de `pinned` et celle qu'on sert ne cèdent rien. Faux : il n'y a plus rien à rendre (`E-8001`).
+    fn make_room(&mut self, pinned: &[(u32, u32)], needed: usize) -> bool {
+        for evict in [false, true] {
+            while self.free_pages() < needed {
+                let victim = self
+                    .assemblies
+                    .iter()
+                    .filter(|(key, a)| {
+                        !pinned.contains(key)
+                            && if evict {
+                                a.pages() > 0
+                            } else {
+                                a.fields.iter().flatten().any(|f| f.transient_pages() > 0)
+                            }
+                    })
+                    .min_by(|(ka, a), (kb, b)| {
+                        (a.seen.cmp(&b.seen))
+                            .then(b.distance.total_cmp(&a.distance))
+                            .then(ka.cmp(kb))
+                    })
+                    .map(|(key, _)| key);
+                let Some(key) = victim else { break };
+                let mut assembly = self.lift(key).expect("victime connue");
+                if evict {
+                    self.sleep(&mut assembly);
+                } else {
+                    for field in assembly.fields.iter_mut().flatten() {
+                        if field.transient_pages() > 0 {
+                            field.release_transients(&mut self.arena);
+                            self.stats.compacted += 1;
+                        }
+                    }
+                    if self.settings.shown {
+                        self.showing.insert(key);
+                    }
+                }
+                self.assemblies.insert_back(key, assembly);
+            }
+        }
+        self.free_pages() >= needed
+    }
+
+    /// Endort une assembly : ses champs plastiques, compressés sans perte, sortent de l'arène.
+    fn sleep(&mut self, assembly: &mut Assembly) {
+        let mut blob = Vec::new();
+        let blobs = self.blobs(assembly);
+        snapshot::write(true, &assembly.definition, &blobs, &mut blob);
+        let mut kept = Vec::new();
+        for (rank, slot) in assembly.fields.iter_mut().enumerate() {
+            if let Some(mut field) = slot.take() {
+                kept.push(Kept {
+                    region: rank as u16,
+                    energy: field.energy,
+                    max_strain: field.max_strain,
+                    version: field.version,
+                    last_seq: field.last_seq,
+                    pending: field.pending,
+                });
+                field.release(&mut self.arena);
+            }
+        }
+        assembly.fields.clear();
+        self.dormant_bytes += blob.len();
+        assembly.dormant = Some(Dormant { blob, kept });
+        self.stats.evicted += 1;
+    }
+
+    /// Réveille une assembly endormie, au bit près. Faux, et rien n'a changé, si la place manque.
+    fn wake(&mut self, assembly: &mut Assembly, pinned: &[(u32, u32)], reserved: usize) -> bool {
+        let Some(dormant) = &assembly.dormant else {
+            return true;
+        };
+        let (_, blobs) =
+            snapshot::read(&dormant.blob, &assembly.definition).expect("instantané écrit ici");
+        let needed: usize = blobs
+            .iter()
+            .map(|b| b.nodes.len().div_ceil(PLASTIC_PER_PAGE))
+            .sum();
+        if !self.make_room(pinned, reserved + needed) {
+            return false;
+        }
+        let dormant = assembly.dormant.take().expect("endormie");
+        self.dormant_bytes -= dormant.blob.len();
+        assembly
+            .fields
+            .resize_with(assembly.definition.regions().len(), || None);
+        for kept in dormant.kept {
+            let mut field = Box::new(Field {
+                energy: kept.energy,
+                max_strain: kept.max_strain,
+                version: kept.version,
+                last_seq: kept.last_seq,
+                pending: kept.pending,
+                ..Field::default()
+            });
+            if let Some(blob) = blobs.iter().find(|b| b.region == kept.region) {
+                field.flags = u32::from(blob.flags);
+                field
+                    .plastic
+                    .store_steps(&mut self.arena, &blob.nodes)
+                    .expect("place faite");
+            }
+            assembly.fields[usize::from(kept.region)] = Some(field);
+        }
+        self.stats.woken += 1;
+        true
+    }
+
+    /// Les régions dont un nœud au moins a bougé, champs endormis compris.
+    fn blobs(&self, assembly: &Assembly) -> Vec<RegionBlob> {
+        if let Some(dormant) = &assembly.dormant {
+            return snapshot::read(&dormant.blob, &assembly.definition)
+                .expect("instantané écrit ici")
+                .1;
+        }
+        let mut blobs = Vec::new();
+        for (rank, field) in assembly.fields.iter().enumerate() {
+            if let Some(field) = field.as_ref().filter(|f| f.plastic.held() > 0) {
+                let region = &assembly.definition.regions()[rank];
+                let mut nodes = vec![[0; 3]; region.lattice.node_count()];
+                field.plastic.load_steps(&self.arena, &mut nodes);
+                blobs.push(RegionBlob {
+                    region: rank as u16,
+                    flags: (field.flags & !field_flags::HAS_RESIDUAL) as u8,
+                    last_seq: field.last_seq,
+                    nodes,
+                });
+            }
+        }
+        blobs
+    }
+
+    /// Les empreintes datées des régions déformées, rangs croissants (R-291) ; `None` si l'assembly est inconnue. Une
+    /// région absente est une région dont aucun nœud n'a bougé.
+    #[must_use]
+    pub fn digest(&self, handle: Handle) -> Option<Vec<RegionDigest>> {
+        let assembly = self.assemblies.get(key(handle))?;
+        Some(
+            self.blobs(assembly)
+                .iter()
+                .map(|blob| RegionDigest {
+                    region: blob.region,
+                    last_seq: blob.last_seq,
+                    digest: digest_field(blob.nodes.as_flattened()),
+                })
+                .collect(),
+        )
+    }
+
+    /// Le champ plastique d'une région, en pas ; `None` si l'assembly ou la région est inconnue, des zéros si rien n'y a
+    /// bougé.
+    #[must_use]
+    pub fn plastic(&self, handle: Handle, region: u16) -> Option<Vec<Step3>> {
+        let assembly = self.assemblies.get(key(handle))?;
+        let nodes = assembly
+            .definition
+            .regions()
+            .get(usize::from(region))?
+            .lattice
+            .node_count();
+        let found = self
+            .blobs(assembly)
+            .into_iter()
+            .find(|b| b.region == region);
+        Some(found.map_or_else(|| vec![[0; 3]; nodes], |b| b.nodes))
+    }
+
+    /// Le champ élastique d'une région, en mètres ; vide sans.
+    #[must_use]
+    pub fn elastic(&self, handle: Handle, region: u16) -> Vec<[f32; 3]> {
+        let Some(assembly) = self.assemblies.get(key(handle)) else {
+            return Vec::new();
+        };
+        let Some(field) = assembly
+            .field(usize::from(region))
+            .filter(|f| f.elastic.held() > 0)
+        else {
+            return Vec::new();
+        };
+        let nodes = assembly.definition.regions()[usize::from(region)]
+            .lattice
+            .node_count();
+        let mut out = vec![[0.0; 3]; nodes];
+        field.elastic.load_vectors(&self.arena, &mut out);
+        out
+    }
+
+    /// Les résidus d'une région, rangs de sommet croissants ; vide sans.
+    #[must_use]
+    pub fn residuals(&self, handle: Handle, region: u16) -> Vec<ResidualEntry> {
+        let mut out = Vec::new();
+        if let Some(field) = self
+            .assemblies
+            .get(key(handle))
+            .and_then(|a| a.field(usize::from(region)))
+        {
+            field
+                .residual
+                .load_residuals(&self.arena, field.residual_count, &mut out);
+        }
+        out
+    }
+
+    /// L'état d'une région ; `None` si elle n'a pas de champ, ou s'il est endormi.
+    #[must_use]
+    pub fn info(&self, handle: Handle, region: u16) -> Option<RegionInfo> {
+        let assembly = self.assemblies.get(key(handle))?;
+        let field = assembly.field(usize::from(region))?;
+        let def = &assembly.definition.regions()[usize::from(region)];
+        let count = def.lattice.node_count() as u32;
+        let elastic = u32::from(field.elastic.held() > 0);
+        let velocity = u32::from(field.velocity.held() > 0);
+        let wide = count * 6;
+        let plastic_end = count * 3;
+        let mut nodes = vec![[0; 3]; count as usize];
+        field.plastic.load_steps(&self.arena, &mut nodes);
+        let largest: i32 = nodes
+            .iter()
+            .map(|q| q.iter().map(|c| i32::from(*c).pow(2)).sum())
+            .max()
+            .unwrap_or(0);
+        Some(RegionInfo {
+            header: DeformFieldHeader {
+                region: Handle::new(u32::from(region), 0),
+                node_count: count,
+                quant_step: def.law.step(),
+                plastic_offset: 0,
+                elastic_offset: elastic * plastic_end,
+                velocity_offset: velocity * (plastic_end + wide),
+                dirty_slabs: field.dirty_slabs,
+                version: field.version,
+                energy: field.energy,
+                max_strain: field.max_strain,
+                flags: field.flags,
+                residual_offset: u32::from(field.residual_count > 0)
+                    * (plastic_end + (elastic + velocity) * wide),
+                residual_count: field.residual_count as u32,
+                last_seq: field.last_seq,
+            },
+            pages: field.plastic.held() + field.transient_pages(),
+            max_plastic: (largest as f32).sqrt() * def.law.step(),
+        })
+    }
+
+    /// Écrit l'instantané d'une assembly à la fin de `out` (22.3) : toutes ses régions, ou celles de `only`. Faux si elle
+    /// est inconnue.
+    pub fn write_snapshot(&self, handle: Handle, only: Option<&[u16]>, out: &mut Vec<u8>) -> bool {
+        let Some(assembly) = self.assemblies.get(key(handle)) else {
+            return false;
+        };
+        let mut blobs = self.blobs(assembly);
+        if let Some(only) = only {
+            blobs.retain(|b| only.contains(&b.region));
+            for rank in only {
+                // Une région demandée et nulle s'écrit : partiel, son absence voudrait dire « non traitée ».
+                let known = assembly.definition.regions().get(usize::from(*rank));
+                if let Some(region) = known.filter(|_| !blobs.iter().any(|b| b.region == *rank)) {
+                    blobs.push(RegionBlob {
+                        region: *rank,
+                        flags: 0,
+                        last_seq: assembly.field(usize::from(*rank)).map_or(0, |f| f.last_seq),
+                        nodes: vec![[0; 3]; region.lattice.node_count()],
+                    });
+                }
+            }
+            blobs.sort_unstable_by_key(|b| b.region);
+        }
+        snapshot::write(only.is_none(), &assembly.definition, &blobs, out);
+        true
+    }
+
+    /// Remplace un champ par un instantané autoritatif, tel quel, sans rejeu (R-1721). Les impacts en attente qu'il compte
+    /// déjà seront écartés par leur rang.
+    ///
+    /// # Erreurs
+    ///
+    /// [`SnapshotError`] ; le champ n'a alors pas changé.
+    pub fn apply_snapshot(&mut self, handle: Handle, bytes: &[u8]) -> Result<(), SnapshotError> {
+        let key = key(handle);
+        let mut assembly = self.lift(key).ok_or(SnapshotError::Unknown)?;
+        let result = self.apply_lifted(key, &mut assembly, bytes);
+        self.assemblies.insert_back(key, assembly);
+        result
+    }
+
+    fn apply_lifted(
+        &mut self,
+        key: (u32, u32),
+        assembly: &mut Assembly,
+        bytes: &[u8],
+    ) -> Result<(), SnapshotError> {
+        let (whole, blobs) = snapshot::read(bytes, &assembly.definition)?;
+        let needed: usize = blobs
+            .iter()
+            .map(|b| b.nodes.len().div_ceil(PLASTIC_PER_PAGE))
+            .sum();
+        if !self.wake(assembly, &[], 0) || !self.make_room(&[], needed) {
+            return Err(SnapshotError::Memory);
+        }
+        let was = assembly.deformed();
+        let definition = Arc::clone(&assembly.definition);
+        assembly
+            .fields
+            .resize_with(definition.regions().len(), || None);
+        for (rank, slot) in assembly.fields.iter_mut().enumerate() {
+            let blob = blobs.iter().find(|b| usize::from(b.region) == rank);
+            if blob.is_none() && !(whole && slot.is_some()) {
+                continue;
+            }
+            let field = slot.get_or_insert_with(Box::default);
+            field.release(&mut self.arena);
+            field.energy = 0.0;
+            field.max_strain = 0.0;
+            field.flags = 0;
+            field.quiet = 0.0;
+            field.version = field.version.wrapping_add(1);
+            field.dirty_slabs = u32::MAX;
+            field.pending = [u16::MAX; 3];
+            if let Some(blob) = blob {
+                field.flags = u32::from(blob.flags);
+                field.last_seq = blob.last_seq;
+                field.max_strain = strain(&definition.regions()[rank], &blob.nodes);
+                field
+                    .plastic
+                    .store_steps(&mut self.arena, &blob.nodes)
+                    .expect("place faite");
+            }
+        }
+        self.deformed += usize::from(!was && assembly.deformed());
+        self.settle_assembly(key, assembly, 0.0);
+        Ok(())
+    }
+
+    /// Ramène un champ vers zéro de la fraction `amount`, sur les régions d'une part ou sur toutes (R-1299). `1` l'efface.
+    ///
+    /// Chaque nœud perd au moins un pas par composante : une réparation avance toujours. Les impacts en attente
+    /// s'appliquent d'abord : le résultat ne dépend pas du report. Rend le nombre de régions changées.
+    ///
+    /// # Erreurs
+    ///
+    /// [`RepairError`].
+    pub fn repair(
+        &mut self,
+        handle: Handle,
+        part: Option<u16>,
+        amount: f32,
+    ) -> Result<u32, RepairError> {
+        if !(amount > 0.0 && amount <= 1.0) {
+            return Err(RepairError::Amount);
+        }
+        let key = key(handle);
+        if self.assemblies.get(key).is_none() {
+            return Err(RepairError::Unknown);
+        }
+        if self
+            .assemblies
+            .get(key)
+            .is_some_and(|a| !a.queue.is_empty())
+        {
+            self.members.clear();
+            self.members.push(key);
+            self.run_round(&Serial, &mut StepReport::default());
+        }
+        let mut assembly = self.lift(key).expect("assembly connue");
+        let awake = self.wake(&mut assembly, &[], 0);
+        let changed = if awake {
+            Ok(self.repair_lifted(&mut assembly, part, amount))
+        } else {
+            Err(RepairError::Memory)
+        };
+        self.settle_assembly(key, &mut assembly, 0.0);
+        self.assemblies.insert_back(key, assembly);
+        changed
+    }
+
+    fn repair_lifted(&mut self, assembly: &mut Assembly, part: Option<u16>, amount: f32) -> u32 {
+        let definition = Arc::clone(&assembly.definition);
+        let level = assembly.level.unwrap_or(self.level);
+        let mut changed = 0;
+        for (rank, slot) in assembly.fields.iter_mut().enumerate() {
+            let region = &definition.regions()[rank];
+            let Some(field) = slot else { continue };
+            if part.is_some_and(|p| p != region.part) {
+                continue;
+            }
+            let scratch = &mut self.scratch;
+            scratch.before.resize(region.lattice.node_count(), [0; 3]);
+            field.plastic.load_steps(&self.arena, &mut scratch.before);
+            scratch.plastic.clear();
+            scratch
+                .plastic
+                .extend(scratch.before.iter().map(|q| q.map(|c| heal(c, amount))));
+            settle(
+                &region.lattice,
+                region.law.step(),
+                &scratch.before,
+                &mut scratch.plastic,
+            );
+            field.release_transients(&mut self.arena);
+            if scratch.plastic == scratch.before {
+                continue;
+            }
+            field
+                .plastic
+                .store_steps(&mut self.arena, &scratch.plastic)
+                .expect("un champ réparé ne prend pas de page");
+            field.version = field.version.wrapping_add(1);
+            field.quiet = 0.0;
+            field.dirty_slabs = u32::MAX;
+            field.mark_plastic(region, level, u32::MAX);
+            field.max_strain = strain(region, &scratch.plastic);
+            field.energy *= 1.0 - amount;
+            field.flags &= !field_flags::SATURATED;
+            changed += 1;
+        }
+        changed
+    }
+
+    /// Écrit au plus `max` pages de champ à la fin de `out`, au format de `DEFORM_OUT`, et rend leur nombre. Ce qui reste
+    /// attend l'appel suivant, qui reprend à l'assembly d'après (14.6).
+    pub fn write_pages(&mut self, max: usize, out: &mut Vec<u8>) -> usize {
+        let mut written = 0;
+        let mut left = self.showing.len();
+        while written < max && left > 0 {
+            left -= 1;
+            let next = match self.cursor {
+                Some(after) => self
+                    .showing
+                    .range((
+                        core::ops::Bound::Excluded(after),
+                        core::ops::Bound::Unbounded,
+                    ))
+                    .next()
+                    .or_else(|| self.showing.first()),
+                None => self.showing.first(),
+            };
+            let Some(key) = next.copied() else { break };
+            self.cursor = Some(key);
+            let mut assembly = self.lift(key).expect("assembly à montrer connue");
+            // Endormie, elle garde ses pages en attente tant que la place manque ; rien d'autre ne cède pour elle.
+            if assembly.dormant.is_none()
+                || (self.free_pages() >= assembly.definition.regions().len() * PLASTIC_PAGES
+                    && self.wake(&mut assembly, &[], 0))
+            {
+                written += self.write_assembly(key, &mut assembly, max - written, out);
+                if assembly
+                    .fields
+                    .iter()
+                    .flatten()
+                    .all(|f| f.pending == [0; 3])
+                {
+                    self.showing.remove(&key);
+                }
+            }
+            self.assemblies.insert_back(key, assembly);
+        }
+        written
+    }
+
+    fn write_assembly(
+        &mut self,
+        key: (u32, u32),
+        assembly: &mut Assembly,
+        max: usize,
+        out: &mut Vec<u8>,
+    ) -> usize {
+        let level = assembly.level.unwrap_or(self.level);
+        let definition = Arc::clone(&assembly.definition);
+        let scratch = &mut self.scratch;
+        let mut written = 0;
+        for (rank, field) in assembly.fields.iter_mut().enumerate() {
+            let Some(field) = field.as_mut().filter(|f| f.pending != [0; 3]) else {
+                continue;
+            };
+            let region = &definition.regions()[rank];
+            let Some(res) = effective_res(region.lattice.res(), level) else {
+                field.pending = [0; 3];
+                continue;
+            };
+            let nodes = region.lattice.node_count();
+            scratch.plastic.resize(nodes, [0; 3]);
+            field.plastic.load_steps(&self.arena, &mut scratch.plastic);
+            scratch
+                .elastic
+                .resize(if level.elastic() { nodes } else { 0 }, [0.0; 3]);
+            field
+                .elastic
+                .load_vectors(&self.arena, &mut scratch.elastic);
+            scratch.view.fill(
+                region,
+                res,
+                &scratch.plastic,
+                level.elastic().then_some(&scratch.elastic),
+            );
+            field
+                .residual
+                .load_residuals(&self.arena, field.residual_count, &mut scratch.residual);
+            let counts = [
+                scratch.view.plastic.len(),
+                scratch.view.elastic.len(),
+                scratch.residual.len().max(field.residual_shown),
+            ];
+            for layer in DeformLayer::ALL {
+                let rank_of = layer as usize;
+                let pages = counts[rank_of].div_ceil(PAGE_NODES);
+                // Seize pages au plus par couche : un masque de seize bits les tient toutes.
+                field.pending[rank_of] &= ((1u32 << pages) - 1) as u16;
+                for page in 0..pages {
+                    if field.pending[rank_of] >> page & 1 == 0 {
+                        continue;
+                    }
+                    if written == max {
+                        return written;
+                    }
+                    let first = page * PAGE_NODES;
+                    let count = (counts[rank_of] - first).min(PAGE_NODES);
+                    scratch.page.clear();
+                    match layer {
+                        DeformLayer::Plastic => {
+                            for q in &scratch.view.plastic[first..first + count] {
+                                scratch.page.extend(q.map(|c| c as u8));
+                                scratch.page.push(0);
+                            }
+                        }
+                        DeformLayer::Elastic => {
+                            for v in &scratch.view.elastic[first..first + count] {
+                                scratch.page.extend(vector_bytes(*v));
+                            }
+                        }
+                        DeformLayer::Residual => {
+                            for entry in scratch.residual.iter().skip(first).take(count) {
+                                scratch.page.extend(residual_bytes(*entry));
+                            }
+                        }
+                    }
+                    scratch.page.resize(layer.page_bytes(), 0);
+                    DeformPage {
+                        assembly: Handle::new(key.0, key.1),
+                        region: rank as u16,
+                        page: page as u16,
+                        count: count as u16,
+                        layer,
+                        quant_step: region.law.step(),
+                        version: field.version,
+                        res,
+                        data: &scratch.page,
+                    }
+                    .write_le(out);
+                    field.pending[rank_of] &= !(1 << page);
+                    written += 1;
+                }
+            }
+            field.residual_shown = field.residual_count;
+            field.dirty_slabs = 0;
+        }
+        written
+    }
+
+    /// Rend les impacts appliqués depuis le dernier appel, dans l'ordre où chaque assembly les a reçus : ceux que le
+    /// réseau envoie, et eux seuls (R-292).
+    pub fn take_applied(&mut self, out: &mut Vec<(Handle, QuantizedImpact)>) {
+        out.append(&mut self.applied);
+    }
+
+    /// Compteurs depuis l'ouverture.
+    #[must_use]
+    pub const fn stats(&self) -> &DeformStats {
+        &self.stats
+    }
+
+    /// Le compteur de l'arène `DEFORM`.
+    #[must_use]
+    pub const fn memory(&self) -> &ArenaCounter {
+        self.arena.counter()
+    }
+
+    /// Octets des champs endormis, hors de l'arène.
+    #[must_use]
+    pub const fn dormant_bytes(&self) -> usize {
+        self.dormant_bytes
+    }
+
+    /// Assemblies qui portent un champ, endormies comprises.
+    #[must_use]
+    pub const fn deformed(&self) -> usize {
+        self.deformed
+    }
+
+    /// Du travail attend : un impact, un élastique vivant ou un champ nul à rendre.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    /// Rend tout, comme à la fermeture d'une session.
+    pub fn clear(&mut self) {
+        let handles: Vec<_> = self.assemblies.iter().map(|(key, _)| key).collect();
+        for (index, generation) in handles {
+            self.forget(Handle::new(index, generation));
+        }
+    }
+}
+
+/// Une composante réparée d'une fraction : un pas au moins, jamais au-delà de zéro.
+fn heal(q: i8, amount: f32) -> i8 {
+    let magnitude = i32::from(q).abs();
+    let loss = ((magnitude as f32 * amount) as i32).max(1);
+    let left = if amount >= 1.0 {
+        0
+    } else {
+        (magnitude - loss).max(0)
+    };
+    (left * i32::from(q).signum()) as i8
+}
+
+/// Majorant de `‖F − I‖` d'un champ entier.
+fn strain(region: &RegionDef, nodes: &[Step3]) -> f32 {
+    let res = region.lattice.res().map(usize::from);
+    let step = region.law.step();
+    let mut largest = 0.0f32;
+    for z in 0..res[2] - 1 {
+        for y in 0..res[1] - 1 {
+            for x in 0..res[0] - 1 {
+                let corners = cell_nodes(region.lattice.res(), x, y, z)
+                    .map(|n| nodes[n].map(|c| dequantize_i8(c, step)));
+                largest = largest.max(cell_state(&region.lattice, &corners).strain);
+            }
+        }
+    }
+    largest
+}
+
+/// Pages qu'une région pourrait encore prendre.
+fn missing_pages(
+    field: Option<&Field>,
+    region: &RegionDef,
+    transients: Transients,
+    residuals: usize,
+) -> usize {
+    let nodes = region.lattice.node_count();
+    let (plastic, elastic, velocity, residual) = field.map_or((0, 0, 0, 0), |f| {
+        (
+            f.plastic.held(),
+            f.elastic.held(),
+            f.velocity.held(),
+            f.residual.held(),
+        )
+    });
+    let wide = |on: bool, count: usize, held: usize| {
+        if on {
+            count.div_ceil(WIDE_PER_PAGE).saturating_sub(held)
+        } else {
+            0
+        }
+    };
+    nodes.div_ceil(PLASTIC_PER_PAGE).saturating_sub(plastic)
+        + wide(transients.elastic, nodes, elastic)
+        + wide(transients.springs, nodes, velocity)
+        + wide(transients.residual, residuals, residual)
+}
+
+/// Les assemblies par rang. Une assembly se sort le temps de la servir, puis se remet : le reste du magasin reste libre,
+/// et la carte ne bouge pas (R-1290).
+#[derive(Debug, Default)]
+struct Roster(BTreeMap<(u32, u32), Option<Box<Assembly>>>);
+
+impl Roster {
+    fn get(&self, key: (u32, u32)) -> Option<&Assembly> {
+        self.0.get(&key)?.as_deref()
+    }
+
+    fn get_mut(&mut self, key: (u32, u32)) -> Option<&mut Assembly> {
+        self.0.get_mut(&key)?.as_deref_mut()
+    }
+
+    fn insert(&mut self, key: (u32, u32), assembly: Assembly) {
+        self.0.insert(key, Some(Box::new(assembly)));
+    }
+
+    fn remove(&mut self, key: (u32, u32)) -> Option<Box<Assembly>> {
+        self.0.remove(&key)?
+    }
+
+    fn lift(&mut self, key: (u32, u32)) -> Option<Box<Assembly>> {
+        self.0.get_mut(&key)?.take()
+    }
+
+    fn insert_back(&mut self, key: (u32, u32), assembly: Box<Assembly>) {
+        *self.0.get_mut(&key).expect("place gardée") = Some(assembly);
+    }
+
+    fn iter(&self) -> impl Iterator<Item = ((u32, u32), &Assembly)> {
+        self.0
+            .iter()
+            .filter_map(|(key, a)| a.as_deref().map(|a| (*key, a)))
+    }
+}

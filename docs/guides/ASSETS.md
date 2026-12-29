@@ -151,3 +151,12 @@ Une option inconnue ou invalide fait refuser le modèle (`E-7001`) ; un `schema`
 - En jeu : `/axion assets list` et `/axion status` disent les modèles prêts ou refusés, le journal pourquoi.
 - Depuis le dépôt d'AXION, l'outil `axion-cli` (`validate`, `inspect`, `compile`) lit un modèle seul :
   `cargo run -p ax-cli --release -- validate mon_modele.glb`.
+- `axion-cli deform` cabosse un `.a3d` sans lancer le jeu, par le même calcul que lui, et écrit le résultat en OBJ :
+
+  ```bash
+  cargo run -p ax-cli --release -- deform mon_modele.a3d --impact 0,0.6,2 --normal 0,0,1 --energy 200000 -o choc.obj
+  ```
+
+  Le point et la normale (vers l'extérieur de la tôle) sont dans l'espace du modèle, en mètres ; l'énergie, en joules. Répéter
+  `--impact` enchaîne les chocs. Pour l'instant, une seule région en acier couvre tout le modèle : l'aperçu montre la forme d'un choc, pas
+  encore les régions ni les matériaux de ta definition.

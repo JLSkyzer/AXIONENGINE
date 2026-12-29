@@ -34,6 +34,10 @@ ax-asset.workspace = true
 ax-physics.workspace = true
 ax-math.workspace = true
 ax-mem.workspace = true
+# B-19 : le champ de déformation, sur le pool de jobs du moteur.
+ax-deform.workspace = true
+ax-det.workspace = true
+ax-jobs.workspace = true
 # ADR-146 §4 : bench-decomp appelle la décomposition (VHACD) comme ax-asset, au même parry3d.
 parry3d.workspace = true
 
@@ -96,6 +100,11 @@ harness = false
 [[bin]]
 name = "bench-vehicles"
 path = "src/bin/bench_vehicles.rs"
+
+# B-19 : temps de la déformation par impact, par niveau de qualité et par worker (PARTIE 30.2).
+[[bin]]
+name = "bench-deform"
+path = "src/bin/bench_deform.rs"
 
 # B-18 : solveur d'impacts, impacts par seconde et cout par impact (PARTIE 30.2).
 [[bench]]

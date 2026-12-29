@@ -1,0 +1,30 @@
+[package]
+name = "ax-deform"
+description = "C-42 : champ de deformation continue d'AXION ENGINE"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints.rust]
+# `deny` et non `forbid` : la bibliotheque ne contient aucun bloc `unsafe`, mais
+# `forbid` interdirait a un test d'installer un allocateur compteur (T-816).
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[dependencies]
+# C-16 : le noyau d'impact, seul code qui decide du champ plastique.
+ax-det.workspace = true
+# DM-12, IF-02 : regions, en-tete de champ, pages.
+ax-model.workspace = true
+# C-13 : l'arene DEFORM, ses pages de 1 Kio et son budget.
+ax-mem.workspace = true
+# C-12 : une tâche par assembly, sur le pool de la session.
+ax-jobs.workspace = true
+# C-51 : les empreintes par region.
+ax-net.workspace = true
+# C-24 : zstd par le tas compte (INV-08), pour l'instantane et le champ endormi.
+ax-asset.workspace = true

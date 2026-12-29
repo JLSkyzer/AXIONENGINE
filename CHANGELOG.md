@@ -22,6 +22,11 @@ Definition of Done (PARTIE 37.3).
   `deformation.max_regions`, `sheet_thickness`, `structure.max_gap`, `max_link_area` ; nouvelle annotation `no_deform`. `axion-cli inspect` montre
   les régions, les liaisons et leurs valeurs dérivées. Guide : « Rendre un modèle déformable ». Ni moteur de déformation, ni rendu, ni réseau :
   le champ et la collision déformée sont aux chantiers suivants. Aucun GameTest joué.
+- Le champ de déformation (M6, chantier 4, C-42, ADR-237, amendement A400, T-1380 à T-1399) : un choc creuse une grille de nœuds, le même au bit près
+  chez tous, à tout niveau de qualité et à tout nombre de threads. Cinq niveaux règlent ce qui se voit : finesse, rebond élastique,
+  détails par sommet, oscillation de la tôle. Quand la mémoire manque, un champ s'endort compressé et se réveille intact. `axion-cli deform`
+  cabosse un modèle sans le jeu et l'exporte en OBJ. ABI 80, noyau déterministe 2. Rien ne se voit encore en jeu : le rendu, la collision et le
+  réseau viennent avec les chantiers suivants. La déchirure n'est pas faite.
 - Un mod lit jusqu'où le terrain devant un engin est prêt (M6, chantier 11, ADR-233, CAP-130, amendement A396, R-649, T-1310, T-1311) :
   `assembly.terrainAhead(horizon)` rend la distance, le long de la vitesse, jusqu'au bord du premier chunk que le monde ne suivrait pas
   (complet, entités chargées), et si tout est prêt jusqu'à l'horizon (jusqu'à 1 024 blocs). C'est la marche et le test mêmes de l'attente de R-649

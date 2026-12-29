@@ -17,6 +17,25 @@ ce qui ne retire aucune fonctionnalité (R-514) et ne refuse rien (R-515).
 
 ## Ce qui a été rejoué
 
+### Noyau 2, le courant
+
+**Vecteurs d'or** : `crates/ax-det/tests/golden/kernel-v2.txt`, 11 500 cas, empreinte `0xB3ECF78E140F988C`, engendrés sur
+`x86_64-windows-msvc` : les 10 000 du noyau 1, inchangés, et 1 500 du noyau d'impact (ADR-237).
+**Noyau** : `DET_KERNEL_VERSION = 2`. **Chaîne** : celle du noyau 1, ci-dessous.
+
+| Configuration | Empreinte `det_profile` | Vecteurs d'or | Validée |
+|---|---|---|---|
+| `axion-det/2 x86_64-windows-msvc [sse2]` | `0xF537DA73BE55C4C2` | 11 500 / 11 500 | oui |
+| `x86_64-unknown-linux-gnu` | — | pas encore rejoués | **non** |
+| `aarch64-apple-darwin` | — | pas encore rejoués | **non** |
+| `x86_64-apple-darwin` | — | pas encore rejoués | **non** |
+| `aarch64-unknown-linux-gnu` | — | **jamais rejoués** | **non** |
+
+La première ligne vient de la suite jouée en local le 2026-12-29. Les trois suivantes attendent la CI, qui rejoue le fichier sur chacune :
+reporter ici l'exécution, puis passer leur drapeau à `true`.
+
+### Noyau 1, archivé
+
 **Vecteurs d'or** : `crates/ax-det/tests/golden/kernel-v1.txt`, 10 000 cas,
 empreinte `0xF9B9055B2A735248`, engendrés sur `x86_64-windows-msvc`.
 **Noyau** : `DET_KERNEL_VERSION = 1`.

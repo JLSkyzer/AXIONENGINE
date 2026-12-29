@@ -330,6 +330,204 @@ f 1/1/1 3/3/1 4/4/1
     }
 }
 
+/// B-19 — déformation : le coût d'un impact, par niveau de qualité et par worker.
+pub mod deformation {
+    use super::{BTreeMap, CiCase, Value};
+    use crate::measure::{measure, MeasureConfig};
+    use crate::result::Run;
+    use ax_deform::{
+        Clock, DeformDefinition, DeformLevel, DeformMaterial, DeformSettings, DeformStore,
+        RegionDef, Runner, Sample, Serial, StepReport,
+    };
+    use ax_det::{DentMaterial, DetRng, ImpactCodes, QuantizedImpact};
+    use ax_model::dm::handle::Handle;
+    use ax_model::dm::integrity::DeformRegionDesc;
+    use std::hint::black_box;
+    use std::sync::Arc;
+
+    /// Noeuds par axe de la region mesuree (PARTIE 30.4).
+    pub const RESOLUTION: [u8; 3] = [10, 8, 10];
+    /// Sommets de residu de la region.
+    pub const SAMPLES: u32 = 500;
+    /// Impacts du cas de non-regression CI.
+    pub const CI_IMPACTS: u32 = 16;
+
+    /// Des assemblies intactes, et les memes chocs a chaque tick.
+    ///
+    /// Chaque tick part de champs vierges : un champ deja sature ne couterait pas la meme chose.
+    pub struct Crash {
+        store: DeformStore,
+        definition: Arc<DeformDefinition>,
+        impacts: Vec<QuantizedImpact>,
+        assemblies: u32,
+        pages: Vec<u8>,
+    }
+
+    impl Crash {
+        /// `assemblies` assemblies d'une region, `impacts` chocs chacune par tick.
+        #[must_use]
+        pub fn new(assemblies: u32, impacts: u32, level: DeformLevel) -> Self {
+            let mut store = DeformStore::new(DeformSettings {
+                enabled: true,
+                max_bytes: usize::MAX,
+                max_assembly_bytes: usize::MAX,
+                max_deformed: usize::MAX,
+                max_residuals: 4096,
+                elastic_release_s: 5.0,
+                shown: true,
+                record: false,
+            });
+            store.set_level(level);
+            let mut rng = DetRng::from_state(0x0B19);
+            let impacts = (1..=impacts).map(|seq| impact(seq, &mut rng)).collect();
+            Self {
+                store,
+                definition: Arc::new(DeformDefinition::new(vec![region()]).expect("definition")),
+                impacts,
+                assemblies,
+                pages: Vec::new(),
+            }
+        }
+
+        /// Un tick : les champs remis a neuf, les chocs en file, le pas, puis les pages a montrer.
+        pub fn tick(&mut self, runner: &dyn Runner) -> StepReport {
+            for index in 0..self.assemblies {
+                let handle = Handle::new(index, 1);
+                self.store
+                    .declare(handle, Arc::clone(&self.definition), Clock::Simulation);
+                for impact in &self.impacts {
+                    self.store.queue(handle, *impact);
+                }
+            }
+            let report = self.store.step(Clock::Simulation, 0.05, None, runner);
+            self.pages.clear();
+            self.store.write_pages(usize::MAX, &mut self.pages);
+            black_box(&self.pages);
+            report
+        }
+
+        /// Assemblies que le dernier tick a marquees.
+        #[must_use]
+        pub fn marked(&self) -> usize {
+            self.store.deformed()
+        }
+    }
+
+    fn region() -> RegionDef {
+        let half = [0.8, 0.3, 0.8];
+        let nodes: u32 = RESOLUTION.iter().map(|r| u32::from(*r)).product();
+        let desc = DeformRegionDesc {
+            name_hash: 0,
+            root_node: 0,
+            part: 0,
+            res: RESOLUTION,
+            flags: 0,
+            obb_center: [0.0; 3],
+            obb_half: half,
+            obb_rot: [0.0, 0.0, 0.0, 1.0],
+            thickness: 0.001,
+            max_disp: 0.3,
+            anchor_mask_offset: 0,
+            node_count: nodes,
+            hull_binding_offset: 0,
+            hull_binding_count: 0,
+            material: 0,
+            _pad: 0,
+        };
+        let steel = DeformMaterial {
+            dent: DentMaterial {
+                hardness_pressure: 7.5e8,
+                deformation_resistance: 1.0,
+                spread_factor: 1.0,
+                thickness_spread: 1.0,
+                yield_strength: 2.5e8,
+                plasticity: 0.8,
+            },
+            damping: 0.1,
+        };
+        let samples = (0..SAMPLES)
+            .map(|vertex| Sample {
+                vertex,
+                position: core::array::from_fn(|c| {
+                    let u = (vertex as f32 * [0.618, 0.414, 0.259][c]).fract();
+                    half[c] * (u * 2.0 - 1.0)
+                }),
+            })
+            .collect();
+        RegionDef::new(&desc, &steel, &vec![0; (nodes as usize).div_ceil(8)])
+            .and_then(|region| region.with_samples(samples))
+            .expect("region saine")
+    }
+
+    fn impact(seq: u32, rng: &mut DetRng) -> QuantizedImpact {
+        let compact = |v: f32| v.to_bits() >> 8;
+        let mut within = |half: f32| ((rng.next_f32() * 2.0 - 1.0) * half * 1024.0) as i32;
+        QuantizedImpact::from_codes(ImpactCodes {
+            seq,
+            region: 0,
+            flags: 0,
+            author: 0,
+            point: [within(0.8), 307, within(0.8)],
+            // L'octaedre de +Y.
+            normal: [0, 32_767],
+            shear: 0,
+            tangent: [0, 0],
+            deform_energy: compact(8_000.0),
+            stress: compact(7.5e8),
+            indenter_radius: compact(0.05),
+            contact_area: compact(0.03),
+        })
+        .expect("impact admis")
+    }
+
+    /// Mesure un tick d'`assemblies` assemblies recevant `impacts` chocs chacune.
+    #[must_use]
+    pub fn measure_tick(
+        assemblies: u32,
+        impacts: u32,
+        level: DeformLevel,
+        runner: &dyn Runner,
+        config: &MeasureConfig,
+    ) -> Vec<Run> {
+        let mut crash = Crash::new(assemblies, impacts, level);
+        measure(config, || {
+            black_box(crash.tick(runner));
+        })
+    }
+
+    /// Les parametres d'un cas, pour la provenance.
+    #[must_use]
+    pub fn parameters(
+        assemblies: u32,
+        impacts: u32,
+        level: DeformLevel,
+        threads: usize,
+    ) -> BTreeMap<String, Value> {
+        let [x, y, z] = RESOLUTION;
+        [
+            ("assemblies", Value::from(assemblies)),
+            ("impacts_per_tick", Value::from(impacts)),
+            ("lattice", Value::from(format!("{x}x{y}x{z}"))),
+            ("level", Value::from(level as u8)),
+            ("threads", Value::from(threads)),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
+    }
+
+    /// Cas de non-regression B-19 : [`CI_IMPACTS`] chocs sur une assembly, au niveau par defaut.
+    #[must_use]
+    pub fn ci_case(config: &MeasureConfig) -> CiCase {
+        let level = DeformLevel::default();
+        CiCase {
+            benchmark: "B-19",
+            parameters: parameters(1, CI_IMPACTS, level, 1),
+            runs: measure_tick(1, CI_IMPACTS, level, &Serial, config),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::measure::MeasureConfig;
@@ -364,6 +562,19 @@ mod tests {
         let case = super::impacts::ci_case(&tiny());
         assert_eq!(case.benchmark, "B-18");
         assert!(case.runs.iter().all(|r| !r.samples_ns.is_empty()));
+    }
+
+    #[test]
+    fn b19_les_impacts_mesures_marquent_le_champ() {
+        let case = super::deformation::ci_case(&tiny());
+        assert_eq!(case.benchmark, "B-19");
+        assert!(case.runs.iter().all(|r| !r.samples_ns.is_empty()));
+        let mut crash = super::deformation::Crash::new(3, 8, ax_deform::DeformLevel::Ultra);
+        for _ in 0..2 {
+            let report = crash.tick(&ax_deform::Serial);
+            assert_eq!((report.assemblies, report.impacts), (3, 24));
+        }
+        assert_eq!(crash.marked(), 3);
     }
 
     #[test]

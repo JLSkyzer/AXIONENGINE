@@ -74,11 +74,13 @@ pub enum BufferKind {
     RenderIn = 14,
     /// Géométrie de debug du contexte de rendu : les overlays de l'animation (ADR-155, tranche 6b).
     RenderDebug = 15,
+    /// Impacts reçus du serveur, Java vers le natif du client : la charge de `DEFORM_NET` (ADR-232 D7).
+    DeformIn = 16,
 }
 
 impl BufferKind {
     /// Tous les kinds, dans l'ordre de leur valeur.
-    pub const ALL: [BufferKind; 15] = [
+    pub const ALL: [BufferKind; 16] = [
         BufferKind::SimIn,
         BufferKind::SimOut,
         BufferKind::Events,
@@ -94,6 +96,7 @@ impl BufferKind {
         BufferKind::Debug,
         BufferKind::RenderIn,
         BufferKind::RenderDebug,
+        BufferKind::DeformIn,
     ];
 
     /// Convertit une valeur d'ABI en kind.
@@ -118,6 +121,7 @@ impl BufferKind {
             13 => BufferKind::Debug,
             14 => BufferKind::RenderIn,
             15 => BufferKind::RenderDebug,
+            16 => BufferKind::DeformIn,
             _ => return None,
         })
     }
@@ -148,6 +152,7 @@ impl BufferKind {
             BufferKind::Debug => "DEBUG",
             BufferKind::RenderIn => "RENDER_IN",
             BufferKind::RenderDebug => "RENDER_DEBUG",
+            BufferKind::DeformIn => "DEFORM_IN",
         }
     }
 
@@ -200,6 +205,7 @@ impl BufferKind {
     ///   page entière de chacune ;
     /// - `DEFORM_NET` = 1 (ADR-232) : [`DeformBlock`](crate::dm::deform::DeformBlock)`[n]`, les impacts d'une assembly
     ///   tels que le réseau les porte ;
+    /// - `DEFORM_IN` = 1 (ADR-237) : la même charge, de Java vers le natif du client ;
     /// - tous les autres kinds : 0, leur charge n'est pas encore versionnée.
     #[must_use]
     pub const fn schema_version(self) -> u32 {
@@ -209,7 +215,10 @@ impl BufferKind {
             BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
-            BufferKind::ImpactIn | BufferKind::DeformOut | BufferKind::DeformNet => 1,
+            BufferKind::ImpactIn
+            | BufferKind::DeformOut
+            | BufferKind::DeformNet
+            | BufferKind::DeformIn => 1,
             _ => 0,
         }
     }
@@ -221,6 +230,7 @@ impl BufferKind {
             BufferKind::SimIn
             | BufferKind::ImpactIn
             | BufferKind::AssetIn
+            | BufferKind::DeformIn
             | BufferKind::Persist => Direction::JavaToNative,
             _ => Direction::NativeToJava,
         }
@@ -484,7 +494,7 @@ mod tests {
     /// oublié à zéro.
     #[test]
     fn kind_inconnu_refuse() {
-        for value in [0u32, 16, 99, u32::MAX] {
+        for value in [0u32, 17, 99, u32::MAX] {
             let mut raw = [0u8; HEADER_BYTES];
             sample().write(&mut raw);
             raw[4..8].copy_from_slice(&value.to_le_bytes());
@@ -536,7 +546,8 @@ mod tests {
         assert_eq!(BufferKind::Debug.as_u32(), 13);
         assert_eq!(BufferKind::RenderIn.as_u32(), 14);
         assert_eq!(BufferKind::RenderDebug.as_u32(), 15);
-        assert_eq!(BufferKind::ALL.len(), 15);
+        assert_eq!(BufferKind::DeformIn.as_u32(), 16);
+        assert_eq!(BufferKind::ALL.len(), 16);
 
         for (index, kind) in BufferKind::ALL.iter().enumerate() {
             assert_eq!(kind.as_u32(), index as u32 + 1, "{kind} mal numéroté");
@@ -551,6 +562,7 @@ mod tests {
     fn sens_de_circulation() {
         assert_eq!(BufferKind::SimIn.direction(), Direction::JavaToNative);
         assert_eq!(BufferKind::ImpactIn.direction(), Direction::JavaToNative);
+        assert_eq!(BufferKind::DeformIn.direction(), Direction::JavaToNative);
         assert_eq!(BufferKind::SimOut.direction(), Direction::NativeToJava);
         assert_eq!(BufferKind::RenderOut.direction(), Direction::NativeToJava);
     }
@@ -570,7 +582,10 @@ mod tests {
                 BufferKind::SimOut => 24,
                 BufferKind::AssetOut => 1,
                 // ADR-232 : le contrat commun de M6.
-                BufferKind::ImpactIn | BufferKind::DeformOut | BufferKind::DeformNet => 1,
+                BufferKind::ImpactIn
+                | BufferKind::DeformOut
+                | BufferKind::DeformNet
+                | BufferKind::DeformIn => 1,
                 _ => 0,
             };
             assert_eq!(kind.schema_version(), attendue, "{kind}");

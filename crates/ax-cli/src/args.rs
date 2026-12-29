@@ -4,7 +4,7 @@
 //! des dépendances n'en retient aucune, et la surface de la CLI est assez
 //! petite pour qu'en ajouter une coûte plus qu'elle ne rapporte (R-2300).
 
-use crate::CliError;
+use crate::{CliError, DeformArgs, ImpactArgs};
 
 /// Une source à compiler, telle que `compile`, `validate` et `bench-asset` la
 /// désignent.
@@ -67,6 +67,8 @@ pub enum Command {
         /// Écraser les fichiers déjà là.
         force: bool,
     },
+    /// Appliquer une suite d'impacts à un conteneur (C-42).
+    Deform(DeformArgs),
     /// Afficher l'aide.
     Help,
 }
@@ -98,6 +100,7 @@ pub fn parse(args: &[String]) -> Result<Command, CliError> {
             Ok(Command::Validate { file })
         }
         "lod" => parse_lod(rest),
+        "deform" => parse_deform(rest),
         "mannequin" => parse_mannequin(rest),
         "bench-asset" => {
             let (source, _) = parse_source("bench-asset", rest, false)?;
@@ -209,6 +212,110 @@ fn parse_mannequin(args: &[String]) -> Result<Command, CliError> {
     Ok(Command::Mannequin { dir, force })
 }
 
+fn parse_deform(args: &[String]) -> Result<Command, CliError> {
+    let mut file: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut impacts: Vec<ImpactArgs> = Vec::new();
+    // Énergie et normale de chaque impact : données, ou reprises du précédent.
+    let mut given: Vec<(bool, bool)> = Vec::new();
+    let mut resolution = [12u8, 8, 12];
+    let (mut thickness, mut max_disp) = (0.001f32, None);
+
+    let mut index = 0;
+    while index < args.len() {
+        let option = args[index].as_str();
+        if !option.starts_with('-') {
+            if file.replace(option.to_owned()).is_some() {
+                return Err(CliError::Usage(
+                    "deform lit un seul conteneur à la fois".to_owned(),
+                ));
+            }
+            index += 1;
+            continue;
+        }
+        index += 1;
+        let value = value_of(args, index, option, "une valeur")?;
+        index += 1;
+        match option {
+            "-o" | "--out" => output = Some(value),
+            "--res" => resolution = triple(option, &value)?,
+            "--thickness" => thickness = number(option, &value)?,
+            "--max-disp" => max_disp = Some(number(option, &value)?),
+            "--impact" => {
+                let previous = impacts.last().copied().unwrap_or(ImpactArgs {
+                    point: [0.0; 3],
+                    normal: [0.0; 3],
+                    energy: 0.0,
+                    radius: 0.05,
+                    stress: None,
+                });
+                impacts.push(ImpactArgs {
+                    point: triple(option, &value)?,
+                    ..previous
+                });
+                given.push(given.last().copied().unwrap_or((false, false)));
+            }
+            "--energy" | "--normal" | "--radius" | "--stress" => {
+                let (Some(impact), Some(set)) = (impacts.last_mut(), given.last_mut()) else {
+                    return Err(CliError::Usage(format!(
+                        "« {option} » règle un choc : il suit un --impact"
+                    )));
+                };
+                match option {
+                    "--energy" => (impact.energy, set.0) = (number(option, &value)?, true),
+                    "--normal" => (impact.normal, set.1) = (triple(option, &value)?, true),
+                    "--radius" => impact.radius = number(option, &value)?,
+                    _ => impact.stress = Some(number(option, &value)?),
+                }
+            }
+            other => {
+                return Err(CliError::Usage(format!(
+                    "option inconnue de deform : « {other} »"
+                )));
+            }
+        }
+    }
+    let file = file.ok_or_else(|| CliError::Usage("deform attend un fichier A3D".to_owned()))?;
+    let output = output
+        .ok_or_else(|| CliError::Usage("deform attend une sortie : -o <sortie.obj>".to_owned()))?;
+    if impacts.is_empty() || given.iter().any(|set| *set != (true, true)) {
+        return Err(CliError::Usage(
+            "deform attend au moins un choc : --impact x,y,z --energy J --normal x,y,z".to_owned(),
+        ));
+    }
+    Ok(Command::Deform(DeformArgs {
+        file,
+        output,
+        impacts,
+        resolution,
+        thickness,
+        max_disp,
+    }))
+}
+
+/// Un nombre fini.
+fn number(option: &str, text: &str) -> Result<f32, CliError> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|value: &f32| value.is_finite())
+        .ok_or_else(|| CliError::Usage(format!("« {option} » : nombre illisible « {text} »")))
+}
+
+/// Trois valeurs séparées par des virgules.
+fn triple<T: core::str::FromStr + Copy>(option: &str, text: &str) -> Result<[T; 3], CliError> {
+    let parsed: Option<Vec<T>> = text
+        .split(',')
+        .map(|part| part.trim().parse().ok())
+        .collect();
+    match parsed.as_deref() {
+        Some(&[x, y, z]) => Ok([x, y, z]),
+        _ => Err(CliError::Usage(format!(
+            "« {option} » attend trois valeurs : x,y,z, pas « {text} »"
+        ))),
+    }
+}
+
 fn parse_diff(args: &[String]) -> Result<Command, CliError> {
     match args {
         [a, b] if !a.starts_with('-') && !b.starts_with('-') => Ok(Command::Diff {
@@ -310,6 +417,74 @@ mod tests {
 
     fn mesusage(args: &[&str]) -> bool {
         matches!(parse_of(args), Err(CliError::Usage(_)))
+    }
+
+    /// T-1391 — chaque `--impact` ouvre un choc, qui garde les réglages du précédent.
+    #[test]
+    fn t1391_deform_lit_une_suite_de_chocs() {
+        let command = parse_of(&[
+            "deform",
+            "a.a3d",
+            "--impact",
+            "1,2,3",
+            "--energy",
+            "500",
+            "--normal",
+            "0,0,-1",
+            "--impact",
+            "-1,0,0.5",
+            "--radius",
+            "0.2",
+            "--stress",
+            "3e8",
+            "--res",
+            "4,5,6",
+            "--max-disp",
+            "0.1",
+            "-o",
+            "b.obj",
+        ]);
+        let first = ImpactArgs {
+            point: [1.0, 2.0, 3.0],
+            normal: [0.0, 0.0, -1.0],
+            energy: 500.0,
+            radius: 0.05,
+            stress: None,
+        };
+        assert_eq!(
+            command.unwrap(),
+            Command::Deform(DeformArgs {
+                file: "a.a3d".to_owned(),
+                output: "b.obj".to_owned(),
+                impacts: vec![
+                    first,
+                    ImpactArgs {
+                        point: [-1.0, 0.0, 0.5],
+                        radius: 0.2,
+                        stress: Some(3.0e8),
+                        ..first
+                    }
+                ],
+                resolution: [4, 5, 6],
+                thickness: 0.001,
+                max_disp: Some(0.1),
+            })
+        );
+        let hit = ["--impact", "0,0,0", "--energy", "1", "--normal", "0,1,0"];
+        assert!(parse_of(&[&["deform", "a", "-o", "b"], &hit[..]].concat()).is_ok());
+        for wrong in [
+            [&["deform", "a"], &hit[..]].concat(),
+            [&["deform", "-o", "b"], &hit[..]].concat(),
+            vec!["deform", "a", "-o", "b"],
+            [&["deform", "a", "-o", "b"], &hit[..4]].concat(),
+            [&["deform", "a", "-o", "b"], &hit[2..]].concat(),
+            [&["deform", "a", "c", "-o", "b"], &hit[..]].concat(),
+            [&["deform", "a", "-o", "b", "--res", "1,2"], &hit[..]].concat(),
+            [&["deform", "a", "-o", "b", "--thickness", "NaN"], &hit[..]].concat(),
+            [&["deform", "a", "-o", "b", "--force", "1"], &hit[..]].concat(),
+        ] {
+            assert!(mesusage(&wrong), "{wrong:?}");
+        }
     }
 
     #[test]

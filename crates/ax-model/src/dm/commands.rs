@@ -183,6 +183,12 @@ pub mod opcode {
     /// Le couple posé sur le barbotin de chaque chenille d'un véhicule ([`super::SetTrackTorques`], puis `count × f32`).
     /// ADR-217 D3, CAP-61.
     pub const SET_TRACK_TORQUES: u32 = 79;
+    /// Donne ses régions de déformation à une assembly ([`super::SetDeformRegions`]). ADR-237.
+    pub const SET_DEFORM_REGIONS: u32 = 153;
+    /// Le niveau de déformation propre à une assembly ([`super::SetDeformLevel`]). ADR-237, R-1230.
+    pub const SET_DEFORM_LEVEL: u32 = 154;
+    /// Dit qu'une assembly est vue, et à quelle distance ([`super::ObserveDeform`]). ADR-237, R-481.
+    pub const OBSERVE_DEFORM: u32 = 155;
 
     /// La commande d'un marcheur : avance et virage, pas de côté, hauteur du corps, allure imposée et pied imposé de chaque patte
     /// ([`super::SetLegCommand`], puis `count` [`super::LegFootOrder`]). ADR-219 D3, D9, CAP-64.
@@ -2482,6 +2488,93 @@ impl SetEntityProxies {
     pub const BYTES: usize = 16;
 }
 
+/// En-tête de `SET_DEFORM_REGIONS` (ADR-237) : 24 octets, puis `region_count`
+/// [`DeformRegionDesc`](super::integrity::DeformRegionDesc) de 88 octets, puis `sample_count` [`DeformSample`], puis
+/// `anchor_bytes` octets de masques d'ancrages.
+///
+/// Le masque d'une région commence à son `anchor_mask_offset`, compté dans ces derniers octets : un bit par nœud, le nœud 0 au
+/// bit de poids faible du premier octet. Le `material` d'une région est son rang dans la table de `SET_PHYSICS_MATERIALS`.
+/// Une région refusée fait refuser toute la commande (`E-8010`) : l'assembly reste sans déformation. La redonner remplace
+/// tout, champ compris. `REMOVE_ASSEMBLY` rend le champ.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetDeformRegions {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Régions, dans l'ordre de leurs rangs.
+    pub region_count: u32,
+    /// Sommets de résidu.
+    pub sample_count: u32,
+    /// Octets des masques.
+    pub anchor_bytes: u32,
+    /// Voir [`deform_regions_flags`].
+    pub flags: u32,
+}
+
+impl SetDeformRegions {
+    /// Taille de l'en-tête sur la frontière, en octets.
+    pub const BYTES: usize = 24;
+}
+
+/// Drapeaux de [`SetDeformRegions`].
+pub mod deform_regions_flags {
+    /// Les impacts de cette assembly arrivent d'un serveur : `axion_deform_replay` fait avancer son temps, pas le pas de
+    /// simulation.
+    pub const REPLAYED: u32 = 1 << 0;
+    /// Tous les drapeaux connus.
+    pub const ALL: u32 = REPLAYED;
+}
+
+/// Un sommet qui peut porter un résidu aux niveaux `Q-3` et `Q-4` (ADR-237) : régions croissantes, puis sommets croissants.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeformSample {
+    /// La région.
+    pub region: u32,
+    /// Rang du sommet dans l'asset.
+    pub vertex: u32,
+    /// Sa position au repos, dans l'espace de la part.
+    pub position: [f32; 3],
+}
+
+impl DeformSample {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 20;
+}
+
+/// Payload de `SET_DEFORM_LEVEL` (ADR-237).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetDeformLevel {
+    /// L'assembly.
+    pub handle: Handle,
+    /// De 0 (`Q-0`) à 4 (`Q-4`), ou [`SetDeformLevel::SESSION`].
+    pub level: u32,
+}
+
+impl SetDeformLevel {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+    /// Rend l'assembly au niveau de la session, celui d'`axion_set_quality`.
+    pub const SESSION: u32 = u32::MAX;
+}
+
+/// Payload de `OBSERVE_DEFORM` (ADR-237) : quand la place manque, le champ vu il y a le plus longtemps cède le premier, et à
+/// égalité le plus lointain.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObserveDeform {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Distance à l'observateur le plus proche, en mètres.
+    pub distance: f32,
+}
+
+impl ObserveDeform {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 12;
+}
+
 /// En-tête de `SET_PHYSICS_MATERIALS` (ADR-149) : la table des matériaux de la session.
 ///
 /// Suivi **dans le même payload** de `count` [`super::physics::PhysicsMaterial`] de
@@ -3120,6 +3213,24 @@ mod tests {
         assert_eq!(opcode::RESUME_LEGS, 133);
         assert_eq!(size_of::<ResumeLegs>(), ResumeLegs::BYTES);
         assert_eq!(offset_of!(ResumeLegs, length), 8);
+    }
+
+    #[test]
+    fn t1397_les_commandes_de_deformation_ont_une_disposition_figee() {
+        assert_eq!(opcode::SET_DEFORM_REGIONS, 153);
+        assert_eq!(opcode::SET_DEFORM_LEVEL, 154);
+        assert_eq!(opcode::OBSERVE_DEFORM, 155);
+        assert_eq!(size_of::<SetDeformRegions>(), SetDeformRegions::BYTES);
+        assert_eq!(offset_of!(SetDeformRegions, region_count), 8);
+        assert_eq!(offset_of!(SetDeformRegions, sample_count), 12);
+        assert_eq!(offset_of!(SetDeformRegions, anchor_bytes), 16);
+        assert_eq!(offset_of!(SetDeformRegions, flags), 20);
+        assert_eq!(size_of::<DeformSample>(), DeformSample::BYTES);
+        assert_eq!(offset_of!(DeformSample, position), 8);
+        assert_eq!(size_of::<SetDeformLevel>(), SetDeformLevel::BYTES);
+        assert_eq!(size_of::<ObserveDeform>(), ObserveDeform::BYTES);
+        assert_eq!(offset_of!(ObserveDeform, distance), 8);
+        assert_eq!(size_of::<crate::dm::integrity::DeformRegionDesc>(), 88);
     }
 
     #[test]

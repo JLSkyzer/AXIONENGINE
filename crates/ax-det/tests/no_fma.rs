@@ -110,3 +110,35 @@ fn t822_le_resultat_ne_depend_pas_du_nombre_de_fils() {
         }
     });
 }
+
+#[test]
+fn t1394_le_noyau_d_impact_n_est_pas_contracte() {
+    // Même constatation sur le code du noyau lui-même : la distance d'un nœud, refaite à produits séparés, a ses bits ;
+    // refaite en fusionné, elle en a d'autres.
+    let grid =
+        ax_det::Lattice::new([4; 3], [0.0; 3], [1.0; 3], [0.0, 0.0, 0.0, 1.0]).expect("grille");
+    let mut rng = DetRng::new(0x0DE4);
+    let mut distincts = 0;
+    for _ in 0..50_000 {
+        let dent = ax_det::Dent {
+            point: std::array::from_fn(|_| sample(&mut rng)),
+            depth: 0.1,
+            radius: 3.0 + rng.next_f32(),
+            direction: [0.0, 0.0, -1.0],
+            stress: 1.0,
+        };
+        let at = grid.node(1, 2, 3);
+        let d: [f32; 3] = std::array::from_fn(|c| black_box(at[c] - dent.point[c]));
+        let of = |squared: f32| ax_det::falloff(squared.sqrt() / dent.radius).to_bits();
+        let (xx, yy, zz) = (
+            black_box(d[0] * d[0]),
+            black_box(d[1] * d[1]),
+            black_box(d[2] * d[2]),
+        );
+        let separate = of(black_box(xx + yy) + zz);
+        let fused = of(d[2].mul_add(d[2], d[1].mul_add(d[1], xx)));
+        assert_eq!(dent.weight(at).to_bits(), separate);
+        distincts += u32::from(fused != separate);
+    }
+    assert!(distincts > 0, "le témoin fusionné ne se distingue pas");
+}

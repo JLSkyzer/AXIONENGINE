@@ -134,6 +134,7 @@ fn describe_kind(kind: BufferKind) -> &'static str {
         BufferKind::RenderDebug => {
             "Géométrie de debug du contexte de rendu : overlays de l'animation"
         }
+        BufferKind::DeformIn => "Impacts arrondis à appliquer au champ, Java vers le natif",
     }
 }
 

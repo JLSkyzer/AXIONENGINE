@@ -64,7 +64,8 @@ pub use body::{
 };
 pub use box_sweep::{penetration, sweep_box, BodyPose, BoxHit, BoxPenetration, PreparedBody};
 pub use commands::{
-    apply_command_stream, create_assembly_payloads, payloads_of, CommandError, CommandOutcome,
+    apply_command_stream, commands_of, create_assembly_payloads, payloads_of, CommandError,
+    CommandOutcome,
 };
 pub use config::{ConfigError, PhysicsConfig};
 pub use debug::{

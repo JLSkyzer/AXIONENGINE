@@ -146,6 +146,27 @@ pub fn payloads_of(
     Ok(payloads)
 }
 
+/// Les commandes des opcodes `wanted`, dans l'ordre du flux, en un seul parcours : `(opcode, payload)`. Valide l'en-tête et les
+/// bornes du flux, comme [`payloads_of`].
+///
+/// # Errors
+///
+/// Celles de la lecture du flux.
+pub fn commands_of(
+    bytes: &[u8],
+    command_count: u32,
+    wanted: &[u32],
+) -> Result<Vec<(u32, Vec<u8>)>, CommandError> {
+    let mut commands = Vec::new();
+    for_each_command(bytes, command_count, |op, payload| {
+        if wanted.contains(&op) {
+            commands.push((op, payload.to_vec()));
+        }
+        Ok(())
+    })?;
+    Ok(commands)
+}
+
 /// Itère les `command_count` commandes du flux et appelle `visit(op, payload)`
 /// sur chacune. Valide l'en-tête et les bornes (donnée externe, interdiction
 /// 3.13).
@@ -1338,7 +1359,12 @@ fn apply_one(
         // par la frontière (ax-ffi, `create_assembly_payloads`), qui seule décode
         // les colliders, compté « reporté » du point de vue d'ax-physics.
         // ANIMATE_ASSEMBLY (ADR-155) : l'animation vit dans la session, que la frontière tient.
-        opcode::CREATE_ASSEMBLY | opcode::ANIMATE_ASSEMBLY => {
+        // Déformation (ADR-237) : la session tient les champs.
+        opcode::CREATE_ASSEMBLY
+        | opcode::ANIMATE_ASSEMBLY
+        | opcode::SET_DEFORM_REGIONS
+        | opcode::SET_DEFORM_LEVEL
+        | opcode::OBSERVE_DEFORM => {
             outcome.deferred += 1;
         }
         // Inconnu : ignoré, comme les genres d'événements (ADR-113/114).

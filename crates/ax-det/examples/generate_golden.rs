@@ -28,8 +28,12 @@ mod cases;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// Nombre total de cas, imposé par R-513.
-const TOTAL: usize = 10_000;
+/// Cas de la version 1 du noyau, les dix mille de R-513. Ils restent en tête, à l'identique : une version nouvelle ajoute
+/// ses cas à la suite, et le rejeu constate que rien d'ancien n'a bougé (ADR-237).
+const TOTAL_V1: usize = 10_000;
+
+/// Cas du noyau d'impact, version 2.
+const TOTAL_V2: usize = 1_500;
 
 /// Source d'entrées du générateur — **indépendante du noyau**.
 ///
@@ -169,7 +173,7 @@ const IDENTIFIANTS: &[u64] = &[
 
 fn main() {
     let mut source = Source(0xA10E_0000_C16C_16C1);
-    let mut lignes: Vec<String> = Vec::with_capacity(TOTAL);
+    let mut lignes: Vec<String> = Vec::with_capacity(TOTAL_V1 + TOTAL_V2);
 
     clamp_cases(&mut source, &mut lignes);
     unaire_domaine_normalise("falloff", &mut source, &mut lignes);
@@ -181,16 +185,14 @@ fn main() {
     mix_cases(&mut source, &mut lignes);
     rng_cases(&mut source, &mut lignes);
 
-    assert_eq!(
-        lignes.len(),
-        TOTAL,
-        "R-513 impose {TOTAL} cas, {} engendrés",
-        lignes.len()
-    );
+    assert_eq!(lignes.len(), TOTAL_V1, "les cas de la version 1");
+    decode_cases(&mut source, &mut lignes);
+    dent_cases(&mut source, &mut lignes);
+    assert_eq!(lignes.len(), TOTAL_V1 + TOTAL_V2, "les cas de la version 2");
 
     let empreinte = cases::digest_lines(&lignes);
     let chemin = chemin_du_fichier();
-    let mut contenu = entete(&empreinte);
+    let mut contenu = entete(&empreinte, lignes.len());
     for ligne in &lignes {
         contenu.push_str(ligne);
         contenu.push('\n');
@@ -219,7 +221,7 @@ fn chemin_du_fichier() -> PathBuf {
 }
 
 /// En-tête du fichier : ce qu'il est, comment le lire, et quoi ne pas en faire.
-fn entete(empreinte: &u64) -> String {
+fn entete(empreinte: &u64, total: usize) -> String {
     let mut texte = String::new();
     let version = ax_det::DET_KERNEL_VERSION;
     let profil = ax_det::det_profile_string();
@@ -227,7 +229,7 @@ fn entete(empreinte: &u64) -> String {
     texte.push_str(
         "# AXION ENGINE — vecteurs d'or du noyau déterministe.\n\
          #\n\
-         # C-16, R-513 : dix mille cas d'entrée-sortie versionnés, rejoués sur chaque\n\
+         # C-16, R-513 : au moins dix mille cas d'entrée-sortie versionnés, rejoués sur chaque\n\
          # configuration de la matrice de validation (5.12bis). Une divergence sur une\n\
          # configuration de la matrice est un défaut BLOQUANT.\n\
          #\n\
@@ -260,6 +262,10 @@ fn entete(empreinte: &u64) -> String {
          #     rngf        état n(déc.)   → empreinte de n tirages flottants\n\
          #     rngb        état b(déc.) n → empreinte de n tirages bornés par b\n\
          #     impact      assembly seq   → état obtenu par DetRng::for_impact\n\
+         #     decode      14 entiers     → empreinte des entrées du noyau (déc., ordre d'ImpactCodes), ou refus\n\
+         #     depth       E H R          → profondeur d'indentation\n\
+         #     dent        graine         → empreinte d'un impact sur un nœud d'une région tirée\n\
+         #     champ       graine n(déc.) → empreinte du champ plastique après n impacts\n\
          #\n\
          # « état » est un état brut repris par DetRng::from_state : il fige le pas et\n\
          # la fonction de sortie de PCG32. La préparation de graine, elle, est figée par\n\
@@ -268,7 +274,7 @@ fn entete(empreinte: &u64) -> String {
     );
 
     let _ = writeln!(texte, "# kernel-version: {version}");
-    let _ = writeln!(texte, "# cases: {TOTAL}");
+    let _ = writeln!(texte, "# cases: {total}");
     let _ = writeln!(texte, "# digest: 0x{empreinte:016X}");
     texte.push_str(
         "#\n\
@@ -473,6 +479,85 @@ fn mix_cases(source: &mut Source, lignes: &mut Vec<String>) {
                 cases::encode_u64(source.next()),
                 cases::encode_u64(source.next()),
             ],
+        );
+    }
+}
+
+/// `decode` : des entiers admis, et quelques-uns qui ne le sont pas (ADR-232).
+fn decode_cases(source: &mut Source, lignes: &mut Vec<String>) {
+    for index in 0..500usize {
+        let mut borne = |bound: u64| (source.next() >> 16) % bound;
+        let shear = if index % 5 == 0 { 0 } else { borne(256) };
+        let mut n = vec![
+            borne(65_535) as i64,
+            borne(4) as i64,
+            borne(2_097_151) as i64 - 1_048_575,
+            borne(2_097_151) as i64 - 1_048_575,
+            borne(2_097_151) as i64 - 1_048_575,
+            borne(65_535) as i64 - 32_767,
+            borne(65_535) as i64 - 32_767,
+            shear as i64,
+            borne(65_535) as i64 - 32_767,
+            borne(65_535) as i64 - 32_767,
+        ];
+        if shear == 0 {
+            n[8] = 0;
+            n[9] = 0;
+        }
+        for (low, high) in [
+            (0.0f32, 1.0e9f32),
+            (0.0, f32::MAX),
+            (1.0 / 1_048_576.0, 1024.0),
+            (1.0e-9, 1.0e6),
+        ] {
+            let (low, high) = (
+                u64::from(low.to_bits() >> 8),
+                u64::from(high.to_bits() >> 8),
+            );
+            n.push((low + borne(high - low + 1)) as i64);
+        }
+        match index {
+            // Les axes, puis les bornes et un cran au-delà.
+            0..=5 => {
+                let axe = [
+                    [32_767, 0],
+                    [-32_767, 0],
+                    [0, 32_767],
+                    [0, -32_767],
+                    [0, 0],
+                    [32_767, 32_767],
+                ][index];
+                n[5] = axe[0];
+                n[6] = axe[1];
+            }
+            6 => n[2] = 1_048_575,
+            7 => n[2] = 1_048_576,
+            8 => n[5] = -32_768,
+            9 => n[0] = 65_535,
+            10 => n[8] = 1,
+            11 => n[12] = 0,
+            _ => {}
+        }
+        let args: Vec<String> = n.iter().map(ToString::to_string).collect();
+        pousser(lignes, "decode", &args);
+    }
+}
+
+/// Le noyau d'impact : profondeurs, nœuds, puis champs entiers.
+fn dent_cases(source: &mut Source, lignes: &mut Vec<String>) {
+    for _ in 0..200 {
+        let mut part = || (source.next() >> 40) as f32 / 16_777_216.0;
+        let args = [part() * 1.0e6, 1.0e5 + part() * 1.0e9, 0.001 + part()];
+        pousser(lignes, "depth", &args.map(cases::encode_f32));
+    }
+    for _ in 0..500 {
+        pousser(lignes, "dent", &[cases::encode_u64(source.next())]);
+    }
+    for index in 0..300u32 {
+        pousser(
+            lignes,
+            "champ",
+            &[cases::encode_u64(source.next()), (index % 48).to_string()],
         );
     }
 }

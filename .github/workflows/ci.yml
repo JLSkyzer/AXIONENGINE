@@ -36,7 +36,7 @@
 #                         -SNAPSHOT sur maven.eriniumlab.com (CAP-48, ADR-162)
 #   R-2122 (Miri)      -> job miri : les tests d'ax-mem, qui porte l'allocateur
 #                         compteur (ADR-133 D2), sous l'interprete Miri
-#   bench-quick        -> job bench-quick : B-02, B-09, B-18 compares au dernier
+#   bench-quick        -> job bench-quick : B-02, B-09, B-18 et B-19 compares au dernier
 #                         resultat de la meme machine (R-2250), non bloquant
 #                         le temps de mesurer le bruit des runners (ADR-142)
 #
@@ -614,8 +614,8 @@ jobs:
           # Reposilite ne garde que la derniere copie de chaque SNAPSHOT : son reglage « Preserved snapshots », faux
           # par defaut, efface les autres a chaque publication (decision de Killian du 2026-11-12 : s'en tenir la).
 
-  # R-2250 : le sous-ensemble rapide des benchmarks dont le composant existe — B-02, B-09
-  # et B-18 ; B-01, B-07, B-11, B-19, B-21 et B-23 entrent avec le leur —, compare au
+  # R-2250 : le sous-ensemble rapide des benchmarks dont le composant existe — B-02, B-09,
+  # B-18 et B-19 ; B-01, B-07, B-11, B-21 et B-23 entrent avec le leur —, compare au
   # dernier resultat archive de la meme machine. Un runner partage change de processeur
   # d'un run a l'autre : la reference est gardee par modele de CPU, dans le cache
   # d'Actions, et ne se renouvelle qu'apres un run sans regression sur master, pour qu'une
