@@ -140,6 +140,9 @@ public final class ProceduralTracks {
         SECONDS,
         VARIABLE,
         WORLD_TIME, SKY_LIGHT, RAIN,
+        // ADR-239 D6 : les statistiques du champ de déformation d'une région ou d'une part (14.8, R-1260).
+        REGION_MEAN_DISP, REGION_MAX_DISP, REGION_MAX_STRAIN, REGION_VERSION,
+        DEFORM_MEAN_DISP, DEFORM_MAX_DISP, DEFORM_MAX_STRAIN,
         ADDON
     }
 
@@ -757,6 +760,10 @@ public final class ProceduralTracks {
             // replicable() fait partir : l'équilibre, les bogies et les surfaces à incidence n'étaient jamais relus.
             return new Reading(kind, index, Variables.Reading.READER, null, source);
         }
+        if (kind.ordinal() >= Source.REGION_MEAN_DISP.ordinal() && kind.ordinal() <= Source.DEFORM_MAX_STRAIN.ordinal()) {
+            // ADR-239 D6 : sa clé est le nom de la source ; le rendu calcule la lecture du champ qu'il tient.
+            return new Reading(kind, 0, Variables.Reading.READER, null, source);
+        }
         if (kind == Source.VARIABLE) {
             // ADR-174 D2 : var.<nom>.<siège> nomme le siège ; var.<nom> lit celui du lecteur.
             return new Reading(kind, index,
@@ -1033,6 +1040,20 @@ public final class ProceduralTracks {
                 default -> null;
             };
             case "time" -> !named && "seconds".equals(field) ? Source.SECONDS : null;
+            // ADR-239 D6 : les statistiques du champ de déformation (14.8) ; le nom est celui d'une région ou d'une part.
+            case "region" -> !named ? null : switch (field) {
+                case "mean_disp" -> Source.REGION_MEAN_DISP;
+                case "max_disp" -> Source.REGION_MAX_DISP;
+                case "max_strain" -> Source.REGION_MAX_STRAIN;
+                case "version" -> Source.REGION_VERSION;
+                default -> null;
+            };
+            case "deform" -> !named ? null : switch (field) {
+                case "mean_disp" -> Source.DEFORM_MEAN_DISP;
+                case "max_disp" -> Source.DEFORM_MAX_DISP;
+                case "max_strain" -> Source.DEFORM_MAX_STRAIN;
+                default -> null;
+            };
             // Le nom d'une variable est tout ce qui suit « var. », points compris.
             case "var" -> Source.VARIABLE;
             case "world" -> named ? null : switch (field) {
@@ -1464,10 +1485,34 @@ public final class ProceduralTracks {
             case WORLD_TIME -> (double) frame.worldTime();
             case SKY_LIGHT -> (double) frame.skyLight();
             case RAIN -> (double) frame.rain();
+            // ADR-239 D6 : le rendu tient le champ ; sans champ montré, la lecture manque et la piste garde sa valeur.
+            case REGION_MEAN_DISP, REGION_MAX_DISP, REGION_MAX_STRAIN, REGION_VERSION, DEFORM_MEAN_DISP, DEFORM_MAX_DISP,
+                    DEFORM_MAX_STRAIN -> {
+                Float read = frame.received().get(track.name());
+                yield read == null ? null : (double) read;
+            }
             case ADDON -> VehicleExtensions.current().addonSource(track.addon())
                     .map(entry -> AddonReads.read(entry, new FrameView(frame)))
                     .orElse(null);
         };
+    }
+
+    /**
+     * {@return les sources de statistiques du champ de déformation que ces pistes lisent (ADR-239 D6)} Le rendu ne
+     * calcule que celles-là, chaque frame, d'après le champ qu'il tient.
+     */
+    public List<String> deformSources() {
+        List<String> sources = new java.util.ArrayList<>();
+        for (Track track : tracks) {
+            for (Reading reading : new Reading[] {track.reading(), track.gate()}) {
+                if (reading != null && reading.name() != null && reading.source().ordinal() >= Source.REGION_MEAN_DISP.ordinal()
+                        && reading.source().ordinal() <= Source.DEFORM_MAX_STRAIN.ordinal()
+                        && !sources.contains(reading.name())) {
+                    sources.add(reading.name());
+                }
+            }
+        }
+        return sources;
     }
 
     /**

@@ -151,6 +151,24 @@ public final class InstanceLayout {
      */
     public static void write(ByteBuffer out, float[] rows, float[] tint, int packedLight, int paletteOffset,
             int flags) {
+        write(out, rows, tint, packedLight, paletteOffset, 0, flags);
+    }
+
+    /**
+     * Écrit un bloc à la position courante du tampon, qui avance de {@link #BYTES}, avec la palette d'os et le
+     * décalage de déformation d'une instance (C-66, C-68).
+     *
+     * @param out tampon petit-boutiste
+     * @param rows les trois lignes de la matrice, relatives à la caméra
+     * @param tint couleur RGBA, quatre flottants
+     * @param packedLight lumière empaquetée comme Minecraft : bloc en bas, ciel en haut
+     * @param paletteOffset premier {@code vec4} de la palette de l'instance ; 0 sans palette
+     * @param deformOffset rang, dans la page d'enregistrements liée, du premier enregistrement de région de l'instance
+     *     ({@link DeformRegionTable}) ; 0 sans déformation
+     * @param flags drapeaux de l'instance
+     */
+    public static void write(ByteBuffer out, float[] rows, float[] tint, int packedLight, int paletteOffset,
+            int deformOffset, int flags) {
         if (out.order() != ByteOrder.LITTLE_ENDIAN) {
             throw new IllegalArgumentException("le bloc d'instance s'écrit en petit-boutiste");
         }
@@ -163,7 +181,7 @@ public final class InstanceLayout {
         out.putInt(packedLight & 0xFFFF);
         out.putInt(packedLight >>> 16);
         out.putInt(paletteOffset);
-        out.putInt(0); // deform_offset : M6
+        out.putInt(deformOffset);
         out.putInt(0); // decal_offset_count : C-69
         out.putInt(flags);
     }

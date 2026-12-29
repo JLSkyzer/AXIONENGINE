@@ -1,0 +1,259 @@
+package dev.axion.render;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.axion.render.DeformPage.Layer;
+import dev.axion.render.DeformTestPages.Recorder;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** T-1420 à T-1423 : les pages {@code DEFORM_OUT} lues, rangées, téléversées (14.6, T-912, T-913, T-852). */
+class DeformStoreTest {
+
+    private static final int[] RES_4 = {4, 4, 4};
+    private static final int[] RES_6 = {6, 6, 6};
+    private static final int[] CEILING = {64, 64, 64};
+
+    private static DeformStore store(Recorder gpu) {
+        return new DeformStore(gpu, 4, CEILING);
+    }
+
+    private static byte[] plastic(int assembly, int generation, int region, int[] res, int version, int seed) {
+        return DeformTestPages.plastic(assembly, generation, region, res, 0.01f, version,
+                node -> new int[] {(node + seed) % 100 - 50, 0, -node % 90});
+    }
+
+    @Test
+    @DisplayName("T-1420 : un tampon abîmé s'arrête à la première page fautive, les précédentes sont lues")
+    void parseRefusals() {
+        byte[] good = plastic(1, 1, 0, RES_4, 1, 0);
+        byte[] bad = DeformTestPages.page(1, 1, 0, 0, 0, Layer.PLASTIC, 0.01f, 1, RES_4, new byte[1024]);
+        DeformPage.Parsed parsed = DeformPage.parse(DeformTestPages.concat(good, bad, good), 0, good.length * 2 + bad.length);
+        assertEquals(1, parsed.pages().size(), "la page saine avant l'écart");
+        assertTrue(parsed.refused());
+        assertEquals(good.length, parsed.consumed());
+
+        // Chaque champ hors borne : couche, nombre, région, page, pas, résolution, troncature.
+        assertTrue(DeformPage.parse(withByte(good, 14, 9), 0, good.length).refused(), "couche inconnue");
+        assertTrue(DeformPage.parse(withByte(good, 12, 0xFF, 13, 0xFF), 0, good.length).refused(), "count > 256");
+        assertTrue(DeformPage.parse(withByte(good, 8, 0xFE), 0, good.length).refused(), "région 254");
+        assertTrue(DeformPage.parse(withByte(good, 10, 16), 0, good.length).refused(), "page 16");
+        assertTrue(DeformPage.parse(withByte(good, 16, 0, 17, 0, 18, 0, 19, 0), 0, good.length).refused(), "pas nul");
+        assertTrue(DeformPage.parse(withByte(good, 19, 0x7F, 18, 0xC0), 0, good.length).refused(), "pas non fini");
+        assertTrue(DeformPage.parse(withByte(good, 24, 1), 0, good.length).refused(), "résolution 1");
+        assertTrue(DeformPage.parse(withByte(good, 25, 17), 0, good.length).refused(), "résolution 17");
+        assertTrue(DeformPage.parse(withByte(good, 24, 17), 0, good.length).refused(), "résolution 17 en x");
+        assertTrue(DeformPage.parse(withByte(good, 26, 17), 0, good.length).refused(), "résolution 17 en z");
+        assertTrue(DeformPage.parse(withByte(good, 25, 1), 0, good.length).refused(), "résolution 1 en y");
+        assertTrue(DeformPage.parse(withByte(good, 26, 1), 0, good.length).refused(), "résolution 1 en z");
+        assertFalse(DeformPage.parse(withByte(good, 24, 16, 25, 16, 26, 16), 0, good.length).refused(), "résolution 16 permise");
+        assertFalse(DeformPage.parse(withByte(good, 24, 2, 25, 2, 26, 2), 0, good.length).refused(), "résolution 2 permise");
+        assertTrue(DeformPage.parse(good, 0, good.length - 1).refused(), "page tronquée");
+        assertTrue(DeformPage.parse(good, 0, 31).refused(), "en-tête tronqué");
+        assertFalse(DeformPage.parse(good, 0, good.length).refused());
+        assertFalse(DeformPage.parse(good, 0, 0).refused(), "un tampon vide est lu jusqu'au bout");
+    }
+
+    private static byte[] withByte(byte[] page, int... pairs) {
+        byte[] copy = page.clone();
+        for (int at = 0; at < pairs.length; at += 2) {
+            copy[pairs[at]] = (byte) pairs[at + 1];
+        }
+        return copy;
+    }
+
+    @Test
+    @DisplayName("T-1421 : seules les pages sales partent, au plus le plafond par frame, le reste à la frame d'après (T-912, T-913)")
+    void dirtyOnlyAndCap() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        // 6³ = 216 nœuds : une page ; 10³ = 1000 nœuds : quatre pages.
+        int[] res10 = {10, 10, 10};
+        byte[] both = DeformTestPages.concat(plastic(3, 1, 0, res10, 1, 0), plastic(3, 1, 1, RES_6, 1, 0));
+        store.feed(both, 0, both.length, a -> 4);
+        assertEquals(5, store.pending());
+
+        assertEquals(2, store.drain(2), "le plafond de la frame");
+        assertEquals(3, store.pending());
+        assertEquals(2, gpu.writes.size());
+        assertEquals(2, store.drain(2));
+        assertEquals(1, store.pending(), "report, un écart d'une frame de plus");
+        assertEquals(1, store.drain(256));
+        assertEquals(0, store.pending());
+        assertEquals(0, store.drain(256), "rien de sale : rien ne part (T-912)");
+        assertEquals(5, gpu.writes.size());
+
+        // Une seule page change : une seule page part.
+        byte[] changed = DeformTestPages.page(3, 1, 0, 2, 256, Layer.PLASTIC, 0.01f, 2, res10, new byte[1024]);
+        store.feed(changed, 0, changed.length, a -> 4);
+        assertEquals(1, store.pending());
+        assertEquals(1, store.drain(256));
+        assertEquals(6, gpu.writes.size());
+        assertEquals(6, store.counters().pagesReceived(), "cinq pages reçues, puis celle qui change");
+    }
+
+    @Test
+    @DisplayName("T-1421 : le contenu écrit au GPU est la page reçue, à la place que le pool donne, au-delà de la première page")
+    void pagesBeyondFirst() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        int[] res10 = {10, 10, 10};
+        byte[] bytes = plastic(0, 7, 0, res10, 1, 5);
+        store.feed(bytes, 0, bytes.length, a -> 1);
+        store.drain(256);
+        DeformStore.Shown shown = store.shown(0, 7, 0, 1);
+        assertNotNull(shown);
+        assertArrayEquals(res10, shown.res());
+        float[] plastic = store.plastic(0, 7, 0);
+        assertEquals(3000, plastic.length);
+        // Nœud 700, sur la troisième page : (700 + 5) % 100 - 50 = -45 pas ; z = -700 % 90 = -70.
+        assertEquals(-45 * 0.01f, plastic[700 * 3], 1e-6f);
+        assertEquals(-(700 % 90) * 0.01f, plastic[700 * 3 + 2], 1e-6f);
+        int slot = shown.plasticBase() / DeformPage.PAGE_NODES;
+        byte[] third = gpu.contents[0][slot + 2];
+        assertNotNull(third, "la troisième page a été écrite");
+        assertEquals((byte) ((700 + 5) % 100 - 50), third[(700 - 512) * 4]);
+    }
+
+    @Test
+    @DisplayName("T-1422 : le changement de résolution se construit à côté, la vue ne disparaît jamais (T-852)")
+    void promotionLeavesNoGap() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        byte[] first = plastic(2, 1, 0, RES_4, 1, 0);
+        store.feed(first, 0, first.length, a -> 1);
+        store.drain(256);
+        assertArrayEquals(RES_4, store.shown(2, 1, 0, 1).res());
+
+        // La vue passe à 6³ : trois pages arrivent par morceaux — la vue 4³ reste jusqu'à la dernière.
+        int[] res10 = {10, 10, 10};
+        byte[] wide = plastic(2, 1, 0, res10, 2, 3);
+        int page = DeformPage.HEADER_BYTES + Layer.PLASTIC.pageBytes();
+        for (int part = 0; part < 4; part++) {
+            store.feed(wide, part * page, page, a -> 1);
+            DeformStore.Shown shown = store.shown(2, 1, 0, 1);
+            assertNotNull(shown, "jamais sans champ");
+            assertArrayEquals(part < 3 ? RES_4 : res10, shown.res(), "page " + part);
+        }
+        assertEquals(1, store.counters().promotions());
+        assertNull(store.shown(2, 1, 0, 0), "Q-0 : rien ne se montre");
+        // L'ancienne vue a rendu sa place : une seule région tient le pool.
+        store.drain(256);
+        assertEquals(store.capacity(Layer.PLASTIC) - 4, store.freePages(Layer.PLASTIC), "seules les quatre pages de la vue 10³ sont tenues");
+    }
+
+    @Test
+    @DisplayName("T-1422 : le pool plein ne loge pas la région, le compte le dit, les autres restent")
+    void poolFull() {
+        Recorder gpu = new Recorder();
+        DeformStore store = new DeformStore(gpu, 2, new int[] {2, 2, 2});
+        byte[] one = plastic(0, 1, 0, RES_4, 1, 0);
+        byte[] two = plastic(0, 1, 1, RES_4, 1, 0);
+        byte[] three = plastic(0, 1, 2, RES_4, 1, 0);
+        store.feed(DeformTestPages.concat(one, two, three), 0, one.length * 3, a -> 3);
+        assertEquals(1, store.counters().poolFull());
+        assertNotNull(store.shown(0, 1, 0, 1));
+        assertNotNull(store.shown(0, 1, 1, 1));
+        assertNull(store.shown(0, 1, 2, 1), "pas de place : pas de champ montré");
+        assertEquals(0, store.freePages(Layer.PLASTIC));
+    }
+
+    @Test
+    @DisplayName("T-1422 : dix mille cycles de création et d'oubli ne fuient aucune place ni assembly")
+    void noLeak() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        for (int cycle = 0; cycle < 10_000; cycle++) {
+            byte[] bytes = plastic(cycle % 7, cycle + 1, cycle % 3, cycle % 2 == 0 ? RES_4 : RES_6, 1, cycle);
+            store.feed(bytes, 0, bytes.length, a -> 3);
+            store.drain(256);
+            if (cycle % 5 == 0) {
+                store.forget(cycle % 7);
+            }
+        }
+        store.retainOnly(Set.of());
+        assertEquals(0, store.assemblies());
+        assertEquals(store.capacity(Layer.PLASTIC), store.freePages(Layer.PLASTIC), "toutes les places sont rendues");
+    }
+
+    @Test
+    @DisplayName("T-1423 : une génération d'assembly périmée, une région hors de l'asset, une assembly inconnue sont refusées")
+    void staleAndUnknown() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        byte[] oldGen = plastic(5, 1, 0, RES_4, 1, 0);
+        store.feed(oldGen, 0, oldGen.length, a -> 2);
+        byte[] newGen = plastic(5, 2, 0, RES_4, 1, 9);
+        store.feed(newGen, 0, newGen.length, a -> 2);
+        assertNull(store.shown(5, 1, 0, 1), "l'index a été repris : l'ancienne génération n'a plus de champ");
+        assertNotNull(store.shown(5, 2, 0, 1));
+
+        long refused = store.counters().pagesRefused();
+        byte[] outside = plastic(5, 2, 4, RES_4, 1, 0);
+        store.feed(outside, 0, outside.length, a -> 2);
+        byte[] unknown = plastic(9, 1, 0, RES_4, 1, 0);
+        store.feed(unknown, 0, unknown.length, a -> -1);
+        assertEquals(refused + 2, store.counters().pagesRefused());
+        assertNull(store.shown(9, 1, 0, 1));
+        assertFalse(store.hasField(9, 1));
+        assertTrue(store.hasField(5, 2));
+    }
+
+    @Test
+    @DisplayName("T-1423 : le demi-flottant du plateau se lit comme IEEE 754 binaire16, sous-normaux et infinis compris")
+    void halfFloats() {
+        assertEquals(0.0f, DeformStore.half(0x0000));
+        assertEquals(1.0f, DeformStore.half(0x3C00));
+        assertEquals(-2.0f, DeformStore.half(0xC000));
+        assertEquals(0.5f, DeformStore.half(0x3800));
+        assertEquals(65504.0f, DeformStore.half(0x7BFF));
+        assertEquals((float) Math.pow(2, -14), DeformStore.half(0x0400), 0.0f, "le plus petit normal");
+        assertEquals((float) Math.pow(2, -24), DeformStore.half(0x0001), 0.0f, "le plus petit sous-normal");
+        assertEquals((float) (1023 * Math.pow(2, -24)), DeformStore.half(0x03FF), 0.0f);
+        assertEquals(Float.POSITIVE_INFINITY, DeformStore.half(0x7C00));
+        assertTrue(Float.isNaN(DeformStore.half(0x7E00)));
+        for (int bits = 0; bits < 0x10000; bits++) {
+            float value = DeformStore.half(bits);
+            if (Float.isFinite(value)) {
+                assertEquals((short) bits, DeformTestPages.toHalf(value), "aller-retour de " + Integer.toHexString(bits));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("T-1423 : l'élastique ne se montre qu'à Q-2, les résidus à Q-3, et le natif zéro-remplit la queue des résidus")
+    void layersByLevel() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        byte[] plastic = plastic(0, 1, 0, RES_4, 1, 0);
+        byte[] elastic = DeformTestPages.elastic(0, 1, 0, RES_4, 0.01f, 1, node -> new float[] {0.25f, -0.5f, 0.125f});
+        // Trois entrées annoncées par count, mais la troisième est nulle : un résidu qui vient de disparaître.
+        byte[] residuals = DeformTestPages.residuals(0, 1, 0, 0, RES_4, 0.01f, 1,
+                new int[][] {{4, 1, 2, 3}, {9, -1, 0, 5}, {12, 0, 0, 7}, {20, 0, 0, 0}}, 4);
+        store.feed(DeformTestPages.concat(plastic, elastic, residuals), 0, plastic.length + elastic.length + residuals.length,
+                a -> 1);
+        store.drain(256);
+
+        DeformStore.Shown q1 = store.shown(0, 1, 0, 1);
+        assertFalse(q1.elastic());
+        assertEquals(0, q1.residualCount());
+        DeformStore.Shown q2 = store.shown(0, 1, 0, 2);
+        assertTrue(q2.elastic());
+        assertEquals(0, q2.residualCount(), "Q-2 : pas de résidus");
+        DeformStore.Shown q3 = store.shown(0, 1, 0, 3);
+        assertEquals(3, q3.residualCount(), "la suite s'arrête à la première entrée nulle, un déplacement sur z seul compte");
+        assertArrayEquals(new int[] {4, 1, 2, 3}, store.residuals(0, 1, 0)[0]);
+        assertArrayEquals(new int[] {9, -1, 0, 5}, store.residuals(0, 1, 0)[1]);
+        assertArrayEquals(new int[] {12, 0, 0, 7}, store.residuals(0, 1, 0)[2]);
+        float[] e = store.elastic(0, 1, 0);
+        assertEquals(0.25f, e[0], 0.0f);
+        assertEquals(-0.5f, e[1], 0.0f);
+        assertEquals(0.125f, e[2], 0.0f);
+    }
+}

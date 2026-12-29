@@ -1,0 +1,393 @@
+package dev.axion.forge.client;
+
+import dev.axion.asset.A3dSections;
+import dev.axion.asset.GeometryTransfer;
+import dev.axion.forge.AssemblyRuntime;
+import dev.axion.diag.JavaMetrics;
+import dev.axion.forge.AxionEntity;
+import dev.axion.render.DeformAsset;
+import dev.axion.render.DeformCpu;
+import dev.axion.render.DeformFallback;
+import dev.axion.render.DeformGeometry;
+import dev.axion.render.DeformLod;
+import dev.axion.render.DeformPage.Layer;
+import dev.axion.render.DeformRegionTable;
+import dev.axion.render.DeformStats;
+import dev.axion.render.DeformStore;
+import dev.axion.render.DeformSurface;
+import dev.axion.render.RenderAsset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.function.Supplier;
+
+/**
+ * Le champ de déformation côté rendu (C-68, ADR-239) : ce que le client tient des pages {@code DEFORM_OUT}, le niveau de
+ * déformation de chaque assembly à la frame, et le bloc d'enregistrements que les deux backends lisent — le natif au
+ * GPU, le vanilla sur le CPU. Un seul état par client, comme {@code AxionRenderPass} ; render thread seul (INV-12).
+ *
+ * <p>Ce que {@link #feed} attend : le tampon {@code DEFORM_OUT} qu'un appel à {@code NativeBridge.replayDeformation} (ou
+ * {@code applyDeformation}, côté serveur intégré) vient de remplir, copié tel quel. Le chantier qui câble la session
+ * l'appelle après chaque tick du client (14.6) ; sans appel, aucune assembly n'a de champ et tout se dessine non déformé
+ * (T-808).
+ */
+final class DeformClient {
+
+    /** Pool de départ de chaque couche, en pages : il double jusqu'au plafond (14.6). */
+    private static final int INITIAL_PAGES = 64;
+
+    /** Plafond de chaque couche — plastique, élastique, résidus —, en pages de 256 nœuds : 1 Mi, 1 Mi et 256 Ki texels. */
+    static final int[] CEILING_PAGES = {4096, 4096, 1024};
+
+    /** La déformation de chaque assembly à la frame, par entité. */
+    private static final Map<AxionEntity, Prepared> PREPARED = new IdentityHashMap<>();
+
+    /** Les régions de chaque asset, par asset. */
+    private static final Map<RenderAsset, Held> ASSETS = new WeakHashMap<>();
+
+    /** Le nombre de régions de chaque assembly vue, par index de handle : refuse les pages d'une région qui n'existe pas. */
+    private static final Map<Integer, Integer> REGION_COUNTS = new HashMap<>();
+
+    private static final Uploader GPU = new Uploader();
+    private static final DeformLod LOD = new DeformLod();
+    private static DeformStore store;
+
+    /** Niveau global : {@code deformation.enabled} et {@code deformation.quality}, de 0 à 4. */
+    private static int globalLevel = 4;
+
+    /** {@code render.max_deform_pages_per_frame}. */
+    private static int pagesPerFrame = 256;
+
+    /** {@code render.vanilla_max_deformed_vertices}. */
+    private static long vanillaMaxVertices = 100_000L;
+
+    private static final DeformSurface.Counters CPU_COUNTERS = new DeformSurface.Counters();
+    private static long cpuAdmitted;
+    private static long cpuRefused;
+
+    private static final JavaMetrics METRICS = JavaMetrics.GLOBAL;
+    private static final JavaMetrics.Metric ASSEMBLIES = METRICS.gauge("axion.render.deformed_assemblies", "count");
+    private static final JavaMetrics.Metric PAGES_PENDING = METRICS.gauge("axion.render.deform_pages_pending", "count");
+    private static final JavaMetrics.Metric PAGES_UPLOADED = METRICS.counter("axion.render.deform_pages_uploaded", "count");
+    private static final JavaMetrics.Metric PAGES_REFUSED = METRICS.counter("axion.render.deform_pages_refused", "count");
+    private static final JavaMetrics.Metric POOL_FULL = METRICS.counter("axion.render.deform_pool_full", "count");
+    private static final JavaMetrics.Metric POOL_BYTES = METRICS.gauge("axion.render.deform_gpu_bytes", "bytes");
+    private static final JavaMetrics.Metric CPU_VERTICES = METRICS.gauge("axion.render.vanilla_deformed_vertices", "count");
+    private static final JavaMetrics.Metric CPU_CAPPED = METRICS.counter("axion.render.vanilla_deformed_capped", "count");
+    private static final JavaMetrics.Metric CPU_INVERTED = METRICS.counter("axion.render.deform_cpu_inverted_cells", "count");
+    private static long reportedUploaded;
+    private static long reportedRefused;
+    private static long reportedPoolFull;
+    private static long reportedCpuInverted;
+    private static long frameCpuAdmitted;
+    private static long frameCpuRefused;
+
+    private DeformClient() {}
+
+    /** Ce que l'on retient d'un asset : ses régions, ou {@code null} s'il n'en a pas. */
+    private record Held(DeformAsset asset) {}
+
+    /**
+     * La déformation d'une assembly à cette frame.
+     *
+     * @param asset les régions de son asset
+     * @param block ses enregistrements
+     * @param level son niveau effectif
+     * @param index index de son handle
+     * @param generation génération du handle
+     * @param cpu les sommets déformés au CPU de chaque dessin, calculés à la demande (backend vanilla)
+     * @param admitted vrai si le plafond du CPU laisse la déformer (backend vanilla)
+     */
+    record Prepared(DeformAsset asset, DeformRegionTable.Block block, int level, int index, int generation,
+            Map<Integer, float[][]> cpu, boolean[] admitted) {}
+
+    /** L'{@code Uploader} du store : le GPU du backend natif s'il y en a un, rien sinon (le vanilla lit le miroir). */
+    private static final class Uploader implements DeformStore.Uploader {
+        private DeformStore.Uploader target;
+
+        @Override
+        public void grow(Layer layer, int pages) {
+            if (target != null) {
+                target.grow(layer, pages);
+            }
+        }
+
+        @Override
+        public void write(Layer layer, int slot, byte[] page) {
+            if (target != null) {
+                target.write(layer, slot, page);
+            }
+        }
+    }
+
+    /** {@return le champ tenu, créé à la première demande} */
+    static DeformStore store() {
+        if (store == null) {
+            store = new DeformStore(GPU, INITIAL_PAGES, CEILING_PAGES);
+        }
+        return store;
+    }
+
+    /**
+     * Règle le client sur la configuration.
+     *
+     * @param enabled {@code deformation.enabled}
+     * @param quality {@code deformation.quality} : {@code auto} laisse la distance décider, au plus {@code Q-4}
+     * @param pages {@code render.max_deform_pages_per_frame}
+     * @param vanillaVertices {@code render.vanilla_max_deformed_vertices}
+     */
+    static void configure(boolean enabled, String quality, long pages, long vanillaVertices) {
+        globalLevel = !enabled ? 0 : switch (quality) {
+            case "off" -> 0;
+            case "low" -> 1;
+            case "medium" -> 2;
+            case "high" -> 3;
+            default -> 4;
+        };
+        pagesPerFrame = (int) Math.max(1, Math.min(Integer.MAX_VALUE, pages));
+        vanillaMaxVertices = Math.max(0, vanillaVertices);
+    }
+
+    /**
+     * Donne au store le GPU du backend natif, ou le lui retire ({@code null}) : le miroir reste, il repart à la frame
+     * suivante vers le nouveau (R-752).
+     *
+     * @param gpu les tampons du backend, ou {@code null}
+     */
+    static void attach(NativeDeform gpu) {
+        GPU.target = gpu;
+        if (gpu != null) {
+            store().attach(GPU);
+        }
+    }
+
+    /**
+     * Prend les pages d'un tampon {@code DEFORM_OUT} (R-1230).
+     *
+     * @param bytes le tampon
+     * @param offset sa première page
+     * @param length ses octets
+     * @return vrai s'il s'est lu jusqu'au bout
+     */
+    static boolean feed(byte[] bytes, int offset, int length) {
+        return store().feed(bytes, offset, length,
+                index -> REGION_COUNTS.getOrDefault(index, dev.axion.render.DeformPage.MAX_REGIONS));
+    }
+
+    /** {@return le niveau global de déformation, de 0 à 4} */
+    static int globalLevel() {
+        return globalLevel;
+    }
+
+    /** {@return le niveau de déformation que l'assembly tient à cette frame, ou -1 : aucun champ montré} */
+    static int levelOf(AxionEntity entity) {
+        Prepared prepared = PREPARED.get(entity);
+        return prepared == null ? -1 : prepared.level();
+    }
+
+    /** {@return la déformation d'une assembly à cette frame, ou {@code null} : aucun champ, tout se dessine non déformé} */
+    static Prepared preparedFor(AxionEntity entity) {
+        return PREPARED.get(entity);
+    }
+
+    /**
+     * {@return les régions d'un asset, ou {@code null} : il n'en déclare aucune}
+     *
+     * @param asset l'asset dessiné
+     * @param container le conteneur compilé de l'asset, lu seulement à la première demande
+     */
+    static DeformAsset assetOf(RenderAsset asset, Supplier<byte[]> container) {
+        Held held = ASSETS.get(asset);
+        if (held == null) {
+            byte[] a3d = container.get();
+            DeformGeometry geometry = a3d == null ? null : DeformGeometry.parse(
+                    A3dSections.section(a3d, "DEFM"), A3dSections.section(a3d, "STRC"), A3dSections.section(a3d, "NODE"));
+            GeometryTransfer mesh = asset.mesh();
+            held = new Held(geometry == null || geometry.regionCount() == 0 ? null : new DeformAsset(geometry, mesh));
+            ASSETS.put(asset, held);
+        }
+        return held.asset();
+    }
+
+    /**
+     * Prépare la déformation de la frame : le niveau de chaque assembly par la distance (R-1250, R-1251), son bloc
+     * d'enregistrements, et ce que le CPU peut déformer (R-1243). Les pages sales partent au GPU, jusqu'au plafond de la
+     * frame (T-912, T-913).
+     *
+     * @param assemblies les assemblies de la frame, chacune avec les régions de son asset ou {@code null}
+     * @param assets les régions de chaque assembly, dans le même ordre
+     * @param distances la distance de chaque assembly à la caméra
+     * @param pixels la taille apparente de chacune, en pixels
+     * @param cpu vrai pour le backend vanilla : ce que le plafond admet se calcule
+     */
+    static void prepare(List<AxionEntity> assemblies, List<DeformAsset> assets, float[] distances, float[] pixels,
+            boolean cpu) {
+        PREPARED.clear();
+        frameCpuAdmitted = 0;
+        frameCpuRefused = 0;
+        DeformStore field = store();
+        Set<Integer> live = new HashSet<>();
+        List<Prepared> deformed = new ArrayList<>();
+        List<Float> deformedDistances = new ArrayList<>();
+        for (int rank = 0; rank < assemblies.size(); rank++) {
+            AxionEntity entity = assemblies.get(rank);
+            int index = AssemblyRuntime.handleIndexOf(entity);
+            live.add(index);
+            DeformAsset asset = assets.get(rank);
+            if (asset == null) {
+                continue;
+            }
+            REGION_COUNTS.put(index, asset.geometry().regionCount());
+            int level = LOD.level(entity.getId(), globalLevel, pixels[rank]);
+            if (level <= 0 || !field.hasField(index, AssemblyRuntime.GENERATION)) {
+                continue;
+            }
+            DeformRegionTable.Block block =
+                    DeformRegionTable.block(asset.geometry(), field, index, AssemblyRuntime.GENERATION, level);
+            if (block.active() == 0) {
+                continue;
+            }
+            Prepared prepared = new Prepared(asset, block, level, index, AssemblyRuntime.GENERATION, new HashMap<>(),
+                    new boolean[] {true});
+            PREPARED.put(entity, prepared);
+            deformed.add(prepared);
+            deformedDistances.add(distances[rank]);
+        }
+        LOD.endFrame();
+        REGION_COUNTS.keySet().retainAll(live);
+        field.retainOnly(live);
+        field.drain(pagesPerFrame);
+        if (cpu) {
+            admitCpu(deformed, deformedDistances);
+        }
+    }
+
+    /** R-1243 : les plus proches se déforment tant que le plafond de sommets de la frame le permet. */
+    private static void admitCpu(List<Prepared> deformed, List<Float> distances) {
+        int[] vertices = new int[deformed.size()];
+        float[] far = new float[deformed.size()];
+        for (int rank = 0; rank < vertices.length; rank++) {
+            vertices[rank] = deformed.get(rank).asset().deformableVertices();
+            far[rank] = distances.get(rank);
+        }
+        boolean[] allowed = DeformFallback.admit(vertices, far, vanillaMaxVertices);
+        for (int rank = 0; rank < allowed.length; rank++) {
+            deformed.get(rank).admitted()[0] = allowed[rank];
+            if (allowed[rank]) {
+                cpuAdmitted += vertices[rank];
+                frameCpuAdmitted += vertices[rank];
+            } else {
+                cpuRefused += vertices[rank];
+                frameCpuRefused += vertices[rank];
+            }
+        }
+    }
+
+    /**
+     * Les sommets déformés d'un dessin, sur le CPU (R-1243) : le calcul d'une assembly se fait une fois par frame.
+     *
+     * @param prepared la déformation de l'assembly
+     * @param asset son asset dessiné
+     * @param meshRank rang du mesh
+     * @param node node qui le porte
+     * @param nodeFlags drapeaux du node
+     * @param skinned vrai si ses positions sont celles que la palette a portées, dans l'espace de l'asset
+     * @param positions positions du mesh, à partir de {@code first}
+     * @param normals ses normales
+     * @param first sommet de la première place des tableaux
+     * @return positions et normales déformées du mesh seul, ou {@code null} : il ne se déforme pas, ou le plafond du CPU
+     *     l'a refusé
+     */
+    static float[][] cpuMesh(Prepared prepared, RenderAsset asset, int meshRank, int node, int nodeFlags, boolean skinned,
+            float[] positions, float[] normals, int first) {
+        if (prepared == null || !prepared.admitted()[0]) {
+            return null;
+        }
+        DeformAsset.Draw draw = prepared.asset().draw(meshRank, node, nodeFlags, skinned);
+        if (draw == null || !prepared.block().anyActive(draw.regions())) {
+            return null;
+        }
+        int key = meshRank * 2 + (skinned ? 1 : 0);
+        if (prepared.cpu().containsKey(key)) {
+            return prepared.cpu().get(key);
+        }
+        DeformSurface.Lattice[] lattices = lattices(prepared);
+        float[][] moved = DeformCpu.mesh(asset.mesh(), meshRank, positions, normals, first, draw, lattices, CPU_COUNTERS);
+        prepared.cpu().put(key, moved);
+        return moved;
+    }
+
+    private static DeformSurface.Lattice[] lattices(Prepared prepared) {
+        return DeformCpu.lattices(prepared.asset().geometry(), store(), prepared.index(), prepared.generation(),
+                prepared.level());
+    }
+
+    /**
+     * Les statistiques du champ que les pistes d'une assembly lisent (14.8, R-1260).
+     *
+     * @param entity l'assembly
+     * @param asset les régions de son asset, ou {@code null}
+     * @param sources les sources que ses pistes lisent
+     * @param received les lectures que le serveur envoie
+     * @return les lectures reçues, plus celles du champ ; les mêmes si aucune statistique n'est lue
+     */
+    static Map<String, Float> withReadings(AxionEntity entity, DeformAsset asset, List<String> sources,
+            Map<String, Float> received) {
+        if (asset == null || sources.isEmpty() || store == null) {
+            return received;
+        }
+        int index = AssemblyRuntime.handleIndexOf(entity);
+        Map<String, Float> own = DeformStats.readings(asset.geometry(), store, index, AssemblyRuntime.GENERATION, sources);
+        if (own.isEmpty()) {
+            return received;
+        }
+        Map<String, Float> merged = new HashMap<>(received);
+        merged.putAll(own);
+        return merged;
+    }
+
+    /** Publie les jauges et compteurs de la frame (B-25, R-1295) : ce que le champ a coûté, et ce qu'il n'a pas pu. */
+    static void report(NativeGlBackend gpu) {
+        ASSEMBLIES.set(PREPARED.size());
+        if (store == null) {
+            return;
+        }
+        PAGES_PENDING.set(store.pending());
+        DeformStore.Counters counters = store.counters();
+        PAGES_UPLOADED.add(counters.pagesUploaded() - reportedUploaded);
+        PAGES_REFUSED.add(counters.pagesRefused() - reportedRefused);
+        POOL_FULL.add(counters.poolFull() - reportedPoolFull);
+        reportedUploaded = counters.pagesUploaded();
+        reportedRefused = counters.pagesRefused();
+        reportedPoolFull = counters.poolFull();
+        POOL_BYTES.set(gpu == null ? 0 : gpu.deformBytes());
+        CPU_VERTICES.set(frameCpuAdmitted);
+        CPU_CAPPED.add(frameCpuRefused > 0 ? 1 : 0);
+        CPU_INVERTED.add(CPU_COUNTERS.invertedCells - reportedCpuInverted);
+        reportedCpuInverted = CPU_COUNTERS.invertedCells;
+    }
+
+    /** {@return le niveau d'une taille apparente, pour les essais} */
+    static DeformLod lod() {
+        return LOD;
+    }
+
+    /** Les ressources sont rechargées (R-752) : les régions de chaque asset se relisent, le champ tenu reste. */
+    static void assetsReloaded() {
+        ASSETS.clear();
+    }
+
+    /** Remet tout à zéro : le monde est quitté, ou les ressources rechargées (R-752). */
+    static void reset() {
+        PREPARED.clear();
+        ASSETS.clear();
+        REGION_COUNTS.clear();
+        store = null;
+        GPU.target = null;
+    }
+}

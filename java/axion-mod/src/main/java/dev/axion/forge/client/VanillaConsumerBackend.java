@@ -114,7 +114,7 @@ final class VanillaConsumerBackend implements RenderBackend {
             if (assembly.asset() != null) {
                 placed.add(new Placed(assembly.asset(),
                         BodyParts.of(AssemblyPlacement.of(frame.partialTick(), assembly.entity()), assembly.rig()),
-                        assembly.draws(), assembly.skin(), assembly.looks()));
+                        assembly.draws(), assembly.skin(), assembly.looks(), assembly.entity()));
             } else {
                 anyBox = true;
             }
@@ -147,7 +147,7 @@ final class VanillaConsumerBackend implements RenderBackend {
                 if (placed == null) {
                     placed = new Placed(asset,
                             BodyParts.of(AssemblyPlacement.of(frame.partialTick(), assembly.entity()), assembly.rig()),
-                            assembly.draws(), assembly.skin(), assembly.looks());
+                            assembly.draws(), assembly.skin(), assembly.looks(), assembly.entity());
                 }
                 parts.add(Part.of(placed, draw, rank, look, asset.albedo(draw.mesh())));
             }
@@ -316,6 +316,17 @@ final class VanillaConsumerBackend implements RenderBackend {
             CpuSkinning.Skinned skinned = part.assembly().skin().mesh(mesh, part.draw().mesh());
             vertices = new Vertices(skinned.positions(), skinned.normals(), base, mesh.uvs());
         }
+        // C-68, R-1243 : le champ de déformation, après le skinning (R-792), sur le CPU et dans la limite que
+        // render.vanilla_max_deformed_vertices laisse à la frame. Sans champ montré, rien n'est calculé (T-808).
+        DeformClient.Prepared prepared = DeformClient.preparedFor(part.assembly().entity());
+        if (prepared != null) {
+            float[][] moved = DeformClient.cpuMesh(prepared, part.assembly().asset(), part.draw().mesh(),
+                    part.draw().node(), part.draw().nodeFlags(), part.skinned(), vertices.positions(), vertices.normals(),
+                    vertices.first());
+            if (moved != null) {
+                vertices = new Vertices(moved[0], moved[1], base, mesh.uvs());
+            }
+        }
         int end = desc.indexOffset() + desc.indexCount();
         // ADR-217 D6 : la texture qui défile (une bande de chenille) décale les coordonnées avant la tuile.
         float[] scroll = NodeLooks.scroll(part.assembly().looks(), part.rank());
@@ -420,7 +431,7 @@ final class VanillaConsumerBackend implements RenderBackend {
             }
             Placed placed = new Placed(asset,
                     BodyParts.of(AssemblyPlacement.of(frame.partialTick(), assembly.entity()), assembly.rig()),
-                    assembly.draws(), assembly.skin(), null);
+                    assembly.draws(), assembly.skin(), null, assembly.entity());
             for (int rank = 0; rank < assembly.draws().size() && rank < flags.length; rank++) {
                 if (!flags[rank]) {
                     continue;
@@ -498,10 +509,10 @@ final class VanillaConsumerBackend implements RenderBackend {
 
     /**
      * Une assembly prête, ses corps posés une fois pour la frame (ADR-151 D9), et sa palette d'os pour le
-     * skinning sur le CPU, ou {@code null} (R-742).
+     * skinning sur le CPU, ou {@code null} (R-742) ; et son entité, que lit la déformation (C-68).
      */
     private record Placed(RenderAsset asset, BodyParts bodies, List<GeometryTransfer.Draw> draws, CpuSkinning skin,
-            float[] looks) {
+            float[] looks, AxionEntity entity) {
 
         /** {@return vrai si ce dessin se skinne : son mesh l'est, et l'assembly porte une palette} */
         boolean skinned(GeometryTransfer.Draw draw) {

@@ -95,7 +95,41 @@ bones per vertex, and is placed at the assembly's root:
   `render.vanilla_max_skinned_vertices` (50,000 per frame) caps the skinned vertices, nearest instances
   first; the others stay at rest, counted by `axion.render.vanilla_skinned_capped`.
 
-Continuous deformation, which adds to this, comes with M6.
+Continuous deformation, which adds to this, has its own section below ("Deformation").
+
+## Deformation
+
+The plastic field the core holds (C-42, [ADR-237](../decisions/ADR-237.md)) is shown without rebuilding a mesh: the
+geometry stays shared between instances (R-1240), and only the **changed pages** of the field go up to the GPU
+([ADR-239](../decisions/ADR-239.md)).
+
+- **native backend**: a **`DEFORMED` shader variant**, picked for a mesh with at least one vertex that has a region
+  (vertex byte 40, 255 = none) and whose assembly shows a field. A mesh with no region keeps the plain variant: zero field
+  reads, the same cost as a non-deformable mesh (R-1242). In the variant, after skinning and before the instance
+  transform (R-792), the shader reads the **eight nodes** of the cell (plastic, plus elastic at `Q-2`), derives the
+  displacement and the gradient, and moves the vertex, its normals and its tangent; at `Q-3` a binary search (sixteen
+  probes at most) adds the vertex residual. An inverted cell keeps the rest normal. `NO_DEFORM_NORMALS` (R-1202) freezes
+  the normals. Pages live in three buffers (plastic, elastic, residuals), one pool for all assemblies, and at most
+  `render.max_deform_pages_per_frame` (256) go up per frame; the rest wait, and the render shows the previous state of
+  those areas a little longer.
+- **vanilla backend**: the CPU deforms each mesh when emitting vertices, like skinning, under
+  `render.vanilla_max_deformed_vertices` (100,000 per frame), nearest assemblies first; the others stay undeformed, counted
+  by `axion.render.vanilla_deformed_capped`.
+- **Level**: `deformation.quality` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) caps the global level; apparent size
+  lowers it per assembly (14.7: 200, 80, 30 and 10 pixels, 10 % hysteresis), **never below `Q-1`**: the plastic stays
+  visible at any distance (R-1250). At `Q-0` the field is held but not shown, and the damage-stage mesh variants carry the
+  effect (R-1232). The quality governor is not wired to it yet: `auto` takes the highest level distances allow.
+- **Bones and morphs** (R-1260 to R-1262): procedural tracks read `region.<name>.{mean_disp, max_disp, max_strain,
+  version}` and `deform.<part>.{mean_disp, max_disp, max_strain}`, computed on the held field, and drive the bones of an
+  existing skeleton. No extra GPU cost over an already skinned mesh. Morph targets load only if declared, under
+  `render.max_morph_targets_per_asset` (8); their data format is still to be opened.
+- **What is not there**: the compute path for residuals (H-05, M12); the network wiring that feeds pages into the render
+  store (chantiers 4b and 7); inverted cells on the GPU, which only the CPU counts (`axion.render.deform_cpu_inverted_cells`).
+  Without the texture buffers the field needs (`GL_MAX_TEXTURE_BUFFER_SIZE` and a 64 KiB `GL_MAX_UNIFORM_BLOCK_SIZE`), the
+  native backend draws deformable meshes at rest and says so in the log.
+- **Metrics**: `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,
+  `deform_pool_full`, `deform_gpu_bytes`, `vanilla_deformed_vertices`, `vanilla_deformed_capped`. The GPU cost of the variant
+  is measured in game by bench B-25, not measured yet.
 
 ## Quality
 
@@ -417,6 +451,6 @@ counted (T-542, T-493), bones seen through the skin. CI runs it on every push.
 ## What does not exist yet
 
 Quality levels of subsystems other than `skinning` and `lighting`, the environment probe (C-81) and tone mapping (C-83), the effect of defines
-other than `CUTOUT` and `SKINNED` (deformation, parallax, clearcoat, sheen, anisotropy, decals, received
+other than `CUTOUT` and `SKINNED` (parallax, clearcoat, sheen, anisotropy, decals, received
 shadows, SSR), occlusion culling (C-82, M9), GPU time per material, for shadows and for decals (M9, with
 those passes).

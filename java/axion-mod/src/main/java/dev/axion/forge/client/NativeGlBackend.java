@@ -14,6 +14,8 @@ import dev.axion.render.MeshLook;
 import dev.axion.render.NodeLooks;
 import dev.axion.render.RenderAsset;
 import dev.axion.render.RenderPrepCodec;
+import dev.axion.render.DeformAsset;
+import dev.axion.render.DeformRegionTable;
 import dev.axion.render.ShaderVariant;
 import dev.axion.render.ShaderVariants;
 import dev.axion.render.SkinStream;
@@ -89,9 +91,6 @@ final class NativeGlBackend implements RenderBackend {
     /** La variante des surfaces découpées (R-762). */
     private static final ShaderVariant CUTOUT = ShaderVariant.of(ShaderVariant.Define.CUTOUT);
 
-    /** La variante des meshes skinnés (R-762, C-66) : celle de l'émission d'un mesh skinné. */
-    private static final ShaderVariant SKINNED = ShaderVariant.of(ShaderVariant.Define.SKINNED);
-
     /** La transformation de repos d'un mesh skinné : l'identité, sa palette le porte dans l'espace de l'asset. */
     private static final float[] SKINNED_REST = {1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f};
 
@@ -106,6 +105,15 @@ final class NativeGlBackend implements RenderBackend {
 
     /** Les palettes d'os des meshes skinnés (C-66), que le culling natif remet à chaque frame. */
     private final NativePalettes palettes = new NativePalettes();
+
+    /**
+     * Le champ de déformation sur le GPU (C-68), ou {@code null} : le contexte n'offre pas ce qu'il lui faut. Les meshes
+     * qu'il déformerait se dessinent alors tels que l'asset les a posés, et le journal le dit une fois.
+     */
+    private final NativeDeform deformGpu;
+
+    /** Les enregistrements de région des assemblies de la passe en cours, rangés en pages d'UBO. */
+    private DeformRegionTable.Layout deformLayout = new DeformRegionTable.Layout();
 
     /** Les sommets que la passe en cours skinne au CPU (ADR-192 D3). */
     private final SkinStream skinStream = new SkinStream();
@@ -136,7 +144,8 @@ final class NativeGlBackend implements RenderBackend {
             .thenComparingInt(Part::rank)
             .thenComparing(part -> InstanceLayout.mirrors(part.rows()))
             .thenComparing(Part::skinned)
-            .thenComparing(Part::streams);
+            .thenComparing(Part::streams)
+            .thenComparingInt(Part::deformOrder);
 
     /** {@code render.instancing_threshold} : taille minimale d'une série dessinée d'un seul appel. */
     private int instancingThreshold = 4;
@@ -165,6 +174,14 @@ final class NativeGlBackend implements RenderBackend {
     private NativeGlBackend(NativeShaders shaders, NativeMeshes meshes) {
         this.shaders = shaders;
         this.meshes = meshes;
+        String missing = NativeDeform.missingCapability();
+        if (missing == null) {
+            this.deformGpu = new NativeDeform();
+            DeformClient.attach(deformGpu);
+        } else {
+            this.deformGpu = null;
+            LOGGER.warn("AXION : déformation au GPU indisponible — {} ; les meshes déformables se dessinent au repos", missing);
+        }
     }
 
     /**
@@ -235,6 +252,11 @@ final class NativeGlBackend implements RenderBackend {
         } finally {
             timings.end(GpuPassTimings.Pass.TRANSLUCENT);
         }
+    }
+
+    /** {@return les octets GPU des tampons du champ de déformation, 0 sans lui} */
+    long deformBytes() {
+        return deformGpu == null ? 0 : deformGpu.gpuBytes();
     }
 
     /** {@return le temps GPU de ses passes, tel qu'il est connu à cette frame} */
@@ -356,6 +378,7 @@ final class NativeGlBackend implements RenderBackend {
                 && InstanceLayout.mirrors(a.rows()) == InstanceLayout.mirrors(b.rows())
                 && a.skinned() == b.skinned()
                 && !(a.skinned() && palettes.ubo())
+                && sameDeformation(a, b)
                 && java.util.Arrays.equals(a.scroll(), b.scroll());
     }
 
@@ -378,7 +401,25 @@ final class NativeGlBackend implements RenderBackend {
                 && a.mesh().uvSpan() == b.mesh().uvSpan()
                 && InstanceLayout.mirrors(a.rows()) == InstanceLayout.mirrors(b.rows())
                 && a.skinned() == b.skinned()
+                // Chaque mesh déformé a ses uniformes — sa matrice de part, le décalage de ses sommets — : il se dessine seul.
+                && a.deform() == null
+                && b.deform() == null
                 && java.util.Arrays.equals(a.scroll(), b.scroll());
+    }
+
+    /**
+     * {@return vrai si deux meshes posés se dessinent sous la même déformation (R-1523)} Même variante, même page de la
+     * table des régions — le décalage de chaque instance est dans son bloc —, même matrice de part, mêmes normales.
+     */
+    private static boolean sameDeformation(Part a, Part b) {
+        if (a.deform() == null || b.deform() == null) {
+            return a.deform() == b.deform();
+        }
+        return a.deform().kind() == b.deform().kind()
+                && a.deform().page() == b.deform().page()
+                && a.deform().draw().keepNormals() == b.deform().draw().keepNormals()
+                && a.deform().bias() == b.deform().bias()
+                && java.util.Arrays.equals(a.deform().draw().toPart(), b.deform().draw().toPart());
     }
 
     /** {@return les séries de dessins de même clé, dans l'ordre des meshes posés} */
@@ -458,6 +499,10 @@ final class NativeGlBackend implements RenderBackend {
         shaders.close();
         timings.close();
         palettes.close();
+        if (deformGpu != null) {
+            DeformClient.attach(null);
+            deformGpu.close();
+        }
         if (indirectBuffer != 0) {
             GL15.glDeleteBuffers(indirectBuffer);
             NativeGlObjects.deleted();
@@ -476,6 +521,7 @@ final class NativeGlBackend implements RenderBackend {
      */
     private List<Part> gather(Frame frame, boolean translucent) {
         skinStream.reset();
+        deformLayout = new DeformRegionTable.Layout();
         List<Part> parts = new ArrayList<>();
         Vec3 camera = frame.camera();
         for (Assembly assembly : frame.assemblies()) {
@@ -486,6 +532,9 @@ final class NativeGlBackend implements RenderBackend {
             BodyParts bodies = null;
             AssemblyPlacement root = null;
             NativeMeshes.GpuAsset gpu = null;
+            // C-68 : le champ de l'assembly, ses enregistrements rangés une fois pour tous ses dessins.
+            DeformClient.Prepared deformed = deformGpu == null ? null : DeformClient.preparedFor(assembly.entity());
+            DeformRegionTable.Placement placed = deformed == null ? null : deformLayout.place(deformed.block().bytes());
             for (int rank = 0; rank < assembly.draws().size(); rank++) {
                 GeometryTransfer.Draw draw = assembly.draws().get(rank);
                 MeshLook look = asset.look(draw.mesh());
@@ -516,11 +565,31 @@ final class NativeGlBackend implements RenderBackend {
                 float[] rows = InstanceLayout.modelRows(
                         at.x() - camera.x, at.y() - camera.y, at.z() - camera.z,
                         q.x(), q.y(), q.z(), q.w(), carried ? SKINNED_REST : bodies.model(draw));
+                DeformPart deform = deformed == null ? null
+                        : deformPart(deformed, placed, draw, mesh, gpu, carried, streamed);
                 parts.add(new Part(asset, gpu, mesh, draw.mesh(), look, rows, at.light(),
-                        skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed));
+                        skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed,
+                        deform));
             }
         }
         return parts;
+    }
+
+    /**
+     * {@return la déformation d'un dessin, ou {@code null} : son mesh ne touche aucune région à champ montré, et il se
+     * dessine avec la variante sans déformation (R-1242, T-910)}
+     */
+    private static DeformPart deformPart(DeformClient.Prepared prepared, DeformRegionTable.Placement placed,
+            GeometryTransfer.Draw draw, GeometryTransfer.Mesh mesh, NativeMeshes.GpuAsset gpu, boolean carried,
+            int streamed) {
+        DeformAsset.Draw drawn = prepared.asset().draw(draw.mesh(), draw.node(), draw.nodeFlags(), carried);
+        DeformAsset.Kind kind = DeformAsset.kind(drawn, prepared.block());
+        if (kind == DeformAsset.Kind.NONE) {
+            return null;
+        }
+        // gl_VertexID est le rang du sommet plus la base du dessin ; le résidu s'adresse au rang dans l'asset.
+        int base = streamed != NOT_STREAMED ? streamed : gpu.baseVertex(mesh);
+        return new DeformPart(kind, drawn, placed.page(), placed.offset(), mesh.vertexOffset() - base);
     }
 
     /** {@return la distance au carré, de la caméra au centre d'un mesh posé (R-1580)} */
@@ -546,7 +615,8 @@ final class NativeGlBackend implements RenderBackend {
         for (Part part : parts) {
             InstanceLayout.write(instances, part.rows(),
                     part.looks() == null ? NO_TINT : NodeLooks.tint(part.looks(), part.draw(), emission), part.light(),
-                    part.skinned() ? palettes.offset(part.palette()) : 0, 0);
+                    part.skinned() ? palettes.offset(part.palette()) : 0,
+                    part.deform() == null ? 0 : part.deform().offset(), 0);
         }
         instances.flip();
         meshes.uploadInstances(instances);
@@ -561,6 +631,10 @@ final class NativeGlBackend implements RenderBackend {
 
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.LIGHTMAP_UNIT);
         RenderSystem.bindTexture(environment.lightmap());
+        if (deformGpu != null && deformLayout.pages() > 0) {
+            deformGpu.uploadTable(deformLayout.bytes(), deformLayout.signature());
+            deformGpu.bindForPass();
+        }
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.ALBEDO_UNIT);
         boundVao = 0;
         Arrays.fill(boundTextures, null);
@@ -574,7 +648,7 @@ final class NativeGlBackend implements RenderBackend {
      */
     private void drawSurfaces(List<Part> parts, SurfacePass pass, ShaderVariant variant, Environment environment) {
         NativeShaders.Program program = null;
-        boolean skinnedProgram = false;
+        ShaderVariant current = null;
         List<InstanceRuns.Run> runs = runs(parts);
         for (int index = 0; index < runs.size(); index++) {
             InstanceRuns.Run run = runs.get(index);
@@ -582,20 +656,22 @@ final class NativeGlBackend implements RenderBackend {
             if (part.look().pass() != pass) {
                 continue;
             }
-            if (program == null || skinnedProgram != part.skinned()) {
-                // C-66 : un mesh skinné prend la variante SKINNED de la passe, les autres la sienne ; l'ordre de
-                // la passe reste celui des meshes posés.
-                program = shaders.surface(part.skinned() ? variant.with(ShaderVariant.Define.SKINNED) : variant);
+            ShaderVariant wanted = part.variant(variant);
+            if (program == null || !wanted.equals(current)) {
+                // C-66 : un mesh skinné prend la variante SKINNED de la passe, les autres la sienne ; C-68 : un mesh
+                // qui touche un champ montré, la déformation de plus. L'ordre de la passe reste celui des meshes posés.
+                program = shaders.surface(wanted);
                 GlStateManager._glUseProgram(program.id);
                 environment.upload(program, true);
                 if (part.skinned()) {
                     usePalettes(program);
                 }
-                skinnedProgram = part.skinned();
+                current = wanted;
             }
             MaterialTransfer.Material material = part.look().material();
             TextureRegion region = part.asset().albedo(part.rank());
             meshUniforms(program, part, region);
+            deformUniforms(program, part);
             float[] albedo = material.albedoFactor();
             GL20.glUniform4f(program.uniform("u_albedo_factor"), albedo[0], albedo[1], albedo[2], albedo[3]);
             GL20.glUniform1f(program.uniform("u_metallic"), material.metallic());
@@ -671,24 +747,26 @@ final class NativeGlBackend implements RenderBackend {
     /** Passe 5 : l'émission des meshes qui émettent, leur texture d'émission ou du blanc. */
     private void drawEmission(List<Part> parts, Environment environment) {
         NativeShaders.Program program = null;
-        boolean skinnedProgram = false;
+        ShaderVariant current = null;
         for (InstanceRuns.Run run : runs(parts)) {
             Part part = parts.get(run.start());
             if (!part.asset().emits(part.rank())) {
                 continue;
             }
-            if (program == null || skinnedProgram != part.skinned()) {
-                // Un mesh skinné retombe sur la profondeur que sa surface a écrite : même skinning.
-                program = shaders.emission(part.skinned() ? SKINNED : ShaderVariant.BASE);
+            ShaderVariant wanted = part.variant(ShaderVariant.BASE);
+            if (program == null || !wanted.equals(current)) {
+                // Un mesh skinné ou déformé retombe sur la profondeur que sa surface a écrite : même skinning, même champ.
+                program = shaders.emission(wanted);
                 GlStateManager._glUseProgram(program.id);
                 environment.upload(program, false);
                 if (part.skinned()) {
                     usePalettes(program);
                 }
-                skinnedProgram = part.skinned();
+                current = wanted;
             }
             TextureRegion region = part.asset().emission(part.rank());
             meshUniforms(program, part, region);
+            deformUniforms(program, part);
             float[] emissive = part.look().material().emissiveFactor();
             GL20.glUniform3f(program.uniform("u_emissive_factor"), emissive[0], emissive[1], emissive[2]);
             // La couleur des sommets ne module pas l'émission (sémantique glTF).
@@ -705,6 +783,30 @@ final class NativeGlBackend implements RenderBackend {
         GL20.glUniform1i(program.uniform("u_palette_ubo"), palettes.ubo() ? 1 : 0);
         palettes.bindForPass();
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.ALBEDO_UNIT);
+    }
+
+    /**
+     * Les uniformes de déformation d'un mesh posé (C-68) : sa matrice vers l'espace de sa part et son inverse, le décalage
+     * de ses sommets dans l'asset, ses normales, et la page de la table des régions que son instance lit.
+     */
+    private void deformUniforms(NativeShaders.Program program, Part part) {
+        DeformPart deform = part.deform();
+        if (deform == null || deformGpu == null) {
+            return;
+        }
+        float[] to = deform.draw().toPart();
+        float[] from = deform.draw().fromPart();
+        float[] rows = new float[24];
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 4; column++) {
+                rows[row * 4 + column] = to[column * 3 + row];
+                rows[12 + row * 4 + column] = column < 3 ? from[column * 3 + row] : 0.0f;
+            }
+        }
+        GL20.glUniform4fv(program.uniform("u_deform_m"), rows);
+        GL20.glUniform1i(program.uniform("u_deform_vertex_bias"), deform.bias());
+        GL20.glUniform1i(program.uniform("u_deform_normals"), deform.draw().keepNormals() ? 0 : 1);
+        deformGpu.bindPage(deform.page());
     }
 
     /**
@@ -816,6 +918,9 @@ final class NativeGlBackend implements RenderBackend {
             RenderSystem.bindTexture(0);
         }
         palettes.unbind();
+        if (deformGpu != null) {
+            deformGpu.unbind();
+        }
         RenderSystem.activeTexture(activeTexture);
         Arrays.fill(boundTextures, null);
         RenderSystem.disableBlend();
@@ -842,6 +947,7 @@ final class NativeGlBackend implements RenderBackend {
      * @param draw le rang de son dessin dans son assembly
      * @param streamed le premier de ses sommets dans le flux des sommets skinnés au CPU (ADR-192 D3), ou
      *     {@link #NOT_STREAMED}
+     * @param deform sa déformation (C-68), ou {@code null} : aucun champ montré ne le touche
      */
     private record Part(
             RenderAsset asset,
@@ -854,7 +960,19 @@ final class NativeGlBackend implements RenderBackend {
             int palette,
             float[] looks,
             int draw,
-            int streamed) {
+            int streamed,
+            DeformPart deform) {
+
+        /** {@return la variante de shader du mesh, sur {@code base} : le skinning puis la déformation} */
+        ShaderVariant variant(ShaderVariant base) {
+            ShaderVariant skin = skinned() ? base.with(ShaderVariant.Define.SKINNED) : base;
+            return deform == null ? skin : deform.kind().on(skin);
+        }
+
+        /** {@return un rang qui groupe les dessins de même déformation, pour que leurs séries se suivent} */
+        int deformOrder() {
+            return deform == null ? -1 : deform.page() * 4 + deform.kind().ordinal();
+        }
 
         /** {@return le décalage de texture de son dessin, {@code {u, v}}} */
         float[] scroll() {
@@ -871,6 +989,17 @@ final class NativeGlBackend implements RenderBackend {
             return streamed != NOT_STREAMED;
         }
     }
+
+    /**
+     * La déformation d'un mesh posé.
+     *
+     * @param kind sa variante : plastique et élastique, ou de plus un résidu de sommet
+     * @param draw sa matrice de part et son inverse, ses normales
+     * @param page la page de la table des régions où sont les enregistrements de son assembly
+     * @param offset le rang de son premier enregistrement dans cette page : le {@code deform_offset} de son bloc d'instance
+     * @param bias ce qu'il faut ajouter à {@code gl_VertexID} pour avoir le rang du sommet dans l'asset
+     */
+    private record DeformPart(DeformAsset.Kind kind, DeformAsset.Draw draw, int page, int offset, int bias) {}
 
     /**
      * Ce qui vaut pour toute une passe : la vue, la lumière du monde, le brouillard, la lightmap.

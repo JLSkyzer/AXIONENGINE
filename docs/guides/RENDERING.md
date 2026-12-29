@@ -96,7 +96,42 @@ par sommet, et se pose à la racine de l'assembly :
   `render.vanilla_max_skinned_vertices` (50 000 par frame) borne les sommets skinnés, les instances les
   plus proches d'abord ; les autres restent au repos, comptées par `axion.render.vanilla_skinned_capped`.
 
-La déformation continue, qui s'y ajoute, vient avec la M6.
+La déformation continue, qui s'y ajoute, a sa section plus bas (« Déformation »).
+
+## Déformation
+
+Le champ plastique que le noyau tient (C-42, [ADR-237](../decisions/ADR-237.md)) se montre sans reconstruire de mesh :
+la géométrie reste partagée entre les instances (R-1240), et seules les **pages modifiées** du champ montent au GPU
+([ADR-239](../decisions/ADR-239.md)).
+
+- **backend natif** : une **variante `DEFORMED`** du shader, choisie pour un mesh dont un sommet au moins a une région
+  (octet 40 du sommet, 255 = aucune) et dont l'assembly montre un champ. Un mesh sans région garde la variante non
+  déformée : zéro lecture de champ, le même coût qu'un mesh non déformable (R-1242). Dans la variante, après le skinning
+  et avant la transformation d'instance (R-792), le shader lit les **huit nœuds** de la cellule (plastique, et élastique
+  à `Q-2`), en tire le déplacement et le gradient, et déplace le sommet, ses normales et sa tangente ; à `Q-3`, une
+  recherche dichotomique (seize sondes au plus) ajoute le résidu du sommet. Une cellule retournée garde la normale de
+  repos. `NO_DEFORM_NORMALS` (R-1202) fige les normales. Les pages vivent dans trois tampons (plastique, élastique,
+  résidus), le même pool pour toutes les assemblies, et au plus `render.max_deform_pages_per_frame` (256) montent par
+  frame ; le reste attend, et le rendu montre un instant de plus l'état précédent de ces zones.
+- **backend vanilla** : le CPU déforme chaque mesh à l'émission des sommets, comme le skinning, sous
+  `render.vanilla_max_deformed_vertices` (100 000 par frame), les assemblies les plus proches d'abord ; les autres
+  restent non déformées, comptées par `axion.render.vanilla_deformed_capped`.
+- **Niveau** : `deformation.quality` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) borne le niveau global ; la taille
+  apparente le réduit par assembly (14.7 : 200, 80, 30 et 10 pixels, hystérésis de 10 %), **jamais sous `Q-1`** : le
+  plastique reste visible à toute distance (R-1250). À `Q-0`, le champ est tenu mais non montré, et ce sont les variantes de
+  mesh des étapes de dommage qui portent l'effet (R-1232). Le gouverneur de qualité n'y est pas encore branché : `auto`
+  prend le niveau le plus haut que les distances permettent.
+- **Os et morphs** (R-1260 à R-1262) : des pistes procédurales lisent `region.<nom>.{mean_disp, max_disp, max_strain,
+  version}` et `deform.<part>.{mean_disp, max_disp, max_strain}`, calculés sur le champ tenu, et pilotent les os d'un
+  squelette existant. Aucun coût GPU de plus qu'un mesh déjà skinné. Les morph targets ne se chargent que s'ils sont
+  déclarés, sous `render.max_morph_targets_per_asset` (8) ; leur format de données reste à ouvrir.
+- **Ce qui n'est pas là** : le chemin compute des résidus (H-05, M12) ; le branchement du réseau, qui fait entrer les pages
+  dans le magasin du rendu (chantiers 4b et 7) ; les cellules retournées côté GPU, que seul le CPU compte
+  (`axion.render.deform_cpu_inverted_cells`). Sans les tampons de texture que demande le champ (`GL_MAX_TEXTURE_BUFFER_SIZE`
+  et `GL_MAX_UNIFORM_BLOCK_SIZE` de 64 Kio), le natif dessine les meshes déformables au repos et le dit au journal.
+- **Mesures** : `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,
+  `deform_pool_full`, `deform_gpu_bytes`, `vanilla_deformed_vertices`, `vanilla_deformed_capped`. Le coût GPU de la variante
+  se mesure en jeu au banc B-25, non mesuré à ce jour.
 
 ## Qualité
 
@@ -426,6 +461,6 @@ travers la peau. La CI le joue à chaque push.
 ## Ce qui n'existe pas encore
 
 Niveaux de qualité des sous-systèmes autres que `skinning` et `lighting`, sonde d'environnement (C-81) et tone mapping (C-83), effet des
-définitions autres que `CUTOUT` et `SKINNED` (déformation, parallax, clearcoat, sheen, anisotropie,
+définitions autres que `CUTOUT` et `SKINNED` (parallax, clearcoat, sheen, anisotropie,
 décalques, ombres reçues, SSR), occlusion culling (C-82, M9), temps GPU par matériau, d'ombre et de
 décalques (M9, avec ces passes).

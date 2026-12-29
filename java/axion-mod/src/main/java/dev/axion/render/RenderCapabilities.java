@@ -121,9 +121,10 @@ public final class RenderCapabilities {
                         "jamais dans ce backend (R-1560)"),
                 new Entry(Capability.INSTANCING, Availability.UNAVAILABLE,
                         "draw calls individuels"),
-                new Entry(Capability.SKINNING_DEFORMATION, Availability.NOT_DELIVERED,
-                        "skinning sur CPU, plafonné par render.vanilla_max_skinned_vertices (R-742) ;"
-                                + " déformation : M6 (C-68)"),
+                new Entry(Capability.SKINNING_DEFORMATION, Availability.AVAILABLE,
+                        "skinning sur CPU, plafonné par render.vanilla_max_skinned_vertices (R-742) ; déformation sur"
+                                + " CPU après le skinning, plafonnée par render.vanilla_max_deformed_vertices (R-1243,"
+                                + " C-68), normales recalculées par le gradient du champ ; le champ vient de DEFORM_OUT"),
                 new Entry(Capability.OCCLUSION_CULLING, Availability.NOT_DELIVERED,
                         "indépendant du backend : C-82"));
     }
@@ -147,9 +148,11 @@ public final class RenderCapabilities {
                         "une série de même clé d'au moins render.instancing_threshold dessins en un dessin instancié,"
                                 + " une plus courte dessin par dessin ; les séries opaques au même état en un multi-draw"
                                 + " indirect, sous GL 4.3 et render.indirect (ADR-154)"),
-                new Entry(Capability.SKINNING_DEFORMATION, Availability.NOT_DELIVERED,
-                        "skinning sur GPU, plafonné par render.max_skinned_instances (R-791) ;"
-                                + " déformation : M6 (C-68)"),
+                new Entry(Capability.SKINNING_DEFORMATION, Availability.AVAILABLE,
+                        "skinning sur GPU, plafonné par render.max_skinned_instances (R-791) ; déformation sur GPU"
+                                + " après le skinning (R-792, C-68) : variante de shader propre aux meshes qui touchent un"
+                                + " champ montré, pages sales seules téléversées, au plus"
+                                + " render.max_deform_pages_per_frame par frame (R-1240) ; le champ vient de DEFORM_OUT"),
                 new Entry(Capability.OCCLUSION_CULLING, Availability.NOT_DELIVERED,
                         "indépendant du backend : C-82"));
     }

@@ -761,6 +761,7 @@ public final class AxionRenderPass {
                 backend.renderTranslucent(frame);
             } else {
                 enforceGpuBudget();
+                prepareDeformation(assemblies, event.getCamera().getPosition(), minecraft);
                 backend.renderOpaque(frame);
                 // ADR-213 D8 : après les surfaces opaques, avant l'eau, la profondeur des masques d'eau.
                 List<boolean[]> masks = waterMasks(assemblies);
@@ -786,6 +787,36 @@ public final class AxionRenderPass {
             nativeRefused = true;
             backend = select();
         }
+    }
+
+    /**
+     * C-68 : la déformation de la frame — le niveau de chaque assembly par sa taille apparente (R-1250, R-1251), son bloc
+     * d'enregistrements de région, et les pages sales que le GPU reçoit (R-1240) —, avant que le backend ne dessine.
+     */
+    private static void prepareDeformation(List<RenderBackend.Assembly> assemblies, Vec3 camera, Minecraft minecraft) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        int size = assemblies.size();
+        List<AxionEntity> entities = new ArrayList<>(size);
+        List<dev.axion.render.DeformAsset> regions = new ArrayList<>(size);
+        float[] distances = new float[size];
+        float[] pixels = new float[size];
+        float height = minecraft.getWindow().getHeight();
+        float focal = Math.abs(RenderSystem.getProjectionMatrix().m11());
+        for (int rank = 0; rank < size; rank++) {
+            RenderBackend.Assembly assembly = assemblies.get(rank);
+            AxionEntity entity = assembly.entity();
+            entities.add(entity);
+            Rig known = assembly.asset() == null || runtime == null ? null : known(runtime, entity);
+            regions.add(known == null ? null : DeformClient.assetOf(assembly.asset(), () -> known.source().a3d()));
+            Vec3 center = entity.getBoundingBox().getCenter();
+            float distance = (float) center.distanceTo(camera);
+            float radius = (float) (0.5 * Math.sqrt(entity.getBoundingBox().getXsize() * entity.getBoundingBox().getXsize()
+                    + entity.getBoundingBox().getYsize() * entity.getBoundingBox().getYsize()
+                    + entity.getBoundingBox().getZsize() * entity.getBoundingBox().getZsize()));
+            distances[rank] = distance;
+            pixels[rank] = dev.axion.render.DeformLod.projectedPx(height, focal, radius, distance);
+        }
+        DeformClient.prepare(entities, regions, distances, pixels, backend instanceof VanillaConsumerBackend);
     }
 
     /**
@@ -854,6 +885,7 @@ public final class AxionRenderPass {
             SHADER_CACHE_HITS.set(stats.cacheHits());
             SHADER_CACHE_MISSES.set(stats.cacheMisses());
         }
+        DeformClient.report(backend instanceof NativeGlBackend natif ? natif : null);
         GpuPassTimings timings = backend instanceof NativeGlBackend natif ? natif.gpuTimings() : null;
         GPU_OPAQUE_NS.set(timings == null ? 0 : timings.lastNanos(GpuPassTimings.Pass.OPAQUE));
         GPU_TRANSLUCENT_NS.set(timings == null ? 0 : timings.lastNanos(GpuPassTimings.Pass.TRANSLUCENT));
@@ -1317,6 +1349,7 @@ public final class AxionRenderPass {
         // Un identifiant d'entité ne vaut que pour le serveur qui l'a donné : une géométrie
         // gardée d'ici se poserait, au monde suivant, sur d'autres assemblies.
         DEBUG.reset();
+        DeformClient.reset();
     }
 
     /**
@@ -1451,9 +1484,29 @@ public final class AxionRenderPass {
                         entity.environmentTick()).withLoads(entity.announcedLoadMasses())
                         .withMovingSurfaces(entity.movingSurfaceReadings())
                         .withLegStates(entity.currentLegs(), entity.legSpec().legs().size())),
-                        entity.receivedReadings())
+                        deformReadings(entity))
                 // ADR-208 D4 : le regard du joueur local, sans attendre le serveur.
                 .withGazes(SeatAim.gazes(entity));
+    }
+
+    /**
+     * {@return les lectures que le serveur envoie, et les statistiques du champ de déformation que les pistes de l'assembly
+     * lisent (14.8, R-1260)}
+     */
+    private static Map<String, Float> deformReadings(AxionEntity entity) {
+        Map<String, Float> received = entity.receivedReadings();
+        AxionRuntime runtime = RuntimeAccess.get();
+        Rig known = runtime == null ? null : known(runtime, entity);
+        if (known == null) {
+            return received;
+        }
+        List<String> sources = known.tracks().deformSources();
+        if (sources.isEmpty()) {
+            return received;
+        }
+        dev.axion.render.DeformAsset regions = DeformClient.preparedFor(entity) != null
+                ? DeformClient.preparedFor(entity).asset() : null;
+        return DeformClient.withReadings(entity, regions, sources, received);
     }
 
     /**
@@ -1586,6 +1639,7 @@ public final class AxionRenderPass {
         nativeRefused = false;
         RIGS.clear();
         SHOWN.clear();
+        DeformClient.assetsReloaded();
         if (meshes != null) {
             meshes.releaseAll();
         }
@@ -1655,6 +1709,8 @@ public final class AxionRenderPass {
         TextureAnisotropy.configure(config.getInt("render.anisotropy"));
         vanillaMaxSkinnedVertices = config.getInt("render.vanilla_max_skinned_vertices");
         configureQuality(config);
+        DeformClient.configure(config.getBoolean("deformation.enabled"), config.getString("deformation.quality"),
+                config.getInt("render.max_deform_pages_per_frame"), config.getInt("render.vanilla_max_deformed_vertices"));
         lightingAtSelection = QUALITY.requestedNative();
         boolean vanillaLighting = lightingAtSelection.equals(Optional.of(false)) && !"native".equals(requested);
         NativeGlBackend candidate = shaderpackInUse || nativeRefused || vanillaLighting || "vanilla".equals(requested)

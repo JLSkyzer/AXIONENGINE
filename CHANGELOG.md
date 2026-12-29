@@ -19,6 +19,13 @@ Definition of Done (PARTIE 37.3).
   trop déchirée, elle est signalée rompue ; sans déchirure, le dépassement se signale aussi. Expérimental, éteint par défaut. Une assembly naît avec les régions
   de son asset, en mètres quelle que soit l'échelle du modèle, et un choc connaît la maille qu'il frappe. `axion-cli deform` joue ces régions et prend `--tear`.
   Aucun format ne change. Rien ne se voit encore en jeu, aucun GameTest joué. Un instantané ne porte pas encore la place des fentes.
+- Le rendu montre le champ de déformation (M6, chantier 6, C-68, ADR-239, amendement A402, R-1240 à R-1243, R-1250, R-1251, R-1260, R-1261, T-1420 à T-1434) : une variante du shader déplace
+  les sommets, leurs normales et leurs tangentes d'après les pages du champ, sans refaire de mesh ; seules les pages modifiées montent au GPU, `render.max_deform_pages_per_frame` par
+  frame ; un mesh sans région garde le shader d'avant, sans une lecture de plus. Le niveau baisse avec la taille apparente de l'assembly, jamais sous `Q-1` : un véhicule cabossé le reste
+  de loin. Le backend vanilla déforme au CPU, sous 100 000 sommets par frame ; à `Q-0` les variantes de mesh portent le dommage. Des pistes lisent le déplacement moyen, le maximum et
+  l'étirement d'une région ou d'une part (`region.<nom>.max_disp`, `deform.<part>.max_strain`…) pour animer un os ; les morphs ont leur plafond et leur poids. Huit métriques
+  `axion.render.deform_*`. Guide : « Déformation » du rendu. **Rien ne se voit encore en jeu** : le réseau n'envoie pas encore les pages au rendu (chantiers 4b et 7) ; le coût GPU n'est pas mesuré,
+  le GLSL n'est pas compilé par un pilote, le gouverneur de qualité n'y est pas branché, ni le format des morphs, ni le matériau du bord déchiré (il manque un numéro de schéma).
 - La physique du serveur dit ce que chaque choc casse (M6, chantier 2, ADR-235, C-41, CAP-125, CAP-126, amendement A398, R-670 à R-673, R-1155 à R-1158, R-1180, T-1340 à T-1359) :
   l'énergie d'un contact est le travail de ses impulsions sur le tick, partagée entre les deux côtés (le plus tendre en prend plus, jamais plus que le total) ; une charge
   tenue enfonce jusqu'à un équilibre, puis plus rien ; une roue, une chenille ou une patte marque ce qu'elle écrase ; chaque impact porte sa part, sa nature et son auteur.

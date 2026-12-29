@@ -106,6 +106,19 @@ final class NativeShaders implements AutoCloseable {
     /** Nom du bloc d'uniformes de la palette en UBO. */
     static final String PALETTE_BLOCK = "AxionPalette";
 
+    /** Unités des trois couches du champ de déformation : plastique, élastique, résidus (C-68, ADR-239). */
+    static final int DEFORM_PLASTIC_UNIT = 5;
+
+    static final int DEFORM_ELASTIC_UNIT = 6;
+
+    static final int DEFORM_RESIDUAL_UNIT = 7;
+
+    /** Point de liaison du bloc {@code AxionDeform}, la table des régions d'une assembly (14.6). */
+    static final int DEFORM_BINDING = 1;
+
+    /** Nom du bloc d'uniformes de la table des régions. */
+    static final String DEFORM_BLOCK = "AxionDeform";
+
     private static final String SURFACE = "surface";
     private static final String EMISSION = "émission";
 
@@ -341,15 +354,21 @@ final class NativeShaders implements AutoCloseable {
 
     /**
      * {@return le programme d'émission qui dessine une variante à cette frame : le sien s'il est prêt, la
-     * base sinon} Seules les définitions qui touchent aux sommets — {@code SKINNED} — font une variante
-     * d'émission ; les autres n'y changent rien.
+     * base sinon} Seules les définitions qui touchent aux sommets — {@code SKINNED}, {@code DEFORMED} et
+     * {@code DEFORMED_RESIDUAL} — font une variante d'émission ; les autres n'y changent rien.
      *
      * @param variant la variante de la surface dont l'émission suit
      */
     Program emission(ShaderVariant variant) {
-        ShaderVariant wanted = variant.has(ShaderVariant.Define.SKINNED)
-                ? ShaderVariant.of(ShaderVariant.Define.SKINNED)
-                : ShaderVariant.BASE;
+        // L'émission retombe sur la profondeur que la surface a écrite : même sommet, donc même skinning, même champ.
+        ShaderVariant wanted = ShaderVariant.BASE;
+        for (ShaderVariant.Define define : new ShaderVariant.Define[] {
+            ShaderVariant.Define.SKINNED, ShaderVariant.Define.DEFORMED, ShaderVariant.Define.DEFORMED_RESIDUAL
+        }) {
+            if (variant.has(define)) {
+                wanted = wanted.with(define);
+            }
+        }
         return emissions.program(wanted);
     }
 
@@ -587,9 +606,16 @@ final class NativeShaders implements AutoCloseable {
         setSampler(program, "u_normal_map", NORMAL_UNIT);
         setSampler(program, "u_orm", ORM_UNIT);
         setSampler(program, "u_palette", PALETTE_UNIT);
+        setSampler(program, "u_deform_plastic", DEFORM_PLASTIC_UNIT);
+        setSampler(program, "u_deform_elastic", DEFORM_ELASTIC_UNIT);
+        setSampler(program, "u_deform_residual", DEFORM_RESIDUAL_UNIT);
         int block = GL31.glGetUniformBlockIndex(id, PALETTE_BLOCK);
         if (block != GL31.GL_INVALID_INDEX) {
             GL31.glUniformBlockBinding(id, block, PALETTE_BINDING);
+        }
+        int deform = GL31.glGetUniformBlockIndex(id, DEFORM_BLOCK);
+        if (deform != GL31.GL_INVALID_INDEX) {
+            GL31.glUniformBlockBinding(id, deform, DEFORM_BINDING);
         }
         ProgramManager.glUseProgram(0);
         return program;

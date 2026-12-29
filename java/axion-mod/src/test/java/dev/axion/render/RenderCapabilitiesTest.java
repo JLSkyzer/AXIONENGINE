@@ -47,14 +47,15 @@ class RenderCapabilitiesTest {
     }
 
     @Test
-    @DisplayName("R-1493 : rien n'est déclaré disponible avant d'être livré, et ce qui manque nomme son composant")
+    @DisplayName("T-1433 : rien n'est déclaré disponible avant d'être livré, et ce qui manque nomme son composant")
     void rienDeDisponibleAvantLivraison() {
         RenderCapabilities vanilla = RenderCapabilities.of(VANILLA);
         Set<Capability> disponibles = Set.copyOf(vanilla.entries().stream()
                 .filter(entry -> entry.availability() == Availability.AVAILABLE)
                 .map(Entry::capability)
                 .toList());
-        assertEquals(Set.of(Capability.LIGHTING), disponibles);
+        // C-68 livre la déformation : le skinning et la déformation du backend vanilla sont disponibles ensemble.
+        assertEquals(Set.of(Capability.LIGHTING, Capability.SKINNING_DEFORMATION), disponibles);
         for (Entry entry : vanilla.entries()) {
             if (entry.availability() == Availability.NOT_DELIVERED) {
                 assertTrue(entry.detail().matches(".*\\bC-\\d+.*"), entry.detail());
@@ -63,7 +64,7 @@ class RenderCapabilitiesTest {
     }
 
     @Test
-    @DisplayName("R-1493 : le natif déclare l'éclairage du §19.5 et l'instancing de C-65, et ce qui manque nomme son composant")
+    @DisplayName("T-1433 : le natif déclare l'éclairage du §19.5 et l'instancing de C-65, et ce qui manque nomme son composant")
     void natifLivre() {
         RenderCapabilities natif = RenderCapabilities.of(NATIVE);
         assertEquals(Availability.AVAILABLE, natif.availability(Capability.LIGHTING));
@@ -75,8 +76,14 @@ class RenderCapabilitiesTest {
         assertTrue(instancing.detail().contains("render.instancing_threshold")
                 && instancing.detail().contains("GL 4.3") && instancing.detail().contains("render.indirect"),
                 instancing.detail());
+        // C-68 : la déformation sur GPU, après le skinning, par sa variante de shader, aux pages sales seules (R-1240).
+        assertEquals(Availability.AVAILABLE, natif.availability(Capability.SKINNING_DEFORMATION));
+        Entry deformation = natif.entries().get(Capability.SKINNING_DEFORMATION.ordinal());
+        assertTrue(deformation.detail().contains("render.max_deform_pages_per_frame")
+                && deformation.detail().contains("R-792"), deformation.detail());
         for (Entry entry : natif.entries()) {
-            if (entry.capability() != Capability.LIGHTING && entry.capability() != Capability.INSTANCING) {
+            if (entry.capability() != Capability.LIGHTING && entry.capability() != Capability.INSTANCING
+                    && entry.capability() != Capability.SKINNING_DEFORMATION) {
                 assertEquals(Availability.NOT_DELIVERED, entry.availability(), entry.capability().name());
                 assertTrue(entry.detail().matches(".*\\bC-\\d+.*"), entry.detail());
             }
@@ -116,10 +123,10 @@ class RenderCapabilitiesTest {
     @DisplayName("R-1776 : le résumé nomme les capacités par état, sans leur détail")
     void resume() {
         assertEquals(List.of(
-                "disponibles : éclairage",
+                "disponibles : éclairage, skinning et déformation",
                 "indisponibles dans ce backend : parallax, clearcoat, sheen, anisotropie, cartes normal, ORM,"
                         + " hauteur et dommage, SSR, instancing et multi-draw indirect",
-                "pas encore livrées : ombres AXION, décalques, skinning et déformation, occlusion culling logiciel"),
+                "pas encore livrées : ombres AXION, décalques, occlusion culling logiciel"),
                 RenderCapabilities.of(VANILLA).summary(Texts.FRENCH));
     }
 }

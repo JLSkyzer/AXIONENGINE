@@ -59,6 +59,13 @@ public final class GeometryTransfer {
     private static final int BONES_OFFSET = 32;
     private static final int WEIGHTS_OFFSET = 36;
 
+    /** Position, dans un sommet, de sa région de déformation ({@code u8}) puis de son poids ({@code UNORM8}) (DM-04, §19.4). */
+    private static final int REGION_OFFSET = 40;
+    private static final int DEFORM_WEIGHT_OFFSET = 41;
+
+    /** La région d'un sommet que rien ne déforme. */
+    public static final int NO_REGION = 255;
+
     /**
      * Un mesh (DM-04).
      *
@@ -348,6 +355,25 @@ public final class GeometryTransfer {
      */
     public float weight(int vertex, int slot) {
         return Byte.toUnsignedInt(raw[verticesAt + vertex * VERTEX_BYTES + WEIGHTS_OFFSET + slot]) / 255.0f;
+    }
+
+    /**
+     * {@return la région de déformation d'un sommet, ou {@link #NO_REGION}} Lue dans le transfert reçu : le rendu
+     * déformé, au GPU comme sur le CPU, la lit là (C-68).
+     *
+     * @param vertex rang du sommet dans le tableau des sommets
+     */
+    public int region(int vertex) {
+        return Byte.toUnsignedInt(raw[verticesAt + vertex * VERTEX_BYTES + REGION_OFFSET]);
+    }
+
+    /**
+     * {@return le poids de déformation d'un sommet, de 0 à 1} {@code UNORM8}, l'octet sur 255 : ce que lit le GPU.
+     *
+     * @param vertex rang du sommet dans le tableau des sommets
+     */
+    public float deformWeight(int vertex) {
+        return Byte.toUnsignedInt(raw[verticesAt + vertex * VERTEX_BYTES + DEFORM_WEIGHT_OFFSET]) / 255.0f;
     }
 
     /**
