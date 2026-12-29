@@ -80,7 +80,7 @@ pub struct ResidualEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum DeformLayer {
-    /// Champ plastique : `i8 x 3` et un octet nul par nœud (`RGBA8_SNORM`).
+    /// Champ plastique : `i8 x 3` et un octet nul par nœud (`RGBA8I` côté GPU).
     Plastic = 0,
     /// Champ élastique : `f16 x 3` et deux octets nuls par nœud (`RGBA16F`).
     Elastic = 1,

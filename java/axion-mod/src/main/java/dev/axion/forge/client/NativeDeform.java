@@ -13,7 +13,7 @@ import org.lwjgl.opengl.GL31;
 
 /**
  * Le champ de déformation sur le GPU du backend natif (C-68, ADR-239 D3, 14.6) : trois tampons de texels — le plastique
- * {@code RGBA8_SNORM}, l'élastique {@code RGBA16F}, les résidus {@code RG32UI} — lus par {@code texelFetch}, et la table
+ * {@code RGBA8I}, l'élastique {@code RGBA16F}, les résidus {@code RG32UI} — lus par {@code texelFetch}, et la table
  * des régions d'une assembly, un UBO de {@link DeformRegionTable#PAGE_BYTES} octets lié par pages.
  *
  * <p>Les pages ne sont pas rangées ici : {@link dev.axion.render.DeformStore} tient leurs places et ne demande que
@@ -79,9 +79,14 @@ final class NativeDeform implements dev.axion.render.DeformStore.Uploader, AutoC
         GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
     }
 
-    private static int format(Layer layer) {
+    /**
+     * {@return le format de texel de la couche} Un tampon de texels n'accepte que les formats de la liste de la spécification
+     * d'OpenGL 3.1 : {@code RGBA8_SNORM} n'en est pas (GL_INVALID_ENUM, vu au banc de rendu sur Mesa 4.6 core), le plastique
+     * est donc lu en entiers signés, {@code RGBA8I}, et le shader le prend par un {@code isamplerBuffer}.
+     */
+    static int format(Layer layer) {
         return switch (layer) {
-            case PLASTIC -> GL31.GL_RGBA8_SNORM;
+            case PLASTIC -> GL30.GL_RGBA8I;
             case ELASTIC -> GL30.GL_RGBA16F;
             case RESIDUAL -> GL30.GL_RG32UI;
         };

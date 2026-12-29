@@ -59,7 +59,7 @@ public record DeformPage(
 
     /** Les trois couches d'une page. */
     public enum Layer {
-        /** {@code RGBA8_SNORM} : {@code i8×3} et un octet nul par nœud. */
+        /** {@code RGBA8I} : {@code i8×3} et un octet nul par nœud. */
         PLASTIC(4),
         /** {@code RGBA16F} : {@code f16×3} et un mot nul par nœud, en mètres. */
         ELASTIC(8),

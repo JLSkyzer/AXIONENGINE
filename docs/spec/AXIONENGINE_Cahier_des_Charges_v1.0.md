@@ -4476,7 +4476,7 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
 
 ```text
 STOCKAGE GPU
-  - un pool de pages de 1 KiB dans un TBO (format RGBA8_SNORM, 256 nœuds/page)
+  - un pool de pages de 1 KiB dans un TBO (format RGBA8I, 256 nœuds/page ; RGBA8_SNORM n'est pas un format de TBO)
     -> le champ plastique quantifié i8 est uploadé tel quel, sans conversion
   - un second TBO pour le champ élastique (RGBA16F), alloué seulement si Q >= 2
   - un TBO de résidus (index de sommet u32 + i8[3]) si Q >= 3

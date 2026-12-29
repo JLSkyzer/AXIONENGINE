@@ -226,6 +226,8 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Le champ de déformation plastique se lit en `RGBA8I` : `RGBA8_SNORM` n'est pas un format de tampon de texels, `glTexBuffer` le refusait (GL_INVALID_ENUM, une erreur par choix de backend au banc de
+  rendu natif, M6 chantier 6, ADR-239, T-1420). Le shader prend le plastique par un `isamplerBuffer` : les pas entiers sont lus exactement, sans le détour par ±1.
 - `Assembly.distanceScale()` retombe à 1 quand le réglage propre d'une assembly est retiré ou exempté (ADR-207 précision du 2026-12-28, CAP-117, amendement
   A392, R-102, T-1292 à T-1295) : dans une dimension sans échelle, après le retrait de la dernière échelle propre, l'engin parcourait bien un bloc par mètre
   mais l'échelle rapportée (et annoncée aux clients) gardait l'ancienne valeur ; une assembly endormie, exemptée, la gardait de même. Ni protocole, ni

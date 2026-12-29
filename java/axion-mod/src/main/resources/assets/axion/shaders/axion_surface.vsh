@@ -49,12 +49,12 @@ mat4 bone(uint index) {
 #ifdef DEFORMED
 // Déformation continue (C-68, ADR-239, 14.2 et 14.6) : le champ de nœuds d'un lattice FFD trilinéaire par région.
 // Le sommet porte sa région et son poids def_w (a_region) ; le bloc d'instance, le décalage de la table de ses régions
-// (i_offsets.y, deform_offset). Le champ plastique est un TBO RGBA8_SNORM, l'élastique un TBO RGBA16F ; les résidus
+// (i_offsets.y, deform_offset). Le champ plastique est un TBO RGBA8I (entiers signés : RGBA8_SNORM n'est pas un format de TBO), l'élastique un TBO RGBA16F ; les résidus
 // par sommet, sous DEFORMED_RESIDUAL, un TBO RG32UI trié par rang de sommet. Les nœuds d'une région se suivent :
 // le nœud n est le texel base + n. Les huit nœuds d'une cellule servent au déplacement D et au gradient F.
 layout(location = 8) in uvec2 a_region;
 
-uniform samplerBuffer u_deform_plastic;
+uniform isamplerBuffer u_deform_plastic;
 uniform samplerBuffer u_deform_elastic;
 #ifdef DEFORMED_RESIDUAL
 uniform usamplerBuffer u_deform_residual;
@@ -103,7 +103,7 @@ void deform(inout vec3 position, inout vec3 normal, inout vec3 tangent, float we
     vec3 d[8];
     for (int c = 0; c < 8; c++) {
         uint node = first + uint(c & 1) + row * uint((c >> 1) & 1) + slab * uint((c >> 2) & 1);
-        vec3 value = texelFetch(u_deform_plastic, int(r.base.x + node)).xyz * (127.0 * r.params.x);
+        vec3 value = vec3(texelFetch(u_deform_plastic, int(r.base.x + node)).xyz) * r.params.x;
         if ((r.shape.w & 1u) != 0u) {
             value += texelFetch(u_deform_elastic, int(r.base.y + node)).xyz;
         }

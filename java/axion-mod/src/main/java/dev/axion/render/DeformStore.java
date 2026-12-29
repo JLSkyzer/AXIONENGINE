@@ -13,7 +13,7 @@ import java.util.TreeMap;
  * déposé dans {@code DEFORM_OUT}, et la comptabilité des pages du GPU. Logique pure — le collage GL
  * ({@code NativeDeform}) n'est qu'un {@link Uploader}.
  *
- * <p><b>Pool.</b> Chaque couche (plastique {@code RGBA8_SNORM}, élastique {@code RGBA16F}, résidus
+ * <p><b>Pool.</b> Chaque couche (plastique {@code RGBA8I}, élastique {@code RGBA16F}, résidus
  * {@code RG32UI}) a son pool de pages de {@link DeformPage#PAGE_NODES} éléments. Les pages d'une région
  * occupent une <em>suite</em> de places contiguës : le nœud {@code n} d'une région est donc le texel
  * {@code base + n}, sans table de pages dans le shader. Le pool grandit par doublement jusqu'à son plafond ;
