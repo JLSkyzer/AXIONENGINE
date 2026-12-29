@@ -5130,6 +5130,9 @@ Chantiers :
       le moteur (outil, sans touche par défaut), seule touche enregistrée par AXION ; le mod se distribue par GitHub (versions), Modrinth et CurseForge.
       **Objectifs chiffrés (profils)** : petit serveur 50 joueurs et 50 mods (mini PC), gros serveur dédié 350 mods et 100 à 300 joueurs ou plus, solo d'environ 310 mods ;
       vue lointaine légère et distance de vue réglable au-delà de 96 blocs.
+      **Vitesse reprise après l'attente d'un chunk (demande d'usage, 2026-12-29)** : `ImposedVelocity.linear` ne garde la demande d'un mod que si sa composante horizontale atteint `TerrainGuard.MIN_SPEED` ; une
+      demande purement verticale (un engin qui arrive et reçoit `(0, -35, 0)`) retombe sur la course gardée, donc zéro. Rien ne justifie de la perdre : la garde ne regarde que le cap horizontal vers un chunk absent.
+      À corriger en petit lot : garder la composante verticale demandée, l'horizontale suivant la règle actuelle ; un essai « arrivée avec une vitesse verticale seule » ; amendement A391 précisé.
       **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (dont la grande roue) ; instruire l'objet anguleux rapide qui traverse un
       sol d'un bloc ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
       mesurées ; débit réseau d'une scène à dix véhicules ; prédiction mesurée au calme avant celle du chantier 7 ; lot d'essais avion et remorque ; braquage du buggy et de ses
