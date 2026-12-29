@@ -54,9 +54,9 @@ class BoundedImpactSpecsTest {
     @Test
     @DisplayName("R-1762, R-673 : une énergie au-delà du plafond est ramenée au plafond")
     void lEnergieEstPlafonnee() {
-        assertEquals(5_000_000.0, BoundedImpactSpecs.registryDefault(), "défaut du registre");
+        assertEquals(1_000_000_000.0, BoundedImpactSpecs.registryDefault(), "défaut du registre");
         BoundedImpactSpecs.Bounded impact = (BoundedImpactSpecs.Bounded) valide().energy(1e12f).build();
-        assertEquals(5_000_000f, impact.energy());
+        assertEquals(1_000_000_000f, impact.energy());
 
         // Le plafond est celui de la configuration chargée, pas une constante.
         BoundedImpactSpecs.bind(2_000.0);

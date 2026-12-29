@@ -9,6 +9,11 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- La physique du serveur dit ce que chaque choc casse (M6, chantier 2, ADR-235, C-41, CAP-125, CAP-126, amendement A398, R-670 à R-673, R-1155 à R-1158, R-1180, T-1340 à T-1359) :
+  l'énergie d'un contact est le travail de ses impulsions sur le tick, partagée entre les deux côtés (le plus tendre en prend plus, jamais plus que le total) ; une charge
+  tenue enfonce jusqu'à un équilibre, puis plus rien ; une roue, une chenille ou une patte marque ce qu'elle écrase ; chaque impact porte sa part, sa nature et son auteur.
+  `damage.max_impact_energy` passe de 5 MJ à 1 GJ ; clés neuves `damage.crush_speed` et `damage.author_memory_s` ; `SIM_OUT` 25, métriques `axion.impact.*`. Rien ne se déforme
+  encore : le dommage et le champ sont aux chantiers 3 et 4. La masse effective des événements de contact, fausse hors du centre, est corrigée.
 - Un mod lit jusqu'où le terrain devant un engin est prêt (M6, chantier 11, ADR-233, CAP-130, amendement A396, R-649, T-1310, T-1311) :
   `assembly.terrainAhead(horizon)` rend la distance, le long de la vitesse, jusqu'au bord du premier chunk que le monde ne suivrait pas
   (complet, entités chargées), et si tout est prêt jusqu'à l'horizon (jusqu'à 1 024 blocs). C'est la marche et le test mêmes de l'attente de R-649

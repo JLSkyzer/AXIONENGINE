@@ -510,6 +510,11 @@ impl Session {
         let started = Instant::now();
         self.physics.advance_all(frame_dt);
         let wall = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        debug_assert_eq!(
+            self.physics.check_world_orders(),
+            Ok(()),
+            "ordre du pas de chaque monde (R-660)"
+        );
         // L'ordre des étapes des mondes ; leurs durées restent celles des mondes.
         for stage in self.physics.executed_stages() {
             self.cycle_stages.record(stage, 0);

@@ -3,7 +3,7 @@
 //! Chaque cas definit *ce que* mesure un B-xx (PARTIE 30.2) : sa construction
 //! d'entree et la routine mesuree. Les benches criterion (R-2240) reutilisent
 //! les memes constructions d'entree, et le coureur de non-regression appelle
-//! [`scene::ci_case`] / [`asset::ci_case`] : la definition d'un benchmark
+//! [`scene::ci_case`], [`asset::ci_case`] et [`impacts::ci_case`] : la definition d'un benchmark
 //! n'existe ainsi qu'a un seul endroit.
 //!
 //! Seuls les benchmarks dont le composant existe figurent ici. Les autres
@@ -96,6 +96,129 @@ pub mod scene {
             benchmark: "B-02",
             parameters,
             runs: measure_propagation(CI_NODES, config),
+        }
+    }
+}
+
+/// B-18 — solveur d'impacts.
+pub mod impacts {
+    use super::{BTreeMap, CiCase, Value};
+    use crate::measure::{measure, MeasureConfig};
+    use ax_math::{Quat, Vec3};
+    use ax_model::dm::impact::{ExternalImpact, ImpactOrigin};
+    use ax_physics::{
+        BodyCollider, BodyId, BodyKind, ContactMaterial, Handle, ImpactSettings, PhysicsConfig,
+        PhysicsWorld, Shape,
+    };
+    use std::hint::black_box;
+
+    /// Le tick de Minecraft, en secondes.
+    pub const TICK: f32 = 1.0 / 20.0;
+
+    /// Impacts d'un tick : un choc ordinaire, le plafond par défaut, quatre fois le plafond.
+    pub const IMPACTS: [u32; 3] = [64, 512, 2048];
+
+    /// Caisses au contact du sol.
+    pub const CAISSES: [u32; 3] = [16, 64, 256];
+
+    /// Impacts du cas de non-régression CI : le plafond par défaut d'un tick.
+    pub const CI_IMPACTS: u32 = 512;
+
+    fn collider(half_extents: [f32; 3]) -> BodyCollider {
+        BodyCollider {
+            shape: Shape::Cuboid { half_extents },
+            density: 500.0,
+            material: ContactMaterial::default(),
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+        }
+    }
+
+    /// Un sol et `caisses` caisses posées, solveur allumé ou éteint, plafond hors de cause.
+    #[must_use]
+    pub fn monde(caisses: u32, gravite: f32, enabled: bool) -> (PhysicsWorld, Vec<BodyId>) {
+        let mut config = PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration valide");
+        config.gravity = Vec3::new(0.0, gravite, 0.0);
+        let mut world = PhysicsWorld::new(config);
+        world.set_impact_settings(ImpactSettings {
+            enabled,
+            max_per_tick: 8192,
+            ..ImpactSettings::default()
+        });
+        world
+            .add_assembly(
+                BodyKind::Static,
+                Vec3::new(0.0, -1.0, 0.0),
+                Quat::IDENTITY,
+                &[collider([400.0, 1.0, 400.0])],
+            )
+            .expect("sol");
+        let mut ids = Vec::new();
+        for rang in 0..caisses {
+            let at = Vec3::new(
+                (rang % 16) as f32 * 4.0 - 32.0,
+                0.5,
+                (rang / 16) as f32 * 4.0 - 32.0,
+            );
+            let id = world
+                .add_assembly(
+                    BodyKind::Dynamic,
+                    at,
+                    Quat::IDENTITY,
+                    &[collider([1.0, 0.5, 1.0])],
+                )
+                .expect("caisse");
+            world.set_body_identity(id, Handle::new(rang + 1, 1), 0);
+            ids.push(id);
+        }
+        (world, ids)
+    }
+
+    /// `count` impacts répartis sur les caisses de [`monde`], seize par caisse, trop loin les uns des autres pour se
+    /// fondre.
+    #[must_use]
+    pub fn exterieurs(count: u32) -> Vec<ExternalImpact> {
+        (0..count)
+            .map(|rang| {
+                let caisse = rang / 16;
+                let dans = rang % 16;
+                ExternalImpact {
+                    assembly: Handle::new(caisse + 1, 1),
+                    point: [
+                        f64::from(caisse % 16) * 4.0 - 32.75 + 0.5 * f64::from(dans % 4),
+                        1.0,
+                        f64::from(caisse / 16) * 4.0 - 32.75 + 0.5 * f64::from(dans / 4),
+                    ],
+                    normal: [0.0, 1.0, 0.0],
+                    energy: 500.0,
+                    contact_area: 0.0,
+                    effective_mass: 0.0,
+                    source_id: u16::MAX,
+                    origin: ImpactOrigin::Explosion as u8,
+                    flags: 0,
+                    author: 0,
+                }
+            })
+            .collect()
+    }
+
+    /// Cas de non-régression B-18 : un tick qui résout [`CI_IMPACTS`] impacts, sans gravité ni contact.
+    #[must_use]
+    pub fn ci_case(config: &MeasureConfig) -> CiCase {
+        let (mut world, _) = monde(CI_IMPACTS.div_ceil(16), 0.0, true);
+        let impacts = exterieurs(CI_IMPACTS);
+        let mut parameters = BTreeMap::new();
+        parameters.insert("impacts".to_string(), Value::from(CI_IMPACTS));
+        CiCase {
+            benchmark: "B-18",
+            parameters,
+            runs: measure(config, || {
+                for impact in &impacts {
+                    world.queue_external_impact(*impact);
+                }
+                world.advance(TICK);
+                assert_eq!(black_box(world.take_impacts()).0.len(), CI_IMPACTS as usize);
+            }),
         }
     }
 }
@@ -233,6 +356,13 @@ mod tests {
     fn t_asset_ci_case_runs() {
         let case = super::asset::ci_case(&tiny());
         assert_eq!(case.benchmark, "B-09");
+        assert!(case.runs.iter().all(|r| !r.samples_ns.is_empty()));
+    }
+
+    #[test]
+    fn t_impacts_ci_case_runs() {
+        let case = super::impacts::ci_case(&tiny());
+        assert_eq!(case.benchmark, "B-18");
         assert!(case.runs.iter().all(|r| !r.samples_ns.is_empty()));
     }
 

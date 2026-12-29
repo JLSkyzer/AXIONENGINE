@@ -56,9 +56,11 @@ alors ignorée (R-1830).
 | Option | Type | Défaut | Domaine | Chaud | Serveur | Description |
 |---|---|---|---|---|---|---|
 | `enabled` | booléen | `true` | `true \| false` | non | non | Active la chaîne de dommage : impacts, déformation, rupture, usure. |
-| `max_impacts_per_tick` | entier | `512` | `32..8192` | non | non | Plafond d'impacts résolus par tick. Le surplus est mis en file, jamais perdu. |
+| `max_impacts_per_tick` | entier | `512` | `32..8192` | non | non | Plafond d'impacts résolus par tick. Le surplus est fondu dans les plus forts, sans perte d'énergie. |
 | `min_impact_energy` | flottant | `5.0` | `0.0..1000.0` | non | non | Énergie minimale d'un impact, en joules, en deçà de laquelle il est ignoré. |
-| `max_impact_energy` | flottant | `5000000.0` | `1000.0..1000000000.0` | non | non | Énergie maximale retenue pour un impact, en joules. Écrête les valeurs aberrantes. |
+| `max_impact_energy` | flottant | `1000000000.0` | `1000.0..1000000000.0` | non | non | Énergie maximale retenue pour un impact, en joules. Écrête les valeurs aberrantes. |
+| `crush_speed` | flottant | `0.5` | `0.01..10.0` | non | non | Vitesse, en m/s, à laquelle une charge tenue (presse, poids posé, roue) s'enfonce jusqu'à son équilibre. |
+| `author_memory_s` | flottant | `10.0` | `0.0..600.0` | non | non | Durée, en secondes, pendant laquelle le dernier à avoir poussé une assembly, ou à l'avoir conduite, reste l'auteur de ses chocs ; 0 : aucune mémoire. |
 | `max_propagation_depth` | entier | `4` | `0..8` | non | non | Profondeur maximale de propagation de l'énergie dans le graphe structurel. |
 | `max_assemblies_per_tick` | entier | `64` | `4..1024` | non | non | Nombre maximal d'assemblies traitées par la chaîne de dommage en un tick. |
 | `pending_queue_max` | entier | `4096` | `0..` | non | non | Taille maximale de la file d'impacts en attente. |

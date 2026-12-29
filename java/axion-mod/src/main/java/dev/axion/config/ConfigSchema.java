@@ -328,7 +328,7 @@ public final class ConfigSchema {
                     new Domain(DomainKind.INT_RANGE, 32.0, 8192.0, List.of()),
                     false,
                     false,
-                    "Plafond d'impacts résolus par tick. Le surplus est mis en file, jamais perdu."),
+                    "Plafond d'impacts résolus par tick. Le surplus est fondu dans les plus forts, sans perte d'énergie."),
             new Option(
                     "damage.min_impact_energy",
                     Kind.FLOAT,
@@ -340,11 +340,27 @@ public final class ConfigSchema {
             new Option(
                     "damage.max_impact_energy",
                     Kind.FLOAT,
-                    5000000.0,
+                    1000000000.0,
                     new Domain(DomainKind.FLOAT_RANGE, 1000.0, 1000000000.0, List.of()),
                     false,
                     false,
                     "Énergie maximale retenue pour un impact, en joules. Écrête les valeurs aberrantes."),
+            new Option(
+                    "damage.crush_speed",
+                    Kind.FLOAT,
+                    0.5,
+                    new Domain(DomainKind.FLOAT_RANGE, 0.01, 10.0, List.of()),
+                    false,
+                    false,
+                    "Vitesse, en m/s, à laquelle une charge tenue (presse, poids posé, roue) s'enfonce jusqu'à son équilibre."),
+            new Option(
+                    "damage.author_memory_s",
+                    Kind.FLOAT,
+                    10.0,
+                    new Domain(DomainKind.FLOAT_RANGE, 0.0, 600.0, List.of()),
+                    false,
+                    false,
+                    "Durée, en secondes, pendant laquelle le dernier à avoir poussé une assembly, ou à l'avoir conduite, reste l'auteur de ses chocs ; 0 : aucune mémoire."),
             new Option(
                     "damage.max_propagation_depth",
                     Kind.INTEGER,

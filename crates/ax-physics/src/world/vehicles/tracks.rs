@@ -19,6 +19,7 @@
 
 use super::Vehicle;
 use crate::debug::ROUND_SUBDIVISIONS;
+use crate::world::impacts::{Support, SupportGround};
 use crate::world::PhysicsWorld;
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::debug::DebugSegment;
@@ -47,6 +48,8 @@ const RAMP_TRAVEL: f32 = 0.1;
 /// Le cosinus entre un rayon de rampe et la normale touchée, au moins, quand il divise une charge : celui du rayon le plus
 /// incliné (60°) sur un sol parallèle au corps. En deçà, le rayon rase la surface et la division s'emballerait.
 const RAMP_MIN_COSINE: f32 = 0.5;
+/// Les rangs d'appui réservés à chaque chenille, après ceux des roues (ADR-235 D5).
+const TRACK_SLOTS: u32 = 1 << 12;
 /// Le frottement de roulement qu'une chenille garde sur tout sol, quel que soit le matériau qui le porte (A307) : la
 /// résistance de la bande qui plie à chaque maillon, de ses axes et de ses galets, qu'aucun matériau de sol ne dit. Sans
 /// elle, une bande libre sur un sol qui n'en déclare pas ne perd rien : l'engin lancé par le tassement de sa pose, ou par
@@ -823,7 +826,12 @@ impl PhysicsWorld {
             let axle = rotation * Vec3::X;
             let forward = rotation * Vec3::NEG_Z;
             let mut weighted = (0.0f32, 0.0f32, Vec3::ZERO, 0.0f32);
-            for (sample, contact) in track.samples.iter().zip(track.contacts.iter_mut()) {
+            for (index, (sample, contact)) in track
+                .samples
+                .iter()
+                .zip(track.contacts.iter_mut())
+                .enumerate()
+            {
                 *contact = SampleContact::default();
                 let center = pose.translation + rotation * sample.center;
                 let (origin, direction, length) = match sample.kind {
@@ -927,6 +935,16 @@ impl PhysicsWorld {
                     if let Some(g) = contact.ground {
                         vehicle.impulses.push((g, -impulse, point));
                     }
+                    vehicle.supports.push(Support {
+                        carrier: track.carrier,
+                        slot: TRACK_SLOTS * (rank as u32 + 1) + index as u32,
+                        touched: SupportGround::Collider(collider),
+                        point,
+                        normal,
+                        radius: sample.radius,
+                        load,
+                        rest: mass_ref * self.inner.gravity.length(),
+                    });
                     weighted.0 += load;
                     weighted.1 += load * contact.surface;
                     weighted.2 += contact.offset * load;

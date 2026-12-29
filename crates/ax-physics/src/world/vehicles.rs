@@ -5,6 +5,7 @@
 //! Chaque roue agit par impulsion : `F · dt` au sous-pas, ce que la force aurait donné, sans rien
 //! laisser dans l'accumulateur de forces de Rapier d'un sous-pas à l'autre.
 
+use super::impacts::{Support, SupportGround};
 use super::PhysicsWorld;
 use crate::body::BodyId;
 use crate::debug::{DebugDraft, ROUND_SUBDIVISIONS};
@@ -183,6 +184,8 @@ struct Contact {
     mass_ref: f32,
     /// La résistance au roulement du matériau touché.
     rolling: f32,
+    /// Le collider touché.
+    touched: Option<ColliderHandle>,
 }
 
 /// Un véhicule dans le monde.
@@ -220,6 +223,8 @@ pub(super) struct Vehicle {
     retractions: Vec<Retraction>,
     /// Tampon réutilisé : corps, impulsion, point.
     impulses: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+    /// Les appuis de ses rayons au sous-pas, pour le solveur d'impacts (ADR-235 D5).
+    supports: Vec<Support>,
     /// La dernière entrée du siège `driver`, bornée (R-1110).
     input: VehicleInput,
     /// Le siège `driver` est occupé (D8) ; sans lui, le frein de stationnement est serré (Q3).
@@ -660,6 +665,7 @@ impl PhysicsWorld {
             retracts: Vec::new(),
             retractions: vec![Retraction::default(); count],
             impulses: Vec::with_capacity(count * 4),
+            supports: Vec::new(),
             wheels,
             input: VehicleInput::NONE,
             driver: false,
@@ -2161,6 +2167,7 @@ impl PhysicsWorld {
                 self.step_thermals(vehicle, dt);
             }
             self.plan_vehicle(vehicle, dt);
+            self.collect_supports(&mut vehicle.supports);
             for (handle, impulse, point) in vehicle.impulses.drain(..) {
                 if let Some(body) = self.inner.bodies.get_mut(handle) {
                     body.apply_impulse_at_point(impulse, point, false);
@@ -3135,6 +3142,7 @@ impl PhysicsWorld {
                     .map(|(parent, _)| parent),
                 mass_ref,
                 rolling: material.map_or(0.0, |m| m.rolling_friction),
+                touched: Some(collider),
             };
         }
         transfer_anti_roll(vehicle);
@@ -3159,6 +3167,18 @@ impl PhysicsWorld {
                     .impulses
                     .push((ground, -suspension_impulse, contact.point));
             }
+            vehicle.supports.push(Support {
+                carrier: vehicle.carriers[index],
+                slot: index as u32,
+                touched: contact
+                    .touched
+                    .map_or(SupportGround::World, SupportGround::Collider),
+                point: contact.point,
+                normal: contact.normal,
+                radius: wheel.radius,
+                load,
+                rest: contact.mass_ref * self.inner.gravity.length(),
+            });
         }
         Self::count_suspension(vehicle, dt);
     }

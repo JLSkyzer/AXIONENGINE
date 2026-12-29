@@ -711,6 +711,8 @@ public final class AxionRuntime {
             if (!result.walkers().isEmpty()) {
                 stateSink.applyWalkers(tick, result.walkers());
             }
+            // C-41, ADR-235 : ce que les impacts du tick ont compté.
+            dev.axion.diag.ImpactMetrics.GLOBAL.tick(result.impacts());
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

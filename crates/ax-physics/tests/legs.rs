@@ -2581,3 +2581,103 @@ fn t1204_le_sol_casse_sous_un_marcheur_au_repos_ne_le_porte_plus() {
         }
     }
 }
+
+/// Une matière qui se marque sous un appui, d'indice 0, et le sol neutre.
+fn tole_molle() -> ax_physics::MaterialTable {
+    ax_physics::MaterialTable::from_dm(&[ax_physics::PhysicsMaterial {
+        name_hash: 0,
+        friction: 0.8,
+        restitution: 0.0,
+        rolling_friction: 0.0,
+        friction_combine: 0,
+        restitution_combine: 0,
+        wet: 0,
+        density: 1000.0,
+        hardness: 0.1,
+        stiffness: 1.0e9,
+        elasticity: 0.1,
+        plasticity: 0.9,
+        yield_strength: 1.0e8,
+        fracture_strength: 2.0e8,
+        deformation_resistance: 1.0,
+        max_strain: 0.2,
+        damping: 0.1,
+        fracture_energy: 1.0e4,
+        hardness_pressure: 1.0e5,
+        indenter_radius_ref: 0.05,
+        spread_factor: 1.0,
+        thickness_spread: 1.0,
+        damage_multiplier: 1.0,
+        energy_absorption: 1.0,
+        scratch_resistance: 0.5,
+        burn_threshold: 1.0e5,
+        soil_rate: 0.0,
+        sound_group: 0,
+        particle_group: 0,
+        flags: 0,
+    }])
+}
+
+const EPAVE: Handle = Handle {
+    index: 9,
+    generation: 1,
+};
+
+/// Une épave molle posée au sol sous l'engin, de dessus à 0.
+fn epave(world: &mut PhysicsWorld) {
+    world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(0.0, -1.5, 0.0),
+            Quat::IDENTITY,
+            &[collider([8.0, 0.5, 8.0], 1000.0, 0.8)],
+        )
+        .expect("sol");
+    let id = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, -0.5, 0.0),
+            Quat::IDENTITY,
+            &[BodyCollider {
+                material: ContactMaterial::unresolved(0),
+                ..collider([4.0, 0.5, 4.0], 500.0, 0.8)
+            }],
+        )
+        .expect("épave");
+    world.set_body_identity(id, EPAVE, 0);
+}
+
+/// Les impacts d'écrasement du temps donné : `(assembly, énergie, y)`, et le dernier tick qui en porte.
+fn ecrasements(world: &mut PhysicsWorld, secondes: f32) -> (Vec<(Handle, f32, f64)>, usize) {
+    let (mut tous, mut dernier) = (Vec::new(), 0);
+    for tick in 0..(secondes / TICK).round() as usize {
+        world.advance(TICK);
+        for impact in world.take_impacts().0 {
+            if impact.desc.source == ax_model::dm::impact::ImpactOrigin::Crush as u8 {
+                tous.push((impact.desc.assembly, impact.desc.energy, impact.point.y));
+                dernier = tick;
+            }
+        }
+    }
+    (tous, dernier)
+}
+
+#[test]
+fn t1359_une_patte_marque_ce_qu_elle_foule_puis_s_arrete() {
+    let mut world = monde();
+    epave(&mut world);
+    let corps = marcheur(&mut world, Vec3::new(0.0, HAUTEUR, 0.0), pattes(false));
+    world.set_body_identity(corps, ASSEMBLY, 0);
+    world.refresh_materials(&tole_molle());
+    // 200 kg sur quatre pieds : à peine deux joules, sous l'énergie minimale par défaut.
+    world.set_impact_settings(ax_physics::ImpactSettings {
+        min_energy: 0.1,
+        ..ax_physics::ImpactSettings::default()
+    });
+    let (tous, dernier) = ecrasements(&mut world, 15.0);
+    assert!(tous
+        .iter()
+        .any(|(sur, _, y)| *sur == EPAVE && y.abs() < 0.1));
+    assert!(tous.iter().all(|(sur, ..)| *sur == EPAVE));
+    assert!(dernier < 600, "encore au tick {dernier}");
+}

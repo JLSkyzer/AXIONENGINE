@@ -56,9 +56,11 @@ ignored (R-1830).
 | Option | Type | Default | Domain | Hot | Server | Description |
 |---|---|---|---|---|---|---|
 | `enabled` | boolean | `true` | `true \| false` | no | no | Enables the damage chain: impacts, deformation, breakage, wear. |
-| `max_impacts_per_tick` | integer | `512` | `32..8192` | no | no | Cap on impacts resolved per tick. The surplus is queued, never lost. |
+| `max_impacts_per_tick` | integer | `512` | `32..8192` | no | no | Cap on impacts resolved per tick. The surplus is merged into the strongest ones, without losing energy. |
 | `min_impact_energy` | float | `5.0` | `0.0..1000.0` | no | no | Minimum energy of an impact, in joules, below which it is ignored. |
-| `max_impact_energy` | float | `5000000.0` | `1000.0..1000000000.0` | no | no | Maximum energy kept for an impact, in joules. Clips aberrant values. |
+| `max_impact_energy` | float | `1000000000.0` | `1000.0..1000000000.0` | no | no | Maximum energy kept for an impact, in joules. Clips aberrant values. |
+| `crush_speed` | float | `0.5` | `0.01..10.0` | no | no | Speed, in m/s, at which a sustained load (press, resting weight, wheel) sinks in until it reaches equilibrium. |
+| `author_memory_s` | float | `10.0` | `0.0..600.0` | no | no | How long, in seconds, the last one to have pushed an assembly, or driven it, remains the author of its impacts; 0: no memory. |
 | `max_propagation_depth` | integer | `4` | `0..8` | no | no | Maximum depth to which energy propagates through the structural graph. |
 | `max_assemblies_per_tick` | integer | `64` | `4..1024` | no | no | Maximum number of assemblies processed by the damage chain in one tick. |
 | `pending_queue_max` | integer | `4096` | `0..` | no | no | Maximum size of the pending impact queue. |

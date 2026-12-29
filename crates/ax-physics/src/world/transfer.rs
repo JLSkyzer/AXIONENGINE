@@ -11,10 +11,11 @@
 //! - par corps : profil aérodynamique, identité, sommeil connu, bornes de vitesse (R-180), dernière pose valide (R-181),
 //!   drapeaux de garde-fou et journal de clamp, sommeil forcé par l'activité (R-612) et sa vitesse, ancienneté (R-613),
 //!   seuil et déclaration de CCD, masse d'origine (ADR-167 D6), fenêtre FM-22, amortissement et sa sauvegarde ;
-//! - par collider : son matériau de contact (ADR-149), son capteur déclaré (ADR-174 D5) ;
+//! - par collider : son matériau de contact (ADR-149), son capteur déclaré (ADR-174 D5), ce qu'un choc y frappe (ADR-235
+//!   D6) ;
 //! - par assembly : ses membres, son gel et ses cibles (ADR-183), son pilote (ADR-192), ce que `SAFE` tient, ses joints
 //!   restaurés à rapporter, ses emplacements de capteurs, son véhicule (ADR-159), ses bogies et la traction de sa rame,
-//!   inverseur compris (ADR-218) ;
+//!   inverseur compris (ADR-218), ses creux, son auteur et son rang d'impact (ADR-235) ;
 //! - par joint : son entrée (rang, seuils, rapport), ses couplages (ADR-188) et ses attaches (ADR-171) avec le corps fixe
 //!   d'un ancrage au monde.
 //!
@@ -433,6 +434,9 @@ impl PhysicsWorld {
             if let Some(material) = self.collider_materials.remove(old) {
                 dest.collider_materials.insert(*new, material);
             }
+            if let Some(target) = self.impacts.targets.remove(old) {
+                dest.impacts.targets.insert(*new, target);
+            }
             if let Some(sensor) = self.declared_sensors.remove(old) {
                 dest.declared_sensors.insert(*new, sensor);
             }
@@ -479,6 +483,9 @@ impl PhysicsWorld {
             }
             if let Some(effective) = self.effective_scales.remove(key) {
                 dest.effective_scales.insert(*key, effective);
+            }
+            if let Some(impacts) = self.impacts.assemblies.remove(key) {
+                dest.impacts.assemblies.insert(*key, impacts);
             }
             if let Some(mut held) = self.safe_held.remove(key) {
                 for entry in &mut held {

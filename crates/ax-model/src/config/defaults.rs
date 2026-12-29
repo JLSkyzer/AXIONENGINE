@@ -237,12 +237,16 @@ pub const COMMON: &[ConfigOption] = &[
     // [damage]
     b("damage.enabled", true, "Active la chaîne de dommage : impacts, déformation, rupture, usure.")
         .en("Enables the damage chain: impacts, deformation, breakage, wear."),
-    i("damage.max_impacts_per_tick", 512, 32, 8192, "Plafond d'impacts résolus par tick. Le surplus est mis en file, jamais perdu.")
-        .en("Cap on impacts resolved per tick. The surplus is queued, never lost."),
+    i("damage.max_impacts_per_tick", 512, 32, 8192, "Plafond d'impacts résolus par tick. Le surplus est fondu dans les plus forts, sans perte d'énergie.")
+        .en("Cap on impacts resolved per tick. The surplus is merged into the strongest ones, without losing energy."),
     f("damage.min_impact_energy", 5.0, 0.0, 1000.0, "Énergie minimale d'un impact, en joules, en deçà de laquelle il est ignoré.")
         .en("Minimum energy of an impact, in joules, below which it is ignored."),
-    f("damage.max_impact_energy", 5000000.0, 1000.0, 1000000000.0, "Énergie maximale retenue pour un impact, en joules. Écrête les valeurs aberrantes.")
+    f("damage.max_impact_energy", 1000000000.0, 1000.0, 1000000000.0, "Énergie maximale retenue pour un impact, en joules. Écrête les valeurs aberrantes.")
         .en("Maximum energy kept for an impact, in joules. Clips aberrant values."),
+    f("damage.crush_speed", 0.5, 0.01, 10.0, "Vitesse, en m/s, à laquelle une charge tenue (presse, poids posé, roue) s'enfonce jusqu'à son équilibre.")
+        .en("Speed, in m/s, at which a sustained load (press, resting weight, wheel) sinks in until it reaches equilibrium."),
+    f("damage.author_memory_s", 10.0, 0.0, 600.0, "Durée, en secondes, pendant laquelle le dernier à avoir poussé une assembly, ou à l'avoir conduite, reste l'auteur de ses chocs ; 0 : aucune mémoire.")
+        .en("How long, in seconds, the last one to have pushed an assembly, or driven it, remains the author of its impacts; 0: no memory."),
     i("damage.max_propagation_depth", 4, 0, 8, "Profondeur maximale de propagation de l'énergie dans le graphe structurel.")
         .en("Maximum depth to which energy propagates through the structural graph."),
     i("damage.max_assemblies_per_tick", 64, 4, 1024, "Nombre maximal d'assemblies traitées par la chaîne de dommage en un tick.")

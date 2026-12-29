@@ -34,7 +34,7 @@ in Java or with JSON files the mod loads.
 
     How AXION simulates, renders and picks its physical materials.
 
-    [:octicons-arrow-right-24: Physics](PHYSICS.md) · [Rendering](RENDERING.md) · [Materials](MATERIALS.md)
+    [:octicons-arrow-right-24: Physics](PHYSICS.md) · [Rendering](RENDERING.md) · [Materials](MATERIALS.md) · [Impacts](DAMAGE.md)
 
 </div>
 

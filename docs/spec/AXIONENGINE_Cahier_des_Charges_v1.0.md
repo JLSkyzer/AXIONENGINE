@@ -2178,13 +2178,17 @@ Spécifié en **PARTIE 18**.
 ```text
 Pour chaque manifold retenu (impulsion normale > physics.contact_event_threshold) :
 
- 1. masse effective de la paire au point de contact :
-        m_eff = 1 / (1/m_a + 1/m_b)      (m = INF pour statique -> m_eff = m_autre)
- 2. vitesse relative normale v_n et tangentielle v_t au point
- 3. énergie cinétique relative absorbée :
-        E_n = 0.5 * m_eff * v_n²  * (1 - restitution_combinée²)
-        E_t = 0.5 * m_eff * v_t²  * friction_combinée
-        E   = (E_n + E_t) * material_self.energy_absorption
+ 1. masse effective de la paire au point de contact, bras de levier compris (A398) :
+        m_eff = 1 / (Σ 1/m + (r×n)·I⁻¹·(r×n))   (m = INF pour statique ; donnée du rapport,
+                                                 elle n'entre pas dans l'énergie)
+ 2. vitesse relative au point, avant (u⁻) et après (u⁺) chaque sous-pas
+ 3. énergie dissipée par le contact = travail de ses impulsions, sommé avec son signe sur les
+    points et les sous-pas du tick, puis borné à zéro (A398, ADR-235 D1) :
+        E_n = Σ - J_n * (u⁻ + u⁺)·n / 2
+        E_t = Σ - J_t · (u⁻ + u⁺) / 2
+    partage entre les deux côtés (D2), dont la somme ne dépasse jamais E :
+        part_a = H_b / (H_a + H_b) , part_b = 1 - part_a
+        E_a    = (E_n + E_t) * part_a * material_a.energy_absorption
  4. géométrie de contact par MODÈLE D'INDENTATION PLASTIQUE (13.3bis) :
         R_eff [m]  = rayon d'indenteur effectif (courbure relative du contact si
                      exploitable, sinon material.indenter_radius_ref), divisé par
@@ -2210,15 +2214,17 @@ Pour chaque manifold retenu (impulsion normale > physics.contact_event_threshold
 - R-670 : les impacts sont **triés** par `(assembly, part, region, cell_index, rang de collecte)`, agrégés, puis numérotés, afin de garantir la reproductibilité et la reconstruction client (INV-14 ; amendement A395 : `seq` suit le tri au lieu d'y entrer).
 - R-671 : le nombre d'impacts traités par tick est plafonné (`damage.max_impacts_per_tick`, défaut 512). Au-delà, les impacts sont agrégés par cellule de lattice (jamais perdus silencieusement) et un compteur d'agrégation est incrémenté.
 - R-672 : les impacts d'énergie inférieure à `damage.min_impact_energy` (défaut 5 J) ne produisent ni dommage ni déformation, mais peuvent produire de l'usure (rayure) si `SHARP`.
-- R-673 : l'énergie d'un impact est plafonnée par `damage.max_impact_energy` (défaut 5 MJ) pour empêcher toute explosion numérique depuis une valeur aberrante.
+- R-673 : l'énergie d'un impact est plafonnée par `damage.max_impact_energy` (défaut 1 GJ depuis l'amendement A398 ; 5 MJ, l'ancien, sont atteints par 50 t à 14 m/s) pour empêcher toute explosion numérique depuis une valeur aberrante. Toute coupe est comptée (`axion.impact.clipped`).
+- **Appuis sans collider** (ADR-235 D5, CAP-125, A398) : une roue, un échantillon de chenille ou un pied porte par un rayon. Ce qui est sous lui, s'il est une autre assembly, reçoit toute sa force par la loi de R-1180 ; l'engin reçoit, au collider porteur le plus proche, ce qui dépasse **trois fois** sa charge de repos. Un engin arrêté sur un autre l'enfonce jusqu'à l'équilibre, puis plus. L'effet de ce creux sur l'ancrage d'une roue (R-1053) reste à trancher avec CAP-124.
+- **Auteur** (ADR-235 D8, A398) : `SET_IMPACT_AUTHOR` (`SIM_IN` 137) dit quelle entité mène une assembly. L'auteur d'un impact est le conducteur de l'autre côté, sinon qui l'a poussé, sinon qui a poussé l'assembly frappée, sinon son conducteur, sinon les conducteurs descendus depuis moins de `damage.author_memory_s`, sinon l'entité heurtée.
 
 **Budget.** `budgets.damage_ns_per_tick` (défaut 1 ms), partagé avec C-35, C-43, C-47.
 
 **Failure modes.** FM-30 masse effective infinie des deux côtés → impact ignoré ; FM-31 énergie non finie → impact rejeté et journalisé (`E-8020`) ; FM-32 collider sans part → impact attribué à la part racine.
 
-**Metrics.** `axion.impact.count`, `axion.impact.energy_sum`, `axion.impact.aggregated`, `axion.impact.rejected`, `axion.impact.solve_ns`.
+**Metrics.** `axion.impact.count`, `axion.impact.energy_sum`, `axion.impact.aggregated`, `axion.impact.rejected`, `axion.impact.clipped`, `axion.impact.deep_clamped` ; la durée est celle de l'étape 7 du pas (R-661).
 
-**Tests.** T-830 (masse effective correcte pour dynamique/statique), T-831 (énergie cohérente avec la variation d'énergie cinétique, à 5 % près), T-832 (agrégation par cellule), T-833 (SHARP produit une aire plus petite et une pénétration plus profonde), T-834 (plafond d'impacts respecté sans perte silencieuse), T-835 (impacts triés de façon déterministe).
+**Tests.** T-830 (masse effective correcte pour dynamique/statique), T-831 (énergie cohérente avec la variation d'énergie cinétique, à 5 % près), T-832 (agrégation par cellule), T-833 (SHARP produit une aire plus petite et une pénétration plus profonde), T-834 (plafond d'impacts respecté sans perte silencieuse), T-835 (impacts triés de façon déterministe). Essais écrits : T-1340 à T-1359 (21.11, amendement A398).
 
 **Acceptance.** Sur le scénario de référence « collision frontale à 10 m/s contre un mur », l'énergie totale rapportée par C-41 est cohérente avec la perte d'énergie cinétique mesurée du body, à 10 % près, et la répartition entre parts correspond à la géométrie touchée.
 
@@ -4228,7 +4234,7 @@ Les conséquences de gameplay sont **entièrement déclaratives** :
 
 ## 13.5 Dommage continu
 
-- R-1180 : un contact persistant à forte charge (écrasement, véhicule sur le toit, poids d'un autre objet) produit un impact `CONTINUOUS` par tick, d'énergie `impulse_normale * v_relative * dt`, avec un plafond par tick et une agrégation par cellule. Cela couvre l'écrasement progressif sans mécanisme dédié.
+- R-1180 : un contact persistant à forte charge (écrasement, véhicule sur le toit, poids d'un autre objet) produit des impacts `CONTINUOUS` d'origine `CRUSH` jusqu'à un **équilibre**, puis plus rien (ADR-235 D4, CAP-126, amendement A398 ; l'ancienne formule, `impulse_normale * v_relative * dt`, n'était pas une énergie et valait zéro sous une presse). La force tenue `F`, la plus faible des trois derniers ticks, s'enfonce jusqu'à la profondeur où l'aire portante la tient : `d_eq = max(0, F / H_eff - A_0) / (2 * pi * R_eff)`, bornée à `R_eff / 2`, `A_0` étant l'aire de l'empreinte. Seul l'écart entre `d_eq` et le creux déjà là est émis, à `damage.crush_speed` (défaut 0,5 m/s) au plus, avec l'énergie qui creuse cet écart, `E = H_eff * pi * R_eff * d²` ; il est agrégé par cellule.
 - R-1181 : le feu produit un impact `THERMAL` par tick tant que la source est active, alimentant l'usure `burn` et, au-delà du seuil du matériau `FLAMMABLE`, le dommage structurel.
 
 ## 13.6 Budgets et dégradation
@@ -6109,6 +6115,26 @@ T-1327 un bloc tronqué, altéré à chaque bit ou quelconque est refusé et nom
        bornes n'entre dans le noyau (A395, R-292, R-1691, R-1693, idem et `ax-net/tests/impact.rs`)
 T-1328 un impact pèse 24 à 44 octets, 32 au plus en moyenne sur un véhicule de 8 m sans auteur (A395, R-1675, `ax-net/tests/impact.rs`)
 T-1329 empreintes par région : aller-retour, refus, et un choc en route n'est pas une divergence (A395, R-1677, `ax-net/tests/digest.rs`)
+T-1340 le bilan d'énergie du tick contre un mur à 2, 5, 10, 20 et 40 m/s, de travers, avec rebond, à deux, en glissade, au repos (A398, T-831)
+T-1341 la masse effective compte le bras de levier ; deux masses infinies ne s'échangent rien (A398, FM-30, T-830)
+T-1342 l'indentation : dimensions, énergie nulle, faible, croissante, bornes, stabilité (A398, T-830b à T-830g)
+T-1343 une pointe s'enfonce plus sur une aire plus petite, un choc étalé l'inverse (A398, T-833, T-830h)
+T-1344 le partage de l'énergie : somme égale à un, le plus tendre prend plus (A398, R-1160)
+T-1345 deux assemblies : la somme des deux côtés est l'énergie du contact, chacune nomme l'autre (A398)
+T-1346 agrégation et plafond sans perte d'énergie, un impact au moins par assembly (A398, R-671, T-832, T-834)
+T-1347 ordre et rangs indépendants de l'ordre d'arrivée (A398, R-670, T-835)
+T-1348 1 GJ, énergie minimale, et chaque malformation rejetée et comptée (A398, R-672, R-673, R-1157)
+T-1349 une charge tenue enfonce jusqu'à l'équilibre puis plus rien (A398, R-1180, CAP-126, T-846)
+T-1350 les formules de la charge tenue (A398, R-1180)
+T-1351 part, zone et région de chaque collider (A398, FM-32)
+T-1352 l'auteur : qui mène, qui a poussé, l'oubli (A398)
+T-1353 ni un client ni un solveur éteint n'en produisent (A398, INV-17)
+T-1354 rang, cibles et creux suivent l'assembly d'une grappe à l'autre (A398)
+T-1355 une chute se dit, un mur non (A398)
+T-1356 la section des impacts de `SIM_OUT` 25 et l'opcode 137, des deux côtés de la frontière (A398, `ImpactReportTest`)
+T-1357 une roue écrase ce qu'elle porte, à l'arrêt ne le ronge pas, et au-delà de trois charges marque l'engin (A398, CAP-125)
+T-1358 une chenille écrase ce qu'elle porte, puis s'arrête de l'enfoncer (A398, CAP-125)
+T-1359 une patte marque ce qu'elle foule, puis s'arrête (A398, CAP-125)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -7332,7 +7358,7 @@ RUSTFORGE-X présent -> AXION : fonctionnement normal, complet
 | Champ par assembly | `deformation.max_field_bytes_per_assembly` | 256 KiB |
 | Résidus par assembly | `deformation.max_residual_vertices` | 4096 |
 | Impacts par tick | `damage.max_impacts_per_tick` | 512 |
-| Énergie d'un impact | `damage.max_impact_energy` | 5 MJ |
+| Énergie d'un impact | `damage.max_impact_energy` | 1 GJ (A398) |
 | Détachements par tick | `damage.max_detach_per_tick` | 4 |
 | Débris par dimension | `damage.max_debris` | 96 |
 | Génération de débris | `damage.max_debris_generation` | 2 |
@@ -9214,6 +9240,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A394 | 2026-12-29 | ADR-231, audit 9, ouverture de M6 (choix recommandés, sous l'autonomie donnée par Killian) | 37.2 : bloc M6 complété (C-35, que la table des composants y affecte déjà ; essais T-820 à T-828 et T-910 à T-913, renvois T-431, T-493, T-908, T-950 et T-963, B-24 et B-25), et les parts de ses essais qui attendent M7 nommées (T-808b, rupture de T-838, `break_joint`, `detach_part` et `spawn_debris` de T-845) ; bloc M7 : T-951 à T-953 ; 5.27 : les essais de C-35 sont T-836 à T-849 (T-340 à T-349 appartiennent à d'autres composants) ; A.7 : CAP-123 à CAP-131 inscrites, jalons proposés, CAP-21 précisée | aucun code, aucune frontière ; les règles que l'audit juge à corriger (5.33, R-673, R-1180, R-1211, R-1272, 14.4, 21.6, 22.3) le seront par l'ADR de leur chantier ; A393 et CAP-122 sont réservés à un autre lot |
 | A395 | 2026-12-29 | ADR-232, chantier 0 de M6 (choix recommandés, sous l'autonomie donnée par Killian) : le contrat commun de l'impact et du champ | 3.12 : `last_seq` ; 3.13 : tangente, `E_def`, `sigma`, `R_eff` et auteur, R-221 précisée ; 4.4 : R-272, `DEFORM_IN` réservé ; 4.6 : R-291 (empreinte par région, signature d'`axion_deform_digest`), R-292 ; 5.33 : `seq` après l'agrégation, R-670 ; 14.4 : entrées ; 21.6 : format d'impact remplacé, R-1675 à R-1677 ; 21.9 : R-1693 ; 21.11 : T-1320 à T-1329 ; 22.2 et 22.3 : énergie et pas en `f32`, `last_seq` | aucun numéro vivant ne change (ABI 79, `AXION-40`, NBT 9, rien n'écrivant encore ces clés) ; schéma 1 pour `IMPACT_IN`, `DEFORM_OUT` et `DEFORM_NET` ; crate `ax-net` ; numéros de M6 réservés dans ADR-232 ; aucun comportement en jeu |
 | A396 | 2026-12-29 | ADR-233 (chantier 11 de M6, CAP-130 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649 complétée (la lecture `terrainAhead`), tests T-1310 et T-1311 ; 21.11 : T-1310, T-1311 ; A.7 : CAP-130 tenue | API : `Assembly.terrainAhead`, `Assembly.MAX_TERRAIN_HORIZON`, `Assembly.MIN_TERRAIN_SPEED`, `TerrainAhead` (méthode `default`, `@Experimental`, rien de retiré) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; la garde de R-649 ne change pas d'un verdict (`TerrainGuard.leavesFollowed` interroge la marche que la lecture partage) ; le GameTest T-1311 n'est pas joué avant la recette de M6 ; A395 et A393 sont réservés à d'autres lots |
+| A398 | 2026-12-29 | ADR-235 (chantier 2 de M6, C-41, CAP-125 et CAP-126 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.33 : énergie = travail des impulsions sur le tick, partage entre les deux côtés, R-673 (1 GJ), appuis sans collider, auteur, métriques ; 13.5 : R-1180 (équilibre) ; 21.11 : T-1340 à T-1359 ; budgets et A.3 : `damage.max_impact_energy`, `damage.crush_speed`, `damage.author_memory_s` ; A.7 : CAP-125, CAP-126 | `SIM_OUT` 24 → 25 (section des impacts), `SIM_IN` 137 `SET_IMPACT_AUTHOR` (138 à 144 rendus) ; ABI laissée à 79 : aucun numéro n'était réservé ; ni format, ni protocole ; masse effective des événements corrigée ; `IMPACT_IN` se lit au chantier 3 ; contradiction avec R-1053 signalée, non tranchée ; rien n'est joué en jeu avant la recette de M6 |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -9360,7 +9387,9 @@ push_speed_max = 10.0             # 0..100 (ADR-178 D5)
 enabled = true
 max_impacts_per_tick = 512        # 32..8192
 min_impact_energy = 5.0           # 0..1000
-max_impact_energy = 5000000.0     # 1000..1e9
+max_impact_energy = 1000000000.0  # 1000..1e9 (A398)
+crush_speed = 0.5                 # 0.01..10 m/s, charge tenue (R-1180, A398)
+author_memory_s = 10.0            # 0..600 (ADR-235 D8, A398)
 max_propagation_depth = 4         # 0..8
 max_assemblies_per_tick = 64      # 4..1024
 pending_queue_max = 4096
@@ -9926,8 +9955,8 @@ ses trouvailles s'ajoutent ici.
 | CAP-122 | Piloter à la souris : libre, le joueur montre une direction du monde et le véhicule s'y tourne de lui-même ; dans un cercle au milieu de l'écran, l'écart du curseur au centre est la position du manche ; le créateur choisit siège par siège l'une, l'autre ou le clavier seul, règle les gains et les bornes, et peut laisser le joueur choisir ; vaut pour un avion, un véhicule à roues ou à chenilles, une tourelle, une pelleteuse ; complète CAP-60 et CAP-81 — **tenue le 2026-12-29** (ADR-230, amendement A393, R-1132) : `seats[].mouse`, au client, sans frontière changée. Restes écrits : un client réel et un film ; lire ou imposer le mode par l'API ; gains par assembly à chaud ; correction de tir, laissée au contenu | M5b |
 | CAP-123 | La collision déformée partout où elle est lue : le solveur, les joueurs qui marchent dessus, les passagers debout, les rayons et le monde prédit du conducteur voient la forme refitée de **cette** assembly, au même tick, et non celle de sa definition ; une assembly intacte garde la forme partagée, sans coût ; prolonge CAP-14 (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-124 | Ce qui est monté sur une tôle la suit : roue, propulseur, surface portante, siège, vue, feu et capteur se déplacent et se désalignent avec la zone qui les porte ; à l'image par défaut, l'effet sur la conduite étant déclaré par la definition ; prédit ; prolonge R-941, qui ne parle que des sockets (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
-| CAP-125 | Les appuis sans collider frappent : une roue, une chenille, une patte ou un bogie, dont l'appui est un rayon, produit un impact des deux côtés (l'engin écrasé et la jante), sans qu'un engin arrêté sur un autre le ronge (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
-| CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
+| CAP-125 | Les appuis sans collider frappent : une roue, une chenille, une patte ou un bogie, dont l'appui est un rayon, produit un impact des deux côtés (l'engin écrasé et la jante), sans qu'un engin arrêté sur un autre le ronge (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D5, amendement A398, T-1357 à T-1359) pour la roue, la chenille et la patte ; un bogie, tenu à sa voie, n'appuie sur aucun corps ; reste à voir en jeu, avec le champ | M6 |
+| CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D4, R-1180, amendement A398, T-1349, T-1350) ; reste à voir en jeu, avec le champ | M6 |
 | CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |

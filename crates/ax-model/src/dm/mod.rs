@@ -31,6 +31,7 @@ pub mod deform;
 pub mod geometry;
 pub mod handle;
 pub mod impact;
+pub mod impact_report;
 pub mod integrity;
 pub mod joints;
 pub mod limits;

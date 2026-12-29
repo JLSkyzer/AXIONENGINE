@@ -196,6 +196,8 @@ pub mod opcode {
     /// La commande de l'escamotage de chaque roue d'un véhicule, et sa position au retour d'une sauvegarde
     /// ([`super::SetRetractions`], puis `count` fois deux `f32`). ADR-228, CAP-100.
     pub const SET_RETRACTIONS: u32 = 135;
+    /// L'entité qui mène une assembly, auteur des chocs qu'elle porte ([`super::SetImpactAuthor`]). ADR-235 D8.
+    pub const SET_IMPACT_AUTHOR: u32 = 137;
 }
 
 /// En-tête de `RESUME_LEGS` (ADR-219 D8) : 12 octets, puis `length` octets, l'état d'un marcheur que `SIM_OUT` a rendu
@@ -1792,6 +1794,24 @@ impl SetPiloted {
     pub const BYTES: usize = 16;
 }
 
+/// Payload de `SET_IMPACT_AUTHOR` (ADR-235 D8) : 16 octets. Dit quelle entité mène l'assembly ; vaut jusqu'à la commande
+/// suivante, et la précédente reste l'ancien conducteur pendant `damage.author_memory_s`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetImpactAuthor {
+    /// L'assembly.
+    pub handle: Handle,
+    /// L'identifiant de l'entité, `0` pour personne.
+    pub entity: u32,
+    /// Réservé, à zéro.
+    pub _pad: u32,
+}
+
+impl SetImpactAuthor {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+}
+
 /// Payload de `SET_SPEED_LIMIT` (ADR-211 D6, CAP-107) : 16 octets. La vitesse linéaire maximale, en m/s, de chaque corps
 /// de l'assembly ; leur borne angulaire (R-180) est gardée. Rien ne se réveille. Une valeur non finie, nulle ou négative
 /// est refusée (compte `sanitized`) : Java l'a déjà refusée et nommée.
@@ -2842,6 +2862,9 @@ mod tests {
         assert_eq!(offset_of!(SetAssemblyVelocity, linear), 12);
         assert_eq!(offset_of!(SetAssemblyVelocity, angular), 24);
         assert_eq!(opcode::SET_PILOTED, 34);
+        assert_eq!(opcode::SET_IMPACT_AUTHOR, 137);
+        assert_eq!(size_of::<SetImpactAuthor>(), SetImpactAuthor::BYTES);
+        assert_eq!(offset_of!(SetImpactAuthor, entity), 8);
         assert_eq!(size_of::<SetPiloted>(), SetPiloted::BYTES);
         assert_eq!(offset_of!(SetPiloted, piloted), 8);
         assert_eq!(size_of::<MoveAssembly>(), MoveAssembly::BYTES);

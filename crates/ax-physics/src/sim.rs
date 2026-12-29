@@ -239,6 +239,8 @@ pub struct SimSettings {
     pub max_active_bodies: usize,
     /// `budgets.sim_ns_per_tick`, en nanosecondes : le budget de FM-21.
     pub sim_budget_ns: u64,
+    /// Le solveur d'impacts (`damage.*`, ADR-235).
+    pub impacts: crate::ImpactSettings,
 }
 
 impl Default for SimSettings {
@@ -252,6 +254,7 @@ impl Default for SimSettings {
             simulation_radius: 128.0,
             max_active_bodies: 2048,
             sim_budget_ns: 3_000_000,
+            impacts: crate::ImpactSettings::default(),
         }
     }
 }
@@ -532,6 +535,8 @@ impl SimDriver {
         world.set_contact_event_threshold(self.settings.contact_event_threshold);
         world.set_max_events_per_tick(self.settings.max_events_per_tick);
         world.set_wake_max_per_body(self.settings.wake_max_per_body);
+        world.set_impact_settings(self.settings.impacts);
+        world.set_impact_materials(&self.materials);
         world.set_degraded_solver(self.governor.level() >= DegradationLevel::Degraded1);
         if let Some(env) = self.envs.get(&dimension) {
             world.set_gravity(env.gravity);
@@ -2230,13 +2235,33 @@ impl SimDriver {
     }
 
     /// Étapes exécutées au dernier [`advance_all`](Self::advance_all), monde après monde dans
-    /// l'ordre des dimensions (C-40, T-390). Chaque monde déroule ses sous-pas ; la suite
-    /// entière reste conforme à R-660, le passage d'un monde au suivant ouvrant un sous-pas.
+    /// l'ordre des dimensions (C-40, T-390) : d'abord les sous-pas de tous, puis ce qui les suit
+    /// dans chacun (étapes 7 et au-delà). Les mondes ne se lisent pas l'un l'autre : cette suite
+    /// vaut celle qu'ils ont suivie, et reste conforme à R-660 quand chacun l'est
+    /// ([`check_world_orders`](Self::check_world_orders)).
     /// Un itérateur, pour que la lecture à chaque tick n'alloue rien.
     pub fn executed_stages(&self) -> impl Iterator<Item = Stage> + '_ {
+        let all = |substep: bool| {
+            self.dimensions.values().flat_map(move |sim| {
+                sim.world
+                    .executed_stages()
+                    .iter()
+                    .copied()
+                    .filter(move |stage| stage.is_substep() == substep)
+            })
+        };
+        all(true).chain(all(false))
+    }
+
+    /// Vérifie l'ordre des étapes de chaque monde au dernier pas (R-660).
+    ///
+    /// # Errors
+    ///
+    /// Le premier écart, nommé.
+    pub fn check_world_orders(&self) -> Result<(), String> {
         self.dimensions
             .values()
-            .flat_map(|sim| sim.world.executed_stages().iter().copied())
+            .try_for_each(|sim| crate::check_order(sim.world.executed_stages()))
     }
 
     /// Récolte l'état des corps mobiles de toutes les dimensions (DM-08) — vue
@@ -2306,6 +2331,56 @@ impl SimDriver {
             events.extend(sim.world.drain_events());
         }
         events
+    }
+
+    /// Vide les impacts résolus de toutes les dimensions, chacune dans l'ordre de R-670, et leurs compteurs (C-41,
+    /// ADR-235). Une assembly est dans une seule grappe : ses rangs y sont croissants.
+    #[must_use]
+    pub fn take_impacts(&mut self) -> (Vec<crate::ResolvedImpact>, crate::ImpactCounters) {
+        let mut impacts = Vec::new();
+        let mut counters = crate::ImpactCounters::default();
+        for sim in self.dimensions.values_mut() {
+            let (resolved, counted) = sim.world.take_impacts();
+            impacts.extend(resolved);
+            counters.add(&counted);
+        }
+        (impacts, counters)
+    }
+
+    /// Dit ce qu'un choc frappe sur chaque corps d'une assembly tout juste créée, collider par collider (ADR-235 D6).
+    /// Faux si un corps est inconnu ou n'a pas ce nombre de colliders ; les autres sont servis.
+    pub fn attach_impact_targets(
+        &mut self,
+        dimension: u64,
+        handle: Handle,
+        created: &[BodyId],
+        targets: &[Vec<crate::ImpactTarget>],
+    ) -> bool {
+        self.handle_sim_mut(dimension, handle).is_some_and(|sim| {
+            created.len() == targets.len()
+                && created
+                    .iter()
+                    .zip(targets)
+                    .fold(true, |all, (body, targets)| {
+                        sim.world.set_impact_targets(*body, targets) && all
+                    })
+        })
+    }
+
+    /// Applique `SET_IMPACT_AUTHOR` (ADR-235 D8) : l'entité qui mène l'assembly, `0` pour personne. Faux pour une
+    /// assembly inconnue.
+    pub fn set_impact_author(&mut self, handle: Handle, entity: u32) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_impact_author(handle, entity))
+    }
+
+    /// Met un impact d'origine extérieure en attente du prochain pas de l'assembly qu'il vise (C-41). Faux si elle est
+    /// inconnue.
+    pub fn queue_external_impact(&mut self, impact: ax_model::dm::impact::ExternalImpact) -> bool {
+        self.assembly_world(impact.assembly).is_some_and(|world| {
+            world.queue_external_impact(impact);
+            true
+        })
     }
 
     /// Attache une identité d'assembly à un corps et l'ajoute à son routage : le premier

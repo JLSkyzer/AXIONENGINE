@@ -3977,7 +3977,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /** {@return le passager qui occupe le siège {@code driver}, {@code null} sans} */
-    private Entity driverEntity() {
+    Entity driverEntity() {
         int occupant = driverOccupant();
         if (occupant == SeatOccupancy.FREE) {
             return null;

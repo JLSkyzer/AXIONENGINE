@@ -44,6 +44,7 @@ use ax_model::dm::commands::{
 use ax_model::dm::debug::{debug_flags, encode_debug_payload, overlay};
 use ax_model::dm::definition::{summary_flags, Definition, DefinitionRefusal, DefinitionSummary};
 use ax_model::dm::handle::Handle;
+use ax_model::dm::impact_report::ImpactReport;
 use ax_model::dm::joints::{CouplingState, JointState};
 use ax_model::dm::physics::{BodyBounds, BodyEnvironment, BodyState};
 use ax_model::dm::quality::QualityProfile;
@@ -2408,6 +2409,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     let restored = if kinematic { None } else { restored };
     // ADR-216 D6 : les surfaces mobiles, proxies compris — le monde prédit pose les mêmes vitesses sur ses proxies.
     let moving_surfaces = compiled.moving_surfaces.clone();
+    let impact_targets = compiled.impact_targets.clone();
     let physics = session.physics();
     let Some(created) = physics.create_assembly_bodies_coupled(
         header.dimension,
@@ -2451,6 +2453,10 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
             })
             .collect();
         physics.restore_assembly(header.dimension, header.handle, &created, &saved, &joints);
+    }
+    // ADR-235 D6 : ce qu'un choc frappe sur chaque collider ; un proxy de client n'en produit pas.
+    if !kinematic {
+        physics.attach_impact_targets(header.dimension, header.handle, &created, &impact_targets);
     }
     if !moving_surfaces.is_empty() {
         physics.attach_moving_surfaces(header.dimension, header.handle, &created, &moving_surfaces);
@@ -2809,6 +2815,7 @@ pub unsafe extern "C" fn axion_sim_collect(
             // lit les emprises au rang des états.
             debug_assert_eq!(states.len(), reports.bounds.len());
             let events = session.physics().drain_events();
+            let (impacts, impact_counters) = session.physics().take_impacts();
             let mut serialization_ns = elapsed_ns(serialization);
             // R-610 : la récolte faite, les mondes devenus sans objet sont détruits — hors de
             // l'étape 15, qui reprend ensuite pour l'écriture.
@@ -2865,7 +2872,9 @@ pub unsafe extern "C" fn axion_sim_collect(
                         .map(|state| {
                             AssemblyStateReport::ENTRY_HEADER_BYTES + state.bytes.len() + 8
                         })
-                        .sum::<usize>(),
+                        .sum::<usize>()
+                    + ImpactReport::SECTION_HEADER_BYTES
+                    + impacts.len() * ImpactReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -2910,6 +2919,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             ax_model::dm::vehicle::WakeReport::write_section(&reports.wakes, &mut sim_out_bytes);
             // ADR-219 D8 : l'état des marcheurs éveillés suit, que Java sauvegarde (schéma 23).
             AssemblyStateReport::write_section(&reports.walkers, &mut sim_out_bytes);
+            // ADR-235 D9 : les impacts du tick et leurs compteurs suivent (schéma 25).
+            crate::impacts::write_section(&impacts, &impact_counters, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);
@@ -3050,10 +3061,11 @@ struct PhysicsOptions {
     max_events_per_tick: u32,
     wake_max_per_body: u32,
     max_active_bodies: u32,
+    impacts: ax_physics::ImpactSettings,
 }
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
-const PHYSICS_PATHS: [&str; 10] = [
+const PHYSICS_PATHS: [&str; 18] = [
     "sim.fixed_dt",
     "sim.max_substeps",
     "sim.simulation_radius",
@@ -3064,6 +3076,14 @@ const PHYSICS_PATHS: [&str; 10] = [
     "physics.max_events_per_tick",
     "physics.wake_max_per_body",
     "budgets.max_active_bodies",
+    "damage.enabled",
+    "damage.max_impacts_per_tick",
+    "damage.min_impact_energy",
+    "damage.max_impact_energy",
+    "damage.default_sharp_factor",
+    "damage.default_blunt_factor",
+    "damage.crush_speed",
+    "damage.author_memory_s",
 ];
 
 /// Chemin de l'option qui plafonne un conteneur A3D chargé (ADR-119).
@@ -3106,6 +3126,7 @@ impl AppliedConfig {
                 max_events_per_tick: 0,
                 wake_max_per_body: 0,
                 max_active_bodies: 0,
+                impacts: ax_physics::ImpactSettings::default(),
             },
         };
         for path in Self::interesting_paths() {
@@ -3159,6 +3180,7 @@ impl AppliedConfig {
             simulation_radius: options.simulation_radius,
             max_active_bodies: options.max_active_bodies as usize,
             sim_budget_ns: self.budgets.get(Budget::SimNsPerTick),
+            impacts: options.impacts,
         }
     }
 
@@ -3173,6 +3195,28 @@ impl AppliedConfig {
             ("physics.gravity", ParsedValue::Float(value)) => options.gravity = *value as f32,
             ("physics.contact_event_threshold", ParsedValue::Float(value)) => {
                 options.contact_event_threshold = *value as f32;
+            }
+            ("damage.enabled", ParsedValue::Bool(value)) => options.impacts.enabled = *value,
+            ("damage.max_impacts_per_tick", ParsedValue::Int(value)) => {
+                options.impacts.max_per_tick = usize::try_from(*value).unwrap_or(0);
+            }
+            ("damage.min_impact_energy", ParsedValue::Float(value)) => {
+                options.impacts.min_energy = *value as f32;
+            }
+            ("damage.max_impact_energy", ParsedValue::Float(value)) => {
+                options.impacts.max_energy = *value as f32;
+            }
+            ("damage.default_sharp_factor", ParsedValue::Float(value)) => {
+                options.impacts.sharp_factor = *value as f32;
+            }
+            ("damage.default_blunt_factor", ParsedValue::Float(value)) => {
+                options.impacts.blunt_factor = *value as f32;
+            }
+            ("damage.crush_speed", ParsedValue::Float(value)) => {
+                options.impacts.crush_speed = *value as f32;
+            }
+            ("damage.author_memory_s", ParsedValue::Float(value)) => {
+                options.impacts.author_memory = *value as f32;
             }
             ("sim.max_substeps", ParsedValue::Int(value)) => {
                 options.max_substeps = u32::try_from(*value).unwrap_or(0);

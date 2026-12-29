@@ -2544,13 +2544,15 @@ fn t390_le_pas_d_un_monde_suit_l_ordre_de_r660() {
     );
     let attendu: Vec<Stage> = (0..substeps)
         .flat_map(|_| [Stage::Integration, Stage::Joints, Stage::Contacts])
+        // L'étape 7, une seule fois, après le dernier sous-pas (ADR-235).
+        .chain([Stage::Impacts])
         .collect();
     assert_eq!(world.executed_stages(), attendu.as_slice());
     assert_eq!(check_order(world.executed_stages()), Ok(()));
 
     // Le tick suivant repart d'un journal vide.
     let substeps = world.advance(1.0 / 60.0);
-    assert_eq!(world.executed_stages().len(), 3 * substeps as usize);
+    assert_eq!(world.executed_stages().len(), 3 * substeps as usize + 1);
 }
 // --- ADR-120 : emprise physique courante des corps rapportés ------------------
 

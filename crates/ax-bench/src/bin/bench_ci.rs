@@ -57,6 +57,7 @@ fn main() -> ExitCode {
     let cases = [
         cases::scene::ci_case(&config),
         cases::asset::ci_case(&config),
+        cases::impacts::ci_case(&config),
     ];
 
     let mut blocked = false;

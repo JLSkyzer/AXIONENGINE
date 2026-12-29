@@ -79,6 +79,8 @@ public final class NativeSimulation {
     private static final int WAKES_SINCE_SCHEMA = 22;
     /** Le schéma de {@code SIM_OUT} où la section de l'état des marcheurs apparaît, après les sillages (ADR-219 D8). */
     private static final int WALKERS_SINCE_SCHEMA = 23;
+    /** Le schéma de {@code SIM_OUT} où la section des impacts apparaît, après les marcheurs (ADR-235 D9). */
+    private static final int IMPACTS_SINCE_SCHEMA = 25;
 
     private final long context;
 
@@ -226,6 +228,7 @@ public final class NativeSimulation {
                 simOut.thermals(),
                 simOut.wakes(),
                 simOut.walkers(),
+                simOut.impacts(),
                 events);
     }
 
@@ -252,7 +255,8 @@ public final class NativeSimulation {
             List<TrackReport> tracks,
             List<ThermalReport> thermals,
             List<WakeReport> wakes,
-            List<AssemblyStateReport> walkers) {}
+            List<AssemblyStateReport> walkers,
+            ImpactReport.Section impacts) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -268,7 +272,8 @@ public final class NativeSimulation {
         ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.SIM_OUT, 0);
         if (buffer == null) {
             return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                    List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                    ImpactReport.Section.EMPTY);
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -289,6 +294,7 @@ public final class NativeSimulation {
         List<ThermalReport> thermals = List.of();
         List<WakeReport> wakes = List.of();
         List<AssemblyStateReport> walkers = List.of();
+        ImpactReport.Section impacts = ImpactReport.Section.EMPTY;
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -370,6 +376,9 @@ public final class NativeSimulation {
                                                                         ? wakesAfter(buffer, surfacesAt) : List.of();
                                                                 walkers = schema >= WALKERS_SINCE_SCHEMA
                                                                         ? walkersAfter(buffer, surfacesAt) : List.of();
+                                                                if (schema >= IMPACTS_SINCE_SCHEMA) {
+                                                                    impacts = impactsAfter(buffer, surfacesAt);
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -386,7 +395,7 @@ public final class NativeSimulation {
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
         return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies,
-                legs, surfaces, envelopes, tracks, thermals, wakes, walkers);
+                legs, surfaces, envelopes, tracks, thermals, wakes, walkers, impacts);
     }
 
     /**
@@ -461,13 +470,41 @@ public final class NativeSimulation {
      * @param surfacesAt l'octet où commence la section des surfaces
      */
     static List<AssemblyStateReport> walkersAfter(ByteBuffer buffer, long surfacesAt) {
+        long at = walkersAt(buffer, surfacesAt);
+        return at < 0 ? List.of() : AssemblyStateReport.decodeSection(buffer, (int) at);
+    }
+
+    /**
+     * {@return les impacts du tick (ADR-235 D9), dont la section suit celle des marcheurs, à la taille que chaque entrée
+     * annonce} Section vide si le tampon s'arrête avant (l'appelant a jugé le schéma 25).
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static ImpactReport.Section impactsAfter(ByteBuffer buffer, long surfacesAt) {
+        long walkersAt = walkersAt(buffer, surfacesAt);
+        if (walkersAt < 0) {
+            return ImpactReport.Section.EMPTY;
+        }
+        List<AssemblyStateReport> walkers = walkersAfter(buffer, surfacesAt);
+        // Une section de marcheurs illisible se rend vide : ce qui la suit n'a plus de place connue.
+        if (walkersAt + AssemblyStateReport.SECTION_HEADER_BYTES > buffer.capacity()
+                || walkers.size() != Integer.toUnsignedLong(buffer.getInt((int) walkersAt))) {
+            return ImpactReport.Section.EMPTY;
+        }
+        long at = walkersAt + AssemblyStateReport.sectionBytes(walkers);
+        return at > Integer.MAX_VALUE ? ImpactReport.Section.EMPTY : ImpactReport.decodeSection(buffer, (int) at);
+    }
+
+    /** {@return l'octet où commence la section des marcheurs, ou -1 si le tampon s'arrête avant} */
+    private static long walkersAt(ByteBuffer buffer, long surfacesAt) {
         long wakesAt = wakesAt(buffer, surfacesAt);
         if (wakesAt < 0 || wakesAt + WakeReport.SECTION_HEADER_BYTES > buffer.capacity()) {
-            return List.of();
+            return -1;
         }
         long wakes = Integer.toUnsignedLong(buffer.getInt((int) wakesAt));
         long at = wakesAt + WakeReport.SECTION_HEADER_BYTES + wakes * WakeReport.BYTES;
-        return at > Integer.MAX_VALUE ? List.of() : AssemblyStateReport.decodeSection(buffer, (int) at);
+        return at > Integer.MAX_VALUE ? -1 : at;
     }
 
     /** {@return l'octet où commence la section des sillages, ou -1 si le tampon s'arrête avant} */

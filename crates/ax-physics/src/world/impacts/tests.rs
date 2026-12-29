@@ -1,0 +1,890 @@
+use super::*;
+use crate::body::{BodyCollider, BodyId, ContactMaterial};
+use crate::{BodyKind, PhysicsConfig, Shape};
+
+const TICK: f32 = 1.0 / 20.0;
+
+fn monde(gravite: f32) -> PhysicsWorld {
+    let mut config = PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration valide");
+    config.gravity = Vec3::new(0.0, gravite, 0.0);
+    PhysicsWorld::new(config)
+}
+
+fn boite(half: [f32; 3], masse: f32, material: ContactMaterial) -> BodyCollider {
+    BodyCollider {
+        shape: Shape::Cuboid { half_extents: half },
+        density: masse / (8.0 * half[0] * half[1] * half[2]),
+        material,
+        translation: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+    }
+}
+
+fn poser(
+    world: &mut PhysicsWorld,
+    assembly: Handle,
+    kind: BodyKind,
+    at: Vec3,
+    turn: Quat,
+    collider: &BodyCollider,
+) -> BodyId {
+    let id = world
+        .add_assembly(kind, at, turn, core::slice::from_ref(collider))
+        .expect("corps valide");
+    if !assembly.is_absent() {
+        world.set_body_identity(id, assembly, 0);
+    }
+    id
+}
+
+fn lancer(world: &mut PhysicsWorld, id: BodyId, vitesse: Vec3) {
+    let body = world.inner.bodies.get_mut(id.handle()).expect("corps");
+    body.set_linvel(vitesse, true);
+}
+
+fn cinetique(world: &PhysicsWorld) -> f64 {
+    world
+        .inner
+        .bodies
+        .iter()
+        .filter(|(_, body)| body.is_dynamic())
+        .map(|(_, body)| f64::from(body.kinetic_energy()))
+        .sum()
+}
+
+const VOITURE: Handle = Handle::new(5, 1);
+const AUTRE: Handle = Handle::new(6, 1);
+
+/// L'énergie perdue et l'énergie dissipée que C-41 rapporte, sur `ticks` ticks sans gravité.
+fn bilan(world: &mut PhysicsWorld, ticks: usize) -> (f64, f64) {
+    let avant = cinetique(world);
+    let mut rapportee = 0.0;
+    for _ in 0..ticks {
+        world.advance(TICK);
+        rapportee += world.take_impacts().1.energy_sum;
+    }
+    (avant - cinetique(world), rapportee)
+}
+
+fn accord(nom: &str, perdue: f64, rapportee: f64, tolerance: f64) {
+    let ecart = (rapportee - perdue).abs() / perdue;
+    eprintln!(
+        "{nom} : perdue {perdue:.1} J, rapportée {rapportee:.1} J, écart {:.3} %",
+        ecart * 100.0
+    );
+    assert!(perdue > 0.0 && ecart <= tolerance, "{nom} : écart {ecart}");
+}
+
+#[test]
+fn t1340_le_bilan_d_un_choc_frontal_sur_cinq_vitesses() {
+    for vitesse in [2.0, 5.0, 10.0, 20.0, 40.0] {
+        let mut world = monde(0.0);
+        poser(
+            &mut world,
+            Handle::ABSENT,
+            BodyKind::Static,
+            Vec3::new(0.0, 0.0, -12.0),
+            Quat::IDENTITY,
+            &boite([10.0, 5.0, 1.0], 1.0, ContactMaterial::default()),
+        );
+        let voiture = poser(
+            &mut world,
+            VOITURE,
+            BodyKind::Dynamic,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &boite([0.9, 0.7, 2.1], 1200.0, ContactMaterial::default()),
+        );
+        lancer(&mut world, voiture, Vec3::new(0.0, 0.0, -vitesse));
+        let (perdue, rapportee) = bilan(&mut world, 200);
+        assert!(
+            perdue > 0.5 * 0.5 * 1200.0 * f64::from(vitesse * vitesse),
+            "le choc a eu lieu"
+        );
+        accord(&format!("mur à {vitesse} m/s"), perdue, rapportee, 0.05);
+    }
+}
+
+#[test]
+fn t1340_le_bilan_tient_de_travers_avec_rebond_et_a_deux() {
+    let rebond = ContactMaterial {
+        restitution: 0.5,
+        ..ContactMaterial::default()
+    };
+    for (nom, matiere, tour, vitesse) in [
+        (
+            "de travers",
+            ContactMaterial::default(),
+            0.5,
+            Vec3::new(4.0, 0.0, -15.0),
+        ),
+        ("rebond", rebond, 0.0, Vec3::new(0.0, 0.0, -10.0)),
+        ("rebond de travers", rebond, 0.3, Vec3::new(6.0, 1.0, -18.0)),
+    ] {
+        let mut world = monde(0.0);
+        poser(
+            &mut world,
+            Handle::ABSENT,
+            BodyKind::Static,
+            Vec3::new(0.0, 0.0, -8.0),
+            Quat::IDENTITY,
+            &boite([40.0, 40.0, 1.0], 1.0, matiere),
+        );
+        let voiture = poser(
+            &mut world,
+            VOITURE,
+            BodyKind::Dynamic,
+            Vec3::ZERO,
+            Quat::from_rotation_y(tour),
+            &boite([0.9, 0.7, 2.1], 1200.0, matiere),
+        );
+        lancer(&mut world, voiture, vitesse);
+        let (perdue, rapportee) = bilan(&mut world, 60);
+        accord(nom, perdue, rapportee, 0.1);
+    }
+    let mut world = monde(0.0);
+    let a = poser(
+        &mut world,
+        VOITURE,
+        BodyKind::Dynamic,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        &boite([0.9, 0.7, 2.1], 1200.0, ContactMaterial::default()),
+    );
+    let b = poser(
+        &mut world,
+        AUTRE,
+        BodyKind::Dynamic,
+        Vec3::new(0.6, 0.1, -10.0),
+        Quat::from_rotation_y(0.2),
+        &boite([1.2, 1.4, 3.5], 9000.0, ContactMaterial::default()),
+    );
+    lancer(&mut world, a, Vec3::new(0.0, 0.0, -20.0));
+    lancer(&mut world, b, Vec3::new(0.0, 0.0, 8.0));
+    let (perdue, rapportee) = bilan(&mut world, 60);
+    accord("deux voitures", perdue, rapportee, 0.1);
+}
+
+#[test]
+fn t1340_un_corps_qui_glisse_rend_toute_son_energie_et_le_repos_n_en_a_pas() {
+    let mut world = monde(-9.81);
+    poser(
+        &mut world,
+        Handle::ABSENT,
+        BodyKind::Static,
+        Vec3::new(0.0, -1.0, 0.0),
+        Quat::IDENTITY,
+        &boite([80.0, 1.0, 80.0], 1.0, ContactMaterial::default()),
+    );
+    let caisse = poser(
+        &mut world,
+        VOITURE,
+        BodyKind::Dynamic,
+        Vec3::new(0.0, 0.5, 0.0),
+        Quat::IDENTITY,
+        &boite([1.0, 0.5, 1.0], 1000.0, ContactMaterial::default()),
+    );
+    for _ in 0..40 {
+        world.advance(TICK);
+    }
+    let _ = world.take_impacts();
+    // Au repos : 9 810 N tenus deux secondes, et pas un joule.
+    world
+        .inner
+        .bodies
+        .get_mut(caisse.handle())
+        .expect("corps")
+        .wake_up(true);
+    let (_, repos) = bilan(&mut world, 40);
+    assert!(repos < 1.0, "au repos : {repos} J");
+    lancer(&mut world, caisse, Vec3::new(10.0, 0.0, 0.0));
+    let (perdue, rapportee) = bilan(&mut world, 100);
+    assert!((perdue - 50_000.0).abs() < 100.0);
+    accord("glissade", perdue, rapportee, 0.1);
+}
+
+#[test]
+fn t1341_la_masse_effective_compte_le_bras_de_levier() {
+    let mut world = monde(0.0);
+    let voiture = poser(
+        &mut world,
+        VOITURE,
+        BodyKind::Dynamic,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        &boite([1.0, 1.0, 1.0], 600.0, ContactMaterial::default()),
+    );
+    let mur = poser(
+        &mut world,
+        Handle::ABSENT,
+        BodyKind::Static,
+        Vec3::new(9.0, 0.0, 0.0),
+        Quat::IDENTITY,
+        &boite([1.0, 1.0, 1.0], 1.0, ContactMaterial::default()),
+    );
+    world.advance(TICK);
+    let body = |id: BodyId| world.inner.bodies.get(id.handle());
+    // Cube de 2 m : I = m/6·(2² + 2²)/2 = 400 kg·m². Au centre, la masse ; au bord, 1/(1/600 + 1/400) = 240 kg.
+    let centre = effective_mass_at(Vec3::new(1.0, 0.0, 0.0), Vec3::X, body(voiture), body(mur));
+    let bord = effective_mass_at(Vec3::new(1.0, 1.0, 0.0), Vec3::X, body(voiture), body(mur));
+    assert!((centre - 600.0).abs() < 0.5, "{centre}");
+    assert!((bord - 240.0).abs() < 0.5, "{bord}");
+    // Deux masses mobiles : la réduite. Deux masses infinies : rien (FM-30).
+    let paire = effective_mass_at(
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::X,
+        body(voiture),
+        body(voiture),
+    );
+    assert!((paire - 300.0).abs() < 0.5);
+    assert_eq!(
+        effective_mass_at(Vec3::X, Vec3::X, body(mur), body(mur)),
+        0.0
+    );
+}
+
+/// Trois matériaux de même rebond nul : dur, mou, très mou, qui gardent toute l'énergie.
+fn matieres(world: &mut PhysicsWorld) {
+    world.impacts.materials = [1.0e9, 1.0e7, 1.0e6]
+        .into_iter()
+        .map(|hardness| ImpactMaterial {
+            hardness,
+            absorption: 1.0,
+            indenter_radius: 0.05,
+        })
+        .collect();
+}
+
+const DUR: u16 = 0;
+const MOU: u16 = 1;
+const TRES_MOU: u16 = 2;
+
+fn en(index: u16) -> ContactMaterial {
+    ContactMaterial::unresolved(index)
+}
+
+fn cube(world: &mut PhysicsWorld, assembly: Handle, x: f32, index: u16) -> BodyId {
+    poser(
+        world,
+        assembly,
+        BodyKind::Dynamic,
+        Vec3::new(x, 0.0, 0.0),
+        Quat::IDENTITY,
+        &boite([0.5; 3], 1000.0, en(index)),
+    )
+}
+
+fn impacts(world: &mut PhysicsWorld, ticks: usize) -> (Vec<ResolvedImpact>, ImpactCounters) {
+    let mut all = Vec::new();
+    let mut counters = ImpactCounters::default();
+    for _ in 0..ticks {
+        world.advance(TICK);
+        let (resolved, counted) = world.take_impacts();
+        all.extend(resolved);
+        counters.add(&counted);
+    }
+    (all, counters)
+}
+
+fn exterieur(assembly: Handle, point: [f64; 3], energy: f32) -> ExternalImpact {
+    ExternalImpact {
+        assembly,
+        point,
+        normal: [0.0, 1.0, 0.0],
+        energy,
+        contact_area: 0.0,
+        effective_mass: 0.0,
+        source_id: u16::MAX,
+        origin: ImpactOrigin::Api as u8,
+        flags: 0,
+        author: 0,
+    }
+}
+
+#[test]
+fn t1345_les_deux_cotes_se_partagent_l_energie_et_le_plus_mou_en_prend_plus() {
+    let mut world = monde(0.0);
+    matieres(&mut world);
+    let dur = cube(&mut world, VOITURE, 0.0, DUR);
+    cube(&mut world, AUTRE, 2.0, MOU);
+    lancer(&mut world, dur, Vec3::new(12.0, 0.0, 0.0));
+    let (tous, compte) = impacts(&mut world, 20);
+    let somme = |assembly| {
+        tous.iter()
+            .filter(|i| i.desc.assembly == assembly)
+            .map(|i| f64::from(i.desc.energy))
+            .sum::<f64>()
+    };
+    let (dure, molle) = (somme(VOITURE), somme(AUTRE));
+    // 1 000 kg contre 1 000 kg à 12 m/s, sans rebond : la moitié de 72 kJ.
+    assert!(
+        (compte.energy_sum - 36_000.0).abs() < 1_800.0,
+        "{}",
+        compte.energy_sum
+    );
+    assert!(
+        (dure + molle - compte.energy_sum).abs() < 0.02 * compte.energy_sum,
+        "{dure} + {molle}"
+    );
+    let part = f64::from(indentation::shares(1.0e9, 1.0e7).1);
+    assert!(
+        (molle / (dure + molle) - part).abs() < 0.02 && part > 0.5,
+        "{molle} de {part}"
+    );
+    // Chacun nomme l'autre, et sa normale sort de lui.
+    for impact in &tous {
+        let (autre, sens) = if impact.desc.assembly == VOITURE {
+            (AUTRE, 1.0)
+        } else {
+            (VOITURE, -1.0)
+        };
+        assert_eq!(impact.desc.other, autre);
+        assert!(
+            (impact.normal - Vec3::X * sens).length() < 1.0e-3,
+            "{impact:?}"
+        );
+        assert_eq!(impact.desc.source, ImpactOrigin::Contact as u8);
+    }
+}
+
+#[test]
+fn t1346_l_agregation_et_le_plafond_ne_perdent_pas_d_energie() {
+    let mut world = monde(0.0);
+    matieres(&mut world);
+    world.impacts.settings.max_per_tick = 3;
+    poser(
+        &mut world,
+        VOITURE,
+        BodyKind::Dynamic,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        &boite([2.0, 0.5, 2.0], 1000.0, en(MOU)),
+    );
+    // Vingt points d'une cellule chacun, puis deux dans la même : fondus avant même le plafond.
+    for i in 0..20 {
+        let at = [
+            -1.8 + 0.8 * f64::from(i % 5),
+            0.5,
+            -1.5 + 0.9 * f64::from(i / 5),
+        ];
+        world.queue_external_impact(exterieur(VOITURE, at, 100.0 + i as f32));
+    }
+    world.queue_external_impact(exterieur(VOITURE, [-1.8, 0.5, -1.5], 1000.0));
+    let (tous, compte) = impacts(&mut world, 1);
+    assert_eq!((tous.len(), compte.count, compte.aggregated), (3, 3, 18));
+    let somme: f32 = tous.iter().map(|i| i.desc.energy).sum();
+    assert!((somme - (2000.0 + 190.0 + 1000.0)).abs() < 0.1, "{somme}");
+    // Le plus fort est resté le plus fort, là où il était, au poids des énergies près.
+    assert!(tous.iter().any(|i| i.desc.energy > 1000.0));
+}
+
+#[test]
+fn t1346_le_plafond_garde_un_impact_par_assembly() {
+    let mut world = monde(0.0);
+    matieres(&mut world);
+    world.impacts.settings.max_per_tick = 1;
+    cube(&mut world, VOITURE, 0.0, MOU);
+    cube(&mut world, AUTRE, 5.0, MOU);
+    world.queue_external_impact(exterieur(VOITURE, [0.0, 0.5, 0.0], 50.0));
+    world.queue_external_impact(exterieur(AUTRE, [5.0, 0.5, 0.0], 5000.0));
+    let (tous, _) = impacts(&mut world, 1);
+    assert_eq!(
+        tous.iter().map(|i| i.desc.assembly).collect::<Vec<_>>(),
+        [VOITURE, AUTRE]
+    );
+}
+
+#[test]
+fn t1347_l_ordre_et_les_rangs_ne_dependent_pas_de_l_arrivee() {
+    let jouer = |ordre: &[usize]| {
+        let mut world = monde(0.0);
+        matieres(&mut world);
+        cube(&mut world, AUTRE, 5.0, MOU);
+        cube(&mut world, VOITURE, 0.0, MOU);
+        let points = [
+            exterieur(VOITURE, [0.4, 0.5, 0.4], 100.0),
+            exterieur(AUTRE, [4.6, 0.5, 0.4], 200.0),
+            exterieur(VOITURE, [-0.4, 0.5, -0.4], 300.0),
+            exterieur(AUTRE, [5.4, 0.5, -0.4], 400.0),
+        ];
+        for &i in ordre {
+            world.queue_external_impact(points[i]);
+        }
+        let mut tous = impacts(&mut world, 1).0;
+        world.queue_external_impact(points[0]);
+        tous.extend(impacts(&mut world, 1).0);
+        tous
+    };
+    let droit = jouer(&[0, 1, 2, 3]);
+    assert_eq!(droit, jouer(&[3, 2, 1, 0]));
+    assert_eq!(
+        droit
+            .iter()
+            .map(|i| (i.desc.assembly, i.desc.seq))
+            .collect::<Vec<_>>(),
+        [
+            (VOITURE, 1),
+            (VOITURE, 2),
+            (AUTRE, 1),
+            (AUTRE, 2),
+            (VOITURE, 3)
+        ]
+    );
+}
+
+#[test]
+fn t1348_les_bornes_se_comptent_et_le_malforme_se_rejette() {
+    let mut world = monde(0.0);
+    matieres(&mut world);
+    cube(&mut world, VOITURE, 0.0, MOU);
+    let un = |world: &mut PhysicsWorld, impact| {
+        world.queue_external_impact(impact);
+        impacts(world, 1)
+    };
+    let juste = exterieur(VOITURE, [0.0, 0.5, 0.0], 0.9e9);
+    let (tous, compte) = un(&mut world, juste);
+    assert_eq!((tous[0].desc.energy, compte.clipped), (0.9e9, 0));
+    let (tous, compte) = un(
+        &mut world,
+        ExternalImpact {
+            energy: 2.0e9,
+            ..juste
+        },
+    );
+    assert_eq!(
+        (tous[0].desc.energy, compte.clipped, compte.deep_clamped),
+        (1.0e9, 1, 1)
+    );
+    assert!(tous[0].depth <= tous[0].desc.indenter_radius * 0.5 + 1.0e-6);
+    // Sous l'énergie minimale : ni impact, ni rejet.
+    let (tous, compte) = un(
+        &mut world,
+        ExternalImpact {
+            energy: 4.9,
+            ..juste
+        },
+    );
+    assert_eq!((tous.len(), compte.rejected), (0, 0));
+    assert_eq!(
+        un(
+            &mut world,
+            ExternalImpact {
+                energy: 5.1,
+                ..juste
+            }
+        )
+        .0
+        .len(),
+        1
+    );
+    for faux in [
+        ExternalImpact {
+            energy: f32::NAN,
+            ..juste
+        },
+        ExternalImpact {
+            energy: -10.0,
+            ..juste
+        },
+        ExternalImpact {
+            normal: [0.0; 3],
+            ..juste
+        },
+        ExternalImpact {
+            point: [f64::INFINITY, 0.0, 0.0],
+            ..juste
+        },
+        ExternalImpact {
+            origin: 200,
+            ..juste
+        },
+        ExternalImpact {
+            flags: 0x80,
+            ..juste
+        },
+        ExternalImpact {
+            effective_mass: f32::NAN,
+            ..juste
+        },
+        ExternalImpact {
+            assembly: Handle::new(77, 1),
+            ..juste
+        },
+    ] {
+        let (tous, compte) = un(&mut world, faux);
+        assert_eq!((tous.len(), compte.rejected), (0, 1), "{faux:?}");
+    }
+}
+
+/// Une caisse très molle au sol et un poids au pied étroit posé dessus ; rend les impacts de la caisse, tick par tick.
+fn presse(masse: f32, ticks: usize, deja: f32, vitesse: f32) -> Vec<Vec<ResolvedImpact>> {
+    let mut world = monde(-10.0);
+    matieres(&mut world);
+    world.impacts.settings.crush_speed = vitesse;
+    poser(
+        &mut world,
+        Handle::ABSENT,
+        BodyKind::Static,
+        Vec3::new(0.0, -1.0, 0.0),
+        Quat::IDENTITY,
+        &boite([10.0, 1.0, 10.0], 1.0, en(DUR)),
+    );
+    poser(
+        &mut world,
+        VOITURE,
+        BodyKind::Dynamic,
+        Vec3::new(0.0, 0.5, 0.0),
+        Quat::IDENTITY,
+        &boite([1.0, 0.5, 1.0], 4000.0, en(TRES_MOU)),
+    );
+    poser(
+        &mut world,
+        AUTRE,
+        BodyKind::Dynamic,
+        Vec3::new(0.0, 1.5, 0.0),
+        Quat::IDENTITY,
+        &boite([0.05, 0.5, 0.05], masse, en(DUR)),
+    );
+    if deja > 0.0 {
+        world.seed_dent(
+            VOITURE,
+            &ImpactTarget::default(),
+            Vec3::new(0.0, 0.5, 0.0),
+            10.0,
+            deja,
+        );
+    }
+    (0..ticks)
+        .map(|_| {
+            impacts(&mut world, 1)
+                .0
+                .into_iter()
+                .filter(|i| i.desc.assembly == VOITURE && i.point.y > 0.5)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn t1349_une_charge_tenue_enfonce_jusqu_a_l_equilibre_puis_plus_rien() {
+    let lourd = presse(3000.0, 200, 0.0, 0.5);
+    // Une force n'est tenue qu'au bout de trois ticks : avant, c'est un choc.
+    assert!(lourd[..PRESS_TICKS - 1].iter().all(Vec::is_empty));
+    let tous: Vec<_> = lourd.iter().flatten().collect();
+    assert!(!tous.is_empty());
+    for impact in &tous {
+        assert_eq!(impact.desc.source, ImpactOrigin::Crush as u8);
+        assert_ne!(impact.desc.flags & impact_flags::CONTINUOUS, 0);
+        assert_eq!(impact.desc.rel_speed, 0.0);
+        assert!((impact.normal - Vec3::Y).length() < 0.05);
+    }
+    let dernier = lourd
+        .iter()
+        .rposition(|tick| !tick.is_empty())
+        .expect("écrasé");
+    assert!(dernier < 40, "encore au tick {dernier}");
+    // F = 30 kN sur 1 MPa : 0,03 m² demandés, 0,01 m² portés par le pied, le reste par l'enfoncement.
+    let fond: f32 = tous.iter().map(|i| i.depth).sum();
+    let rayon = tous[0].desc.indenter_radius;
+    let attendu = ((0.03 - 0.01) / (core::f32::consts::TAU * rayon)).min(rayon * 0.5);
+    assert!(
+        (fond - attendu).abs() < 0.15 * attendu,
+        "{fond} m, attendu {attendu} m"
+    );
+    // Une charge que le pied porte déjà n'enfonce rien ; un creux déjà là non plus.
+    assert!(presse(500.0, 60, 0.0, 0.5).iter().all(Vec::is_empty));
+    assert!(presse(3000.0, 60, 0.2, 0.5).iter().all(Vec::is_empty));
+}
+
+#[test]
+fn t1349_un_ecrasement_lent_avance_a_la_vitesse_dite_et_s_arrete_au_meme_fond() {
+    // 0,2 m/s : 10 mm par tick au plus, pour un demi-rayon à creuser.
+    let lent = presse(3000.0, 200, 0.0, 0.2);
+    let pas: Vec<f32> = lent.iter().flatten().map(|i| i.depth).collect();
+    assert!(pas.len() >= 2, "{pas:?}");
+    assert!(pas.iter().all(|pas| *pas <= 0.2 * TICK * 1.001), "{pas:?}");
+    // Le reste sous l'énergie minimale ne se creuse pas ; ce qui est creusé ne se recreuse pas.
+    let fond: f32 = pas.iter().sum();
+    let rayon = lent
+        .iter()
+        .flatten()
+        .next()
+        .expect("écrasé")
+        .desc
+        .indenter_radius;
+    let least = indentation::depth_for_energy(5.0, 1.0e6, rayon);
+    assert!(
+        fond <= rayon * 0.5 * 1.001 && fond > rayon * 0.5 - least,
+        "{fond} m : {pas:?}"
+    );
+}
+
+#[test]
+fn t1352_l_auteur_est_celui_qui_mene_puis_celui_qui_a_pousse() {
+    let troisieme = Handle::new(9, 1);
+    let jouer = |memoire: f32| {
+        let mut world = monde(0.0);
+        matieres(&mut world);
+        world.impacts.settings.author_memory = memoire;
+        let a = cube(&mut world, VOITURE, 0.0, MOU);
+        cube(&mut world, AUTRE, 2.0, MOU);
+        cube(&mut world, troisieme, 6.0, MOU);
+        assert!(world.set_impact_author(VOITURE, 42));
+        assert!(!world.set_impact_author(Handle::new(77, 1), 42));
+        lancer(&mut world, a, Vec3::new(12.0, 0.0, 0.0));
+        impacts(&mut world, 40).0
+    };
+    let auteurs = |tous: &[ResolvedImpact], assembly, other| {
+        tous.iter()
+            .filter(|i| i.desc.assembly == assembly && i.desc.other == other)
+            .map(|i| i.desc.author)
+            .collect::<BTreeSet<_>>()
+    };
+    let tous = jouer(10.0);
+    assert_eq!(auteurs(&tous, AUTRE, VOITURE), BTreeSet::from([42]));
+    assert_eq!(auteurs(&tous, VOITURE, AUTRE), BTreeSet::from([42]));
+    // La voiture poussée en heurte une troisième : c'est encore lui, des deux côtés.
+    assert_eq!(auteurs(&tous, troisieme, AUTRE), BTreeSet::from([42]));
+    assert_eq!(auteurs(&tous, AUTRE, troisieme), BTreeSet::from([42]));
+    // Sans mémoire, personne.
+    let tous = jouer(0.0);
+    assert_eq!(auteurs(&tous, AUTRE, VOITURE), BTreeSet::from([42]));
+    assert_eq!(auteurs(&tous, troisieme, AUTRE), BTreeSet::from([0]));
+}
+
+#[test]
+fn t1352_la_poussee_s_oublie_passe_le_temps_de_la_memoire() {
+    let troisieme = Handle::new(9, 1);
+    let auteur = |memoire: f32| {
+        let mut world = monde(0.0);
+        matieres(&mut world);
+        world.impacts.settings.author_memory = memoire;
+        let a = cube(&mut world, VOITURE, 0.0, MOU);
+        cube(&mut world, AUTRE, 2.0, MOU);
+        cube(&mut world, troisieme, 8.0, MOU);
+        world.set_impact_author(VOITURE, 42);
+        lancer(&mut world, a, Vec3::new(12.0, 0.0, 0.0));
+        let (debut, _) = impacts(&mut world, 4);
+        assert!(debut
+            .iter()
+            .any(|i| i.desc.assembly == AUTRE && i.desc.author == 42));
+        // Celui qui a poussé s'arrête là : l'autre file seul, plus d'une demi-seconde.
+        lancer(&mut world, a, Vec3::ZERO);
+        impacts(&mut world, 40)
+            .0
+            .iter()
+            .find(|i| i.desc.assembly == troisieme)
+            .expect("le troisième est touché")
+            .desc
+            .author
+    };
+    assert_eq!(auteur(10.0), 42);
+    assert_eq!(auteur(0.3), 0);
+}
+
+#[test]
+fn t1352_un_conducteur_descendu_reste_l_auteur_le_temps_de_la_memoire() {
+    let mut world = monde(0.0);
+    matieres(&mut world);
+    world.impacts.settings.author_memory = 0.5;
+    cube(&mut world, VOITURE, 0.0, MOU);
+    let mur = Side {
+        collider: ColliderHandle::invalid(),
+        body: RigidBodyHandle::invalid(),
+        assembly: Handle::ABSENT,
+        entity: 0,
+        material: NO_MATERIAL,
+        law: ImpactMaterial::default(),
+    };
+    world.set_impact_author(VOITURE, 42);
+    world.set_impact_author(VOITURE, 0);
+    impacts(&mut world, 5);
+    assert_eq!(world.author_of(VOITURE, &mur), 42);
+    // Contre une entité, l'ancien conducteur l'emporte ; sans lui, c'est l'entité.
+    let entite = Side { entity: 7, ..mur };
+    assert_eq!(world.author_of(VOITURE, &entite), 42);
+    impacts(&mut world, 10);
+    assert_eq!(world.author_of(VOITURE, &mur), 0);
+    assert_eq!(world.author_of(VOITURE, &entite), 7);
+}
+
+#[test]
+fn t1353_un_client_et_un_solveur_eteint_ne_produisent_rien() {
+    for (mode, enabled) in [(SimMode::ClientPredicted, true), (SimMode::Server, false)] {
+        let mut world = monde(0.0);
+        matieres(&mut world);
+        world.mode = mode;
+        world.impacts.settings.enabled = enabled;
+        let a = cube(&mut world, VOITURE, 0.0, MOU);
+        cube(&mut world, AUTRE, 2.0, MOU);
+        lancer(&mut world, a, Vec3::new(12.0, 0.0, 0.0));
+        world.queue_external_impact(exterieur(VOITURE, [0.0, 0.5, 0.0], 500.0));
+        let (tous, compte) = impacts(&mut world, 20);
+        assert!(tous.is_empty());
+        assert_eq!(compte, ImpactCounters::default());
+        assert!(world.impacts.external.is_empty() && world.impacts.touches.is_empty());
+    }
+}
+
+#[test]
+fn t1354_changer_de_grappe_garde_le_rang_les_cibles_et_les_creux() {
+    let mut world = monde(0.0);
+    matieres(&mut world);
+    let a = cube(&mut world, VOITURE, 0.0, MOU);
+    let cible = ImpactTarget {
+        part: 3,
+        zone: 4,
+        region: 5,
+        ..ImpactTarget::default()
+    };
+    assert!(world.set_impact_targets(a, &[cible]));
+    assert!(!world.set_impact_targets(a, &[cible, cible]));
+    world.set_impact_author(VOITURE, 42);
+    let coup = exterieur(VOITURE, [0.0, 0.5, 0.0], 500.0);
+    world.queue_external_impact(coup);
+    let avant = impacts(&mut world, 1).0;
+    assert_eq!(
+        (avant[0].desc.part, avant[0].desc.zone, avant[0].desc.region),
+        (3, 4, 5)
+    );
+    let mut arrivee = monde(0.0);
+    matieres(&mut arrivee);
+    world
+        .transfer_assemblies(&mut arrivee, &[VOITURE])
+        .expect("transfert");
+    assert!(world.impacts.targets.is_empty() && world.impacts.assemblies.is_empty());
+    let etat = &arrivee.impacts.assemblies[&handle_key(VOITURE)];
+    assert_eq!((etat.seq, etat.driver, etat.dents.len()), (1, 42, 1));
+    arrivee.queue_external_impact(coup);
+    let apres = impacts(&mut arrivee, 1).0;
+    assert_eq!(
+        (
+            apres[0].desc.part,
+            apres[0].desc.zone,
+            apres[0].desc.region,
+            apres[0].desc.seq
+        ),
+        (3, 4, 5, 2)
+    );
+    // Une réparation rend la part neuve, et elle seule.
+    arrivee.clear_dents(VOITURE, Some(1));
+    assert_eq!(
+        arrivee.impacts.assemblies[&handle_key(VOITURE)].dents.len(),
+        1
+    );
+    arrivee.clear_dents(VOITURE, Some(3));
+    assert!(arrivee.impacts.assemblies[&handle_key(VOITURE)]
+        .dents
+        .is_empty());
+}
+
+#[test]
+fn t1355_une_chute_se_dit_et_un_mur_non() {
+    for (sol, at, vitesse, source) in [
+        (
+            Vec3::new(0.0, -2.0, 0.0),
+            Vec3::ZERO,
+            Vec3::new(0.0, -9.0, 0.0),
+            ImpactOrigin::Fall,
+        ),
+        (
+            Vec3::new(-2.0, 0.0, 0.0),
+            Vec3::ZERO,
+            Vec3::new(-9.0, 0.0, 0.0),
+            ImpactOrigin::Contact,
+        ),
+    ] {
+        let mut world = monde(0.0);
+        matieres(&mut world);
+        poser(
+            &mut world,
+            Handle::ABSENT,
+            BodyKind::Static,
+            sol,
+            Quat::IDENTITY,
+            &boite([1.0; 3], 1.0, en(DUR)),
+        );
+        let a = poser(
+            &mut world,
+            VOITURE,
+            BodyKind::Dynamic,
+            at,
+            Quat::IDENTITY,
+            &boite([0.5; 3], 1000.0, en(MOU)),
+        );
+        lancer(&mut world, a, vitesse);
+        let tous = impacts(&mut world, 20).0;
+        assert!(!tous.is_empty());
+        assert!(tous
+            .iter()
+            .filter(|i| i.desc.source != ImpactOrigin::Crush as u8)
+            .all(|i| i.desc.source == source as u8));
+        assert!(tous.iter().any(|i| i.desc.source == source as u8));
+        assert!(tous.iter().all(|i| i.desc.other.is_absent()));
+    }
+}
+
+/// L'empreinte de points de même poids, vue du premier côté, normale +Y.
+fn empreinte(points: &[(f32, f32, f32)], cell: f32) -> Footprint {
+    let mut kept = [([Vec3::ZERO; 2], 0.0); MAX_POINTS];
+    for (slot, (x, z, weight)) in kept.iter_mut().zip(points) {
+        *slot = ([Vec3::new(*x, 0.0, *z); 2], *weight);
+    }
+    footprint(
+        &Touch {
+            colliders: [ColliderHandle::invalid(); 2],
+            normal_work: 0.0,
+            shear_work: 0.0,
+            impulse: 0.0,
+            strongest: 0.0,
+            points: kept,
+            count: points.len(),
+            normal: [Vec3::Y; 2],
+            world_normal: Vec3::Y,
+            slip: Vec3::ZERO,
+            speed: 0.0,
+        },
+        0,
+        cell,
+    )
+}
+
+#[test]
+fn t1343_l_empreinte_est_le_plus_petit_rectangle_et_se_decoupe_au_centre_des_forces() {
+    // Un carré, dans n'importe quel ordre : son aire, pas celle du rectangle posé sur sa diagonale.
+    for ordre in [[0, 1, 2, 3], [0, 2, 1, 3], [2, 0, 3, 1]] {
+        let coins = [
+            (-0.05, -0.05, 1.0),
+            (0.05, -0.05, 1.0),
+            (0.05, 0.05, 1.0),
+            (-0.05, 0.05, 1.0),
+        ];
+        let carre = empreinte(&ordre.map(|i| coins[i]), 0.25);
+        assert!((carre.area - 0.01).abs() < 1.0e-6, "{}", carre.area);
+        assert_eq!((carre.count, carre.sharp, carre.long), (1, false, false));
+        assert!(carre.samples[0].0.length() < 1.0e-6);
+    }
+    let point = empreinte(&[(0.3, 0.2, 5.0)], 0.25);
+    assert_eq!((point.area, point.count, point.sharp), (0.0, 1, true));
+    assert_eq!(point.samples[0], (Vec3::new(0.3, 0.0, 0.2), 1.0));
+    // Une arête d'un mètre, deux fois plus chargée à droite : quatre tranches, dont le centre est celui des forces.
+    let arete = empreinte(&[(-0.5, 0.0, 1.0), (0.5, 0.0, 2.0)], 0.25);
+    assert_eq!((arete.area, arete.count, arete.long), (0.0, 4, true));
+    let somme: f32 = arete.samples[..4].iter().map(|s| s.1).sum();
+    let centre: f32 = arete.samples[..4].iter().map(|s| s.0.x * s.1).sum();
+    assert!(
+        (somme - 1.0).abs() < 1.0e-5 && (centre - 1.0 / 6.0).abs() < 1.0e-4,
+        "{centre}"
+    );
+    // Jamais plus de huit tranches.
+    let grand = empreinte(
+        &[
+            (-4.0, -3.0, 1.0),
+            (4.0, -3.0, 1.0),
+            (4.0, 3.0, 1.0),
+            (-4.0, 3.0, 1.0),
+        ],
+        0.25,
+    );
+    assert!(grand.count <= MAX_SAMPLES && (grand.area - 48.0).abs() < 1.0e-3);
+}

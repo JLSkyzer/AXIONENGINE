@@ -31,8 +31,8 @@ use ax_model::dm::commands::{
     RemoveWorldTile, ResumeLegs, RotorEntry, SetAssemblyDistanceScale, SetAssemblyPose,
     SetAssemblyState, SetAssemblyVelocity, SetBodyForces, SetDimensionEnv, SetDistanceScale,
     SetEnergy, SetEntityProxies, SetEnvClock, SetEnvZones, SetEnvelopes, SetFrozen, SetGimbals,
-    SetJointMotors, SetKinematic, SetLegCommand, SetLoads, SetMovingSurfaces, SetObservers,
-    SetPairExclusion, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers,
+    SetImpactAuthor, SetJointMotors, SetKinematic, SetLegCommand, SetLoads, SetMovingSurfaces,
+    SetObservers, SetPairExclusion, SetParameters, SetPhysicsMaterials, SetPiloted, SetPropellers,
     SetRailReverse, SetRailTrack, SetRetractions, SetRotors, SetSensor, SetSimMode, SetSpeedLimit,
     SetStateExport, SetSurfaces, SetTemperatures, SetTerrainColumns, SetThrusters, SetTrackTorques,
     SetVehicleInput, SetWater, SetWear, SetWet, SetWheelRetracts, SetWheelTorques,
@@ -230,6 +230,12 @@ fn apply_one(
         opcode::SET_PILOTED => {
             expect_len(payload, SetPiloted::BYTES)?;
             driver.set_piloted(read_handle(payload, 0), read_u32(payload, 8) != 0);
+            outcome.applied += 1;
+        }
+        // ADR-235 D8 : qui mène l'assembly, pour l'auteur des impacts.
+        opcode::SET_IMPACT_AUTHOR => {
+            expect_len(payload, SetImpactAuthor::BYTES)?;
+            driver.set_impact_author(read_handle(payload, 0), read_u32(payload, 8));
             outcome.applied += 1;
         }
         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.

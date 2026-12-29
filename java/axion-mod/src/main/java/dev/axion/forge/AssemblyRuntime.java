@@ -38,6 +38,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -131,6 +132,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     private final Map<Integer, AxionEntity.DriverInput> driveSent = new HashMap<>();
     /** Les assemblies dont le natif sait qu'un joueur tient les commandes (ADR-192 D5). */
     private final Set<Integer> pilotedSent = new HashSet<>();
+    /** L'entité que le natif tient pour menant chaque assembly (ADR-235 D8) ; absente, personne. */
+    private final Map<Integer, Integer> authorSent = new HashMap<>();
 
     /**
      * La vitesse maximale effective que le natif a reçue de chaque assembly dotée d'un corps, en m/s (ADR-211 D6) : elle
@@ -695,6 +698,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
             driveSent.remove(cmd.index());
             pilotedSent.remove(cmd.index());
+            authorSent.remove(cmd.index());
             parametersSent.remove(cmd.index());
             speedSent.remove(cmd.index());
             distanceScaleSent.forget(cmd.index());
@@ -1362,6 +1366,13 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             if (now ? pilotedSent.add(index) : pilotedSent.remove(index)) {
                 stream.setPiloted(index, GENERATION, now);
             }
+            // ADR-235 D8 : joueur ou mob, qui tient le siège est l'auteur des chocs que l'engin porte.
+            Entity driver = assembly.driverEntity();
+            int author = driver == null ? 0 : driver.getId();
+            if (author != authorSent.getOrDefault(index, 0)) {
+                stream.setImpactAuthor(index, GENERATION, author);
+                authorSent.put(index, author);
+            }
         });
     }
 
@@ -1804,6 +1815,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         animationSent.clear();
         driveSent.clear();
         pilotedSent.clear();
+        authorSent.clear();
         torquesSent.clear();
         trackTorquesSent.clear();
         motorsSent.clear();

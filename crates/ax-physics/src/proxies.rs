@@ -9,7 +9,15 @@
 //! appliqué côté Java (R-614).
 
 use crate::body::Shape;
+use crate::materials::ImpactMaterial;
 use ax_math::{DVec3, Vec3};
+
+/// Ce qu'une entité vanilla oppose à la tôle (ADR-235 D2) : 1 MPa, de conception, provisoire.
+pub(crate) const ENTITY_IMPACT_MATERIAL: ImpactMaterial = ImpactMaterial {
+    hardness: 1.0e6,
+    absorption: 1.0,
+    indenter_radius: 0.2,
+};
 
 /// Forme d'un proxy (R-614).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

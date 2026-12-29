@@ -56,6 +56,8 @@ pub use exclusions::{PairExclusion, MAX_PAIR_EXCLUSIONS};
 mod couplings;
 mod distance;
 mod immersion;
+mod impacts;
+pub use impacts::{ImpactCells, ImpactCounters, ImpactSettings, ImpactTarget, ResolvedImpact};
 mod joints;
 mod rails;
 pub use rails::{
@@ -879,6 +881,8 @@ pub struct PhysicsWorld {
     /// L'identité des colliders d'un corps retiré, gardée jusqu'à la fin des événements du pas qui suit : la sortie
     /// d'un capteur, émise après le retrait, dit encore qui en sort (ADR-174 D5). Consultée par clé (R-1020).
     departed_colliders: HashMap<ColliderHandle, BodyIdentity>,
+    /// Le solveur d'impacts (C-41, ADR-235).
+    impacts: impacts::ImpactState,
 }
 
 /// Le corps cinématique d'un proxy d'entité et la forme qu'il porte.
@@ -1122,6 +1126,7 @@ impl PhysicsWorld {
             declared_sensors: HashMap::new(),
             sensor_slots: BTreeMap::new(),
             departed_colliders: HashMap::new(),
+            impacts: impacts::ImpactState::default(),
         }
     }
 
@@ -1618,6 +1623,8 @@ impl PhysicsWorld {
                 excluded_bodies: &self.excluded_bodies,
             };
             self.inner.step_with_events(&hooks, &collector);
+            // ADR-235 D1 : le travail des contacts, avant qu'un garde-fou ne touche aux vitesses.
+            self.collect_contact_work();
             // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
             self.gust_time += f64::from(dt);
             self.enforce_body_guardrails();
@@ -1662,8 +1669,13 @@ impl PhysicsWorld {
         self.flush_contact_impulses();
         // Étapes 7 à 12 (C-40, R-660) : la **chaîne de dommage** s'exécute une seule fois
         // par tick, après le dernier sous-pas, pour rendre son coût indépendant du nombre
-        // de sous-pas. Réservée aux composants C-41..C-45 (M6) : aucun travail à ce jalon,
-        // mais son créneau est ici, à sa place normative.
+        // de sous-pas. Étape 7 (C-41, ADR-235) : les impacts. Les suivantes sont à C-35 et C-42..C-45.
+        if substeps > 0 {
+            let impacts_start = Instant::now();
+            self.resolve_impacts(substeps);
+            self.stage_log
+                .record(Stage::Impacts, elapsed_nanos(impacts_start));
+        }
 
         (substeps, scale_start.filter(|_| substeps > 0))
     }
@@ -3838,6 +3850,7 @@ impl PhysicsWorld {
         for cells in self.cell_materials.values_mut() {
             cells.refresh(table);
         }
+        self.set_impact_materials(table);
         refreshed
     }
 
@@ -4915,11 +4928,13 @@ impl PhysicsWorld {
         self.stack_damped.remove(&id);
         self.damping_backup.remove(&id);
         if let Some(body) = self.inner.bodies.get(id.handle()) {
-            for collider in body.colliders() {
+            let colliders = body.colliders().to_vec();
+            for collider in &colliders {
                 self.collider_materials.remove(collider);
                 self.cell_materials.remove(collider);
                 self.world_solids.remove_collider(*collider);
             }
+            self.forget_impact_body(&colliders);
         }
         self.inner.remove_body(id.handle()).is_some()
     }
@@ -5782,10 +5797,10 @@ impl FluidSection {
 
 /// Masse effective au contact le long de la normale (§10.7, R-615), en kg.
 ///
-/// `1/m_eff = Σ_corps ( n·(invMass ⊙ n) + |M√⁻¹·(r×n)|² )`, où `r` va du centre
-/// de masse au point, et `M√⁻¹` est la racine de l'inverse de l'inertie monde
-/// (le champ `effective_world_inv_inertia` de `rapier`). Un corps statique n'y
-/// contribue pas (masse et inertie inverses nulles).
+/// `1/m_eff = Σ_corps ( n·(invMass ⊙ n) + (r×n)·I⁻¹·(r×n) )`, où `r` va du centre
+/// de masse au point, et `I⁻¹` est l'inverse de l'inertie monde — ce qu'est le champ
+/// `effective_world_inv_inertia` de `rapier`, que son commentaire dit être une racine (ADR-235
+/// D10). Un corps statique n'y contribue pas (masse et inertie inverses nulles).
 fn effective_mass_at(
     point: Vec3,
     normal: Vec3,
@@ -5810,13 +5825,14 @@ fn inverse_effective_mass_term(body: Option<&RigidBody>, point: Vec3, normal: Ve
     let mass_properties = body.mass_properties();
     // Terme linéaire : Σ n_i² · invMass_i (anisotrope si des axes sont verrouillés).
     let linear = (normal * normal).dot(mass_properties.effective_inv_mass);
-    // Terme angulaire : (r×n)·I⁻¹·(r×n) = |M√⁻¹·(r×n)|².
+    // Terme angulaire : (r×n)·I⁻¹·(r×n).
     let lever = point - mass_properties.world_com;
     let lever_cross_normal = lever.cross(normal);
-    let angular = mass_properties
-        .effective_world_inv_inertia
-        .mul_vec(lever_cross_normal)
-        .length_squared();
+    let angular = lever_cross_normal.dot(
+        mass_properties
+            .effective_world_inv_inertia
+            .mul_vec(lever_cross_normal),
+    );
     linear + angular
 }
 

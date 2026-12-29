@@ -178,6 +178,11 @@ public final class SimCommandStream {
     public static final int OP_SET_FROZEN = 33;
     /** Taille du payload de {@code SET_FROZEN}, en octets. */
     public static final int SET_FROZEN_BYTES = 16;
+    /** Opcode {@code SET_IMPACT_AUTHOR} (ADR-235 D8). */
+    public static final int OP_SET_IMPACT_AUTHOR = 137;
+    /** Octets de la charge de {@code SET_IMPACT_AUTHOR}. */
+    public static final int SET_IMPACT_AUTHOR_BYTES = 16;
+
     /** Opcode {@code SET_PILOTED} (ADR-192 D5). */
     public static final int OP_SET_PILOTED = 34;
     /** Octets de la charge de {@code SET_PILOTED}. */
@@ -2139,6 +2144,25 @@ public final class SimCommandStream {
         command.putInt(handleIndex);
         command.putInt(handleGeneration);
         command.putInt(piloted ? 1 : 0);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_IMPACT_AUTHOR} (ADR-235 D8) : dire quelle entité mène une assembly, pour l'auteur
+     * des impacts qu'elle cause.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param entity identifiant de l'entité, 0 pour personne
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream setImpactAuthor(int handleIndex, int handleGeneration, int entity) {
+        ByteBuffer command = beginCommand(OP_SET_IMPACT_AUTHOR, SET_IMPACT_AUTHOR_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putInt(entity);
         command.putInt(0);
         commands.add(command.array());
         return this;

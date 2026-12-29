@@ -54,6 +54,8 @@ import java.util.List;
  *     liste vide si le {@code SIM_OUT} du natif précède le schéma 22
  * @param walkers état de marche de chaque marcheur éveillé (ADR-219 D8), ce que sa sauvegarde garde, dans l'ordre du
  *     natif ; liste vide si le {@code SIM_OUT} du natif précède le schéma 23
+ * @param impacts impacts résolus du tick et compteurs du solveur (C-41, ADR-235) ; section vide si le {@code SIM_OUT} du natif
+ *     précède le schéma 25
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -82,6 +84,7 @@ public record CollectResult(
         List<ThermalReport> thermals,
         List<WakeReport> wakes,
         List<AssemblyStateReport> walkers,
+        ImpactReport.Section impacts,
         List<PhysicsEvent> events) {
 
     /** Un résultat sans sillages : ce que rendent les sources qui n'en simulent pas. */
@@ -94,7 +97,7 @@ public record CollectResult(
             List<ThermalReport> thermals, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                tracks, thermals, List.of(), List.of(), events);
+                tracks, thermals, List.of(), List.of(), ImpactReport.Section.EMPTY, events);
     }
 
     /** Un résultat sans températures ni sillages : ce que rendent les sources qui n'en simulent pas. */
@@ -107,7 +110,7 @@ public record CollectResult(
             List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                tracks, List.of(), List.of(), List.of(), events);
+                tracks, List.of(), List.of(), List.of(), ImpactReport.Section.EMPTY, events);
     }
 
     /** Un résultat sans chenilles : ce que rendent les sources qui n'en simulent pas (amorce de la prédiction, essais). */
@@ -119,7 +122,7 @@ public record CollectResult(
             List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<PhysicsEvent> events) {
         this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
                 joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
-                List.of(), List.of(), List.of(), List.of(), events);
+                List.of(), List.of(), List.of(), List.of(), ImpactReport.Section.EMPTY, events);
     }
 
     /**

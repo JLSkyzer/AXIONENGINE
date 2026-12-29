@@ -5077,8 +5077,13 @@ Chantiers :
         figée, `ax-net` (impacts arrondis, empreintes par région), numéros de version de tout M6. Ouvre 1, 2 et 4 une fois sur `master`
   - [ ] 1. **compilateur** C-28 (Sonnet ; Opus pour la couture) : régions, poids, ancrages, points d'enveloppe, graphe structurel, grandes pièces
         (CAP-128) ; `max_disp` accordé à R-1211 ; T-800 à T-807
-  - [ ] 2. **impacts** C-41 (Opus) : énergie du tick, partage entre les deux côtés, indentation, agrégation, appuis sans collider (CAP-125), charge
-        lente (CAP-126) ; T-830 à T-835, T-830b à T-830h, B-18 ; d'abord le bilan d'énergie à 10 % sur cinq vitesses
+  - [x] 2. **impacts** C-41 (Opus) : **fait** ([ADR-235](../docs/decisions/ADR-235.md), A398, T-1340 à T-1359, B-18) : énergie du tick (bilan à 0,5 %
+        au pire sur cinq vitesses, de travers et avec rebond), partage entre les deux côtés, indentation, agrégation, appuis sans collider
+        (CAP-125), charge lente (CAP-126), auteur, section d'impacts du `SIM_OUT` 25. **Reste** : roue posée sur une tôle qui se déforme
+        (R-1053 contre R-1155) → chantier 9 avec CAP-124 ; registre de creux et auteur dans la sauvegarde → chantier 8 ; remise à zéro du
+        registre à la réparation → M7 ; coût au plafond de 512 impacts (0,3 à 0,9 ms, machine partagée) à mesurer au calme face au budget de toute la
+        chaîne de dommage (1 ms) → chantiers 3 et 12 ; matériaux réels des pièces à faire suivre par C-28 ;
+        rien n'a été joué en jeu, à la recette ; D5 non fait
   - [ ] 3. **dommage** C-35 (Sonnet) : zones, santé, étapes, actions, sources de Minecraft, entités et occupants (CAP-21), cause `axion:damage`
         (CAP-39), registre des sources (CAP-40), R-705 ; T-836 à T-849
   - [ ] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19

@@ -6828,3 +6828,168 @@ fn cap100_le_flux_de_commandes_pose_l_escamotage_et_sa_commande() {
     let attendu = 0.125 + REPOS * (1.0 - 0.25f32.cos());
     assert!((ecart - attendu).abs() < 5.0e-3, "{ecart} pour {attendu}");
 }
+
+/// Une matière qui se marque sous un appui, d'indice 0, et le sol neutre.
+fn tole_molle() -> ax_physics::MaterialTable {
+    ax_physics::MaterialTable::from_dm(&[ax_physics::PhysicsMaterial {
+        name_hash: 0,
+        friction: 0.8,
+        restitution: 0.0,
+        rolling_friction: 0.0,
+        friction_combine: 0,
+        restitution_combine: 0,
+        wet: 0,
+        density: 1000.0,
+        hardness: 0.1,
+        stiffness: 1.0e9,
+        elasticity: 0.1,
+        plasticity: 0.9,
+        yield_strength: 1.0e8,
+        fracture_strength: 2.0e8,
+        deformation_resistance: 1.0,
+        max_strain: 0.2,
+        damping: 0.1,
+        fracture_energy: 1.0e4,
+        hardness_pressure: 3.0e5,
+        indenter_radius_ref: 0.05,
+        spread_factor: 1.0,
+        thickness_spread: 1.0,
+        damage_multiplier: 1.0,
+        energy_absorption: 1.0,
+        scratch_resistance: 0.5,
+        burn_threshold: 1.0e5,
+        soil_rate: 0.0,
+        sound_group: 0,
+        particle_group: 0,
+        flags: 0,
+    }])
+}
+
+const EPAVE: Handle = Handle {
+    index: 9,
+    generation: 1,
+};
+
+/// Une épave molle posée au sol sous l'engin, de dessus à 0.
+fn epave(world: &mut PhysicsWorld) {
+    world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(0.0, -1.5, 0.0),
+            Quat::IDENTITY,
+            &[collider([8.0, 0.5, 8.0], 1000.0, 0.8)],
+        )
+        .expect("sol");
+    let id = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, -0.5, 0.0),
+            Quat::IDENTITY,
+            &[BodyCollider {
+                material: ContactMaterial::unresolved(0),
+                ..collider([4.0, 0.5, 4.0], 500.0, 0.8)
+            }],
+        )
+        .expect("épave");
+    world.set_body_identity(id, EPAVE, 0);
+}
+
+/// Les impacts d'écrasement du temps donné : `(assembly, énergie, y)`, et le dernier tick qui en porte.
+fn ecrasements(world: &mut PhysicsWorld, secondes: f32) -> (Vec<(Handle, f32, f64)>, usize) {
+    let (mut tous, mut dernier) = (Vec::new(), 0);
+    for tick in 0..(secondes / TICK).round() as usize {
+        world.advance(TICK);
+        for impact in world.take_impacts().0 {
+            if impact.desc.source == ax_model::dm::impact::ImpactOrigin::Crush as u8 {
+                tous.push((impact.desc.assembly, impact.desc.energy, impact.point.y));
+                dernier = tick;
+            }
+        }
+    }
+    (tous, dernier)
+}
+
+#[test]
+fn t1357_une_roue_ecrase_ce_qu_elle_porte_et_un_engin_a_l_arret_ne_le_ronge_pas() {
+    let mut world = monde();
+    epave(&mut world);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 0.0),
+        Quat::IDENTITY,
+    );
+    world.set_body_identity(v, ASSEMBLY, 0);
+    world.refresh_materials(&tole_molle());
+    let (pose, dernier) = ecrasements(&mut world, 15.0);
+    // Le toit prend l'appui des roues ; l'engin, à sa charge de repos, rien.
+    assert!(pose
+        .iter()
+        .any(|(sur, _, y)| *sur == EPAVE && y.abs() < 0.1));
+    assert!(pose.iter().all(|(sur, ..)| *sur == EPAVE));
+    assert!(dernier < 600, "encore au tick {dernier}");
+    // Réveillé et tenu, il n'enfonce plus rien : l'équilibre est atteint.
+    world.apply_impulse(v, Vec3::new(0.0, -5.0, 0.0), Vec3::ZERO, true);
+    let (encore, _) = ecrasements(&mut world, 5.0);
+    let (avant, apres): (f32, f32) = (
+        pose.iter().map(|i| i.1).sum(),
+        encore.iter().map(|i| i.1).sum(),
+    );
+    assert!(apres < 0.02 * avant, "{apres} J après {avant} J");
+}
+
+/// Un engin au châssis aussi mou que l'épave, à la hauteur donnée au-dessus d'elle.
+fn engin_mou(hauteur: f32) -> PhysicsWorld {
+    let mut world = monde();
+    epave(&mut world);
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, hauteur, 0.0),
+            Quat::IDENTITY,
+            &[BodyCollider {
+                material: ContactMaterial::unresolved(0),
+                ..collider(DEMI, MASSE / volume, 0.5)
+            }],
+        )
+        .expect("châssis");
+    let montures: Vec<WheelMount> = QUATRE
+        .iter()
+        .map(|&(x, z)| WheelMount {
+            body: 0,
+            center: Vec3::new(x, -REPOS, z),
+        })
+        .collect();
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[chassis],
+        description(4),
+        &montures,
+        &[],
+        &[],
+        CollisionGroups::ALL,
+    );
+    world.set_body_identity(chassis, ASSEMBLY, 0);
+    world.refresh_materials(&tole_molle());
+    world
+}
+
+#[test]
+fn t1357_une_reception_au_dela_de_la_charge_admise_marque_aussi_l_engin() {
+    let mut world = monde();
+    epave(&mut world);
+    let v = vehicule(&mut world, Vec3::new(0.0, 4.0, 0.0), Quat::IDENTITY);
+    world.set_body_identity(v, ASSEMBLY, 0);
+    // Le châssis est neutre (acier) : il ne marque pas ; mou, il marque.
+    world.refresh_materials(&tole_molle());
+    let (dur, _) = ecrasements(&mut world, 2.0);
+    assert!(dur.iter().all(|(sur, ..)| *sur == EPAVE));
+    let mut world = engin_mou(4.0);
+    let (mou, _) = ecrasements(&mut world, 2.0);
+    assert!(mou.iter().any(|(sur, ..)| *sur == ASSEMBLY));
+    // Le même, posé à son équilibre : ses roues le portent sans le marquer.
+    let mut world = engin_mou(hauteur_equilibre());
+    let (pose, _) = ecrasements(&mut world, 5.0);
+    assert!(pose.iter().any(|(sur, ..)| *sur == EPAVE));
+    assert!(pose.iter().all(|(sur, ..)| *sur == EPAVE));
+}

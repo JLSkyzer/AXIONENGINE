@@ -8,6 +8,7 @@
 
 use super::{PhysicsWorld, Vehicle};
 use crate::body::BodyId;
+use crate::world::impacts::{Support, SupportGround};
 use crate::world::state::{encode_walker, FootSnapshot, LegsSnapshot};
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::handle::Handle;
@@ -522,6 +523,9 @@ fn from_frame(body: &rapier3d::prelude::RigidBody, local: Vec3) -> Vec3 {
 /// Le rayon de la semelle d'un pied, en mètres : le moment de pivot qu'un pied posé tient vaut au plus le frottement fois
 /// sa charge fois ce rayon. Choix de la tranche 4 d'ADR-219, faute de semelle déclarée.
 const FOOT_GRIP_RADIUS: f32 = 0.1;
+
+/// Le rang d'appui de la première patte, après ceux des roues et des chenilles (ADR-235 D5).
+const LEG_SLOTS: u32 = 1 << 20;
 
 /// Le tenseur d'inertie d'un corps au repère du monde (nul pour un corps sans inertie).
 fn world_inertia(body: &rapier3d::prelude::RigidBody) -> Mat3 {
@@ -1713,6 +1717,16 @@ impl PhysicsWorld {
             }) {
                 vehicle.impulses.push((ground, -impulse, foot.foot));
             }
+            vehicle.supports.push(Support {
+                carrier: walker.carriers[leg],
+                slot: LEG_SLOTS + leg as u32,
+                touched: walker.ground[leg].map_or(SupportGround::World, SupportGround::Body),
+                point: foot.foot,
+                normal: up,
+                radius: FOOT_GRIP_RADIUS,
+                load: normal,
+                rest: mass * g,
+            });
         }
 
         if supporting > 0 || walker.fallen {
