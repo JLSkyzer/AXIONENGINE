@@ -5118,6 +5118,8 @@ Chantiers :
       **Touches (précisé par Killian le 2026-12-29)** : le moteur n'enregistre aucune touche. Un moddeur ajoute ses `KeyMapping` en Java, comme dans tout mod, et les lie à une
       API d'entrées côté client (commandes, rapport de vitesse, assiette, mode et recentrage de la visée, caméra libre). À faire au chantier 10 : cette API publique, puis retirer du
       moteur `VehicleKeys` (les 16 commandes, les vitesses, les touches de visée) et les déplacer dans l'addon témoin, qui montre le câblage ; la bascule du diagnostic reste à trancher.
+      **Feu (Killian, 2026-12-29)** : une vraie règle de combustion d'un véhicule (propagation, dégâts de feu), à M9b, en plus des briques ; la touche de bascule du diagnostic reste dans
+      le moteur (outil, sans touche par défaut), seule touche enregistrée par AXION ; le mod se distribue par GitHub (versions), Modrinth et CurseForge.
       **Objectifs chiffrés (profils)** : petit serveur 50 joueurs et 50 mods (mini PC), gros serveur dédié 350 mods et 100 à 300 joueurs ou plus, solo d'environ 310 mods ;
       vue lointaine légère et distance de vue réglable au-delà de 96 blocs.
       **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (dont la grande roue) ; instruire l'objet anguleux rapide qui traverse un
