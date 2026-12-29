@@ -68,6 +68,7 @@ ANGLAIS = {
     "assembly/Assembly": "A runtime assembly: the AXION object behind an `AxionEntity`.",
     "assembly/AssemblyListener": "Follows, on the server, assemblies appearing, disappearing, changing scale and touching a fluid.",
     "assembly/AssemblyService": "Spawns and finds assemblies.",
+    "assembly/TerrainAhead": "How far the terrain ahead of an assembly is ready: the distance to the first chunk the world would not follow, and whether the whole horizon is ready.",
     "assembly/Launch": "How an assembly is spawned off a carrier: from a point of it, at its velocity there, plus an added velocity.",
     "assembly/ThrusterIngestListener": "Sees a thruster take an item or an entity into its intake, and may refuse it.",
     "attach/Release": "How a detached attachment is let go: with or without collision against its carrier until they are clear.",

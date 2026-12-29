@@ -245,6 +245,7 @@ Les objets en jeu : créer, lire, agir, écouter.
 | `SeatResult` | record | `@Experimental` | Ce qu'est devenue une demande d'asseoir une entité à un siège (`Assembly#seat`). |
 | `Socket` | interface | `@Experimental` | La place dans le monde d'un socket qu'une definition déclare : où attacher, dessiner ou faire partir quelque chose. |
 | `SyncedDataListener` | interface | `@Experimental` | Prévenu, chez le client, des données d'un mod que le serveur lui envoie. |
+| `TerrainAhead` | record | `@Experimental` | Jusqu'où le terrain devant un engin est prêt : la distance, le long de sa vitesse, avant le premier chunk que le monde ne suivrait pas, au sens de R-649. |
 | `ThrusterIngestListener` | interface | `@Experimental` | Suit, au serveur, ce que l'aspiration d'un propulseur avale : une entité ou un item que le cône d'`intake` a tiré jusqu'au disque d'entrée. |
 | `Transform` | record | `@Stable` | Position, orientation et échelle d'une assembly ou d'un node dans le monde. |
 | `Variables` | interface | `@Experimental` | Les variables de contenu d'une assembly : celles que sa definition déclare, par instance, que les commandes liées des sièges, les interactions et l'API écrivent, et qu'une piste procédurale lit comme `var.<nom>`. |

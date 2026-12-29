@@ -246,6 +246,7 @@ The objects in the world: create, read, act, listen.
 | `SeatResult` | record | `@Experimental` | What became of a request to seat an entity. |
 | `Socket` | interface | `@Experimental` | The place in the world of a socket a definition declares. |
 | `SyncedDataListener` | interface | `@Experimental` | Told, on the client, of a mod's data the server sends. |
+| `TerrainAhead` | record | `@Experimental` | How far the terrain ahead of an assembly is ready: the distance to the first chunk the world would not follow, and whether the whole horizon is ready. |
 | `ThrusterIngestListener` | interface | `@Experimental` | Sees a thruster take an item or an entity into its intake, and may refuse it. |
 | `Transform` | record | `@Stable` | Position, orientation and scale of an assembly or of a node in the world. |
 | `Variables` | interface | `@Experimental` | The content variables of one assembly, as its definition declares them. |
