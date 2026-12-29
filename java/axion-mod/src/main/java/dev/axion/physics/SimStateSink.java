@@ -129,7 +129,8 @@ public interface SimStateSink {
 
     /**
      * Reçoit ce que l'étape de dommage a changé (C-35, ADR-236 D7) : la santé et l'étape des parts touchées, et les impacts du
-     * tick, d'où viennent les dégâts aux occupants ; appelée seulement si l'un des deux n'est pas vide.
+     * tick, d'où viennent les dégâts aux occupants ; appelée seulement si l'un des deux n'est pas vide, ou si {@link
+     * #hasPendingDamage()} est vrai.
      *
      * @param tick le tick
      * @param damage les parts dont la santé a changé
@@ -145,4 +146,12 @@ public interface SimStateSink {
      * @param blocks un bloc par assembly et par région, dans l'ordre du natif
      */
     default void applyDeformNet(long tick, List<DeformNetBlock> blocks) {}
+
+    /**
+     * {@return vrai si des tickets d'impact attendent le dommage de ce tick (ADR-243 D5)} {@link #applyDamage} est alors
+     * appelé même sans rapport, pour les résoudre.
+     */
+    default boolean hasPendingDamage() {
+        return false;
+    }
 }

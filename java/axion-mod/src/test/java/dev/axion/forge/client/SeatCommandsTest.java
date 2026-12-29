@@ -66,7 +66,24 @@ class SeatCommandsTest {
                 new double[0], 0, 0, Seating.Mouse.Y, 0.01);
         Component ligne = SeatCommands.line(List.of(), List.of(lacet, site),
                 commande -> Component.literal("T" + commande), Component.literal("Alt"));
-        assertEquals("axion.seat.mouse_x : lacet   axion.seat.mouse_y : site   Alt : key.axion.free_look",
+        assertEquals("axion.seat.mouse_x : lacet   axion.seat.mouse_y : site   Alt : axion.seat.free_look",
                 ligne.getString());
+    }
+
+    @Test
+    @DisplayName("sans nom de touche pour le regard libre, la ligne ne l'annonce pas ; sans nom pour le mode de la souris, "
+            + "les modes se disent seuls")
+    void sansNomDeTouche() {
+        Seating.Axis lacet = new Seating.Axis("lacet", null, 0, Seating.AxisMode.PROGRESSIVE, -1, 1, 0, 0, 0,
+                new double[0], 0, 0, Seating.Mouse.X, 0.01);
+        net.minecraft.network.chat.MutableComponent ligne = SeatCommands.line(List.of(), List.of(lacet),
+                commande -> Component.literal("T" + commande), null);
+        assertEquals("axion.seat.mouse_x : lacet", ligne.getString());
+        SeatCommands.mouse(ligne, List.of(dev.axion.definition.SeatMouse.Mode.AIM, dev.axion.definition.SeatMouse.Mode.STICK), null);
+        assertEquals("axion.seat.mouse_x : lacet   axion.seat.mode.aim / axion.seat.mode.stick", ligne.getString());
+        SeatCommands.mouse(ligne, List.of(dev.axion.definition.SeatMouse.Mode.AIM, dev.axion.definition.SeatMouse.Mode.STICK),
+                Component.literal("Z"));
+        assertEquals("axion.seat.mouse_x : lacet   axion.seat.mode.aim / axion.seat.mode.stick"
+                + "   Z : axion.seat.mode.aim / axion.seat.mode.stick", ligne.getString());
     }
 }

@@ -5112,8 +5112,12 @@ Chantiers :
         autoriser des couples de plateformes prouvés égaux par la CI (décision à part, ADR-240 « Écarté »)
   - [ ] 8. **sauvegarde et état de départ** (Sonnet) : champ, santé, étapes par nom (CAP-38), épaves (CAP-129) ; T-828, T-431, B-24
   - [ ] 9. **ce qui suit la tôle** (Sonnet) : CAP-124, sockets, porte désalignée, `drives_joint`, traînée ; T-950, T-963
-  - [ ] 10. **API, outils, attaches** (Sonnet) : services (CAP-11), écouteurs, `sweep` et `overlap`, transfert de dommage (CAP-15), overlay,
-        commandes ; T-895
+  - [x] 10. **API, outils, attaches** (Sonnet) : **fait le 2026-12-29** ([ADR-243](../docs/decisions/ADR-243.md), A406, T-1500 à T-1515, T-895, ABI 84 réservée — la version du natif est 85 avec le chantier 6b —, opcodes 169 et 170) : services du dommage (CAP-11) avec ticket, résultat complet et auteur ; écouteur
+        qui juge un impact de Java et un facteur par assembly et par tick pour les chocs physiques ; trois multiplicateurs par dimension ; journal des gros dégâts et événements ; `sweep` et `overlap` du monde déformé (CAP-123) ;
+        transfert de dommage d'une attache (CAP-15, T-895) ; acteur des attaches et `allowDetach` (D6) ; contact au sol de toute `Assembly` (D5) ; commandes `/axion sim|damage|repair|deform` (pause, pas à pas, budget) ; autorisateur
+        de commandes facultatif ; **plus aucune touche dans le moteur** (`InputProvider`, `VehicleKeys` supprimé, touches dans l'addon témoin ; reste la bascule du diagnostic). **Restent** : surcharge de CAP-21 par part (aucune clé de definition
+        réservée), overlay du dommage (l'état des parts n'est pas répliqué), `DeformationView`, `applyVanilla`, signal « rétablie » des attaches (chantier 8) ; attaches soudées qui acceptent les boucles : pas dans la fiche (chantier 1, M7) ;
+        valeurs de conception (journal 100 000 J, 256 lignes) non mesurées ; **rien joué en jeu**, aucun GameTest
   - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 vert ; T-1311 (GameTest) écrit, **à jouer à la recette de M6**
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
@@ -5146,9 +5150,9 @@ Chantiers :
       saboté (méthode de la base de connaissances), lire une passe rouge, et ne jamais élargir le seuil.
 - [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7.
 - [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons choisis par AXION selon sa propre logique, jamais avancés ni déplacés pour une demande (Killian, 2026-12-29), à confirmer à l'audit de chaque jalon :
-      - D5 : lecture du contact au sol sur toute `Assembly` (pas seulement le genre `vehicle`) → M6, chantier 2 (impacts), avec les contacts refaits.
+      - D5 : lecture du contact au sol sur toute `Assembly` (pas seulement le genre `vehicle`) → **fait au chantier 10 de M6** (`Assembly#touchingGround`, ADR-243 D13).
       - D6 : `AttachmentListener` (@Experimental) : signal « rétablie » au rechargement, joueur auteur passé à `allow`/`attached`/`detached`,
-        `allow` à la détache → M6, chantier 10 ; le signal « rétablie » se fait avec la persistance (chantier 8).
+        `allow` à la détache → **fait au chantier 10 de M6** (ADR-243 D9 : l'acteur et `allowDetach`) ; le signal « rétablie » reste à faire avec la persistance (chantier 8).
       - D14 : réveiller les assemblies quand leur gravité change (`setEnvironment`, pose et retrait de zone) → M13, avec le reste de
         l'environnement ; jamais avancé sur demande (règle de Killian, 2026-12-29).
       - D11 (gravité centrée en 1/r², lue par `VehicleView.environment()`), D12 (air par points hauteur/densité, probablement ABI), D13 (plafond de

@@ -83,8 +83,9 @@ thresholds, the weaker of the two applies.
     the definition and names the field, like a winch whose `max_length` is not above `min_length`.
 
 !!! note "Damage transfer"
-    `transfer.damage` is declared and kept from now on; the shock only crosses the attachment from the impacts
-    milestone (M6), when AXION measures a shock's energy.
+    `transfer.damage` is the share of the energy an assembly takes that passes, through this socket, to the assembly at the
+    other end (T-895). Each assembly receives at most once, even in a loop of attachments; the transfer stops at
+    `attachment.max_chain` attachments and keeps the hit's author. See [Impacts and damage](../DAMAGE.en.md).
 
 The Java builder has the same fields, generated from the same schema:
 
@@ -193,7 +194,11 @@ registrar.registerAttachmentListener(new AttachmentListener() {
 });
 ```
 
-It sees every attachment of the server, a player's as well as another mod's. An exception is logged naming your mod
+It sees every attachment of the server, a player's as well as another mod's. All three methods have a form with
+the **actor** (`Optional<Entity>`): the player whose gesture or command places or removes the attachment, empty for the API, a load or
+a break. `allowDetach(…, actor)` judges a **deliberate detach** (gesture, command, API) and may refuse it: this is how a mod keeps ownership of an
+attachment. A break, a misalignment, a magnet switched off or a missing end are not judged, they happen anyway. The old methods without an actor are
+still called. An exception is logged naming your mod
 and refuses nothing; `content.listener_strikes` consecutive exceptions (20) disable the listener for the session
 (`E-1012`).
 

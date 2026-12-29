@@ -41,7 +41,9 @@ use ax_model::dm::commands::{
     MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
     MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
-use ax_model::dm::damage::{set_part_health_flags, QueueExplosion, SetPartHealth};
+use ax_model::dm::damage::{
+    set_part_health_flags, QueueExplosion, SetDamageGate, SetDamageScales, SetPartHealth,
+};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_model::dm::vehicle::VehicleInput;
@@ -286,6 +288,39 @@ fn apply_one(
                     outcome.applied += 1;
                 }
                 None => outcome.sanitized += 1,
+            }
+        }
+        // ADR-243 D3 : le jugement d'un écouteur de dégâts sur une assembly, pour ce tick ; un facteur hors de [0, 1] ou une
+        // assembly inconnue sont refusés et comptés.
+        opcode::SET_DAMAGE_GATE => {
+            expect_len(payload, SetDamageGate::BYTES)?;
+            let factor = read_f32(payload, 8);
+            if SetDamageGate::valid(factor)
+                && driver.set_damage_gate(read_handle(payload, 0), factor)
+            {
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
+            }
+        }
+        // ADR-243 D4 : les trois multiplicateurs de dégâts d'une dimension ; hors de [0, 16], ils sont refusés et comptés.
+        opcode::SET_DAMAGE_SCALES => {
+            expect_len(payload, SetDamageScales::BYTES)?;
+            let scales = SetDamageScales {
+                dimension: read_u64(payload, 0),
+                deform: read_f32(payload, 8),
+                health: read_f32(payload, 12),
+                tear: read_f32(payload, 16),
+                reserved: 0,
+            };
+            if scales.valid() {
+                driver.set_damage_scales(
+                    scales.dimension,
+                    [scales.deform, scales.health, scales.tear],
+                );
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
             }
         }
         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.
@@ -1938,6 +1973,47 @@ mod tests {
 
     fn config() -> PhysicsConfig {
         PhysicsConfig::new(1.0 / 60.0, 4).unwrap()
+    }
+
+    /// ADR-243 D4 : les trois multiplicateurs se lisent chacun à sa place, et un payload hors de [0, 16] est refusé et compté
+    /// sans rien changer (T-1502). Trois valeurs distinctes : une lecture croisée se verrait.
+    #[test]
+    fn t1502_les_multiplicateurs_se_lisent_chacun_a_sa_place_et_un_refus_ne_change_rien() {
+        let scales = |dimension: u64, deform: f32, health: f32, tear: f32| {
+            let mut payload = dimension.to_le_bytes().to_vec();
+            payload.extend(f32s(&[deform, health, tear, 0.0]));
+            let mut bytes = stream();
+            push(&mut bytes, opcode::SET_DAMAGE_SCALES, &payload);
+            bytes
+        };
+        let mut driver = SimDriver::new();
+        let outcome = apply_command_stream(&mut driver, &scales(6, 2.0, 3.0, 5.0), 1).unwrap();
+        assert_eq!((outcome.applied, outcome.sanitized), (1, 0));
+        let key = driver.new_cluster(6, DVec3::ZERO);
+        assert_eq!(
+            driver.cluster_world(key).unwrap().damage_scales(),
+            [2.0, 3.0, 5.0]
+        );
+        // La dimension se lit à ses huit octets : une autre n'est pas touchée.
+        let other = driver.new_cluster(5, DVec3::ZERO);
+        assert_eq!(
+            driver.cluster_world(other).unwrap().damage_scales(),
+            [1.0; 3]
+        );
+        // Hors bornes : refusé, compté, les mondes gardent leur réglage.
+        for bad in [
+            (6, 17.0, 1.0, 1.0),
+            (6, 1.0, -1.0, 1.0),
+            (6, 1.0, 1.0, f32::NAN),
+        ] {
+            let outcome =
+                apply_command_stream(&mut driver, &scales(bad.0, bad.1, bad.2, bad.3), 1).unwrap();
+            assert_eq!((outcome.applied, outcome.sanitized), (0, 1), "{bad:?}");
+        }
+        assert_eq!(
+            driver.cluster_world(key).unwrap().damage_scales(),
+            [2.0, 3.0, 5.0]
+        );
     }
 
     /// Amorce un flux : l'en-tête de version courante.

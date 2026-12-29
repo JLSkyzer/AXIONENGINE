@@ -755,6 +755,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         impulses(stream);
         moves(stream);
         jams(stream);
+        damageScales(stream);
         hits(stream);
         drives(stream);
         energy(stream);
@@ -1217,17 +1218,126 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      */
     private void hits(SimCommandStream stream) {
         ledger.forEachBody((index, assembly) -> {
-            for (DamageIntake.Hit hit : assembly.takeHits()) {
+            for (DamageIntake.Hit taken : assembly.takeHits()) {
+                // ADR-243 D2 : les écouteurs jugent le coup avant qu'il parte ; refusé, il ne part pas, et son ticket le dit.
+                DamageIntake.Hit hit = DamageHub.judge(assembly, taken);
+                if (hit == null) {
+                    continue;
+                }
                 if (hit.explosion()) {
                     long dimension = DimensionId.of(assembly.level().dimension().location().toString());
                     stream.queueExplosion(dimension, hit.point(), hit.energy(), hit.diameter(), hit.author(),
                             hit.sourceId());
                 } else {
-                    stream.externalImpact(index, GENERATION, hit.point(), hit.normal(), hit.energy(), 0f, 0f,
-                            hit.sourceId(), hit.origin(), hit.flags(), hit.author());
+                    stream.externalImpact(index, GENERATION, hit.point(), hit.normal(), hit.energy(), hit.area(),
+                            hit.mass(), hit.sourceId(), hit.origin(), hit.flags(), hit.author());
+                }
+                if (hit.ticket() != null) {
+                    tracked.computeIfAbsent(assembly, key -> new ArrayList<>()).add(hit);
                 }
             }
+            // ADR-243 D6 : la santé que l'API a voulu poser.
+            for (float[] request : assembly.takePartHealth()) {
+                stream.setPartHealth(index, GENERATION, (int) request[0], false, request[1]);
+            }
+            // ADR-243 D3 : le jugement des écouteurs sur les chocs physiques de ce tick.
+            float gate = DamageHub.physicalFactor(assembly);
+            if (gate < 1f) {
+                stream.setDamageGate(index, GENERATION, gate);
+            }
         });
+    }
+
+    /** Ce que le natif sait des multiplicateurs de dégâts de chaque dimension (ADR-243 D4). */
+    private final dev.axion.damage.DamageScales.Sent damageScalesSent = new dev.axion.damage.DamageScales.Sent();
+
+    /**
+     * Pousse au natif les multiplicateurs de dégâts de chaque dimension où une assembly a un corps, quand ils ont changé : la
+     * configuration et le fichier de l'administrateur peuvent changer à tout moment, et une dimension neuve part du réglage
+     * neutre du natif.
+     */
+    private void damageScales(SimCommandStream stream) {
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        if (runtime == null) {
+            return;
+        }
+        DamageHub.configure(runtime);
+        Set<String> dimensions = new java.util.TreeSet<>();
+        ledger.forEachBody((index, assembly) -> dimensions.add(assembly.level().dimension().location().toString()));
+        for (String dimension : dimensions) {
+            dev.axion.damage.DamageScales scales = runtime.damageScales(dimension);
+            if (damageScalesSent.changed(DimensionId.of(dimension), scales)) {
+                stream.setDamageScales(DimensionId.of(dimension), scales.deform(), scales.health(), scales.tear());
+            }
+        }
+    }
+
+    /** Les coups d'un ticket d'API que le natif répartit ce tick, par assembly, résolus à la fin du tick (ADR-243 D5). */
+    private final Map<AxionEntity, List<DamageIntake.Hit>> tracked = new LinkedHashMap<>();
+
+    /** Ce que les transferts du tick précédent ont fait naître comme impacts, par assembly : ils ne se retransmettent pas. */
+    private final Map<AxionEntity, Integer> transferred = new java.util.HashMap<>();
+    private long transferredTick = -2;
+
+    /** L'origine « appel de l'API » d'{@code ImpactOrigin} et la nature « contondant » : celles des impacts transférés. */
+    private static final int TRANSFER_ORIGIN = 4;
+    private static final int TRANSFER_FLAGS = 2;
+
+    /**
+     * Fait passer l'énergie des impacts du tick par les attaches ({@code transfer.damage}, ADR-243 D11) : chaque assembly
+     * atteinte reçoit un impact de l'énergie qui lui arrive, au socket de l'attache, au nom du même auteur. Les impacts que ces
+     * transferts ont fait naître au tick d'avant se reconnaissent à leur origine et à leur nature, et ne se retransmettent pas :
+     * l'énergie ne tourne pas dans une boucle d'attaches.
+     */
+    private void transferDamage(long tick, dev.axion.physics.ImpactReport.Section impacts) {
+        Map<AxionEntity, Integer> echo = tick == transferredTick + 1 ? new java.util.HashMap<>(transferred)
+                : new java.util.HashMap<>();
+        transferred.clear();
+        transferredTick = tick;
+        AttachmentRuntime attachments = AttachmentRuntime.current();
+        dev.axion.lifecycle.AxionRuntime runtime = RuntimeAccess.get();
+        if (attachments == null || runtime == null || impacts.reports().isEmpty()) {
+            return;
+        }
+        Map<AxionEntity, net.minecraft.world.phys.Vec3> arrival = new java.util.HashMap<>();
+        dev.axion.damage.DamageTransfers<AxionEntity> walker = new dev.axion.damage.DamageTransfers<>(from -> {
+            List<dev.axion.damage.DamageTransfers.Edge<AxionEntity>> edges = new ArrayList<>();
+            for (AttachmentRuntime.DamageTransfer transfer : attachments.damageTransfers(from)) {
+                arrival.putIfAbsent(transfer.to(), transfer.at());
+                edges.add(new dev.axion.damage.DamageTransfers.Edge<>(transfer.to(), transfer.fraction()));
+            }
+            return edges;
+        }, attachments.maxChain(), runtime.outcome().config().getFloat("damage.min_impact_energy"));
+        for (dev.axion.physics.ImpactReport impact : impacts.reports()) {
+            AxionEntity entity = impact.handleGeneration() == GENERATION ? ledger.entity(impact.handleIndex()) : null;
+            if (entity == null || entity.isRemoved() || !(impact.energy() > 0.0)) {
+                continue;
+            }
+            if (impact.source() == TRANSFER_ORIGIN && impact.flags() == TRANSFER_FLAGS) {
+                int left = echo.getOrDefault(entity, 0);
+                if (left > 0) {
+                    echo.put(entity, left - 1);
+                    continue;
+                }
+            }
+            for (dev.axion.damage.DamageTransfers.Delivery<AxionEntity> delivery
+                    : walker.propagate(entity, impact.energy())) {
+                net.minecraft.world.phys.Vec3 at = arrival.getOrDefault(delivery.to(), delivery.to().position());
+                net.minecraft.world.phys.Vec3 toward = entity.position().subtract(at);
+                net.minecraft.world.phys.Vec3 normal = toward.lengthSqr() < 1.0e-12
+                        ? new net.minecraft.world.phys.Vec3(0.0, 1.0, 0.0) : toward.normalize();
+                delivery.to().queueHit(new DamageIntake.Hit(false, new double[] {at.x, at.y, at.z},
+                        new float[] {(float) normal.x, (float) normal.y, (float) normal.z}, (float) delivery.energy(), 0f,
+                        SimCommandStream.NO_SOURCE, TRANSFER_ORIGIN, TRANSFER_FLAGS, impact.author(),
+                        "axion:attachment"));
+                transferred.merge(delivery.to(), 1, Integer::sum);
+            }
+        }
+    }
+
+    @Override
+    public boolean hasPendingDamage() {
+        return !tracked.isEmpty();
     }
 
     /** Envoie les joints qu'une étape de part grippe (ADR-236 D12) aux corps qui existent, une fois chacun. */
@@ -1717,6 +1827,15 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             }
         }
         parts.forEach(AxionEntity::applyPartDamage);
+        // ADR-243 D5, D7 : les tickets que ce tick résout, puis ce qu'il y a de gros dans le journal.
+        if (!tracked.isEmpty()) {
+            Map<AxionEntity, List<DamageIntake.Hit>> resolving = new LinkedHashMap<>(tracked);
+            tracked.clear();
+            DamageHub.resolveTickets(resolving, parts);
+        }
+        DamageHub.journal(tick, parts);
+        // CAP-15, T-895 : l'énergie que les assemblies encaissent passe par les attaches qui le déclarent.
+        transferDamage(tick, impacts);
         // CAP-21 : ce que l'assembly frappée fait à ses occupants, déclaré par sa definition.
         for (dev.axion.physics.ImpactReport impact : impacts.reports()) {
             AxionEntity entity = impact.handleGeneration() == GENERATION ? ledger.entity(impact.handleIndex()) : null;

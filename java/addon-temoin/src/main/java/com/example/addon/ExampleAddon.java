@@ -3,10 +3,12 @@ package com.example.addon;
 import dev.axion.api.content.AxionContent;
 import dev.axion.api.content.ContentProvider;
 import dev.axion.api.content.DefinitionBuilder;
+import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.InterModComms;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.InterModEnqueueEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 
 /**
  * An AXION addon: an ordinary Forge mod that sends its content to AXION.
@@ -55,6 +57,10 @@ public final class ExampleAddon {
                     ExamplePlates.register(registrar);
                     // This mod hears every change of AXION's quality.
                     ExampleQuality.register(registrar);
+                    // What the player commands: this mod's own keys, reported to AXION. Keys exist on a client only.
+                    if (FMLEnvironment.dist == Dist.CLIENT) {
+                        ExampleInput.register(registrar);
+                    }
                 });
     }
     // --8<-- [end:provider]

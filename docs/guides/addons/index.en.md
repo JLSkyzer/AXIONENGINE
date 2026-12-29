@@ -20,6 +20,7 @@ rest of the documentation without getting lost.
 | [6. Declare a vehicle, wheeled or not](vehicule.md) | From the model to the definition: wheels, suspension, gearbox, steering, brakes, thrusters, seats | 45 min |
 | [7. Tune a vehicle](regler.md) | Change the engine, the brakes or the weight of one vehicle, like an upgrade kit | 15 min |
 | [8. Vehicle cameras and dashboard](cameras.md) | The vehicle's views, a camera placed in Blender, gauges, a dial drawn in Java | 20 min |
+| [Input: your keys](entrees.md) | AXION provides no keys: your `KeyMapping`s, and the provider that tells the engine what they command | 15 min |
 | [9. Attachments](attaches.md) | Your model's sockets: where it hitches, gets towed, anchors | 15 min |
 | [Making a craft fly](voler.md) | Lifting surfaces, profiles, stall, ailerons, elevator and fin, rudder and dive planes | 20 min |
 | [3D models](../ASSETS.md) | The formats AXION reads, what they cannot carry, how to prepare a model | for reference |

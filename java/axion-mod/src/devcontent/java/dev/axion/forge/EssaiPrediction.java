@@ -1272,8 +1272,8 @@ public final class EssaiPrediction {
                     commande = binding.command();
                 }
             }
-            if (commande > 0 && commande <= dev.axion.forge.client.VehicleKeys.COMMANDS.size()) {
-                dev.axion.forge.client.VehicleKeys.COMMANDS.get(commande - 1).setDown(tick == BASCULE);
+            if (commande > 0 && commande <= dev.axion.api.input.InputFrame.COMMANDS) {
+                EntreesScriptees.tenir(commande, tick == BASCULE);
             }
             dev.axion.entity.PredictedVariables predites = ClientPrediction.predictedVariables();
             double predite = predites == null ? Double.NaN : predites.values()[variable];
@@ -1857,7 +1857,7 @@ public final class EssaiPrediction {
                     && (LONGUE > 0 ? tickArrivee >= 0 : tick >= ATTENTE + ACCELERE + BRAQUE));
             if (tick == ATTENTE - 2) {
                 for (int i = 0; i < RAPPORTS; i++) {
-                    net.minecraft.client.KeyMapping.click(dev.axion.forge.client.VehicleKeys.GEAR_UP.getKey());
+                    EntreesScriptees.presser(dev.axion.api.input.InputAction.GEAR_UP);
                 }
             }
             basculer(assembly);
@@ -1950,8 +1950,8 @@ public final class EssaiPrediction {
             if (SOURIS_CLIENT) {
                 sourisATourner += monte ? SOURIS_PAS : descend ? -SOURIS_PAS : 0;
             } else {
-                dev.axion.forge.client.VehicleKeys.COMMANDS.get(0).setDown(monte);
-                dev.axion.forge.client.VehicleKeys.COMMANDS.get(1).setDown(descend);
+                EntreesScriptees.tenir(1, monte);
+                EntreesScriptees.tenir(2, descend);
             }
             if (tick < ATTENTE) {
                 return;
@@ -2043,7 +2043,7 @@ public final class EssaiPrediction {
             float recu = regard == null ? Float.NaN : (float) Math.toDegrees(regard);
             if (depuis == LIBRE_DEBUT) {
                 libreAvant = new float[] {minecraft.player.getYRot(), recu};
-                dev.axion.forge.client.VehicleKeys.FREE_LOOK.setDown(true);
+                EntreesScriptees.regardLibre(true);
             }
             if (depuis == LIBRE_DEBUT + 2) {
                 minecraft.player.turn(LIBRE_TOUR / 0.15, 0.0);
@@ -2054,7 +2054,7 @@ public final class EssaiPrediction {
                 dev.axion.definition.Seating seating = assembly.declaredSeating();
                 int rang = seating == null ? -1 : seating.variables().indexOf(MANETTE);
                 libreLevier = predites == null || rang < 0 ? Double.NaN : predites.values()[rang];
-                dev.axion.forge.client.VehicleKeys.FREE_LOOK.setDown(false);
+                EntreesScriptees.regardLibre(false);
             }
         }
 

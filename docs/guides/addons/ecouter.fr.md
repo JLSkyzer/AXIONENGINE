@@ -131,6 +131,34 @@ registrar.registerDriverInputListener(new DriverInputListener() {
   `removed(…, UNLOADED)`, qui est dit pour chacune à cet instant ; une `Assembly` gardée garde son monde.
 - Une assembly qui change de monde est dite `LEFT_DIMENSION`, puis `CREATED` dans l'autre : son UUID la reconnaît.
 
+## Juger le dommage et ouvrir les commandes
+
+Un `DamageListener` voit les impacts qui entrent par Java et les juge un à un : `event.scale(0,5)` réduit, `event.cancel()` refuse, jamais l'inverse. Pour les
+chocs que le natif résout seul, il répond par un facteur par assembly et par tick :
+
+```java
+registrar.registerDamageListener(new DamageListener() {
+    @Override
+    public void impact(DamageEvent event) {
+        if (estProtegee(event.assembly())) {
+            event.cancel();
+        }
+    }
+
+    @Override
+    public boolean judgesPhysicalImpacts() { return true; }
+
+    @Override
+    public float physicalFactor(Assembly assembly) { return estProtegee(assembly) ? 0f : 1f; }
+
+    @Override
+    public void heavyDamage(DamageRecord record) { /* un gros dégât, avec son auteur */ }
+});
+```
+
+Un mod de rangs ouvre les commandes d'AXION à ses joueurs par `registrar.registerCommandAuthorizer((source, command) -> Optional.of(...))`; vide, c'est Forge qui décide.
+Le détail est dans [Les chocs et le dommage](../DAMAGE.md).
+
 ## Les événements de contenu
 
 Une definition déclare ses événements au schéma 7, et à qui chacun part :

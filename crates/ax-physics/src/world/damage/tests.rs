@@ -676,3 +676,202 @@ fn t1376_une_explosion_voisine_abime_une_assembly_longue_et_sa_portee_doit_attei
     assert_eq!(world.explode(&au_centre), 0);
     assert!(tick(&mut world).0.is_empty());
 }
+
+/// L'énergie de déformation que C-42 recevra, relue de ses entiers (`E_def`, 24 bits hauts d'un `f32`).
+fn energie_au_champ(world: &mut PhysicsWorld) -> Vec<f32> {
+    world
+        .take_deform_impacts()
+        .iter()
+        .map(|rendu| f32::from_bits(rendu.impact.codes().deform_energy << 8))
+        .collect()
+}
+
+/// Une voiture dont chaque collider vise une région, avec le champ qui retient les impacts arrondis.
+fn voiture_a_region(world: &mut PhysicsWorld) {
+    let id = voiture(world, VOITURE, vec![part(100.0, 1.0, NONE_U16); 3]);
+    let cibles: Vec<ImpactTarget> = (0..3)
+        .map(|part| ImpactTarget {
+            part,
+            region: 0,
+            ..ImpactTarget::default()
+        })
+        .collect();
+    assert!(world.set_impact_targets(id, &cibles));
+    world.set_deform_handoff(true);
+}
+
+#[test]
+fn t1501_un_jugement_refuse_ou_reduit_l_energie_et_le_champ_recoit_la_valeur_reduite() {
+    let mut world = monde();
+    voiture_a_region(&mut world);
+    // Sans jugement : la référence.
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (rapports, _) = tick(&mut world);
+    let reference = (rapports[0].energy, energie_au_champ(&mut world)[0]);
+    assert!(reference.0 > 0.0 && reference.1 > 0.0);
+    // Refusé : ni santé, ni rapport, ni creux, et l'impact est tout de même compté comme traité.
+    let avant = sante(&world, VOITURE, 0);
+    assert!(world.set_damage_gate(VOITURE, 0.0));
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (rapports, compte) = tick(&mut world);
+    assert!(rapports.is_empty());
+    assert_eq!(compte.processed, 1);
+    assert_eq!(sante(&world, VOITURE, 0), avant);
+    assert!(energie_au_champ(&mut world).is_empty());
+    // Réduit de moitié : l'énergie du rapport et celle du champ suivent, à l'arrondi du réseau près.
+    assert!(world.set_damage_gate(VOITURE, 0.5));
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (rapports, _) = tick(&mut world);
+    assert!((rapports[0].energy - reference.0 * 0.5).abs() < reference.0 * 1.0e-3);
+    let champ = energie_au_champ(&mut world)[0];
+    assert!(
+        (champ - reference.1 * 0.5).abs() < reference.1 * 1.0e-3,
+        "{champ} contre {}",
+        reference.1 * 0.5
+    );
+}
+
+#[test]
+fn t1501_un_jugement_ne_vaut_que_pour_son_tick_et_un_facteur_de_un_le_retire() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    assert!(world.set_damage_gate(VOITURE, 0.0));
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    assert!(tick(&mut world).0.is_empty());
+    // Le tick d'après n'a plus de jugement : le même coup abîme.
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    assert_eq!(tick(&mut world).0.len(), 1);
+    // Un jugement rendu puis annulé par 1 avant le pas ne change rien.
+    assert!(world.set_damage_gate(VOITURE, 0.0));
+    assert!(world.set_damage_gate(VOITURE, 1.0));
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    assert_eq!(tick(&mut world).0.len(), 1);
+    // Une assembly inconnue n'a pas de jugement à recevoir.
+    assert!(!world.set_damage_gate(AUTRE, 0.5));
+}
+
+#[test]
+fn t1501_un_jugement_pose_pendant_que_le_dommage_est_coupe_ne_survit_pas_a_sa_reactivation() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    world.set_damage_settings(DamageSettings {
+        enabled: false,
+        ..DamageSettings::default()
+    });
+    assert!(world.set_damage_gate(VOITURE, 0.0));
+    tick(&mut world);
+    // Le dommage revient : le refus d'hier ne vaut plus, le coup abîme.
+    world.set_damage_settings(DamageSettings::default());
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    assert_eq!(tick(&mut world).0.len(), 1);
+}
+
+#[test]
+fn t1501_le_jugement_d_une_assembly_ne_touche_pas_ses_voisines() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    let autre = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.0, 20.0),
+            Quat::IDENTITY,
+            &[boite([0.0, 0.0, 0.0], [1.0, 0.5, 1.0], 1000.0)],
+        )
+        .expect("corps valide");
+    world.set_body_identity(autre, AUTRE, 0);
+    assert!(world.set_impact_targets(
+        autre,
+        &[ImpactTarget {
+            part: 0,
+            ..ImpactTarget::default()
+        }]
+    ));
+    assert!(world.set_damage_profile(
+        AUTRE,
+        DamageProfile {
+            zones: Vec::new(),
+            parts: vec![part(100.0, 0.0, NONE_U16)]
+        }
+    ));
+    assert!(world.set_damage_gate(VOITURE, 0.0));
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    world.queue_external_impact(ExternalImpact {
+        point: [0.0, 0.5, 20.0],
+        ..coup(AUTRE, 0.0, 1.0e5)
+    });
+    let (rapports, _) = tick(&mut world);
+    assert_eq!(rapports.len(), 1);
+    assert_eq!(rapports[0].assembly, AUTRE);
+}
+
+#[test]
+fn t1502_les_multiplicateurs_de_la_dimension_reglent_bosses_sante_et_arrachement_chacun_a_part() {
+    let mesure = |scales: Option<[f32; 3]>| {
+        let mut world = monde();
+        voiture_a_region(&mut world);
+        if let Some(scales) = scales {
+            world.set_damage_scales(scales);
+        }
+        world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+        let (rapports, _) = tick(&mut world);
+        let champ = energie_au_champ(&mut world);
+        let (structure, _) = world.part_energies(VOITURE, 0).expect("part connue");
+        // La propagation de 1 envoie à la parente : ici sans parent, donc rien de plus.
+        (
+            sante(&world, VOITURE, 0),
+            champ.first().copied().unwrap_or(0.0),
+            structure,
+            rapports[0].energy,
+        )
+    };
+    let base = mesure(None);
+    assert!(base.0 < 1.0 && base.1 > 0.0 && base.2 > 0.0);
+    // Les bosses : seul le champ bouge, la santé et la structure restent.
+    let bosses = mesure(Some([0.5, 1.0, 1.0]));
+    assert!((bosses.1 - base.1 * 0.5).abs() < base.1 * 1.0e-3);
+    assert_eq!((bosses.0, bosses.2, bosses.3), (base.0, base.2, base.3));
+    // La santé : deux fois plus solide, la moitié des points perdus ; le champ et la structure restent.
+    let solide = mesure(Some([1.0, 0.5, 1.0]));
+    assert!(((1.0 - solide.0) - (1.0 - base.0) * 0.5).abs() < 1.0e-4);
+    assert_eq!((solide.1, solide.2, solide.3), (base.1, base.2, base.3));
+    // L'arrachement : l'énergie de structure seule.
+    let arrachement = mesure(Some([1.0, 1.0, 0.25]));
+    assert!((arrachement.2 - base.2 * 0.25).abs() < base.2 * 1.0e-6);
+    assert_eq!(
+        (arrachement.0, arrachement.1, arrachement.3),
+        (base.0, base.1, base.3)
+    );
+    // Zéro : plus de bosse du tout, plus de santé perdue ; la structure se tait.
+    let rien = mesure(Some([0.0, 0.0, 0.0]));
+    assert_eq!((rien.0, rien.1, rien.2), (1.0, 0.0, 0.0));
+    // Plus fort que 1 : l'effet est multiplié ; un retour à 1 rend la référence.
+    let fragile = mesure(Some([2.0, 4.0, 3.0]));
+    assert!((fragile.1 - base.1 * 2.0).abs() < base.1 * 1.0e-3);
+    assert!(((1.0 - fragile.0) - (1.0 - base.0) * 4.0).abs() < 1.0e-3);
+    assert!((fragile.2 - base.2 * 3.0).abs() < base.2 * 1.0e-6);
+    assert_eq!(mesure(Some([1.0, 1.0, 1.0])), base);
+}
+
+#[test]
+fn t1502_l_arrachement_suit_aussi_la_propagation_a_la_part_parente() {
+    let mesure = |tear: f32| {
+        let mut world = monde();
+        // La part 0 transmet tout à la part 1.
+        voiture(
+            &mut world,
+            VOITURE,
+            vec![
+                part(100.0, 1.0, 1),
+                part(100.0, 0.0, NONE_U16),
+                part(100.0, 0.0, NONE_U16),
+            ],
+        );
+        world.set_damage_scales([1.0, 1.0, tear]);
+        world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+        tick(&mut world);
+        world.part_energies(VOITURE, 1).expect("part connue").0
+    };
+    let (base, moitie) = (mesure(1.0), mesure(0.5));
+    assert!(base > 0.0);
+    assert!((moitie - base * 0.5).abs() < base * 1.0e-6);
+}

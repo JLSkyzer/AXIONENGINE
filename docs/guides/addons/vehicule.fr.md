@@ -496,7 +496,7 @@ Sans ce bloc, la boîte est `direct` : un rapport avant et un rapport arrière, 
 | `auto_shift_down_rpm` | 2200 | l'automatique descend à ce régime |
 | `efficiency` | 0,92 | rendement, dans `]0, 1]` |
 
-- **Manuelle** : démarre au point mort ; le conducteur monte et descend avec les touches de rapport.
+- **Manuelle** : démarre au point mort ; le conducteur monte et descend avec les touches de rapport de ton mod ([Les entrées](entrees.md)).
 - **Automatique** et **directe** : démarrent en première ; **maintiens la touche de l'autre sens** (arrière) presque à
   l'arrêt (moins de 0,5 m/s) pendant 0,3 s pour passer en marche arrière. En marche arrière, la touche arrière accélère
   et la touche avant freine.
@@ -1213,7 +1213,7 @@ l'occupant regarde, ou se mènent à la souris.
   `down`. `sensitivity`, dans `[-1, 1]`, dit combien la position bouge par degré de vue ; négative, elle inverse le sens.
   `mode` : `progressive` (la position reste) ou `return` (elle revient quand la souris ne bouge plus) ; pas de `rate`. Un
   axe par direction et par siège.
-- **La caméra ne tourne pas** tant qu'un axe tient la souris. La touche **« regard libre »** (Alt gauche, réassignable)
+- **La caméra ne tourne pas** tant qu'un axe tient la souris. La touche **« regard libre »** (celle de ton mod : Alt gauche dans l'addon témoin)
   rend la souris à la caméra, le levier gardant sa position ; un écran ouvert aussi.
 - Le conducteur les prédit comme ses autres axes. Ni le regard ni la souris ne réveillent un véhicule.
 - Si la souris ne monte plus la vue d'un siège, c'est qu'on s'y est assis en regardant le ciel ou le sol : relever la vue
@@ -1252,9 +1252,9 @@ Sans `mouse`, un siège reste ce qu'il était. Un avion qui propose les trois :
 | `modes` | ceux qui sont réglés, `aim` d'abord | ce que le joueur peut choisir, le premier à la montée ; un seul : tu l'imposes |
 | `reticle` | `true` | `false` : AXION ne dessine ni repères ni cercle, ton mod les dessine |
 
-**Le joueur** change de mode avec `Z` ; son choix est gardé jusqu'à ce qu'il quitte le jeu. Une touche tenue passe avant la
-manette, qui passe avant la souris : il fait un tonneau à la touche, et la souris reprend l'engin quand il la lâche. Alt
-gauche rend la souris à la caméra sans rien changer au pilotage. La souris mène `pitch`, `roll`, `yaw` et `steer`, que le
+**Le joueur** change de mode avec la touche « mode de la souris » de ton mod (`Z` dans l'addon témoin) ; son choix est gardé jusqu'à ce qu'il quitte le jeu. Une touche tenue passe avant la
+manette, qui passe avant la souris : il fait un tonneau à la touche, et la souris reprend l'engin quand il la lâche. Le
+regard libre (Alt gauche dans l'addon témoin) rend la souris à la caméra sans rien changer au pilotage. La souris mène `pitch`, `roll`, `yaw` et `steer`, que le
 siège doit mener lui-même, par `controls` ou par un axe `direct` ou `return`. Un siège qui a `mouse` n'a pas d'axe à
 [`source`](#le-regard-et-la-souris) : la souris ne se prend pas deux fois.
 
@@ -1293,7 +1293,7 @@ Limites : la visée ne passe pas la verticale (une boucle se fait à la touche) 
 
 #### La souris dans un cercle (`stick`)
 
-La caméra ne tourne pas. Le cercle, son centre et le curseur sont dessinés au milieu de l'écran ; `V` recentre le curseur.
+La caméra ne tourne pas. Le cercle, son centre et le curseur sont dessinés au milieu de l'écran ; la touche de recentrage de ton mod (`V` dans l'addon témoin) recentre le curseur.
 
 | `stick` | Sans déclaration | Ce que c'est |
 |---|---|---|
@@ -1404,10 +1404,21 @@ les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les la
 
 ### Comment le joueur conduit
 
+AXION ne fournit **aucune touche** : sans mod, un siège ne reçoit que celles du jeu.
+
 | Commande | Touche |
 |---|---|
 | Accélérer / freiner / braquer | les touches de déplacement |
 | Frein à main | saut |
+| Descendre | s'accroupir |
+
+Le reste — les commandes 1 à 16, le rapport supérieur et inférieur d'une boîte manuelle, le tangage, le roulis et le lacet,
+le regard libre, le mode et le recentrage de la souris — vient des touches **de ton mod**, qu'il rapporte au moteur par un
+fournisseur d'entrées : voir [Les entrées : tes touches](entrees.md). L'addon témoin en livre un jeu complet, avec les touches
+que le moteur donnait avant ; les définitions d'exemple de ce guide s'y conduisent :
+
+| Commande | Touche de l'addon témoin |
+|---|---|
 | Rapport supérieur / inférieur (boîte manuelle) | `R` / `F` |
 | Commandes 1 à 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
 | Commandes 9 et 10 | page précédente, page suivante |
@@ -1419,12 +1430,11 @@ les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les la
 | Lacet à gauche / à droite | pavé numérique `7` / `9` |
 | Regard libre (siège à la souris) | Alt gauche |
 | [Souris qui pilote](#piloter-a-la-souris) : changer de mode / recentrer le curseur | `Z` / `V` |
-| Descendre | s'accroupir |
 
-Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Aucune de ces commandes ne prend une touche du jeu de
-base. Un joueur qui a déjà lancé le mod avant que les commandes 9 à 16 aient une touche les garde sans touche : le jeu a
-enregistré ses réglages ; le bouton de remise à zéro de chaque ligne la donne. Quand il prend un siège, le joueur lit une fois
-`touche : libellé` pour chaque liaison, puis `touche / touche : libellé` (ou le nom) pour chaque axe.
+Toutes sont réassignables (catégorie de l'addon dans les contrôles) ; aucune ne prend une touche du jeu de base. Quand il
+prend un siège, le joueur lit une fois `touche : libellé` pour chaque liaison, puis `touche / touche : libellé` (ou le nom)
+pour chaque axe. Le nom de la touche est celui que dit le fournisseur du mod ; sans nom, la ligne écrit le numéro de la
+commande.
 
 ### Monter à bord
 

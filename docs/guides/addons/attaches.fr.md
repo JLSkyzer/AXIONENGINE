@@ -83,8 +83,9 @@ les seuils de rupture, c'est le plus faible des deux.
     `hitch` — refuse la fiche en nommant le champ, comme un treuil dont `max_length` ne dépasse pas `min_length`.
 
 !!! note "Le transfert de dommage"
-    `transfer.damage` se déclare et se garde dès maintenant ; le choc ne traverse l'attache qu'à partir du jalon des
-    impacts (M6), quand AXION mesure l'énergie d'un choc.
+    `transfer.damage` est la part de l'énergie qu'une assembly encaisse et qui passe, par ce socket, à l'assembly de l'autre
+    bout (T-895). Chaque assembly ne reçoit qu'une fois, même dans une boucle d'attaches ; le transfert s'arrête à
+    `attachment.max_chain` attaches et garde l'auteur du coup. Voir [Les chocs et le dommage](../DAMAGE.md).
 
 Le builder Java a les mêmes champs, générés depuis le même schéma :
 
@@ -192,7 +193,11 @@ registrar.registerAttachmentListener(new AttachmentListener() {
 });
 ```
 
-Il voit chaque attache du serveur, celles d'un joueur comme celles d'un autre mod. Une exception est journalisée en
+Il voit chaque attache du serveur, celles d'un joueur comme celles d'un autre mod. Les trois méthodes ont une forme avec
+**l'acteur** (`Optional<Entity>`) : le joueur qui a fait le geste ou la commande qui défait ou pose l'attache, vide pour l'API, un
+chargement ou une rupture. `allowDetach(…, actor)` juge une **détache voulue** (geste, commande, API) et peut la refuser : c'est
+ainsi qu'un mod garde la propriété d'une attache. Une rupture, un désalignement, un aimant éteint ou une extrémité disparue ne se jugent
+pas, elles ont lieu de toute façon. Les anciennes méthodes sans acteur continuent d'être appelées. Une exception est journalisée en
 nommant ton mod et ne refuse rien ; `content.listener_strikes` exceptions de suite (20) désactivent l'écouteur pour la
 session (`E-1012`).
 

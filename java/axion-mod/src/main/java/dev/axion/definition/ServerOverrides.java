@@ -62,7 +62,10 @@ public final class ServerOverrides {
      * son plafond de vitesse (ADR-211 D5).
      */
     static final Set<String> DIMENSION_KEYS = Set.of("scale", "axes", "near", "far", "environment", "max_speed",
-            "terrain");
+            "terrain", "damage");
+
+    /** Les clés des multiplicateurs de dégâts d'une dimension (ADR-243 D4). */
+    static final Set<String> DAMAGE_KEYS = Set.of("deform", "health", "tear");
 
     /** Les clés de l'échelle des distances d'une dimension : l'une présente, {@code scale} est obligatoire. */
     private static final Set<String> SCALE_KEYS = Set.of("scale", "axes", "near", "far");
@@ -82,7 +85,7 @@ public final class ServerOverrides {
 
     /** Aucune surcharge : le fichier est absent. */
     public static final ServerOverrides NONE = new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-            Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+            Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
     private final Map<String, Map<String, Double>> materials;
     private final Map<String, Map<String, Double>> definitions;
@@ -95,14 +98,18 @@ public final class ServerOverrides {
     private final Map<String, Double> vehicleSpeeds;
     /** Ce que chaque dimension a de terrain (ADR-212 D6), la source « serveur ». */
     private final Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains;
+    /** Les multiplicateurs de dégâts que le fichier règle par dimension (ADR-243 D4). */
+    private final Map<String, dev.axion.damage.DamageScales.Override> damageScales;
     private final List<String> refusals;
 
     private ServerOverrides(Map<String, Map<String, Double>> materials, Map<String, Map<String, Double>> definitions,
             Map<String, Map<String, Double>> tires, Map<String, String> blocks,
             Map<String, DistanceScale> dimensions, Map<String, DimensionEnvironment> environments,
             Map<String, Float> fluids, Map<String, Double> speedCaps, Map<String, Double> vehicleSpeeds,
-            Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains, List<String> refusals) {
+            Map<String, dev.axion.api.physics.DimensionTerrain.Terrain> terrains,
+            Map<String, dev.axion.damage.DamageScales.Override> damageScales, List<String> refusals) {
         this.terrains = Map.copyOf(terrains);
+        this.damageScales = Map.copyOf(damageScales);
         this.materials = materials;
         this.definitions = definitions;
         this.tires = tires;
@@ -129,7 +136,7 @@ public final class ServerOverrides {
             return parse(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException failure) {
             return new ServerOverrides(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                    Map.of(), Map.of(), Map.of(),
+                    Map.of(), Map.of(), Map.of(), Map.of(),
                     List.of(FILE_NAME + " illisible, aucune surcharge appliquée : " + failure.getMessage()));
         }
     }
@@ -168,8 +175,65 @@ public final class ServerOverrides {
                         + " vehicle_speeds");
             }
         }
+        Map<String, dev.axion.damage.DamageScales.Override> damageScales = new LinkedHashMap<>();
+        for (UnmodifiableConfig.Entry section : config.entrySet()) {
+            if (section.getKey().equals("dimensions")) {
+                damageScales(section, damageScales, refusals);
+            }
+        }
         return new ServerOverrides(materials, definitions, tires, blocks, dimensions, environments, fluids, speedCaps,
-                vehicleSpeeds, terrains, refusals);
+                vehicleSpeeds, terrains, damageScales, refusals);
+    }
+
+    /**
+     * Lit {@code [dimensions."<ns>:<chemin>".damage]} (ADR-243 D4) : {@code deform}, {@code health} et {@code tear}, chacun de 0
+     * à {@value dev.axion.damage.DamageScales#MAX}, que la dimension prend à la place de {@code damage.*_multiplier}. Chaque
+     * faute est refusée et nommée, la table entière avec elle.
+     */
+    private static void damageScales(UnmodifiableConfig.Entry section,
+            Map<String, dev.axion.damage.DamageScales.Override> out, List<String> refusals) {
+        if (!(section.getValue() instanceof UnmodifiableConfig targets)) {
+            return;
+        }
+        for (UnmodifiableConfig.Entry target : targets.entrySet()) {
+            if (!(target.getValue() instanceof UnmodifiableConfig values) || !values.contains("damage")) {
+                continue;
+            }
+            String where = "dimensions.\"" + target.getKey() + "\".damage";
+            if (!ID.matcher(target.getKey()).matches()) {
+                continue;
+            }
+            if (!(values.get("damage") instanceof UnmodifiableConfig table)) {
+                refusals.add(where + " : une table attendue (deform, health, tear)");
+                continue;
+            }
+            int before = refusals.size();
+            Float deform = null;
+            Float health = null;
+            Float tear = null;
+            for (UnmodifiableConfig.Entry value : table.entrySet()) {
+                String at = where + "." + value.getKey();
+                if (!DAMAGE_KEYS.contains(value.getKey())) {
+                    refusals.add(at + " : clé inconnue ; admises : " + DAMAGE_KEYS.stream().sorted().toList());
+                } else if (!(value.getValue() instanceof Number number)
+                        || !(number.doubleValue() >= 0.0 && number.doubleValue() <= dev.axion.damage.DamageScales.MAX)) {
+                    refusals.add(at + " : un nombre de 0 à " + (int) dev.axion.damage.DamageScales.MAX + " attendu");
+                } else {
+                    switch (value.getKey()) {
+                        case "deform" -> deform = number.floatValue();
+                        case "health" -> health = number.floatValue();
+                        default -> tear = number.floatValue();
+                    }
+                }
+            }
+            if (refusals.size() == before) {
+                if (deform == null && health == null && tear == null) {
+                    refusals.add(where + " : table vide ; admises : " + DAMAGE_KEYS.stream().sorted().toList());
+                } else {
+                    out.put(target.getKey(), new dev.axion.damage.DamageScales.Override(deform, health, tear));
+                }
+            }
+        }
     }
 
     /**
@@ -241,7 +305,7 @@ public final class ServerOverrides {
                 continue;
             }
             if (!(target.getValue() instanceof UnmodifiableConfig values)) {
-                refusals.add(where + " : une table attendue (scale, axes, near, far, environment, max_speed, terrain)");
+                refusals.add(where + " : une table attendue (scale, axes, near, far, environment, max_speed, terrain, damage)");
                 continue;
             }
             int before = refusals.size();
@@ -253,11 +317,15 @@ public final class ServerOverrides {
             Double maxSpeed = null;
             dev.axion.api.physics.DimensionTerrain.Terrain terrain = null;
             boolean scaled = false;
+            boolean damaged = false;
             for (UnmodifiableConfig.Entry value : values.entrySet()) {
                 scaled |= SCALE_KEYS.contains(value.getKey());
                 String at = where + "." + value.getKey();
                 if (!DIMENSION_KEYS.contains(value.getKey())) {
                     refusals.add(at + " : clé inconnue ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
+                } else if (value.getKey().equals("damage")) {
+                    // ADR-243 D4 : lue à part, par damageScales ; ici elle ne règle ni l'échelle ni la vitesse.
+                    damaged = true;
                 } else if (value.getKey().equals("environment")) {
                     try {
                         environment = EnvironmentSpec.parse(tree(value.getValue()), at);
@@ -306,7 +374,7 @@ public final class ServerOverrides {
                 terrains.put(target.getKey(), terrain);
             }
             if (!scaled && maxSpeed == null) {
-                if (environment == null && terrain == null) {
+                if (environment == null && terrain == null && !damaged) {
                     refusals.add(where + " : table vide ; admises : " + DIMENSION_KEYS.stream().sorted().toList());
                 }
                 continue;
@@ -403,6 +471,13 @@ public final class ServerOverrides {
                 out.put(block, material);
             }
         }
+    }
+
+    /**
+     * {@return les multiplicateurs de dégâts que le fichier règle par dimension, {@code <ns>:<chemin>} (ADR-243 D4)}
+     */
+    public Map<String, dev.axion.damage.DamageScales.Override> damageScales() {
+        return damageScales;
     }
 
     /** {@return ce que la lecture du fichier a refusé, chaque refus nommé} */

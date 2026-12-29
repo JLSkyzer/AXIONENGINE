@@ -1,7 +1,6 @@
 package dev.axion.forge;
 
 import dev.axion.AxionMod;
-import dev.axion.forge.client.VehicleKeys;
 import dev.axion.net.Interpolation;
 import dev.axion.seat.VehicleInput;
 import java.io.IOException;
@@ -230,12 +229,9 @@ public final class FilmDeLAvion {
     private static void presser(Minecraft minecraft, VehicleInput entree) {
         minecraft.options.keyUp.setDown(entree.throttle() > 0);
         minecraft.options.keyDown.setDown(entree.brake() > 0);
-        VehicleKeys.PITCH_UP.setDown(entree.pitch() > 0);
-        VehicleKeys.PITCH_DOWN.setDown(entree.pitch() < 0);
-        VehicleKeys.ROLL_RIGHT.setDown(entree.roll() > 0);
-        VehicleKeys.ROLL_LEFT.setDown(entree.roll() < 0);
-        VehicleKeys.YAW_RIGHT.setDown(entree.yaw() > 0);
-        VehicleKeys.YAW_LEFT.setDown(entree.yaw() < 0);
+        EntreesScriptees.tangage(VehicleInput.ofKeyPair(entree.pitch() > 0, entree.pitch() < 0));
+        EntreesScriptees.roulis(VehicleInput.ofKeyPair(entree.roll() > 0, entree.roll() < 0));
+        EntreesScriptees.lacet(VehicleInput.ofKeyPair(entree.yaw() > 0, entree.yaw() < 0));
     }
 
     private static String touches(VehicleInput e) {

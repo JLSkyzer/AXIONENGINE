@@ -54,6 +54,16 @@ final class AssemblyRays {
         }
 
         @Override
+        public java.util.List<dev.axion.api.physics.BoxHit> overlap(Level level, AABB box, Assembly excluded) {
+            return AssemblyBoxQueries.overlap(level, box, excluded);
+        }
+
+        @Override
+        public Optional<dev.axion.api.physics.BoxHit> sweep(Level level, AABB box, Vec3 motion, Assembly excluded) {
+            return AssemblyBoxQueries.sweep(level, box, motion, excluded);
+        }
+
+        @Override
         public DistanceScaleSetting distanceScale(Level level) {
             Objects.requireNonNull(level, "level");
             AxionRuntime runtime = RuntimeAccess.get();

@@ -164,7 +164,7 @@ write of the variable that would take it out of its bounds — together with ano
 ```
 
 !!! example "The example buggy's sport mode"
-    AXION's buggy has a sport mode on command 2 (H by default): a single variable, `sport`, tunes three parameters —
+    AXION's buggy has a sport mode on command 2 (the witness addon's H key): a single variable, `sport`, tunes three parameters —
     torque +30 %, rev limiter +500 rpm, grip +20 %. Its sheet is in AXION's repository,
     `content/examples/axion/definitions/example/buggy.json`.
 

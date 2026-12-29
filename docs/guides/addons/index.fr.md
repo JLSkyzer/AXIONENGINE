@@ -20,6 +20,7 @@ lire le reste de la documentation sans te perdre.
 | [6. Déclarer un véhicule, à roues ou non](vehicule.md) | Du modèle à la definition : roues, suspension, boîte, direction, freins, propulseurs, sièges | 45 min |
 | [7. Régler un véhicule](regler.md) | Changer le moteur, les freins ou le poids d'un seul véhicule, comme un kit d'amélioration | 15 min |
 | [8. Caméras et tableau de bord](cameras.md) | Les vues du véhicule, une caméra posée dans Blender, des jauges, un cadran dessiné en Java | 20 min |
+| [Les entrées : tes touches](entrees.md) | AXION ne fournit aucune touche : tes `KeyMapping`, et le fournisseur qui dit au moteur ce qu'ils commandent | 15 min |
 | [9. Attaches](attaches.md) | Les sockets de ton modèle : où il s'attelle, se remorque, s'ancre | 15 min |
 | [Faire voler un engin](voler.md) | Surfaces portantes, profils, décrochage, ailerons, profondeur et dérive, safran et barres de plongée | 20 min |
 | [Les modèles 3D](../ASSETS.md) | Les formats lus, ce qu'ils ne transportent pas, comment préparer un modèle | à consulter |

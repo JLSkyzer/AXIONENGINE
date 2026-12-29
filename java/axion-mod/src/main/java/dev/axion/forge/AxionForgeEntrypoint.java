@@ -283,6 +283,11 @@ public final class AxionForgeEntrypoint {
         overrides.dimensions().forEach((id, scale) -> applied.add("dimensions.\"" + id + "\" : échelle des distances "
                 + scale.scale() + " sur " + scale.axes().name().toLowerCase(java.util.Locale.ROOT) + ", fondu de "
                 + scale.near() + " à " + scale.far() + " blocs"));
+        // ADR-243 D4 : les multiplicateurs de dégâts de chaque dimension, du même fichier.
+        runtime.onServerDamageScales(overrides.damageScales());
+        overrides.damageScales().forEach((id, scales) -> applied.add("dimensions.\"" + id
+                + "\".damage : bosses " + scales.deform() + ", santé " + scales.health() + ", arrachement "
+                + scales.tear() + " (null : celui de la configuration)"));
         // ADR-214 D1 : l'environnement que le fichier règle, la plus forte des trois sources.
         runtime.onServerEnvironments(overrides.environments());
         overrides.environments().forEach((id, environment) -> applied.add("dimensions.\"" + id + "\" : environnement "
@@ -443,6 +448,7 @@ public final class AxionForgeEntrypoint {
             ThrusterIntakes.limit((int) runtime.outcome().config().getInt("physics.intake_max_entities"));
             dev.axion.render.AddonReads.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             dev.axion.render.AddonSinks.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
+            dev.axion.input.InputProviders.limit((int) runtime.outcome().config().getInt("content.listener_strikes"));
             assemblyRuntime = new AssemblyRuntime(
                     runtime::definitions,
                     runtime::compiledDefinition,

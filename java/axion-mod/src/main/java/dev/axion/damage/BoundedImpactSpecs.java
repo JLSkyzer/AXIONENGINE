@@ -81,6 +81,7 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
      * @param effectiveMass masse effective, en kilogrammes
      * @param flags nature de l'impact
      * @param source origine de l'impact
+     * @param author l'entité auteur, vide sans (ADR-243 D5)
      */
     public record Bounded(
             Vec3 point,
@@ -89,7 +90,8 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
             float area,
             float effectiveMass,
             Set<ImpactFlag> flags,
-            ImpactSource source) implements ImpactSpec {}
+            ImpactSource source,
+            java.util.Optional<net.minecraft.world.entity.Entity> author) implements ImpactSpec {}
 
     private static final class Builder implements ImpactSpec.Builder {
 
@@ -102,6 +104,7 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
         private final EnumSet<ImpactFlag> flags = EnumSet.noneOf(ImpactFlag.class);
         private boolean flagsInvalid;
         private ImpactSource source;
+        private net.minecraft.world.entity.Entity author;
 
         Builder(double cap) {
             this.cap = cap;
@@ -160,6 +163,12 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
         }
 
         @Override
+        public ImpactSpec.Builder author(net.minecraft.world.entity.Entity who) {
+            this.author = who;
+            return this;
+        }
+
+        @Override
         public ImpactSpec build() {
             require(point != null, "point absent");
             require(finite(point), "point non fini : " + point);
@@ -183,7 +192,7 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
             float bounded = (float) Math.min(energy, cap);
             Vec3 unit = new Vec3(normal.x / length, normal.y / length, normal.z / length);
             return new Bounded(point, unit, bounded, area, effectiveMass,
-                    Collections.unmodifiableSet(EnumSet.copyOf(flags)), source);
+                    Collections.unmodifiableSet(EnumSet.copyOf(flags)), source, java.util.Optional.ofNullable(author));
         }
 
         private static boolean finite(Vec3 vector) {

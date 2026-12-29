@@ -281,6 +281,18 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Energy, in joules, of one Minecraft damage point when its source has no profile in `damage_sources` (R-1121): the impact is blunt, at the centre of mass. A design value, to be tuned by eye."),
     f("damage.default_shear_ratio", 0.6, 0.0, 1.0, "Rapport entre résistance au cisaillement et résistance en traction, quand le matériau ne la déclare pas.")
         .en("Ratio of shear strength to tensile strength, when the material does not declare it."),
+    // ADR-243 D4 : trois multiplicateurs de dégâts subis ; une dimension peut avoir les siens (`axion-server-overrides.toml`).
+    f("damage.deform_multiplier", 1.0, 0.0, 16.0, "Multiplicateur des bosses : l'énergie qui part au champ de déformation. 1 : inchangé, 0 : aucune bosse. Une dimension a le sien dans `axion-server-overrides.toml`, `[dimensions.\"ns:chemin\".damage]`.")
+        .en("Multiplier of dents: the energy that goes to the deformation field. 1: unchanged, 0: no dents. A dimension has its own in `axion-server-overrides.toml`, `[dimensions.\"ns:path\".damage]`."),
+    f("damage.health_multiplier", 1.0, 0.0, 16.0, "Multiplicateur de la santé que les parts perdent. 1 : inchangé, 0 : les parts ne perdent rien, 2 : elles perdent le double. Une dimension a le sien.")
+        .en("Multiplier of the health parts lose. 1: unchanged, 0: parts lose nothing, 2: they lose twice as much. A dimension has its own."),
+    f("damage.tear_multiplier", 1.0, 0.0, 16.0, "Multiplicateur de l'arrachement : l'énergie de structure qu'une part accumule, celle qui détachera les pièces (M7). 1 : inchangé, 0 : rien ne s'arrache. Une dimension a le sien.")
+        .en("Multiplier of tearing: the structural energy a part accumulates, which will detach pieces (M7). 1: unchanged, 0: nothing tears off. A dimension has its own."),
+    // ADR-243 D7 : le journal des gros dégâts.
+    f("damage.log_threshold_energy", 100000.0, 0.0, 1000000000.0, "Énergie, en joules, qu'une part doit absorber en un tick pour entrer au journal des gros dégâts (`/axion damage log`) et être annoncée aux mods ; 0 : tout est noté. Valeur de conception, à régler à l'œil.")
+        .en("Energy, in joules, a part must absorb in one tick to enter the heavy-damage log (`/axion damage log`) and be announced to mods; 0: everything is logged. A design value, to be tuned by eye."),
+    i("damage.log_size", 256, 16, 8192, "Nombre de lignes que garde le journal des gros dégâts ; la plus ancienne cède.")
+        .en("Number of lines the heavy-damage log keeps; the oldest gives way."),
 
     // [struct]
     f("struct.max_gap", 0.05, 0.0, 0.5, "Écart maximal, en mètres, entre deux pièces pour qu'une liaison structurelle soit générée automatiquement.")

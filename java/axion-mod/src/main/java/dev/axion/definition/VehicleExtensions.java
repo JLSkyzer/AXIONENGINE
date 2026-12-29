@@ -171,6 +171,7 @@ public final class VehicleExtensions {
     private Map<String, SourceEntry> addonSources = Map.of();
     private Map<String, ChannelEntry> addonChannels = Map.of();
     private Map<String, RailProviderEntry> railProviders = Map.of();
+    private Map<String, InputProviderEntry> inputProviders = Map.of();
 
     /**
      * {@return ces extensions, avec les actions et les interactions des mods (ADR-174 D6)}
@@ -261,6 +262,39 @@ public final class VehicleExtensions {
     }
 
     /**
+     * Une source d'entrées qu'un mod enregistre : ce que le client questionne à chaque tick.
+     *
+     * @param id son nom, {@code <modId>:<chemin>}
+     * @param owner le mod qui la livre
+     * @param provider ce qui rapporte les entrées du joueur
+     */
+    public record InputProviderEntry(String id, String owner, dev.axion.api.input.InputProvider provider) {
+
+        /** Refuse un champ absent. */
+        public InputProviderEntry {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(provider, "provider");
+        }
+    }
+
+    /**
+     * {@return ces extensions, avec les sources d'entrées des mods}
+     *
+     * @param registered les sources, par nom
+     */
+    public VehicleExtensions withInputProviders(Map<String, InputProviderEntry> registered) {
+        VehicleExtensions copy = copy();
+        copy.inputProviders = Map.copyOf(registered);
+        return copy;
+    }
+
+    /** {@return les sources d'entrées des mods, dans l'ordre de leur nom} */
+    public List<InputProviderEntry> inputProviders() {
+        return inputProviders.values().stream().sorted(java.util.Comparator.comparing(InputProviderEntry::id)).toList();
+    }
+
+    /**
      * {@return ces extensions, avec les sources de voie des mods (ADR-218 D2)}
      *
      * @param registered les sources, par nom
@@ -329,6 +363,7 @@ public final class VehicleExtensions {
         copy.addonSources = addonSources;
         copy.addonChannels = addonChannels;
         copy.railProviders = railProviders;
+        copy.inputProviders = inputProviders;
         return copy;
     }
 

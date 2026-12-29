@@ -542,9 +542,98 @@ impl QueueExplosion {
     }
 }
 
+/// Payload de `SET_DAMAGE_GATE` (ADR-243 D3) : 16 octets. Le jugement d'un écouteur de dégâts sur une assembly pour **le tick qui
+/// vient** : l'énergie de chaque impact que C-35 répartit sur elle à ce tick est multipliée par `factor`, qui se rend à 1
+/// ensuite. Un facteur non fini, négatif ou supérieur à 1 est refusé : un écouteur refuse ou réduit, il n'aggrave pas.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetDamageGate {
+    /// L'assembly.
+    pub handle: Handle,
+    /// Le facteur, dans `[0, 1]` : 0 refuse tout, 1 ne change rien.
+    pub factor: f32,
+    /// Réservé, à zéro.
+    pub reserved: u32,
+}
+
+impl SetDamageGate {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 16;
+
+    /// Vrai si le facteur est un jugement valide.
+    #[must_use]
+    pub fn valid(factor: f32) -> bool {
+        (0.0..=1.0).contains(&factor)
+    }
+}
+
+/// Payload de `SET_DAMAGE_SCALES` (ADR-243 D4) : 24 octets. Les trois multiplicateurs de dégâts d'une dimension (B-006) : le
+/// réglage d'un serveur qui veut des voitures plus solides, des bosses sans pièces perdues, ou des dégâts complets dans une
+/// seule dimension. Chacun multiplie ce que C-35 applique **avant** qu'il parte au champ et au réseau, de sorte que le client
+/// rejoue ce que le serveur a appliqué. `1` ne change rien, `0` supprime l'effet ; chacun est fini et dans `[0, MAX]`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SetDamageScales {
+    /// La dimension.
+    pub dimension: u64,
+    /// Les bosses : l'énergie qui part au champ de déformation.
+    pub deform: f32,
+    /// La santé des parts : les points de vie qu'un impact retire.
+    pub health: f32,
+    /// L'arrachement : l'énergie de structure qu'une part accumule, celle que C-43 lira pour détacher une pièce.
+    pub tear: f32,
+    /// Réservé, à zéro.
+    pub reserved: u32,
+}
+
+impl SetDamageScales {
+    /// Taille sur la frontière, en octets.
+    pub const BYTES: usize = 24;
+
+    /// Le plus grand multiplicateur admis.
+    pub const MAX: f32 = 16.0;
+
+    /// Les trois multiplicateurs de départ : rien ne change.
+    pub const NEUTRAL: [f32; 3] = [1.0, 1.0, 1.0];
+
+    /// Vrai si chacun des trois est fini et dans `[0, MAX]`.
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        [self.deform, self.health, self.tear]
+            .iter()
+            .all(|value| (0.0..=Self::MAX).contains(value))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t1500_les_payloads_du_jugement_et_des_multiplicateurs_ont_leur_taille() {
+        assert_eq!(SetDamageGate::BYTES, 16);
+        assert_eq!(core::mem::size_of::<SetDamageGate>(), 16);
+        assert_eq!(SetDamageScales::BYTES, 24);
+        assert_eq!(core::mem::size_of::<SetDamageScales>(), 24);
+        assert!(
+            SetDamageGate::valid(0.0) && SetDamageGate::valid(1.0) && SetDamageGate::valid(0.5)
+        );
+        assert!(!SetDamageGate::valid(-0.1) && !SetDamageGate::valid(1.1));
+        assert!(!SetDamageGate::valid(f32::NAN) && !SetDamageGate::valid(f32::INFINITY));
+        let ok = SetDamageScales {
+            dimension: 3,
+            deform: 0.0,
+            health: 16.0,
+            tear: 1.0,
+            reserved: 0,
+        };
+        assert!(ok.valid());
+        for bad in [-0.5, 16.5, f32::NAN, f32::INFINITY] {
+            assert!(!SetDamageScales { deform: bad, ..ok }.valid());
+            assert!(!SetDamageScales { health: bad, ..ok }.valid());
+            assert!(!SetDamageScales { tear: bad, ..ok }.valid());
+        }
+    }
 
     fn desc() -> DamageDesc {
         DamageDesc {

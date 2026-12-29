@@ -2553,7 +2553,7 @@ Spécifiée intégralement en **PARTIE 23**.
 ```text
 /axion status | metrics [export] | diag dump | compat
 /axion registry materials|tires|groups [id]   (les registres résolus, R-1773, amendement A45)
-/axion registry sources|channels|actions|interactions [id] | sections | data
+/axion registry sources|channels|actions|interactions|inputs [id] | sections | data
                                      (ce que les mods ont enregistré, et qui ; ADR-190, R-1773, A61)
 /axion nodes <selector> | data <selector>
                                      (l'état des nodes, les données des mods ; ADR-190, R-1773, A61)
@@ -2573,6 +2573,12 @@ Spécifiée intégralement en **PARTIE 23**.
 /axion freeze <selector> causes      (qui tient le gel, lecture seule ; ADR-183, K, A38)
 /axion freeze list                   (toutes les figées des mondes chargés et leurs causes, lecture seule ; ADR-183, A66)
 /axion couplings <selector>          (rapport tenu et écarts de chaque couplage, lecture seule ; ADR-201 D2, A65)
+/axion sim status | pause | resume | step [<n>] | budget <ns> | budget reset
+                                     (la simulation natif en pause ou pas à pas, le budget jugé ; ADR-243 D10, A406)
+/axion damage log [<n>] | <selector> parts | hit <énergie> [<point>] | health <pièce> <0..1>
+                                     (le journal des gros dégâts, la santé des parts, un impact de test ; ADR-243 D10, A406)
+/axion repair <selector> [<pièce>]   (toute la santé, sans coût : le coût est l'affaire du mod ; ADR-243 D6, A406)
+/axion deform <selector> show | reset (l'état de déformation d'une assembly, l'effacer ; ADR-243 D10, A406)
 /axion variables <selector>          (amendement A10 ; par siège, amendement A25)
 /axion events [selector]             (les derniers événements de contenu, amendement A25)
 /axion dev reload                    (amendement A13 ; seulement si content.dev_reload)
@@ -3674,8 +3680,8 @@ pub struct VehicleInput {   // 36 octets (ABI 58, ADR-208 D3)
   chargement, au chemin fautif : un contrôle qu'un siège passager, aucune entrée du siège ou un axe `progressive` mène ; un
   `aim` sans boucle à un siège sans `look` ; un mode sans son réglage et l'inverse ; un axe à `source` au même siège ;
   aucun gain n'est supposé. Le client dessine la visée et l'avant du véhicule ou de `pointer`, ou le cercle, sa zone morte et
-  le curseur, sauf `reticle: false`. Les touches `key.axion.mouse_mode` (`Z`) et `key.axion.mouse_center` (`V`),
-  réassignables, font défiler `modes`, gardé pour la session par definition et par siège, et recentrent le curseur. Au
+  le curseur, sauf `reticle: false`. **Le moteur n'enregistre aucune touche** (ADR-243 D14, amendement A406) : les actions `MOUSE_MODE` et `MOUSE_CENTER` d'un `InputProvider` de mod, liées à ses
+  propres touches réassignables, font défiler `modes`, gardé pour la session par definition et par siège, et recentrent le curseur. Au
   joueur, dans `[input]` (A.3) : `stick_radius`, `stick_deadzone`, `stick_sensitivity`, `stick_invert`. Ni ABI, ni protocole,
   ni sauvegarde. Tests : T-1296 à T-1306.
 
@@ -3953,7 +3959,7 @@ T-1182 prédiction : compensation et manche compris, le client rejoue la suite d
 T-1183 lecture d'un périphérique (A362) : zone morte, courbe, sens, gâchettes, axes par rang, boutons, sources
        inconnues (`DeviceMappingTest`)
 T-1184 touches des commandes 9 à 16 (A361) : aucune partagée avec une touche de Minecraft ni entre elles ; la ligne du siège
-       les nomme et dit la compensation (`VehicleKeysTest`, `SeatCommandsTest`)
+       les nomme et dit la compensation (depuis A406, les touches sont celles de l'addon témoin : `AddonTemoinKeysTest`, `SeatCommandsTest`)
 T-1185 schéma de la compensation (A360) : `trim` et `reset` au schéma 18, refus nommés (`SeatAxesTest`)
 T-1186 échantillons d'une chenille sur une arête (A363) : ce que retirer les échantillons entre galets change à la charge
        portée et à la hauteur tenue (`tracks.rs`)
@@ -6701,6 +6707,8 @@ public interface PhysicsService {                              // ADR-191 D5 (R-
     default Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to);
     default Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, @Nullable Assembly excluded,
                                      RayExclusion exclusion);   // ASSEMBLY | ENSEMBLE (ADR-193 D2, R-1774, A45)
+    List<BoxHit> overlap(Level level, AABB box, @Nullable Assembly excluded);   // ADR-243 D8, A406
+    Optional<BoxHit> sweep(Level level, AABB box, Vec3 motion, @Nullable Assembly excluded);
     DimensionTerrain dimensionTerrain(Level level);        // NORMAL | NONE et sa source (ADR-212 D6, R-647, A172)
     void setDimensionTerrain(ResourceKey<Level> dimension,
                              Optional<DimensionTerrain.Terrain> terrain); // la source « API » ; vide : la retirer
@@ -6714,18 +6722,32 @@ public record QualityProfile(List<SubsystemQuality> subsystems, Optional<RenderQ
                              SimulationQuality simulation) {}      // ADR-191 D7 (R-1769) ; distinct de DM-18
 public interface QualityListener { void changed(QualityProfile profile, String cause); }
 
-/// Point d'entrée unique du dommage : tout passe par un impact.
+/// Point d'entrée unique du dommage : tout passe par un impact (ADR-243, amendement A406).
 public interface DamageService {
-    /// Applique un impact physique complet. Serveur uniquement.
-    void applyImpact(Assembly target, ImpactSpec spec);
-    /// Raccourci : convertit un DamageSource Minecraft selon le mappage déclaratif.
-    void applyVanillaDamage(Assembly target, DamageSource src, float amount,
-                            @Nullable Vec3 point);
-    /// Réparation.
-    void repair(Assembly target, @Nullable String part, RepairLevel level, float amount);
-    /// Détachement forcé (outil, gameplay).
-    boolean detach(Assembly target, String part);
+    /// Applique un impact physique complet ; les écouteurs le jugent d'abord. Serveur uniquement.
+    /// Le ticket se résout à la fin du tick : statut, énergie entrée, absorbée, restante, traversée,
+    /// point de sortie, parts touchées, auteur.
+    DamageTicket apply(Assembly target, ImpactSpec impact);
+    List<PartView> parts(Assembly assembly);               // santé et étape de chaque part qui en a une
+    Optional<PartView> part(Assembly assembly, String part);
+    void setPartHealth(Assembly assembly, String part, float fraction);   // 0..1 ; les étapes suivent
+    void repair(Assembly assembly);                        // toute la santé ; le coût est l'affaire du mod
+    List<DamageRecord> recent(int max);                    // le journal des gros dégâts (D7)
 }
+
+/// Juge et suit le dommage (ADR-243 D2, D3) ; un mod l'enregistre par registerDamageListener.
+public interface DamageListener {
+    default void impact(DamageEvent event) {}              // un impact entré par Java : scale(f) réduit, cancel() refuse
+    default boolean judgesPhysicalImpacts() { return false; }
+    default float physicalFactor(Assembly assembly) { return 1.0f; }    // 0..1, par assembly et par tick (SET_DAMAGE_GATE)
+    default void heavyDamage(DamageRecord record) {}       // un gros dégât, avec son auteur
+}
+
+/// Qui peut lancer les commandes d'AXION (ADR-243 D12) : le premier avis l'emporte, sans avis Forge décide.
+public interface CommandAuthorizer { Optional<Boolean> allow(CommandSourceStack source, String command); }
+
+/// Ce qu'une boîte touche d'une assembly (ADR-243 D8).
+public record BoxHit(Assembly assembly, int body, int collider, double fraction, double depth, Vec3 normal) {}
 
 public interface ImpactSpec {
     static Builder builder();
@@ -6788,7 +6810,7 @@ public interface PartView {
 - R-1764 : **le diagnostic se lit** (ADR-191 D2, amendement A43). `diagnostics().recentErrors()` rend les lignes `WARN` et `ERROR` des journaux d'AXION qui portent un code `E-xxxx`, les 500 dernières au plus, avec leur heure et le mod en cause quand AXION le connaît (écouteur, source, canal, contrôleur ou widget en faute) ; `metric(nom)` rend une métrique de l'export (R-502). En lecture seule, pour ce processus ; rien n'est écrit ni envoyé (R-440).
 - R-1765 : **une definition chargée se décrit** (ADR-191 D3, amendement A43). `content().describe(definition)` rend son genre, son asset et ce que ce processus en a (`LOADED`, `PENDING`, `FALLBACK`, `ABSENT`), les noms de ses pièces, ses sièges et lequel conduit, les nodes de ses roues, ses sockets, ses variables avec leur type, leurs bornes et leur portée, et ses événements ; vide si elle n'est pas chargée. Il tient les services `assets()` et `definitions()`.
 - R-1766 : **les registres résolus se lisent** (ADR-191 D4, amendement A43). `content().materials()`, `tires()` et `collisionGroups()` rendent les entrées telles que le moteur les applique — parents hérités, défauts et surcharges de l'administrateur comprises —, sous les clés de leurs fichiers, non modifiables ; un groupe dit ce qu'il heurte par défaut, ou rien. Ils tiennent le service `registries()` ; l'enregistrement reste chez `ContentRegistrar`.
-- R-1767 : **un rayon se lance contre les assemblies** (ADR-191 D5, amendement A43). `physics().raycast(level, de, à, exclue)` rend la première assembly que le segment touche : son point, sa normale, sa distance, et le node et la pièce (celle dont le `root_node` est l'ancêtre le plus proche du node, R-623) de la forme touchée. Seules les formes solides comptent : ni capteurs, ni roues, ni blocs, que `Level.clip` lance. Une origine dans une forme touche à la distance 0, la normale opposée au rayon. Au serveur, le rayon voit la simulation du début du tick ; chez un client, les formes de la definition posées là où l'assembly est connue, à 0,2 mm près, une forme portée par un node animé à sa place de repos. `sweep` et `overlap` viennent avec M6.
+- R-1767 : **un rayon se lance contre les assemblies** (ADR-191 D5, amendement A43). `physics().raycast(level, de, à, exclue)` rend la première assembly que le segment touche : son point, sa normale, sa distance, et le node et la pièce (celle dont le `root_node` est l'ancêtre le plus proche du node, R-623) de la forme touchée. Seules les formes solides comptent : ni capteurs, ni roues, ni blocs, que `Level.clip` lance. Une origine dans une forme touche à la distance 0, la normale opposée au rayon. Au serveur, le rayon voit la simulation du début du tick ; chez un client, les formes de la definition posées là où l'assembly est connue, à 0,2 mm près, une forme portée par un node animé à sa place de repos. `sweep` et `overlap` : `physics().overlap(level, boîte, exclue)` rend les `BoxHit` (assembly, corps, collider, profondeur, normale de la plus courte sortie) des assemblies qu'une boîte pénètre, `sweep(level, boîte, déplacement, exclue)` le premier contact d'une boîte qu'on déplace (fraction du trajet, normale) ; au serveur contre la collision que la déformation a refaite, chez un client contre la definition posée où elle est dessinée (ADR-243 D8, amendement A406).
 - R-1774 : **un rayon peut traverser un ensemble** (ADR-193 D2, amendement A45). `raycast(level, de, à, exclue, RayExclusion.ENSEMBLE)` traverse l'assembly exclue et toutes celles que des attaches lui relient, de proche en proche, dans les deux sens ; un ancrage au monde n'y relie rien, et une assembly posée sans attache reste touchable. Au client, l'ensemble se lit des attaches reçues (R-1090 et suivantes).
 - R-1775 : **le rayon a un budget, et un mode approché au-delà** (ADR-193 D3, R-1850, amendement A45). `budgets.query_ns_per_tick` borne le temps passé dans les rayons d'un tick, de chaque côté à part ; `0` : sans limite. Le budget épuisé, les rayons suivants du même tick ne testent plus que les boîtes englobantes : `RayHit.approximate()` est vrai, le point et la normale sont ceux de la boîte, la distance celle de son entrée, sans node ni pièce. Aucun rayon n'est refusé. La consommation et les dépassements se lisent comme ceux des autres budgets. `/axion raycast` les dit par mod — rayons, temps, rayons approchés, dépassements causés, depuis le lancement du jeu —, le mod étant lu sur la pile des appels ; son propre rayon est exact et hors budget (amendement A63).
 - R-1768 : **un socket se trouve** (ADR-191 D6, amendement A43). `Assembly.socketNames()` et `socket(nom)` rendent les sockets que la definition déclare et leur place monde à l'appel, en instantané : celle du corps qui porte le node et de ses joints, au serveur la pose du dernier tick, chez un client celle que l'image dessine. `isValid()` est faux dès que l'assembly n'existe plus ; `misalignment()` vaut 0 jusqu'à la déformation (M6, R-941).
@@ -9447,6 +9469,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A409 | 2026-12-29 | ADR-246 (chantier 6b de M6, C-68 ; choix recommandés, sous l'autonomie donnée par Killian) : la déchirure se voit, les cibles de morph se déclarent, le rendu lit le champ du natif | 3.3 et 5.x : `DEFORM_OUT` au schéma 2, R-272 ; 14.6 : R-762 (`DEFORMED_TORN`) ; 14.8 : R-1261 (format des morph targets) ; 14.10 : R-1281 (le masque à l'écran, le bord déchiré) ; 21.11 : T-1550 à T-1563 | `DEFORM_OUT` schéma 2 (l'octet 7 d'un résidu devient `flags`) ; ABI 85 ; schéma de definition 22 (`deformation.extras.morphs[]`) ; opcodes 154 et 155 lus par le natif, écrits par Java ; aucun `DET_KERNEL_VERSION` (le plastique et l'élastique ne changent pas), aucun protocole, aucune clé de configuration ; le masque n'est toujours pas dans l'instantané ; un client sans assemblage natif ne reçoit aucune page (chantier 7) ; rien n'est joué en jeu avant la recette de M6 |
 | A402 | 2026-12-29 | ADR-239 (chantier 6 de M6, C-68 ; choix recommandés, sous l'autonomie donnée par Killian) : le rendu du champ de déformation | 14.6 : R-1241 (8 lectures par couche présente), R-1243 (les plus proches d'abord, compteur) ; 14.7 : R-1250, R-1251 (niveau jamais sous `Q-1`, hystérésis tenue par le rendu) ; 14.8 : R-1260, R-1261 (sources `region.*` et `deform.*`, morphs sans format encore) ; 19.2bis : `SKINNING_DEFORMATION` disponible ; 21.11 : T-1420 à T-1435 ; A.7 : CAP-53 | ni ABI, ni protocole, ni schéma, ni opcode, ni clé de configuration : aucun numéro n'était réservé, aucun n'est pris ; le gouverneur de qualité et l'alimentation du magasin par le réseau (chantiers 4b et 7) restent à brancher ; rien n'est joué en jeu avant la recette de M6 |
 | A403 | 2026-12-29 | ADR-240 (chantier 7 de M6, C-51 à C-54 ; choix recommandés, sous l'autonomie donnée par Killian) : la déformation par le réseau, et la collision déformée chez le client | 5.30 : R-648 (« retenu ») ; 14.9 : R-1274 ; 21.3 : R-1641, `deform_digest_ticks` ; 21.4 : `S2C_Impacts`, `S2C_DamageState`, `S2C_DeformSnapshot`, `C2S_Ack`, `S2C_Repair` retiré ; 21.6 : R-1672, R-1673, R-1674, R-1677 ; 21.11 : T-1440 à T-1459 ; 22.3 : version 2 ; A.4 : `vehicle.held` ; A.7 : CAP-123 | protocole `AXION-42`, descripteur de snapshot 26, instantané de déformation 2, clé client `hud.terrain_hold_message` ; ni ABI, ni opcode, ni schéma de definition neuf (`vehicle.held` entre au schéma 19, non publié) ; `SET_DEFORM_REGIONS` prend les drapeaux `FROM_DEFINITION` et `TEARS`, `DEFORM_NET` et `net_bytes` se remplissent |
+| A406 | 2026-12-29 | ADR-243 (chantier 10 de M6, C-71, CAP-11, CAP-15, CAP-21 en partie, CAP-123 ; choix recommandés, sous l'autonomie donnée par Killian) : l'API du dommage, les outils et les attaches | 23.2 : `damage()` (`DamageService`, `DamageTicket`, `DamageOutcome`, `PartView`, `DamageRecord`), `physics().overlap` et `sweep` (R-1767 le dit), `Assembly#touchingGround` ; 23.3 : `DamageListener` (juge un impact de Java, un facteur par assembly et par tick pour les chocs physiques), l'acteur des attaches et `allowDetach`, `CommandAuthorizer`, `InputProvider` ; C-71 : `/axion sim` (pause, pas à pas, budget), `/axion damage`, `/axion repair`, `/axion deform` ; 14.4 : T-895 branché (transfert de dommage, une réception par assembly) ; 13.6 : le journal des gros dégâts ; A.3 : `damage.deform_multiplier`, `damage.health_multiplier`, `damage.tear_multiplier`, `damage.log_threshold_energy`, `damage.log_size`, et `[dimensions."id".damage]` du fichier de surcharges ; E-1012 vaut aussi pour les écouteurs du dommage et les autorisateurs ; plus aucune touche dans le moteur (`VehicleKeys` supprimé), la bascule du diagnostic exceptée ; 21.11 : T-1500 à T-1515 ; A.7 : CAP-11, CAP-15 tenues, CAP-21 reste due par part, CAP-123 | `SIM_IN` 169 `SET_DAMAGE_GATE` et 170 `SET_DAMAGE_SCALES` (171 à 176 réservés, inutilisés), ABI 83 → 84 ; ni `SIM_OUT`, ni protocole, ni schéma de definition, ni `DEFN`, ni sauvegarde ; une surcharge de CAP-21 par part, l'overlay du dommage, `DeformationView` et `applyVanilla` ne sont pas faits ; rien n'est joué en jeu avant la recette de M6 |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -9613,6 +9636,11 @@ energy_per_health_point = 5000.0  # J > 0, un point de vie d'une part (ADR-236 D
 stage_hysteresis = 0.02           # 0..0.25, part de santé qui allège une étape (ADR-236 D4)
 explosion_internal_occlusion = 0.5 # 0..1, abri qu'une autre pièce de l'assembly donne (ADR-236 D6)
 default_energy_per_point = 200.0  # J > 0, point de dégâts sans profil, R-1121 (ADR-236 D10)
+deform_multiplier = 1.0           # 0..16, bosses subies ; 0 = aucune ; par dimension, `[dimensions."id".damage]` (ADR-243 D3)
+health_multiplier = 1.0           # 0..16, santé des pièces subie ; 0 = aucune (ADR-243 D3)
+tear_multiplier = 1.0             # 0..16, arrachement subi, énergie de structure que M7 lira (ADR-243 D3)
+log_threshold_energy = 100000.0   # J, 0..1e9 ; un dommage plus gros que cela entre au journal ; 0 = tout (ADR-243 D7)
+log_size = 256                    # 16..8192, entrées de l'anneau du journal des gros dégâts (ADR-243 D7)
 
 [struct]
 max_gap = 0.05                    # m, 0..0.5 ; au-delà, aucune liaison générée
@@ -10058,13 +10086,13 @@ ses trouvailles s'ajoutent ici.
 | CAP-12 | Énergie (carburant, batterie, panne) et démarrage du moteur (`engine.running` produit) | M5 — **démarrage tenu** par ADR-176 11a (R-1088, 2026-11-20) ; énergie et panne : 11b1 à 11b4 (R-1089) ; ADR-176 clos le 2026-11-24 ; grille D7 : essai à deux joueurs le 2026-11-26 (`portage.py --valeurs`), les véhicules attelés ne se partagent rien et une remorque à roues porte sa réserve (ADR-182) ; **tenue pour M5 le 2026-12-09** : une réserve sur un objet sans roue est **renvoyée hors de M5** par décision de Killian du 2026-11-26 (ADR-182, question E) — elle attendra un petit ADR quand un contenu en aura besoin, et d'ici là la compilation la refuse en nommant son chemin (amendement A56) |
 | CAP-13 | Pose et échelle des occupants, par siège, caméra à la première personne comprise ; les deux conventions restent possibles : agrandir le modèle, ou régler l'échelle des occupants (décision de Killian) | M5 — **tenue** par ADR-177 (2026-11-24 et 25), sièges dits par l'API ; grille D7 vérifiée le 2026-11-25, sans axe ouvert ; coût du dessin mesuré (un poste, sans critère) et essai à deux joueurs le 2026-11-26 (ADR-177, précisions). Reste hors de la grille : l'œil d'une vue déclarée, que le serveur ne connaît pas pour le rayon d'interaction (ADR-177, précision du 2026-11-25 ; un message de protocole, donc un ADR) |
 | CAP-14 | Joueurs et entités sur une assembly : plateau, pont ou ascenseur qui porte un joueur debout, poussée sur le joueur, masse de son proxy. Un joueur debout est porté par l'assembly (Q2, amendement A5) | M5 — **tenue** : portage et poussée par ADR-178, ADR-184, ADR-185 et ADR-183 D4 ; coût au serveur (`docs/mesures/CAP-14-portage-2026-11-27.md`) et chez le client (`CAP-14-CAP-33-2026-12-10.md`), ensemble attaché en mouvement, mob porté vu par deux clients, passager debout dans la prédiction du conducteur (A69). Grille D7 d'ADR-178 close le 2026-12-11 |
-| CAP-15 | Attaches déclarables (type accepté, force, transferts, seuil de désalignement) et ancrage au monde — tenue (5.40, R-690 à R-692, ADR-171) ; le transfert de dommage est déclaré, branché en M6 (T-895, ADR-171 Q3) | M5 (C-48) |
+| CAP-15 | Attaches déclarables (type accepté, force, transferts, seuil de désalignement) et ancrage au monde — tenue (5.40, R-690 à R-692, ADR-171) ; **le transfert de dommage est branché** (T-895, ADR-243 D11, amendement A406 : une réception par assembly, l'auteur gardé, `attachment.max_chain`) — **tenue** | M5 (C-48) |
 | CAP-16 | Paramètres des interactions (`attach`, `detach`, `repair`, `emit_event`, `set_variable`, `open_container`) et capteurs déclarables (`SENSOR`) — tenue (ADR-171 D4, ADR-174 D5 et D6, amendement A25) ; `repair` suit le dommage en M7, avec C-46 | M5 |
 | CAP-17 | Propulsion hors roues (poussée, hélice, gouvernes, rotor) et entrées de tangage, roulis et lacet, axes de siège analogiques de plus compris (ADR-190 D6) ; précision de l'audit 7 (amendement A52) : plus de commandes génériques par siège que les huit de CAP-01, et des axes analogiques aux sièges passagers (opérateur de grue sur camion) ; précision de l'audit 8 (amendement A87) : la propulsion ne dépend pas de roues — une definition sans roue est un véhicule à part entière (groupe motopropulseur, énergie, aéro, contrôleurs, `VehicleControl`, prédiction, correction), et un bloc que le moteur n'exécute pas est refusé et nommé ; les surfaces portantes tiennent l'incidence et le décrochage, une surface symétrique ne pousse pas à incidence nulle, des gouvernes se braquent par une entrée, chaque surface traîne en son point et dans le fluide où elle est ; un contrôleur pousse et tourne un corps nommé, prédit ; la commande dosée d'un engin — manette, manche, compensation — est tenue par ADR-223 (amendements A360, A362) | M5b |
 | CAP-18 | Flottabilité paramétrable : points de flottaison, `gravity_scale` au schéma, densité par fluide ; l'eau fait partie du monde prédit ; précision de l'audit 8 (amendement A87) : tirant d'eau continu, forme de coque qui redresse, résistance de côté distincte de la résistance à l'avance, amortissement dans l'eau sans roues, traînée relative à l'eau et non au vent, densité propre à chaque fluide | M5b |
 | CAP-19 | Équilibre des deux-roues ; véhicules sur rails ; précision de l'audit 7 (amendement A52) : une voie tracée par une courbe du modèle, pas seulement par les rails de Minecraft ; inversions, la rame retenue par des roues dessus et dessous ; chaîne de montée et freins de station commandés par une variable ; précision de l'audit 8 (amendement A87) : l'équilibre est prédit et reste remplaçable par un contrôleur, qui lit l'attitude (CAP-79) | M5b |
 | CAP-20 | Usure des pneus dans le temps ; la météo agit sur l'adhérence | M5 — usure (R-1072) et route mouillée (R-1073) par ADR-176 ; le matériau sous chaque roue et la première couche de neige par ADR-180 (R-643, R-1040, 2026-11-25) ; mouillé dit par `/axion wear` ; grilles D7 : essai à deux joueurs le 2026-11-26 (ADR-176, `portage.py --valeurs`) ; matériau sous la roue à l'API et à la commande (ADR-181, R-1074, 2026-11-26) ; coût du sol réduit le 2026-11-26 ; le mouillé à l'API, `VehicleView.wet()` (R-1073, A57, 2026-12-09) ; **tenue pour M5 le 2026-12-09** : les +11 à 14 % du pas natif sur un monde plat viennent du collider de plus par tuile (roche-mère sous la terre), mesuré par passes alternées avec une surcharge qui les réunit (précision d'ADR-180, amendement A58) ; le réduire est une piste de M12 |
-| CAP-21 | Dégâts aux entités percutées réglables par definition et par part (aujourd'hui deux booléens globaux) ; vaut aussi pour les occupants et les joueurs portés, seulement si la definition le déclare (précisée par l'audit 9, amendement A394) ; **tenue par definition** (ADR-236 D12, amendement A399, T-1378, T-1379) : `damage.entities` (`hurt`, `push`, `multiplier`) et `damage.occupants` (`multiplier`, `threshold_speed`) ; **reste dû** : la surcharge par part (les événements de contact ne portent pas la part touchée) | M6 |
+| CAP-21 | Dégâts aux entités percutées réglables par definition et par part (aujourd'hui deux booléens globaux) ; vaut aussi pour les occupants et les joueurs portés, seulement si la definition le déclare (précisée par l'audit 9, amendement A394) ; **tenue par definition** (ADR-236 D12, amendement A399, T-1378, T-1379) : `damage.entities` (`hurt`, `push`, `multiplier`) et `damage.occupants` (`multiplier`, `threshold_speed`) ; **reste dû** : la surcharge par part (les événements de contact ne portent pas la part touchée ; le chantier 10, ADR-243 D15, ne l'a pas faite faute de clé de definition réservée) | M6 |
 | CAP-22 | Casse de blocs par une assembly, déclarée par la definition (10.8 l'annonce sans champ ni règle) | M7 |
 | CAP-23 | Feu, fumée et explosion émis par le contenu | M9b (M7 avant l'amendement A91) |
 | CAP-24 | Débris : ramassage, `consume_debris`, mode `dangling` déclarables | M7 |

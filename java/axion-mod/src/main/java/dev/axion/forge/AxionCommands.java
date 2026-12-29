@@ -72,9 +72,6 @@ import net.minecraft.world.phys.Vec3;
  */
 final class AxionCommands {
 
-    /** Niveau de permission des opérateurs. */
-    private static final int OPERATOR = 2;
-
     private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
 
     private AxionCommands() {
@@ -90,9 +87,11 @@ final class AxionCommands {
      */
     static void register(CommandDispatcher<CommandSourceStack> dispatcher, AxionRuntime runtime,
             DevReload devReload) {
+        // ADR-243 D10 : les branches du dommage et de la simulation, fondues dans la même racine par Brigadier.
+        dispatcher.register(DamageCommands.root(runtime));
         dispatcher.register(
                 Commands.literal("axion")
-                        .requires(source -> source.hasPermission(OPERATOR))
+                        .requires(source -> CommandGate.allowed(source, "axion"))
                         .then(Commands.literal("status")
                                 .executes(context -> {
                                     // Le rapport est composé hors de toute API
@@ -169,6 +168,11 @@ final class AxionCommands {
                                 .then(registered("interactions", "interactions", () -> owned(
                                         VehicleExtensions.current().interactions(),
                                         VehicleExtensions.Handler::id, VehicleExtensions.Handler::owner)))
+                                // ADR-243 D14 : qui fournit les entrées des véhicules, le moteur n'en ayant aucune.
+                                .then(registered("inputs", "fournisseurs d'entrées", () -> owned(
+                                        VehicleExtensions.current().inputProviders(),
+                                        VehicleExtensions.InputProviderEntry::id,
+                                        VehicleExtensions.InputProviderEntry::owner)))
                                 .then(Commands.literal("sections")
                                         .executes(context -> send(context.getSource(), RegistriesReport.mods(
                                                 "sections de definition",
@@ -722,7 +726,8 @@ final class AxionCommands {
             source.sendFailure(Component.literal("AXION : les deux cibles ne sont pas des assemblies"));
             return 0;
         }
-        return report(source, runtime.attach(a, socket, b, otherSocket, java.util.Set.of(), "axion"));
+        return report(source, AttachmentRuntime.acting(source.getEntity(),
+                () -> runtime.attach(a, socket, b, otherSocket, java.util.Set.of(), "axion")));
     }
 
     private static int anchor(CommandSourceStack source, Entity target, String socket,
@@ -732,7 +737,8 @@ final class AxionCommands {
             source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
             return 0;
         }
-        return report(source, runtime.anchor(a, socket, block, java.util.Set.of(), "axion"));
+        return report(source, AttachmentRuntime.acting(source.getEntity(),
+                () -> runtime.anchor(a, socket, block, java.util.Set.of(), "axion")));
     }
 
     private static int report(CommandSourceStack source, dev.axion.api.attach.AttachResult result) {
@@ -750,8 +756,9 @@ final class AxionCommands {
             source.sendFailure(Component.literal("AXION : la cible n'est pas une assembly"));
             return 0;
         }
-        if (!runtime.detach(a, socket, "detached")) {
-            source.sendFailure(Component.literal("AXION : rien n'est attaché au socket " + socket));
+        if (!AttachmentRuntime.acting(source.getEntity(), () -> runtime.detach(a, socket, "detached"))) {
+            source.sendFailure(Component.literal("AXION : rien n'est attaché au socket " + socket
+                    + ", ou un écouteur refuse de le défaire"));
             return 0;
         }
         source.sendSuccess(() -> Component.literal("AXION : socket " + socket + " détaché"), true);

@@ -25,6 +25,14 @@ public interface ImpactSpec {
     }
 
     /**
+     * {@return l'entité auteur de l'impact, vide sans} Elle voyage jusqu'aux clients, au journal des gros dégâts et à
+     * {@link DamageEvent#author()} : c'est elle qu'un mod d'armes ou de rangs tient pour responsable.
+     */
+    default java.util.Optional<net.minecraft.world.entity.Entity> author() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * Constructeur d'un {@link ImpactSpec}.
      *
      * <p>Chaque méthode rend le constructeur pour l'enchaînement. Thread :
@@ -73,6 +81,14 @@ public interface ImpactSpec {
          * @return ce constructeur
          */
         Builder source(ImpactSource src);
+
+        /**
+         * @param author l'entité auteur de l'impact, ou {@code null} sans auteur
+         * @return ce constructeur
+         */
+        default Builder author(net.minecraft.world.entity.Entity author) {
+            throw new UnsupportedOperationException("author : ce constructeur ne retient pas d'auteur");
+        }
 
         /**
          * {@return l'impact construit, validé et borné}

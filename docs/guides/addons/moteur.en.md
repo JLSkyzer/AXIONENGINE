@@ -250,8 +250,8 @@ mod's controller lowers, cuts or boosts. At 0 the motor gives nothing; its regen
 ## Three complete examples
 
 The example mod (`java/addon-temoin`) carries three vehicles ready to copy, on AXION's buggy model; each has its
-in-game test. Spawn them with `/axion spawn example_addon:electric_buggy` (or `diesel_buggy`, `hybrid_buggy`); command
-key 3 switches the ignition.
+in-game test. Spawn them with `/axion spawn example_addon:electric_buggy` (or `diesel_buggy`, `hybrid_buggy`); command 3
+switches the ignition (the witness addon's `J` key: [Input](entrees.md)).
 
 === "Electric"
 

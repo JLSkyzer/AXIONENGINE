@@ -77,6 +77,39 @@ final class ContentListeners {
         return carriers;
     }
 
+    private static volatile List<ListenerEntry<dev.axion.api.damage.DamageListener>> damages = List.of();
+
+    /**
+     * Publie les écouteurs du dommage (ADR-243 D2).
+     *
+     * @param listeners les écouteurs, dans l'ordre
+     */
+    static synchronized void publishDamage(List<ListenerEntry<dev.axion.api.damage.DamageListener>> listeners) {
+        damages = List.copyOf(listeners);
+    }
+
+    private static volatile List<ListenerEntry<dev.axion.api.content.CommandAuthorizer>> authorizers = List.of();
+
+    /**
+     * Publie les autorisateurs des commandes (ADR-243 D12).
+     *
+     * @param commandAuthorizers les autorisateurs, dans l'ordre
+     */
+    static synchronized void publishAuthorizers(
+            List<ListenerEntry<dev.axion.api.content.CommandAuthorizer>> commandAuthorizers) {
+        authorizers = List.copyOf(commandAuthorizers);
+    }
+
+    /** {@return les autorisateurs des commandes} */
+    static List<ListenerEntry<dev.axion.api.content.CommandAuthorizer>> commandAuthorizers() {
+        return authorizers;
+    }
+
+    /** {@return les écouteurs du dommage} */
+    static List<ListenerEntry<dev.axion.api.damage.DamageListener>> damageListeners() {
+        return damages;
+    }
+
     private static volatile List<ListenerEntry<dev.axion.api.vehicle.RailListener>> rails = List.of();
 
     /**

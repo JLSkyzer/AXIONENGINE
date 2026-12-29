@@ -2787,7 +2787,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return false;
         }
         if (interaction.action() == Seating.Action.DETACH) {
-            boolean detached = runtime.detach(this, interaction.socket(), "detached");
+            boolean detached = AttachmentRuntime.acting(player, () -> runtime.detach(this, interaction.socket(), "detached"));
             player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                     detached ? "axion.attach.detached" : "axion.attach.none_held", interaction.socket()), true);
             return detached;
@@ -2797,8 +2797,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
             target = hit.getBlockPos();
         }
-        dev.axion.api.attach.AttachResult result = runtime.interact(this, interaction.socket(), interaction.kinds(),
-                interaction.distance(), target);
+        net.minecraft.core.BlockPos aimed = target;
+        dev.axion.api.attach.AttachResult result = AttachmentRuntime.acting(player, () -> runtime.interact(this,
+                interaction.socket(), interaction.kinds(), interaction.distance(), aimed));
         player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                 "axion.attach." + result.status().name().toLowerCase(java.util.Locale.ROOT), interaction.socket()),
                 true);
@@ -3102,6 +3103,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** L'étape et la santé des parts (ADR-236 D7) ; chez un client, celles que le serveur a dites (ADR-240 D9). */
     private final dev.axion.entity.PartStates partStates = new dev.axion.entity.PartStates();
+    /** La santé exacte de chaque part, en fraction, par rang du {@code DEFN} (serveur, ADR-243 D6) ; 1 tant qu'aucun rapport ne dit mieux. */
+    private float[] partHealth = new float[0];
     /** La definition dont on a lu les règles de dommage, et ces règles. */
     private Definition damageRulesOf;
     private dev.axion.definition.Damage.EntityRule entityRule;
@@ -3154,6 +3157,52 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
+     * {@return la santé de la part de ce rang du {@code DEFN}, de 0 à 1 ; 1 tant qu'aucun rapport ne l'a changée (serveur)}
+     *
+     * @param rank le rang de la part
+     */
+    public float partHealthOf(int rank) {
+        return rank >= 0 && rank < partHealth.length ? partHealth[rank] : 1.0f;
+    }
+
+    /**
+     * {@return le nom de la part de ce rang du {@code DEFN}, ou {@code "?"} si la definition ne la nomme pas}
+     *
+     * @param rank le rang de la part
+     */
+    public String partNameOf(int rank) {
+        readDamageRules();
+        return rank >= 0 && rank < damagedPartNames.size() ? damagedPartNames.get(rank) : "?";
+    }
+
+    /**
+     * {@return les parts qui ont une santé, dans l'ordre de leur rang du {@code DEFN} (ADR-243 D6)} Vide sans definition ou
+     * sans part dotée d'une {@code health}.
+     */
+    public List<dev.axion.api.damage.PartView> partViews() {
+        Definition definition = document();
+        if (definition == null) {
+            return List.of();
+        }
+        List<dev.axion.api.damage.PartView> views = new ArrayList<>();
+        int rank = 0;
+        if (definition.root().get("parts") instanceof com.google.gson.JsonArray parts) {
+            for (com.google.gson.JsonElement element : parts) {
+                // Le rang est celui du DEFN : l'encodeur n'écrit pas une part sans root_node ni sans nom.
+                if (element instanceof com.google.gson.JsonObject part && part.get("root_node") != null
+                        && part.get("name") != null) {
+                    if (dev.axion.definition.Damage.health(part) > 0f) {
+                        views.add(new dev.axion.api.damage.PartView(part.get("name").getAsString(), rank,
+                                partHealthOf(rank), partStage(rank)));
+                    }
+                    rank++;
+                }
+            }
+        }
+        return List.copyOf(views);
+    }
+
+    /**
      * Retient ce que l'étape de dommage a changé aux parts (serveur, ADR-236 D7) : leurs étapes, la cause
      * {@code axion:damage} des paramètres (CAP-39) puis les actions des étapes franchies (D12).
      *
@@ -3167,6 +3216,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                 continue;
             }
             partStates.set(report.part(), report.to(), report.health());
+            if (report.part() >= partHealth.length) {
+                int old = partHealth.length;
+                partHealth = java.util.Arrays.copyOf(partHealth, report.part() + 1);
+                java.util.Arrays.fill(partHealth, old, partHealth.length, 1.0f);
+            }
+            partHealth[report.part()] = report.health();
             if (report.from() != report.to()) {
                 changes.add(new int[] {report.part(), report.from(), report.to()});
             }
@@ -5965,6 +6020,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     float setBodyEnvironment(boolean root, int node, int flags, float immersion) {
         float[] before = bodyEnvironments.put(root ? ROOT_ENVIRONMENT : node, new float[] {flags, immersion});
         return before == null ? 0f : before[1];
+    }
+
+    /** {@return les drapeaux d'état des corps au dernier tick, réunis ({@code BodyStateFlags}) ; 0 sans rapport} */
+    int bodyFlags() {
+        int union = 0;
+        for (float[] environment : bodyEnvironments.values()) {
+            union |= (int) environment[0];
+        }
+        return union;
+    }
+
+    /**
+     * {@return vrai si l'un des corps touchait une collision du monde au dernier tick (serveur, ADR-243 D5)}
+     */
+    public boolean touchingGround() {
+        for (float[] environment : bodyEnvironments.values()) {
+            if (((int) environment[0] & dev.axion.physics.BodyStateFlags.TOUCHING_GROUND) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -9230,12 +9306,47 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (hit == null) {
             return false;
         }
-        // Un corps qui tarde à naître ne laisse pas la file grossir sans borne : le plus ancien cède.
+        queueHit(hit);
+        return true;
+    }
+
+    /**
+     * Met un coup en file pour le prochain tick (serveur) : un coup de Minecraft, ou un impact de l'API (ADR-243 D5). Un corps
+     * qui tarde à naître ne laisse pas la file grossir sans borne : le plus ancien cède, et son ticket, s'il en a un, est
+     * résolu {@code LOST}.
+     *
+     * @param hit le coup
+     */
+    void queueHit(DamageIntake.Hit hit) {
         if (pendingHits.size() >= MAX_PENDING_HITS) {
-            pendingHits.remove(0);
+            DamageIntake.Hit dropped = pendingHits.remove(0);
+            dev.axion.forge.DamageHub.lost(dropped);
         }
         pendingHits.add(hit);
-        return true;
+    }
+
+    /** La santé que l'API a demandé de poser, {@code {rang, fraction}} : envoyée au natif au prochain tick (ADR-243 D6). */
+    private final List<float[]> pendingPartHealth = new ArrayList<>();
+
+    /**
+     * Demande de poser la santé d'une part (serveur, ADR-243 D6) : la plus récente demande pour une part l'emporte.
+     *
+     * @param rank le rang de la part dans le {@code DEFN}
+     * @param fraction la santé voulue, de 0 à 1
+     */
+    void queuePartHealth(int rank, float fraction) {
+        pendingPartHealth.removeIf(request -> (int) request[0] == rank);
+        pendingPartHealth.add(new float[] {rank, fraction});
+    }
+
+    /** {@return les demandes de santé en attente, une seule fois (serveur, ADR-243 D6)} */
+    List<float[]> takePartHealth() {
+        if (pendingPartHealth.isEmpty()) {
+            return List.of();
+        }
+        List<float[]> taken = List.copyOf(pendingPartHealth);
+        pendingPartHealth.clear();
+        return taken;
     }
 
     /** {@return les coups reçus depuis le dernier tick, une seule fois (serveur, R-705)} */

@@ -53,4 +53,69 @@ public interface AttachmentListener {
      */
     default void detached(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket,
             String cause) {}
+
+    /**
+     * Comme {@link #allow(Assembly, String, Optional, String, String)}, avec l'entité qui a posé l'attache : un joueur par son
+     * geste ou sa commande ; vide pour un appel de l'API, un chargement ou le moteur (ADR-243 D9). C'est celle-ci qu'AXION appelle ; son défaut renvoie à la forme sans acteur.
+     *
+     * @param assembly l'assembly d'où part l'attache
+     * @param socket son socket
+     * @param other l'autre assembly, vide pour un ancrage au monde
+     * @param otherSocket son socket, {@code null} pour un ancrage
+     * @param kind le type retenu
+     * @param actor l'entité qui la pose, vide sans
+     * @return faux pour la refuser
+     */
+    default boolean allow(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String kind,
+            Optional<net.minecraft.world.entity.Entity> actor) {
+        return allow(assembly, socket, other, otherSocket, kind);
+    }
+
+    /**
+     * Comme {@link #attached(Assembly, String, Optional, String, String)}, avec l'entité qui l'a posée.
+     *
+     * @param assembly l'assembly d'où elle part
+     * @param socket son socket
+     * @param other l'autre assembly, vide pour un ancrage
+     * @param otherSocket son socket, {@code null} pour un ancrage
+     * @param kind son type
+     * @param actor l'entité qui l'a posée, vide sans
+     */
+    default void attached(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String kind,
+            Optional<net.minecraft.world.entity.Entity> actor) {
+        attached(assembly, socket, other, otherSocket, kind);
+    }
+
+    /**
+     * Comme {@link #detached(Assembly, String, Optional, String, String)}, avec l'entité qui l'a défaite : celle d'un geste, d'une
+     * commande ou de l'API ; vide pour une rupture, un désalignement, un aimant éteint ou une extrémité disparue.
+     *
+     * @param assembly l'assembly d'où elle partait
+     * @param socket son socket
+     * @param other l'autre assembly, vide pour un ancrage ou si elle a disparu
+     * @param otherSocket son socket, {@code null} pour un ancrage
+     * @param cause la cause, comme pour la forme sans acteur
+     * @param actor l'entité qui l'a défaite, vide sans
+     */
+    default void detached(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String cause,
+            Optional<net.minecraft.world.entity.Entity> actor) {
+        detached(assembly, socket, other, otherSocket, cause);
+    }
+
+    /**
+     * Juge une détache voulue avant qu'elle ait lieu (ADR-243 D9) : le geste d'un joueur, une commande, l'appel de l'API. Une
+     * rupture, un désalignement, un aimant éteint ou une extrémité disparue ne se jugent pas : elles ont lieu de toute façon et
+     * {@code detached} les apprend. C'est la propriété d'une attache que le mod garde, par cette seule question.
+     *
+     * @param assembly l'assembly d'où part l'attache
+     * @param socket son socket
+     * @param other l'autre assembly, vide pour un ancrage au monde
+     * @param otherSocket son socket, {@code null} pour un ancrage
+     * @param actor l'entité qui veut la défaire, vide sans
+     * @return faux pour la maintenir
+     */
+    default boolean allowDetach(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket,
+            Optional<net.minecraft.world.entity.Entity> actor) {
+        return true;
+    }
 }

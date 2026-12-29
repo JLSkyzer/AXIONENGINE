@@ -130,8 +130,9 @@ rotated node, a propeller at the nose. Its definition and the script that genera
 
 ## 7. Flying the example from the keyboard
 
-Right-click the fuselage to get in. Controls, rebindable in the game options (AXION ENGINE category for the numeric
-keypad):
+Right-click the fuselage to get in. W, S and the other movement keys are the game's; the numeric keypad, `Z` and `V` are
+the **witness addon's** keys, because AXION provides no keys ([Input: your keys](entrees.md)) — install it, or provide
+your own. They are rebindable in the game options:
 
 | Key | Effect |
 |---|---|
@@ -157,8 +158,8 @@ What a test flight in game measured (automatic pilot using the same keys, no win
 26° of bank, touchdown at 25 m/s and −2 m/s vertical, then a 72-block slide. These are the figures of that flight, not
 the limits of the plane.
 
-**Or with the mouse.** `Z` switches to the [free mouse](vehicule.en.md#mouse-piloting): you show where to go and the plane turns
-there from 10 m/s up, banking about 65° at most in a U-turn. `Z` again: the mouse in a circle, whose cursor is the stick (`V` recentres
+**Or with the mouse.** The "mouse mode" key (`Z` in the witness addon) switches to the [free mouse](vehicule.en.md#mouse-piloting): you show where to go and the plane turns
+there from 10 m/s up, banking about 65° at most in a U-turn. Again: the mouse in a circle, whose cursor is the stick (`V` recentres
 it). Once more: the keyboard alone. W stays yours in all three.
 
 ## 8. Lighter than air: balloons and hot-air balloons
@@ -279,7 +280,7 @@ negative in reverse thrust; `thruster.<n>.tilt_pitch` and `tilt_roll`, the disc'
 track on `rotation` leans the drawn rotor. A thruster without a cyclic has no tilt.
 
 The `axion:example/helicopter` example: right-click the cabin to board; **W** raises the collective, **S** lowers it,
-the numeric keypad tilts the cyclic (2 / 8 pitch, 4 / 6 roll) and keys 7 / 9 drive the tail rotor. Its maximum thrust
+the witness addon's numeric keypad tilts the cyclic (2 / 8 pitch, 4 / 6 roll) and its keys 7 / 9 drive the tail rotor. Its maximum thrust
 (9,000 N) exceeds its weight (600 kg, 5,886 N): a calculation, not a flight measurement; tune it to taste. Its
 definition and model (`tools/assets/exemple_helicoptere.py`) are in the repository.
 

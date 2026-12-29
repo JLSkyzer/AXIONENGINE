@@ -162,6 +162,8 @@ final class ContentRegistration {
         // ADR-187 : la vie des assemblies, leurs chocs et les commandes de leur conducteur.
         ContentListeners.publishAssembly(registry.assemblyListeners());
         ContentListeners.publishContacts(registry.contactListeners());
+        ContentListeners.publishDamage(registry.damageListeners());
+        ContentListeners.publishAuthorizers(registry.commandAuthorizers());
         ContentListeners.publishIngests(registry.ingestListeners());
         ContentListeners.publishDriverInputs(registry.driverInputListeners());
         // ADR-191 D7 : la qualité.
@@ -184,6 +186,8 @@ final class ContentRegistration {
         });
         RegisteredContent.publishRailProviderOwners(providerOwners);
         dev.axion.world.RailProviders.publish(extensions.railProviders());
+        // Les entrées du joueur : ce que les mods rapportent, que le client questionne à chaque tick.
+        dev.axion.input.InputProviders.publish(extensions.inputProviders());
         RegisteredContent.publish(resolved);
         // ADR-165 D1 : chaque mod propriétaire d'une entrée, remplacements compris, est exigé du client.
         Map<String, String> owners = new TreeMap<>();

@@ -1,10 +1,13 @@
 package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
+import dev.axion.api.input.InputAction;
+import dev.axion.api.input.InputFrame;
 import dev.axion.definition.Seating;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.RuntimeAccess;
 import dev.axion.forge.net.AxionNetwork;
+import dev.axion.input.InputProviders;
 import dev.axion.lifecycle.AxionRuntime;
 import dev.axion.seat.GearSelector;
 import dev.axion.seat.VehicleInput;
@@ -25,7 +28,7 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = AxionMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class ClientNetworkEvents {
 
-    /** Le rapport que les touches de boîte ont choisi (ADR-159 D6) ; le thread du client seul le touche. */
+    /** Le rapport que les appuis de boîte ont choisi (ADR-159 D6) ; le thread du client seul le touche. */
     private static final GearSelector GEAR = new GearSelector();
 
     private ClientNetworkEvents() {}
@@ -68,12 +71,17 @@ public final class ClientNetworkEvents {
     }
 
     /**
-     * Fin d'un tick client : un joueur assis à un siège qui déclare des contrôles envoie ses entrées, une
-     * fois par tick (R-710, ADR-158 D4), le rapport choisi par les touches de boîte compris (ADR-159 D6). Rien
-     * sinon, ni dans un jeu en pause.
+     * Fin d'un tick client : les mods sont questionnés sur ce que le joueur commande (AXION ne fournit aucune touche :
+     * {@link InputProviders}), puis un joueur assis à un siège qui déclare des contrôles envoie ses entrées, une fois par
+     * tick (R-710, ADR-158 D4), le rapport choisi par les appuis de boîte compris (ADR-159 D6). Rien sinon, ni dans un
+     * jeu en pause.
      */
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            // Chaque tick, assis ou non : un appui qu'un mod compte ne s'accumule pas hors d'un siège.
+            InputProviders.client().poll();
+        }
         drive(event);
         if (event.phase == TickEvent.Phase.END) {
             if (!Minecraft.getInstance().isPaused()) {
@@ -104,13 +112,14 @@ public final class ClientNetworkEvents {
         }
         int seat = assembly.seatOf(player);
         MousePilot.tick(player, assembly, seat);
-        byte gear = GEAR.select(assembly.getId(), VehicleKeys.presses(VehicleKeys.GEAR_UP),
-                VehicleKeys.presses(VehicleKeys.GEAR_DOWN), assembly.gearRange());
+        InputFrame commanded = InputProviders.frame();
+        byte gear = GEAR.select(assembly.getId(), commanded.presses(InputAction.GEAR_UP),
+                commanded.presses(InputAction.GEAR_DOWN), assembly.gearRange());
         if (assembly.seatTakesInput(seat)) {
             // ADR-208 D4 : le regard de la dernière image et le mouvement de la souris depuis l'entrée d'avant.
             VehicleInput keys = VehicleInput.ofKeys(player.input.forwardImpulse, player.input.leftImpulse,
-                    player.input.jumping, gear, VehicleKeys.heldCommands())
-                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw());
+                    player.input.jumping, gear, commanded.held())
+                    .withAttitude(commanded.pitch(), commanded.roll(), commanded.yaw());
             Seating.Seat declared = assembly.declaredSeat(seat);
             // ADR-230 : la souris du siège entre ici, avant l'envoi : ce qui part est ce qui se prédit et se rejoue.
             VehicleInput input = MousePilot.complete(AnalogDevice.complete(keys, declared), assembly)

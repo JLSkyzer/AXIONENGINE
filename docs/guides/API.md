@@ -44,6 +44,7 @@ Le `ContentRegistrar` reçu déclare :
 | Une source ou un canal procédural, un widget de tableau de bord | `registerSource`, `registerChannel`, `registerDashboardWidget` |
 | Une action, une interaction, une section `custom` d'une definition | `registerAction`, `registerInteraction`, `registerDefinitionSection` |
 | Des données envoyées aux clients | `registerSyncedData` |
+| Ce que le joueur commande, côté client : AXION ne fournit aucune touche, ton mod rapporte les siennes ([Les entrées](addons/entrees.md)) | `registerInputProvider` |
 | Des écouteurs (sièges, chocs, apparition, attaches, interactions, qualité...) | les `register…Listener` |
 
 ## Agir sur un véhicule
@@ -200,6 +201,7 @@ Déclarer du contenu et lire ce qui est chargé.
 | `ChannelOutput` | record | `@Experimental` | Ce qu'une piste procédurale remet au canal d'un mod, à une image (`ChannelSink`). |
 | `ChannelSink` | interface | `@Experimental` | Le canal d'un mod (`ContentRegistrar.registerChannel`) : au schéma 10, une piste `procedural` le nomme en `channel`, sans axe. |
 | `CollisionGroup` | record | `@Experimental` | Un groupe de collision qu'un mod déclare. |
+| `CommandAuthorizer` | interface | `@Experimental` | Dit qui peut lancer les commandes d'AXION : un mod de rangs ou de permissions, ou un serveur qui a ses propres règles, répond à la place du niveau d'opérateur de Minecraft. |
 | `ContentKind` | enum | `@Experimental` | Les familles de contenu qu'un mod enregistre auprès d'AXION. |
 | `ContentProvider` | interface | `@Experimental` | Le contenu d'un mod, tel qu'il le déclare à AXION. |
 | `ContentQuery` | interface | `@Experimental` | Ce qu'AXION a fait du contenu enregistré : quelles definitions sont chargées, et pourquoi une autre a été refusée. |
@@ -294,6 +296,7 @@ Les requêtes physiques.
 
 | Type | Genre | Stabilité | Rôle |
 |---|---|---|---|
+| `BoxHit` | record | `@Experimental` | Ce qu'une boîte touche d'une assembly : le résultat de `PhysicsService#overlap` ou de `PhysicsService#sweep`. |
 | `DimensionEnvironment` | record | `@Experimental` | L'environnement d'une dimension : sa gravité, son vent et son air. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | L'environnement en vigueur dans une dimension, et la source de chacun de ses champs. |
 | `DimensionSpeedCap` | record | `@Experimental` | Le plafond de vitesse en vigueur dans une dimension, et la source qui l'a posé : aucune assembly de la dimension n'y va plus vite, quoi que disent sa definition, le fichier par type ou l'API. |
@@ -319,6 +322,16 @@ Le tableau de bord.
 | `DashboardCanvas` | interface | `@Experimental` | La toile d'un widget du tableau de bord : son rectangle à l'écran, en pixels de l'interface de Minecraft, origine en haut à gauche, à l'échelle que le joueur a choisie (`hud.dashboard_scale`). |
 | `DashboardWidget` | interface | `@Experimental` | Un widget du tableau de bord : ce qu'un addon dessine à l'écran du joueur assis dans un véhicule dont la definition le nomme (`dashboard.widgets`). |
 
+### `dev.axion.api.input`
+
+Les entrées du joueur : AXION ne fournit aucune touche.
+
+| Type | Genre | Stabilité | Rôle |
+|---|---|---|---|
+| `InputAction` | enum | `@Experimental` | Les actions que le joueur assis déclenche d'un appui, et que le moteur compte : un `InputFrame` dit combien d'appuis chacune a reçus depuis le tick d'avant (`InputFrame#press(InputAction, int)`). |
+| `InputFrame` | class | `@Experimental` | Ce que le joueur commande à un tick du client : les entrées qu'un `InputProvider` remplit, et que le moteur lit. |
+| `InputProvider` | interface | `@Experimental` | Une source d'entrées pour les véhicules : ce qu'un mod rapporte à AXION de ce que le joueur assis commande. |
+
 ### `dev.axion.api.quality`
 
 La qualité.
@@ -339,10 +352,18 @@ La description d'un impact.
 
 | Type | Genre | Stabilité | Rôle |
 |---|---|---|---|
+| `DamageEvent` | interface | `@Experimental` | Un impact entré par Java, soumis aux écouteurs avant d'aller au natif. |
+| `DamageListener` | interface | `@Experimental` | Juge et suit le dommage des assemblies, et peut le refuser ou le réduire. |
+| `DamageOutcome` | record | `@Experimental` | Ce qu'un impact a fait : la matière d'un mod d'armes. |
+| `DamageRecord` | record | `@Experimental` | Une ligne du journal des gros dégâts : une part qui a absorbé plus que `damage.log_threshold_energy`. |
+| `DamageService` | interface | `@Experimental` | Le dommage vu d'un mod : appliquer un impact à une assembly et en lire le résultat, lire et poser la santé de ses parts, la réparer, relire le journal des gros dégâts. |
+| `DamageTicket` | interface | `@Experimental` | Le résultat à venir d'un impact de `DamageService#apply` : le dommage répond à la fin du tick, une fois les parts réparties. |
 | `ImpactFlag` | enum | `@Stable` | Nature d'un impact (`ImpactSpec.Builder#flags`). |
 | `ImpactSource` | interface | `@Stable` | Origine d'un impact, portée par un `ImpactSpec`. |
 | `ImpactSpec` | interface | `@Stable` | Description d'un impact physique. |
 | `ImpactSpecFactory` | interface | `@Stable` | Fabrique de constructeurs d'`ImpactSpec`, fournie par l'implémentation. |
+| `PartHit` | record | `@Experimental` | Une part touchée par un impact : son nom dans la definition, l'étape d'avant et d'après, sa santé après, et l'énergie qu'elle a absorbée. |
+| `PartView` | record | `@Experimental` | L'état d'une part d'assembly : son nom dans la definition, sa santé, son étape. |
 
 ### `dev.axion.api.diag`
 

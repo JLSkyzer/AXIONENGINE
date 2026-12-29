@@ -148,6 +148,53 @@ class DamageWireTest {
     }
 
     @Test
+    @DisplayName("T-1503 : SET_DAMAGE_GATE et SET_DAMAGE_SCALES — dispositions, bornes refusées avant le natif, tailles du natif")
+    void jugementEtMultiplicateurs() throws IOException {
+        ByteBuffer gate = wrap(new SimCommandStream().setDamageGate(7, 3, 0.25f).toBytes());
+        assertEquals(8 + 8 + SimCommandStream.SET_DAMAGE_GATE_BYTES, gate.limit());
+        assertEquals(169, gate.getInt(8));
+        assertEquals(16, gate.getInt(12));
+        assertEquals(7, gate.getInt(16));
+        assertEquals(3, gate.getInt(20));
+        assertEquals(0.25f, gate.getFloat(24));
+        assertEquals(0, gate.getInt(28));
+        for (float mauvais : new float[] {-0.1f, 1.1f, Float.NaN, Float.POSITIVE_INFINITY}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new SimCommandStream().setDamageGate(1, 1, mauvais), String.valueOf(mauvais));
+        }
+        ByteBuffer scales = wrap(new SimCommandStream().setDamageScales(9L, 0.5f, 2f, 16f).toBytes());
+        assertEquals(8 + 8 + SimCommandStream.SET_DAMAGE_SCALES_BYTES, scales.limit());
+        assertEquals(170, scales.getInt(8));
+        assertEquals(24, scales.getInt(12));
+        assertEquals(9L, scales.getLong(16));
+        assertEquals(0.5f, scales.getFloat(24));
+        assertEquals(2f, scales.getFloat(28));
+        assertEquals(16f, scales.getFloat(32));
+        assertEquals(0, scales.getInt(36));
+        for (float mauvais : new float[] {-1f, 16.5f, Float.NaN}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new SimCommandStream().setDamageScales(1L, 1f, mauvais, 1f), String.valueOf(mauvais));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new SimCommandStream().setDamageScales(1L, mauvais, 1f, 1f), String.valueOf(mauvais));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new SimCommandStream().setDamageScales(1L, 1f, 1f, mauvais), String.valueOf(mauvais));
+        }
+        String commands = rust("ax-model", "src", "dm", "commands.rs");
+        assertTrue(commands.contains("pub const SET_DAMAGE_GATE: u32 = " + SimCommandStream.OP_SET_DAMAGE_GATE + ";"));
+        assertTrue(commands.contains("pub const SET_DAMAGE_SCALES: u32 = " + SimCommandStream.OP_SET_DAMAGE_SCALES + ";"));
+        String damage = rust("ax-model", "src", "dm", "damage.rs");
+        Matcher porte = Pattern.compile("impl SetDamageGate \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(damage);
+        assertTrue(porte.find(), "SetDamageGate::BYTES");
+        assertEquals(Integer.parseInt(porte.group(1)), SimCommandStream.SET_DAMAGE_GATE_BYTES);
+        Matcher echelles = Pattern.compile("impl SetDamageScales \\{[^}]*?pub const BYTES: usize = (\\d+);").matcher(damage);
+        assertTrue(echelles.find(), "SetDamageScales::BYTES");
+        assertEquals(Integer.parseInt(echelles.group(1)), SimCommandStream.SET_DAMAGE_SCALES_BYTES);
+        Matcher borne = Pattern.compile("pub const MAX: f32 = (\\d+)\\.0;").matcher(damage);
+        assertTrue(borne.find(), "SetDamageScales::MAX");
+        assertEquals(16, Integer.parseInt(borne.group(1)), "la borne du natif est celle de la config et de l'API");
+    }
+
+    @Test
     @DisplayName("T-1379 : un impact de Minecraft va dans IMPACT_IN, pas dans le flux de commandes, et se compte à part")
     void externalImpact() throws IOException {
         SimCommandStream stream = new SimCommandStream().externalImpact(7, 3, new double[] {10.0, 64.5, -2.0},

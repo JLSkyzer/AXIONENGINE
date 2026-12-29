@@ -682,7 +682,7 @@ public final class FilmDuVehicule {
     /** Les touches du client, comme les presserait un joueur. */
     /** Tient ou relâche une commande générique (ADR-163 D2), de 1 à 8, comme le ferait sa touche. */
     private static void commande(int numero, boolean tenue) {
-        dev.axion.forge.client.VehicleKeys.COMMANDS.get(numero - 1).setDown(tenue);
+        EntreesScriptees.tenir(numero, tenue);
     }
 
     /** ADR-163 D2 : repère, au siège du joueur, la bascule de la commande 1 et la commande tenue de la 3. */

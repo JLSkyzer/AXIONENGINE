@@ -72,6 +72,7 @@ plugins:
             Déclarer un véhicule, à roues ou non: Declare a vehicle, wheeled or not
             Régler un véhicule: Tune a vehicle
             Caméras et tableau de bord: Vehicle cameras and dashboard
+            Les entrées, tes touches: Input, your keys
             Attaches: Attachments
             Écouter et refuser un geste: Listening to and refusing a gesture
             Faire évoluer son contenu: Evolving your content
@@ -108,6 +109,7 @@ nav:
       - Déclarer un véhicule, à roues ou non: addons/vehicule.md
       - Régler un véhicule: addons/regler.md
       - Caméras et tableau de bord: addons/cameras.md
+      - Les entrées, tes touches: addons/entrees.md
       - Attaches: addons/attaches.md
       - Écouter et refuser un geste: addons/ecouter.md
       - Faire évoluer son contenu: addons/evoluer.md

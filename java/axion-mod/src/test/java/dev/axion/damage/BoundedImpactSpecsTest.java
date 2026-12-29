@@ -41,6 +41,12 @@ class BoundedImpactSpecsTest {
     }
 
     @Test
+    @DisplayName("T-1514 : un impact sans auteur n'en a pas : le journal et les événements ne l'inventent pas")
+    void sansAuteur() {
+        assertTrue(valide().build().author().isEmpty());
+    }
+
+    @Test
     @DisplayName("R-1762 : ImpactSpec.builder() se résout par ServiceLoader vers la fabrique du mod")
     void leBuilderPublicSeResout() {
         ImpactSpec spec = valide().build();

@@ -78,6 +78,11 @@ alors ignorée (R-1830).
 | `explosion_internal_occlusion` | flottant | `0.5` | `0.0..1.0` | non | non | Part de l'énergie d'un point d'explosion qui passe quand une autre pièce de la même assembly le cache du centre ; 0 : l'abri est total, 1 : aucun abri. |
 | `default_energy_per_point` | flottant | `200.0` | `0.0..` | non | non | Énergie, en joules, d'un point de dégâts de Minecraft quand sa source n'a pas de profil dans `damage_sources` (R-1121) : l'impact est contondant, au centre de masse. Valeur de conception, à régler à l'œil. |
 | `default_shear_ratio` | flottant | `0.6` | `0.0..1.0` | non | non | Rapport entre résistance au cisaillement et résistance en traction, quand le matériau ne la déclare pas. |
+| `deform_multiplier` | flottant | `1.0` | `0.0..16.0` | non | non | Multiplicateur des bosses : l'énergie qui part au champ de déformation. 1 : inchangé, 0 : aucune bosse. Une dimension a le sien dans `axion-server-overrides.toml`, `[dimensions."ns:chemin".damage]`. |
+| `health_multiplier` | flottant | `1.0` | `0.0..16.0` | non | non | Multiplicateur de la santé que les parts perdent. 1 : inchangé, 0 : les parts ne perdent rien, 2 : elles perdent le double. Une dimension a le sien. |
+| `tear_multiplier` | flottant | `1.0` | `0.0..16.0` | non | non | Multiplicateur de l'arrachement : l'énergie de structure qu'une part accumule, celle qui détachera les pièces (M7). 1 : inchangé, 0 : rien ne s'arrache. Une dimension a le sien. |
+| `log_threshold_energy` | flottant | `100000.0` | `0.0..1000000000.0` | non | non | Énergie, en joules, qu'une part doit absorber en un tick pour entrer au journal des gros dégâts (`/axion damage log`) et être annoncée aux mods ; 0 : tout est noté. Valeur de conception, à régler à l'œil. |
+| `log_size` | entier | `256` | `16..8192` | non | non | Nombre de lignes que garde le journal des gros dégâts ; la plus ancienne cède. |
 
 ### `[struct]`
 

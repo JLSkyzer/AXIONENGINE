@@ -211,6 +211,12 @@ pub mod opcode {
     /// Convertit une explosion en impacts échantillonnés sur les assemblies qu'elle atteint
     /// ([`crate::dm::damage::QueueExplosion`]). ADR-236 D8, D10. 146 à 152 sont réservés, aucun ne sert.
     pub const QUEUE_EXPLOSION: u32 = 146;
+    /// Le jugement d'un écouteur de dégâts sur une assembly, pour le tick qui vient : un facteur de 0 à 1 qui s'applique à
+    /// l'énergie de chaque impact que C-35 répartit sur elle à ce tick ([`crate::dm::damage::SetDamageGate`]). ADR-243 D3.
+    pub const SET_DAMAGE_GATE: u32 = 169;
+    /// Les trois multiplicateurs de dégâts d'une dimension : bosses, santé des parts, arrachement
+    /// ([`crate::dm::damage::SetDamageScales`]). ADR-243 D4. 171 à 176 sont réservés, aucun ne sert.
+    pub const SET_DAMAGE_SCALES: u32 = 170;
 }
 
 /// En-tête de `RESUME_LEGS` (ADR-219 D8) : 12 octets, puis `length` octets, l'état d'un marcheur que `SIM_OUT` a rendu
@@ -2996,6 +3002,8 @@ mod tests {
         assert_eq!(opcode::SET_IMPACT_AUTHOR, 137);
         assert_eq!(opcode::SET_PART_HEALTH, 145);
         assert_eq!(opcode::QUEUE_EXPLOSION, 146);
+        assert_eq!(opcode::SET_DAMAGE_GATE, 169);
+        assert_eq!(opcode::SET_DAMAGE_SCALES, 170);
         assert_eq!(size_of::<SetImpactAuthor>(), SetImpactAuthor::BYTES);
         assert_eq!(offset_of!(SetImpactAuthor, entity), 8);
         assert_eq!(size_of::<SetPiloted>(), SetPiloted::BYTES);

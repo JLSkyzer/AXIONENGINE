@@ -654,6 +654,19 @@ public interface Assembly {
     }
 
     /**
+     * {@return vrai si l'un des corps de l'assembly touche une collision du monde — terrain, blocs — au dernier pas (ADR-243
+     * D5)} Valable pour toute assembly, véhicule ou non : c'est le drapeau {@code TOUCHING_GROUND} de l'état de chaque corps,
+     * que le natif rapporte à chaque pas. Un corps qui dort garde le dernier contact connu.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755).
+     *
+     * @throws IllegalStateException chez un client
+     */
+    default boolean touchingGround() {
+        throw new UnsupportedOperationException("touchingGround : cette assembly ne dit pas son contact au sol");
+    }
+
+    /**
      * {@return les noms des corps que la definition déclare dans {@code bodies}, dans leur ordre (ADR-204 D7)} Une copie ;
      * un corps sans nom n'y est pas, et ne se vise que comme corps racine. Vide pour une definition qui ne déclare pas de
      * corps : l'assembly n'en a qu'un, le corps racine.

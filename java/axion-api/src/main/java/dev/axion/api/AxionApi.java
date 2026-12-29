@@ -98,6 +98,15 @@ public interface AxionApi {
     }
 
     /**
+     * {@return le dommage : appliquer un impact et en lire le résultat, la santé des parts, le journal des gros dégâts
+     * (ADR-243, CAP-11)} Thread : chaque méthode dit le sien.
+     */
+    @Experimental
+    default dev.axion.api.damage.DamageService damage() {
+        return dev.axion.api.damage.DamageService.NONE;
+    }
+
+    /**
      * {@return ce que vaut la qualité, et pourquoi (ADR-191 D7)} Un instantané. Thread : le thread principal du client,
      * qui voit tout, ou celui du serveur, qui ne voit que la simulation. Un fournisseur qui ne suit pas la qualité — un
      * double de test — ne dit aucun sous-système et se tient au nominal.

@@ -84,6 +84,11 @@ public final class ForgeAxionApi implements AxionApi {
     }
 
     @Override
+    public dev.axion.api.damage.DamageService damage() {
+        return ForgeDamageService.INSTANCE;
+    }
+
+    @Override
     public dev.axion.api.quality.QualityProfile quality() {
         return QualityNotices.profile();
     }
@@ -1109,6 +1114,11 @@ public final class ForgeAxionApi implements AxionApi {
                 throw new IllegalArgumentException("force ou point non fini : " + force + ", " + worldPoint);
             }
             serverSide().addForce(force, worldPoint);
+        }
+
+        @Override
+        public boolean touchingGround() {
+            return serverSide().touchingGround();
         }
 
         @Override

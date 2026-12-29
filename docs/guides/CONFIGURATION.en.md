@@ -78,6 +78,11 @@ ignored (R-1830).
 | `explosion_internal_occlusion` | float | `0.5` | `0.0..1.0` | no | no | Share of an explosion sample's energy that gets through when another piece of the same assembly hides it from the centre; 0: full cover, 1: no cover. |
 | `default_energy_per_point` | float | `200.0` | `0.0..` | no | no | Energy, in joules, of one Minecraft damage point when its source has no profile in `damage_sources` (R-1121): the impact is blunt, at the centre of mass. A design value, to be tuned by eye. |
 | `default_shear_ratio` | float | `0.6` | `0.0..1.0` | no | no | Ratio of shear strength to tensile strength, when the material does not declare it. |
+| `deform_multiplier` | float | `1.0` | `0.0..16.0` | no | no | Multiplier of dents: the energy that goes to the deformation field. 1: unchanged, 0: no dents. A dimension has its own in `axion-server-overrides.toml`, `[dimensions."ns:path".damage]`. |
+| `health_multiplier` | float | `1.0` | `0.0..16.0` | no | no | Multiplier of the health parts lose. 1: unchanged, 0: parts lose nothing, 2: they lose twice as much. A dimension has its own. |
+| `tear_multiplier` | float | `1.0` | `0.0..16.0` | no | no | Multiplier of tearing: the structural energy a part accumulates, which will detach pieces (M7). 1: unchanged, 0: nothing tears off. A dimension has its own. |
+| `log_threshold_energy` | float | `100000.0` | `0.0..1000000000.0` | no | no | Energy, in joules, a part must absorb in one tick to enter the heavy-damage log (`/axion damage log`) and be announced to mods; 0: everything is logged. A design value, to be tuned by eye. |
+| `log_size` | integer | `256` | `16..8192` | no | no | Number of lines the heavy-damage log keeps; the oldest gives way. |
 
 ### `[struct]`
 

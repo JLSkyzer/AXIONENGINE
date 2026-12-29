@@ -32,6 +32,7 @@ import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
@@ -314,7 +315,7 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
                 : listeners) {
             // ADR-174 D1 : un écouteur qui lève ne refuse rien, et trop de fautes de suite le désactivent (E-1012).
             if (!ContentListeners.call(entry.listener(), entry.modId(), "l'attache de " + ownName + " à juger",
-                    () -> entry.listener().allow(aView, ownName, bView, otherName, asked), true)) {
+                    () -> entry.listener().allow(aView, ownName, bView, otherName, asked, actor()), true)) {
                 return refused(Status.REFUSED, "refusée par " + entry.modId());
             }
         }
@@ -358,12 +359,57 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
         for (ContentRegistry.AttachmentListenerEntry entry : restoring ? List.<ContentRegistry.AttachmentListenerEntry>of()
                 : listeners) {
             ContentListeners.call(entry.listener(), entry.modId(), "l'attache de " + ownName + " posée", () -> {
-                entry.listener().attached(aView, ownName, bView, otherName, asked);
+                entry.listener().attached(aView, ownName, bView, otherName, asked, actor());
                 return null;
             }, null);
         }
         return AttachResult.ok();
     }
+
+    /** {@return le plus long chemin d'attaches, {@code attachment.max_chain}} */
+    int maxChain() {
+        return maxChain;
+    }
+
+    /**
+     * Les attaches par lesquelles du dommage passe, vues d'une assembly (ADR-243 D11) : l'assembly de l'autre bout, la part de
+     * l'énergie que le socket d'ici laisse passer ({@code transfer.damage}), et le point du socket de l'autre bout, où
+     * l'énergie arrive. Les ancrages au monde n'ont pas d'autre bout et n'y sont pas.
+     *
+     * @param from l'assembly qui a encaissé
+     * @return ses attaches qui transfèrent, dans l'ordre où elles ont été posées
+     */
+    List<DamageTransfer> damageTransfers(AxionEntity from) {
+        List<DamageTransfer> out = new ArrayList<>();
+        for (AttachmentGraph.Link link : graph.linksOf(from.getUUID())) {
+            Live held = live.get(link.id());
+            if (held == null || held.b == null) {
+                continue;
+            }
+            boolean fromIsA = held.a == from;
+            AxionEntity other = fromIsA ? held.b : held.a;
+            Spec own = fromIsA ? held.aSocket : held.bSocket;
+            Spec far = fromIsA ? held.bSocket : held.aSocket;
+            double fraction = Math.min(1.0, own.damage());
+            if (!(fraction > 0.0) || other.isRemoved()) {
+                continue;
+            }
+            dev.axion.seat.SeatPlacement.Pose pose = other.nodePose(far.node());
+            net.minecraft.world.phys.Vec3 at = pose == null ? other.position()
+                    : new net.minecraft.world.phys.Vec3(pose.x(), pose.y(), pose.z());
+            out.add(new DamageTransfer(other, fraction, at));
+        }
+        return out;
+    }
+
+    /**
+     * Un transfert de dommage.
+     *
+     * @param to l'assembly de l'autre bout
+     * @param fraction la part de l'énergie qui passe, de 0 à 1
+     * @param at le point où elle arrive, dans le monde
+     */
+    record DamageTransfer(AxionEntity to, double fraction, net.minecraft.world.phys.Vec3 at) {}
 
     // Défaire.
 
@@ -378,8 +424,66 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
     public boolean detach(AxionEntity a, String socket, String cause) {
         AuthoritativeThread.require();
         Optional<AttachmentGraph.Link> link = graph.socketLink(a.getUUID(), socket);
+        if (link.isPresent() && !detachAllowed(a, link.get(), cause)) {
+            return false;
+        }
         link.ifPresent(found -> drop(found.id(), cause, true));
         return link.isPresent();
+    }
+
+    /** L'entité qui agit en ce moment : un joueur par son geste, l'émetteur d'une commande ; vide pour le reste (ADR-243 D9). */
+    private static Entity actor;
+
+    /**
+     * Fait {@code body} au nom d'une entité : les écouteurs des attaches posées ou défaites par lui la reçoivent comme acteur
+     * (ADR-243 D9). Thread autoritatif ; l'acteur d'avant est rendu à la fin.
+     *
+     * @param who l'entité qui agit, {@code null} sans
+     * @param body ce qui est fait
+     * @param <T> ce que cela rend
+     * @return ce que rend {@code body}
+     */
+    static <T> T acting(Entity who, java.util.function.Supplier<T> body) {
+        Entity before = actor;
+        actor = who;
+        try {
+            return body.get();
+        } finally {
+            actor = before;
+        }
+    }
+
+    private static Optional<Entity> actor() {
+        return Optional.ofNullable(actor);
+    }
+
+    /**
+     * Les écouteurs laissent-ils défaire cette attache ? Seule une détache voulue (cause {@code detached}) se juge : une rupture,
+     * un désalignement, un aimant éteint ou une extrémité disparue ont lieu de toute façon (ADR-243 D9).
+     */
+    private boolean detachAllowed(AxionEntity a, AttachmentGraph.Link link, String cause) {
+        if (!"detached".equals(cause) || listeners.isEmpty()) {
+            return true;
+        }
+        Live held = live.get(link.id());
+        if (held == null) {
+            return true;
+        }
+        AxionEntity other = held.a == a ? held.b : held.a;
+        Spec own = held.a == a ? held.aSocket : held.bSocket;
+        Spec far = held.a == a ? held.bSocket : held.aSocket;
+        Assembly aView = ForgeAxionApi.view(a);
+        Optional<Assembly> bView = other == null || other.isRemoved() ? Optional.empty()
+                : Optional.of(ForgeAxionApi.view(other));
+        String ownName = own.name();
+        String otherName = far == null ? null : far.name();
+        for (ContentRegistry.AttachmentListenerEntry entry : listeners) {
+            if (!ContentListeners.call(entry.listener(), entry.modId(), "la détache de " + ownName + " à juger",
+                    () -> entry.listener().allowDetach(aView, ownName, bView, otherName, actor()), true)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -396,7 +500,7 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
     public boolean detach(AxionEntity a, String socket, String cause, dev.axion.api.attach.Release release) {
         AuthoritativeThread.require();
         Optional<AttachmentGraph.Link> link = graph.socketLink(a.getUUID(), socket);
-        if (link.isEmpty()) {
+        if (link.isEmpty() || !detachAllowed(a, link.get(), cause)) {
             return false;
         }
         Live held = live.get(link.get().id());
@@ -450,7 +554,7 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
             ContentListeners.call(entry.listener(), entry.modId(), "l'attache de " + gone.aSocket.name() + " défaite",
                     () -> {
                         entry.listener().detached(aView, gone.aSocket.name(), bView,
-                                gone.bSocket == null ? null : gone.bSocket.name(), cause);
+                                gone.bSocket == null ? null : gone.bSocket.name(), cause, actor());
                         return null;
                     }, null);
         }

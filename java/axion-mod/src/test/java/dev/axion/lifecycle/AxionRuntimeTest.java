@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.axion.asset.AssetSource;
@@ -174,6 +175,51 @@ class AxionRuntimeTest {
         // Le contexte natif doit être rendu, et une seule fois : c'est lui qui
         // porte le bilan des allocations (R-322).
         assertEquals(List.of(42L), api.closed, "contexte natif non fermé à l'arrêt");
+    }
+
+    @Test
+    @DisplayName("T-1515 : pause, pas à pas et budget de la simulation — états et refus (ADR-243 D10)")
+    void pauseEtPasAPas() {
+        AxionRuntime runtime = new AxionRuntime((platform, properties) -> ready(), new RecordingNative());
+        runtime.onConstructed(new FakePlatform(gameDir, false));
+        runtime.onSetup(new Properties());
+        assertFalse(runtime.simulationPaused());
+        assertEquals(0, runtime.simulationStepsPending());
+
+        runtime.pauseSimulation();
+        assertTrue(runtime.simulationPaused());
+        assertEquals(0, runtime.simulationStepsPending(), "en pause, rien n'est en attente");
+
+        runtime.stepSimulation(3);
+        assertTrue(runtime.simulationPaused(), "un pas à pas remet en pause quand il a fini, il ne reprend pas");
+        assertEquals(3, runtime.simulationStepsPending());
+        assertThrows(IllegalArgumentException.class, () -> runtime.stepSimulation(0));
+        assertThrows(IllegalArgumentException.class, () -> runtime.stepSimulation(-2));
+        assertEquals(3, runtime.simulationStepsPending(), "un refus ne change rien");
+
+        runtime.resumeSimulation();
+        assertFalse(runtime.simulationPaused());
+        assertEquals(0, runtime.simulationStepsPending(), "reprendre oublie les pas en attente");
+
+        runtime.stepSimulation(1);
+        assertTrue(runtime.simulationPaused(), "un pas sur une simulation en marche la met d'abord en pause");
+    }
+
+    @Test
+    @DisplayName("T-1515 : le budget jugé se pose et se rend ; un budget négatif est refusé")
+    void budgetDeLaSimulation() {
+        AxionRuntime runtime = new AxionRuntime((platform, properties) -> ready(), new RecordingNative());
+        runtime.onConstructed(new FakePlatform(gameDir, false));
+        runtime.onSetup(new Properties());
+        long configure = runtime.outcome().config().getInt("budgets.sim_ns_per_tick");
+        runtime.overrideSimulationBudget(123_456L);
+        assertEquals(123_456L, runtime.degradationBudgetNs());
+        runtime.overrideSimulationBudget(0L);
+        assertEquals(0L, runtime.degradationBudgetNs(), "0 : sans limite");
+        assertThrows(IllegalArgumentException.class, () -> runtime.overrideSimulationBudget(-1L));
+        assertEquals(0L, runtime.degradationBudgetNs());
+        runtime.clearSimulationBudget();
+        assertEquals(configure, runtime.degradationBudgetNs());
     }
 
     @Test

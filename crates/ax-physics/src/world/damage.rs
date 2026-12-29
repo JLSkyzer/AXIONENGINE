@@ -14,7 +14,7 @@
 use super::{PhysicsWorld, ResolvedImpact};
 use crate::damage::{
     attenuation, distribute, fibonacci_directions, projected_area, sample_count, stage_for,
-    zone_chain, DamageMaterial, DamageSettings, Share,
+    zone_chain, DamageMaterial, DamageSettings, Share, Split,
 };
 use crate::materials::MaterialTable;
 use crate::scheduler::SimMode;
@@ -155,6 +155,10 @@ pub(super) struct DamageState {
     /// Un consommateur (C-42) retient-il les impacts arrondis ? Sans lui, ils se comptent et ne s'amassent pas.
     keep_deform: bool,
     counters: DamageCounters,
+    /// Bosses, santé et arrachement de la dimension (ADR-243 D4) ; `[1, 1, 1]` sans réglage.
+    scales: Option<[f32; 3]>,
+    /// Le jugement des écouteurs pour ce tick, par assembly (ADR-243 D3) ; vidé à la fin de l'étape 8.
+    gates: BTreeMap<u64, f32>,
 }
 
 impl DamageState {
@@ -180,6 +184,33 @@ impl PhysicsWorld {
     /// Règle la chaîne de dommage.
     pub fn set_damage_settings(&mut self, settings: DamageSettings) {
         self.damage.settings = settings;
+    }
+
+    /// Règle les trois multiplicateurs de dégâts de la dimension (ADR-243 D4) : bosses, santé des parts, arrachement.
+    pub fn set_damage_scales(&mut self, scales: [f32; 3]) {
+        self.damage.scales = (scales != [1.0, 1.0, 1.0]).then_some(scales);
+    }
+
+    /// Les trois multiplicateurs de dégâts de la dimension (ADR-243 D4) : bosses, santé des parts, arrachement ; `[1, 1, 1]`
+    /// sans réglage.
+    #[must_use]
+    pub fn damage_scales(&self) -> [f32; 3] {
+        self.damage.scales.unwrap_or([1.0; 3])
+    }
+
+    /// Pose le jugement d'un écouteur sur une assembly pour le tick qui vient (ADR-243 D3) : l'énergie de ses impacts
+    /// répartis à ce tick est multipliée par `factor`. Faux si elle n'est pas de ce monde.
+    pub fn set_damage_gate(&mut self, assembly: Handle, factor: f32) -> bool {
+        let key = handle_key(assembly);
+        if !self.members.contains_key(&key) {
+            return false;
+        }
+        if factor >= 1.0 {
+            self.damage.gates.remove(&key);
+        } else {
+            self.damage.gates.insert(key, factor);
+        }
+        true
     }
 
     /// Prend de la table de la session ce que C-35 en lit.
@@ -351,6 +382,7 @@ impl PhysicsWorld {
     pub(super) fn resolve_damage(&mut self) {
         let fresh = core::mem::take(&mut self.impacts.fresh);
         if !self.damage_runs() {
+            self.damage.gates.clear();
             return;
         }
         self.ingest_damage(fresh);
@@ -404,6 +436,8 @@ impl PhysicsWorld {
             self.damage.cursor = key;
         }
         self.damage.counters.deferred = u32::try_from(self.damage.queued).unwrap_or(u32::MAX);
+        // Un jugement ne vaut que pour le tick où l'écouteur l'a rendu (ADR-243 D3).
+        self.damage.gates.clear();
         for ((key, part), seen) in touched {
             let Some(own) = self.damage.assemblies.get(&key) else {
                 continue;
@@ -486,8 +520,22 @@ impl PhysicsWorld {
         touched: &mut BTreeMap<(u64, u16), Touched>,
     ) {
         let state = &mut self.damage;
-        let settings = state.settings;
-        let desc = impact.desc;
+        // ADR-243 D3 : un écouteur qui refuse (0) fait perdre l'impact au dommage, qui ne l'a jamais vu ; qui réduit, le
+        // fait arriver plus faible, et c'est cette valeur-là que le champ et le réseau recevront.
+        let gate = state.gates.get(&key).copied().unwrap_or(1.0);
+        if gate <= 0.0 {
+            return;
+        }
+        // ADR-243 D4 : bosses, santé des parts, arrachement de la dimension.
+        let [deform_scale, health_scale, tear_scale] = state.scales.unwrap_or([1.0; 3]);
+        let mut settings = state.settings;
+        settings.energy_per_health = if health_scale > 0.0 {
+            settings.energy_per_health / health_scale
+        } else {
+            f32::INFINITY
+        };
+        let mut desc = impact.desc;
+        desc.energy *= gate;
         let law = state.law(desc.material_self);
         let Some(own) = state.assemblies.get_mut(&key) else {
             return;
@@ -506,6 +554,11 @@ impl PhysicsWorld {
             &law,
             &settings,
         );
+        let split = Split {
+            deform: split.deform * deform_scale,
+            structure: split.structure * tear_scale,
+            ..split
+        };
         let meta = Touched {
             from: 0,
             energy: split.effective,
@@ -550,7 +603,7 @@ impl PhysicsWorld {
                     &settings,
                     key,
                     parent,
-                    (energy, energy, 0.0),
+                    (energy, energy * tear_scale, 0.0),
                     meta,
                     touched,
                 );

@@ -2,7 +2,6 @@ package dev.axion.forge;
 
 import dev.axion.AxionMod;
 import dev.axion.api.AxionApi;
-import dev.axion.forge.client.VehicleKeys;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -440,8 +439,8 @@ public final class FilmDesAxes {
     }
 
     private static void tenir(int commande) {
-        VehicleKeys.COMMANDS.get(0).setDown(commande == 1);
-        VehicleKeys.COMMANDS.get(1).setDown(commande == 2);
+        EntreesScriptees.tenir(1, commande == 1);
+        EntreesScriptees.tenir(2, commande == 2);
     }
 
     private static void tourner(Minecraft minecraft) {

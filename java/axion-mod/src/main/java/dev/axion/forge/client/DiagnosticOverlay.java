@@ -49,9 +49,15 @@ public final class DiagnosticOverlay {
     private static final int LINE = 10;
     private static final long PERIOD_NANOS = 500_000_000L;
 
-    /** La touche qui bascule l'overlay (ADR-192 D11), rangée avec les autres touches d'AXION. */
+    /** Catégorie de la touche d'AXION dans les options. */
+    static final String CATEGORY = "key.categories.axion";
+
+    /**
+     * La touche qui bascule l'overlay (ADR-192 D11) : la seule touche qu'AXION garde, parce qu'elle ne commande aucun
+     * véhicule ; les touches de conduite sont celles des mods ({@link dev.axion.api.input.InputProvider}).
+     */
     public static final KeyMapping TOGGLE = new KeyMapping(
-            "key.axion.overlay", KeyConflictContext.IN_GAME, InputConstants.UNKNOWN, VehicleKeys.CATEGORY);
+            "key.axion.overlay", KeyConflictContext.IN_GAME, InputConstants.UNKNOWN, CATEGORY);
 
     private static final OverlayVisibility VISIBILITY = new OverlayVisibility();
     private static final TickRate TICK_RATE = new TickRate();
@@ -91,7 +97,7 @@ public final class DiagnosticOverlay {
             if (event.phase != TickEvent.Phase.END) {
                 return;
             }
-            for (int press = VehicleKeys.presses(TOGGLE); press > 0; press--) {
+            while (TOGGLE.consumeClick()) {
                 VISIBILITY.toggle(DashboardOverlay.client().getBoolean("overlay.enabled"));
                 collectedAt = 0;
                 lines = List.of();

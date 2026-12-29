@@ -260,7 +260,7 @@ couples, au lever de pied et au frein — un mode de conduite « éco » à 2, u
 
 Le mod d'exemple (`java/addon-temoin`) porte trois véhicules prêts à copier, sur le modèle du buggy d'AXION ; chacun a
 son test en jeu. Fais-les apparaître avec `/axion spawn example_addon:electric_buggy` (ou `diesel_buggy`,
-`hybrid_buggy`) ; la touche de commande 3 met le contact.
+`hybrid_buggy`) ; la commande 3 met le contact (la touche `J` de l'addon témoin : [Les entrées](entrees.md)).
 
 === "Électrique"
 

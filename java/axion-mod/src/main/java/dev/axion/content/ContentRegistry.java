@@ -71,6 +71,7 @@ public final class ContentRegistry {
     private final Map<String, dev.axion.definition.VehicleExtensions.SourceEntry> addonSources = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.ChannelEntry> addonChannels = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.RailProviderEntry> railProviders = new TreeMap<>();
+    private final Map<String, dev.axion.definition.VehicleExtensions.InputProviderEntry> inputProviders = new TreeMap<>();
     /** Les actions et les interactions des mods (ADR-174 D6), par identifiant. */
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> actions = new TreeMap<>();
     private final Map<String, dev.axion.definition.VehicleExtensions.Handler> interactions = new TreeMap<>();
@@ -92,6 +93,8 @@ public final class ContentRegistry {
     private final List<ListenerEntry<dev.axion.api.vehicle.LegListener>> legListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.AssemblyListener>> assemblyListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.ContactListener>> contactListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.damage.DamageListener>> damageListeners = new ArrayList<>();
+    private final List<ListenerEntry<dev.axion.api.content.CommandAuthorizer>> commandAuthorizers = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.vehicle.RailListener>> railListeners = new ArrayList<>();
     private final List<ListenerEntry<dev.axion.api.assembly.ThrusterIngestListener>> ingestListeners =
             new ArrayList<>();
@@ -140,6 +143,16 @@ public final class ContentRegistry {
     /** {@return les écouteurs de ce que les assemblies portent, dans l'ordre} */
     public List<ListenerEntry<dev.axion.api.assembly.CarryListener>> carryListeners() {
         return List.copyOf(carryListeners);
+    }
+
+    /** {@return les écouteurs du dommage, dans l'ordre (ADR-243 D2)} */
+    public List<ListenerEntry<dev.axion.api.damage.DamageListener>> damageListeners() {
+        return List.copyOf(damageListeners);
+    }
+
+    /** {@return les autorisateurs des commandes, dans l'ordre des mods puis de leur enregistrement (ADR-243 D12)} */
+    public List<ListenerEntry<dev.axion.api.content.CommandAuthorizer>> commandAuthorizers() {
+        return List.copyOf(commandAuthorizers);
     }
 
     /** {@return les écouteurs de la vie des assemblies, dans l'ordre (ADR-187 D1)} */
@@ -216,7 +229,8 @@ public final class ContentRegistry {
                 .withSections(sectionValidators)
                 .withAddonSources(addonSources)
                 .withAddonChannels(addonChannels)
-                .withRailProviders(railProviders);
+                .withRailProviders(railProviders)
+                .withInputProviders(inputProviders);
     }
 
     /** {@return les erreurs consignées, dans leur ordre} */
@@ -551,6 +565,18 @@ public final class ContentRegistry {
         }
 
         @Override
+        public void registerCommandAuthorizer(dev.axion.api.content.CommandAuthorizer authorizer) {
+            ensureOpen();
+            commandAuthorizers.add(new ListenerEntry<>(modId, Objects.requireNonNull(authorizer, "authorizer")));
+        }
+
+        @Override
+        public void registerDamageListener(dev.axion.api.damage.DamageListener listener) {
+            ensureOpen();
+            damageListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
+        }
+
+        @Override
         public void registerCarryListener(dev.axion.api.assembly.CarryListener listener) {
             ensureOpen();
             carryListeners.add(new ListenerEntry<>(modId, Objects.requireNonNull(listener, "listener")));
@@ -692,6 +718,18 @@ public final class ContentRegistry {
                 return;
             }
             widgets.put(id, new dev.axion.definition.VehicleExtensions.Widget(id, modId, widget));
+        }
+
+        @Override
+        public void registerInputProvider(String name, dev.axion.api.input.InputProvider provider) {
+            ensureOpen();
+            Objects.requireNonNull(provider, "provider");
+            String id = modId + ":" + checkedName(name);
+            if (inputProviders.containsKey(id)) {
+                errors.add("doublon refusé : la source d'entrées " + id + " est déjà enregistrée par " + modId);
+                return;
+            }
+            inputProviders.put(id, new dev.axion.definition.VehicleExtensions.InputProviderEntry(id, modId, provider));
         }
 
         @Override

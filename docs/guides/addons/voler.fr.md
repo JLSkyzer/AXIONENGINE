@@ -130,8 +130,10 @@ dérive au node tourné, une hélice au nez. Sa definition et le script qui gén
 
 ## 7. Piloter l'exemple au clavier
 
-Monte par un clic droit sur le fuselage. Les commandes, réassignables dans les options du jeu (catégorie AXION ENGINE
-pour le pavé numérique) :
+Monte par un clic droit sur le fuselage. W, S et les autres touches de déplacement sont celles du jeu ; le pavé
+numérique, `Z` et `V` sont les touches de l'**addon témoin**, car AXION ne fournit aucune touche
+([Les entrées : tes touches](entrees.md)) — installe-le, ou fournis les tiennes. Elles sont réassignables dans les
+options du jeu :
 
 | Touche | Effet |
 |---|---|
@@ -157,8 +159,8 @@ Ce qu'un vol d'essai du jeu a mesuré (pilote automatique, les mêmes touches, s
 de haut, 26° d'inclinaison, un toucher à 25 m/s et −2 m/s à la verticale, puis 72 blocs de glissade. Ce sont les
 chiffres de ce vol, pas les limites de l'avion.
 
-**Ou à la souris.** `Z` passe à la [souris libre](vehicule.fr.md#piloter-a-la-souris) : tu montres où aller, l'avion s'y tourne
-dès 10 m/s, incliné de 65° environ au plus dans un demi-tour. `Z` encore : la souris dans un cercle, dont le curseur est le manche (`V` le
+**Ou à la souris.** La touche « mode de la souris » (`Z` dans l'addon témoin) passe à la [souris libre](vehicule.fr.md#piloter-a-la-souris) : tu montres où aller, l'avion s'y tourne
+dès 10 m/s, incliné de 65° environ au plus dans un demi-tour. Encore : la souris dans un cercle, dont le curseur est le manche (`V` le
 recentre). Encore : le clavier seul. W reste à toi dans les trois.
 
 ## 8. Plus léger que l'air : ballons et montgolfières
@@ -280,8 +282,8 @@ négative en poussée inverse ; `thruster.<n>.tilt_pitch` et `tilt_roll`, l'incl
 `max_tilt` : une piste sur `rotation` penche le rotor dessiné. Un propulseur sans cyclique n'a pas d'inclinaison.
 
 L'exemple `axion:example/helicopter` : monte par un clic droit sur la cabine ; **W** monte le collectif, **S** le
-baisse, le pavé numérique incline le cyclique (2 / 8 tangage, 4 / 6 roulis) et les touches 7 / 9 pilotent le rotor de
-queue. Sa poussée maximale (9 000 N) passe son poids (600 kg, 5 886 N) : un calcul, pas une mesure en vol ; c'est
+baisse, le pavé numérique de l'addon témoin incline le cyclique (2 / 8 tangage, 4 / 6 roulis) et ses touches 7 / 9 pilotent le
+rotor de queue. Sa poussée maximale (9 000 N) passe son poids (600 kg, 5 886 N) : un calcul, pas une mesure en vol ; c'est
 le réglage à retoucher selon ton goût. Sa definition et son modèle (`tools/assets/exemple_helicoptere.py`) sont dans le
 dépôt.
 

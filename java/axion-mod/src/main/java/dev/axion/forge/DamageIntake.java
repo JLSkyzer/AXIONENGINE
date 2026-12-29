@@ -32,9 +32,26 @@ final class DamageIntake {
      * @param origin l'origine, dans l'ordre d'{@code ImpactOrigin}
      * @param flags la nature
      * @param author l'entité auteur, 0 sans
+     * @param area l'aire de contact, en m², 0 : au solveur de la déduire
+     * @param mass la masse effective, en kg, 0 : inconnue
+     * @param cause l'identifiant du type de dégâts de Minecraft, {@code axion:api} pour un impact de l'API
+     * @param ticket le ticket que l'API attend, {@code null} pour un coup de Minecraft (ADR-243 D5)
      */
     record Hit(boolean explosion, double[] point, float[] normal, float energy, float diameter, int sourceId, int origin,
-            int flags, int author) {}
+            int flags, int author, float area, float mass, String cause, dev.axion.damage.Tickets.Ticket ticket) {
+
+        /** Un coup de Minecraft : sans aire ni masse, sans ticket. */
+        Hit(boolean explosion, double[] point, float[] normal, float energy, float diameter, int sourceId, int origin,
+                int flags, int author, String cause) {
+            this(explosion, point, normal, energy, diameter, sourceId, origin, flags, author, 0f, 0f, cause, null);
+        }
+
+        /** {@return ce coup, d'une énergie multipliée par {@code factor}} */
+        Hit scaled(float factor) {
+            return new Hit(explosion, point, normal, energy * factor, diameter, sourceId, origin, flags, author, area,
+                    mass, cause, ticket);
+        }
+    }
 
     /**
      * Convertit un coup.
@@ -74,7 +91,7 @@ final class DamageIntake {
             double perPoint = amount > 0f ? conversion.energy() / amount : 0.0;
             return new Hit(true, new double[] {at.x, at.y, at.z}, new float[] {0f, 1f, 0f},
                     DamageSources.explosionEnergy(diameter, perPoint, exposure), diameter, conversion.sourceId(),
-                    conversion.origin(), conversion.flags(), author);
+                    conversion.origin(), conversion.flags(), author, type);
         }
         Vec3 point = center;
         Vec3 toward = origin;
@@ -108,7 +125,7 @@ final class DamageIntake {
         outward = outward.normalize();
         return new Hit(false, new double[] {point.x, point.y, point.z},
                 new float[] {(float) outward.x, (float) outward.y, (float) outward.z}, conversion.energy(), 0f,
-                conversion.sourceId(), conversion.origin(), conversion.flags(), author);
+                conversion.sourceId(), conversion.origin(), conversion.flags(), author, type);
     }
 
     /**

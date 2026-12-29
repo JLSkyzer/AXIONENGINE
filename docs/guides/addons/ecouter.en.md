@@ -128,6 +128,34 @@ registrar.registerDriverInputListener(new DriverInputListener() {
   `removed(…, UNLOADED)`, which is said for each of them at that moment; a kept `Assembly` keeps its world.
 - An assembly that changes world is told `LEFT_DIMENSION`, then `CREATED` in the other: its UUID recognises it.
 
+## Judging damage and opening the commands
+
+A `DamageListener` sees the impacts that enter through Java and judges them one by one: `event.scale(0.5)` reduces, `event.cancel()` refuses, never the reverse. For the
+impacts the native side resolves alone, it answers with a factor per assembly and per tick:
+
+```java
+registrar.registerDamageListener(new DamageListener() {
+    @Override
+    public void impact(DamageEvent event) {
+        if (isProtected(event.assembly())) {
+            event.cancel();
+        }
+    }
+
+    @Override
+    public boolean judgesPhysicalImpacts() { return true; }
+
+    @Override
+    public float physicalFactor(Assembly assembly) { return isProtected(assembly) ? 0f : 1f; }
+
+    @Override
+    public void heavyDamage(DamageRecord record) { /* heavy damage, with its author */ }
+});
+```
+
+A ranks mod opens AXION's commands to its players with `registrar.registerCommandAuthorizer((source, command) -> Optional.of(...))`; empty, Forge decides.
+Details are in [Impacts and damage](../DAMAGE.en.md).
+
 ## Content events
 
 From schema 7, a definition declares its events, and who each one goes to:

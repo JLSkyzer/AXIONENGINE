@@ -44,6 +44,7 @@ The `ContentRegistrar` you receive declares:
 | A procedural source or channel, a dashboard widget | `registerSource`, `registerChannel`, `registerDashboardWidget` |
 | An action, an interaction, a `custom` section of a definition | `registerAction`, `registerInteraction`, `registerDefinitionSection` |
 | Data sent to clients | `registerSyncedData` |
+| What the player commands, on the client: AXION provides no keys, your mod reports its own ([Input](addons/entrees.md)) | `registerInputProvider` |
 | Listeners (seats, impacts, spawning, attachments, interactions, quality...) | the `register…Listener` methods |
 
 ## Acting on a vehicle
@@ -201,6 +202,7 @@ Declare content and read what is loaded.
 | `ChannelOutput` | record | `@Experimental` | What a procedural track hands to a mod's channel, on one frame. |
 | `ChannelSink` | interface | `@Experimental` | A mod's channel: a `procedural` track names it as its `channel`. |
 | `CollisionGroup` | record | `@Experimental` | A collision group a mod declares. |
+| `CommandAuthorizer` | interface | `@Experimental` | An optional adapter that says who may run AXION's commands, in place of the operator level (ADR-243 D12). |
 | `ContentKind` | enum | `@Experimental` | The families of content a mod registers with AXION. |
 | `ContentProvider` | interface | `@Experimental` | A mod's content, as it declares it to AXION. |
 | `ContentQuery` | interface | `@Experimental` | What AXION did with the registered content: which definitions are loaded, and why another was refused. |
@@ -295,6 +297,7 @@ Physics queries.
 
 | Type | Kind | Stability | Role |
 |---|---|---|---|
+| `BoxHit` | record | `@Experimental` | What a box swept or overlapped against an assembly touched: the assembly, its body and collider, the fraction or depth, and the normal (ADR-243 D8). |
 | `DimensionEnvironment` | record | `@Experimental` | The environment of a dimension (CAP-83, ADR-214): its gravity, wind and air, each field optional. |
 | `DimensionEnvironmentSetting` | record | `@Experimental` | The environment in force in a dimension, and the source of each of its fields. |
 | `DimensionSpeedCap` | record | `@Experimental` | The speed cap in force in a dimension, and the source that set it (CAP-107, ADR-211). |
@@ -320,6 +323,16 @@ The dashboard.
 | `DashboardCanvas` | interface | `@Experimental` | The canvas of a dashboard widget: its rectangle on screen. |
 | `DashboardWidget` | interface | `@Experimental` | A dashboard widget: what an addon draws for the player seated in a vehicle that names it. |
 
+### `dev.axion.api.input`
+
+The player's input: AXION provides no keys.
+
+| Type | Kind | Stability | Role |
+|---|---|---|---|
+| `InputAction` | enum | `@Experimental` | The actions a seated player triggers with a press, which the engine counts: gear up and down, mouse mode, mouse recentre. |
+| `InputFrame` | class | `@Experimental` | What the player commands on one client tick: held commands, presses, attitude, free look; the frame an input provider fills. |
+| `InputProvider` | interface | `@Experimental` | A mod's source of input for vehicles: the engine asks it, every client tick, what the player commands; AXION provides no keys. |
+
 ### `dev.axion.api.quality`
 
 Quality.
@@ -340,10 +353,18 @@ The description of an impact.
 
 | Type | Kind | Stability | Role |
 |---|---|---|---|
+| `DamageEvent` | interface | `@Experimental` | An impact an `DamageListener` judges before it is queued: its point, energy and author, which it can reduce or cancel. |
+| `DamageListener` | interface | `@Experimental` | A mod's say over damage: judge an impact (refuse or reduce it, never worsen it), judge physical impacts per assembly and tick, and receive heavy damage. |
+| `DamageOutcome` | record | `@Experimental` | What an impact did: the status, energy in, absorbed and remaining, whether it went through and where it left, the parts it hit and its author. |
+| `DamageRecord` | record | `@Experimental` | One line of the log of heavy damage: tick, dimension, assembly, part, energy, stages, health and author. |
+| `DamageService` | interface | `@Experimental` | A mod's damage: apply an impact to an assembly and read what it did, read and set part health, repair, read the log of heavy damage (CAP-11, ADR-243). |
+| `DamageTicket` | interface | `@Experimental` | The answer to an applied impact, resolved at the end of the tick: its `DamageOutcome`. |
 | `ImpactFlag` | enum | `@Stable` | The nature of an impact. |
 | `ImpactSource` | interface | `@Stable` | The origin of an impact. |
 | `ImpactSpec` | interface | `@Stable` | The description of a physical impact. |
 | `ImpactSpecFactory` | interface | `@Stable` | Builds `ImpactSpec` builders; provided by the implementation. |
+| `PartHit` | record | `@Experimental` | One part an impact hit, with its stage before and after, its health and the energy it absorbed. |
+| `PartView` | record | `@Experimental` | The health and stage of one part of an assembly. |
 
 ### `dev.axion.api.diag`
 

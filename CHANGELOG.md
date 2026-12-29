@@ -9,6 +9,14 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- L'API du dommage, les outils et les attaches (M6, chantier 10, ADR-243, amendement A406, C-71, CAP-11, CAP-15, CAP-123, part de CAP-21, T-895, T-1500 à T-1515) : `damage()` applique un impact
+  avec son auteur et rend un ticket (statut, énergie absorbée et restante, traversée, point de sortie, parts touchées) ; un `DamageListener` refuse ou réduit les impacts qui entrent par Java et,
+  par un facteur par assembly et par tick, les chocs physiques du natif ; trois multiplicateurs de dégâts subis par dimension (bosses, santé, arrachement), surchargeables par dimension ; un journal
+  des gros dégâts relu par l'API, la commande et les écouteurs ; `sweep` et `overlap` contre la collision déformée ; le transfert de dommage d'une attache (une réception par assembly) ; l'acteur des
+  attaches et `allowDetach` ; `touchingGround` sur toute assembly ; `/axion sim pause|resume|step|budget`, `/axion damage`, `/axion repair`, `/axion deform` ; un autorisateur de commandes facultatif
+  (sans avis, Forge décide). **Le moteur n'enregistre plus aucune touche** de véhicule : `InputProvider` est la seule porte, `VehicleKeys` est supprimé et l'addon témoin porte les touches de l'exemple ;
+  seule la bascule du diagnostic reste, sans touche par défaut. `SIM_IN` 169 et 170, sous l'ABI 84 (réservée ; la version courante est 85 avec le chantier 6b). Pas faits : la surcharge de CAP-21 par part, l'overlay du dommage, `DeformationView`, `applyVanilla`.
+  Rien n'a été joué en jeu ; aucun GameTest joué.
 - La déformation voyage (M6, chantier 7, C-51 à C-54, ADR-240, amendement A403, CAP-123 côté client, R-1641, R-1670 à R-1677, R-1693, T-1440 à T-1458) : un choc part
   au tick même, arrondi, et le client distant rejoue le même champ ; il marche dans le creux et son véhicule prédit s'y appuie. Qui arrive devant des épaves les reçoit une à une, les
   plus proches d'abord ; une empreinte par région, datée du dernier choc, vérifie que les deux côtés sont égaux, et un écart se renvoie seul. Deux modes, chocs rejoués ou

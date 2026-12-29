@@ -1,6 +1,8 @@
 package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
+import dev.axion.api.input.InputAction;
+import dev.axion.api.input.InputFrame;
 import dev.axion.camera.AimMarker;
 import dev.axion.camera.ViewRig;
 import dev.axion.config.AxionConfig;
@@ -9,6 +11,7 @@ import dev.axion.definition.SeatMouse;
 import dev.axion.definition.Seating;
 import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntity;
+import dev.axion.input.InputProviders;
 import dev.axion.seat.AimDirection;
 import dev.axion.seat.AimRegulator;
 import dev.axion.seat.HeldMouse;
@@ -89,7 +92,7 @@ final class MousePilot {
     }
 
     /**
-     * Début de l'envoi d'un tick : le mode du siège, que la touche fait défiler, et le recentrage du curseur.
+     * Début de l'envoi d'un tick : le mode du siège, que les appuis du mode de la souris font défiler, et le recentrage du curseur.
      *
      * @param player le joueur
      * @param assembly l'assembly où il est assis
@@ -97,8 +100,9 @@ final class MousePilot {
      */
     static void tick(LocalPlayer player, AxionEntity assembly, int rank) {
         AuthoritativeThread.requireClient();
-        int presses = VehicleKeys.presses(VehicleKeys.MOUSE_MODE);
-        if (VehicleKeys.presses(VehicleKeys.MOUSE_CENTER) > 0) {
+        InputFrame commanded = InputProviders.frame();
+        int presses = commanded.presses(InputAction.MOUSE_MODE);
+        if (commanded.presses(InputAction.MOUSE_CENTER) > 0) {
             cursor.center();
         }
         Seating.Seat seat = assembly.declaredSeat(rank);
@@ -207,7 +211,7 @@ final class MousePilot {
         if (stick && !minecraft.isPaused()) {
             cursor.relax(seatMouse.stick().returnRate() * seconds);
         }
-        if (!stick && !aims() || minecraft.screen != null || VehicleKeys.FREE_LOOK.isDown()) {
+        if (!stick && !aims() || minecraft.screen != null || InputProviders.frame().freeLook()) {
             return;
         }
         LocalPlayer player = minecraft.player;
@@ -232,7 +236,7 @@ final class MousePilot {
      */
     static void onFrame(Minecraft minecraft) {
         AuthoritativeThread.requireClient();
-        if (!aims() || VehicleKeys.FREE_LOOK.isDown()) {
+        if (!aims() || InputProviders.frame().freeLook()) {
             return;
         }
         LocalPlayer player = minecraft.player;

@@ -2,7 +2,9 @@ package dev.axion.forge.client;
 
 import dev.axion.definition.SeatMouse;
 import dev.axion.definition.Seating;
+import dev.axion.api.input.InputAction;
 import dev.axion.forge.AxionEntity;
+import dev.axion.input.InputProviders;
 import java.util.List;
 import java.util.function.IntFunction;
 import net.minecraft.client.player.LocalPlayer;
@@ -11,10 +13,12 @@ import net.minecraft.network.chat.MutableComponent;
 
 /**
  * Ce que font les commandes génériques au siège que le joueur vient de prendre (ADR-163 D2, axe Présentation) : une
- * ligne dans la barre d'action, chaque commande avec la touche que le joueur lui a donnée et le libellé que la
- * definition déclare — une clé de traduction —, ou son nom générique sans libellé ; puis chaque axe (ADR-208), la
- * touche qui le monte, celle qui le descend et son nom — pour un axe à la souris, la direction de la souris, et en fin
- * de ligne la touche du regard libre (D4). Une fois par siège pris. Client seul, thread du client.
+ * ligne dans la barre d'action, chaque commande avec la touche que le mod du joueur lui a donnée — AXION n'en fournit
+ * aucune : c'est le nom que sa source d'entrées dit, ou le numéro de la commande — et le libellé que la definition
+ * déclare — une clé de traduction —, ou son nom générique sans libellé ; puis chaque axe (ADR-208), la touche qui le
+ * monte, celle qui le descend et son nom — pour un axe à la souris, la direction de la souris, et en fin de ligne la
+ * touche du regard libre (D4), quand une source d'entrées en nomme une. Une fois par siège pris. Client seul, thread du
+ * client.
  */
 final class SeatCommands {
 
@@ -52,11 +56,13 @@ final class SeatCommands {
         Seating.Seat declared = assembly.declaredSeat(seat);
         SeatMouse mouse = declared == null ? null : declared.mouse();
         if (!bindings.isEmpty() || !axes.isEmpty() || mouse != null) {
+            InputProviders providers = InputProviders.client();
             MutableComponent line = line(bindings, axes,
-                    command -> VehicleKeys.COMMANDS.get(command - 1).getTranslatedKeyMessage(),
-                    VehicleKeys.FREE_LOOK.getTranslatedKeyMessage());
+                    command -> providers.commandKey(command).orElseGet(() -> Component.literal(
+                            Integer.toString(command))),
+                    providers.freeLookKey().orElse(null));
             if (mouse != null) {
-                mouse(line, mouse.modes(), VehicleKeys.MOUSE_MODE.getTranslatedKeyMessage());
+                mouse(line, mouse.modes(), providers.actionKey(InputAction.MOUSE_MODE).orElse(null));
             }
             player.displayClientMessage(line, true);
         }
@@ -119,7 +125,7 @@ final class SeatCommands {
      * @param bindings les commandes liées
      * @param axes les axes
      * @param key le nom de la touche d'une commande, de 1 à 16
-     * @param freeLook le nom de la touche du regard libre
+     * @param freeLook le nom de la touche du regard libre, {@code null} si aucune source d'entrées n'en nomme
      */
     static MutableComponent line(List<Seating.Binding> bindings, List<Seating.Axis> axes, IntFunction<Component> key,
             Component freeLook) {
@@ -129,7 +135,7 @@ final class SeatCommands {
                     .append(" : ")
                     .append(Component.translatable(binding.label() != null
                             ? binding.label()
-                            : "key.axion.command_" + binding.command()));
+                            : "axion.seat.command_" + binding.command()));
         }
         boolean mouse = false;
         for (Seating.Axis axis : axes) {
@@ -153,8 +159,8 @@ final class SeatCommands {
             }
             line.append(" : ").append(name(axis));
         }
-        if (mouse) {
-            separate(line).append(freeLook).append(" : ").append(Component.translatable("key.axion.free_look"));
+        if (mouse && freeLook != null) {
+            separate(line).append(freeLook).append(" : ").append(Component.translatable("axion.seat.free_look"));
         }
         return line;
     }
@@ -164,11 +170,11 @@ final class SeatCommands {
      *
      * @param line la ligne
      * @param modes les modes du siège
-     * @param key le nom de la touche
+     * @param key le nom de la touche, {@code null} si aucune source d'entrées n'en nomme : les modes se disent seuls
      */
     static void mouse(MutableComponent line, List<SeatMouse.Mode> modes, Component key) {
         separate(line);
-        if (modes.size() > 1) {
+        if (modes.size() > 1 && key != null) {
             line.append(key).append(" : ");
         }
         for (int rank = 0; rank < modes.size(); rank++) {

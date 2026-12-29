@@ -148,6 +148,29 @@ public interface ContentRegistrar {
     void registerDashboardWidget(String name, dev.axion.api.hud.DashboardWidget widget);
 
     /**
+     * Enregistre une source d'entrées pour les véhicules : le fournisseur {@code <modId>:<name>}, que le moteur
+     * questionne à chaque tick du client et qui lui rapporte ce que le joueur assis commande — commandes tenues, rapports,
+     * assiette, regard libre, mode de la souris. AXION ne fournit aucune touche : le mod ajoute ses propres
+     * {@code KeyMapping} et les lie ici. Un mod en enregistre autant qu'il veut, et les trames de tous se fusionnent.
+     *
+     * <p>Seul le client l'appelle ; un serveur dédié le garde sans l'appeler, et ne l'exige pas du client : ce n'est pas du
+     * contenu partagé. Un fournisseur de même nom déjà enregistré par ce mod est un doublon, refusé et consigné. Un
+     * fournisseur qui lève est isolé et consigné ; {@code content.listener_strikes} fautes de suite le désactivent
+     * pour la session ({@code E-1012}).
+     *
+     * <p>Le mod ne doit créer ses {@code KeyMapping} que du côté client : il n'enregistre ce fournisseur que s'il est sur
+     * un client, sans quoi un serveur dédié chargerait des classes qu'il n'a pas.
+     *
+     * @param name chemin du fournisseur dans l'espace de noms du mod, par exemple {@code "clavier"}
+     * @param provider le fournisseur
+     * @throws IllegalArgumentException si le nom est vide ou sort de {@code [a-z0-9_./-]}
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerInputProvider(String name, dev.axion.api.input.InputProvider provider) {
+        throw new UnsupportedOperationException("registerInputProvider : ce registraire n'enregistre pas d'entrées");
+    }
+
+    /**
      * Enregistre une source procédurale (ADR-190 D1, CAP-11) : {@code <modId>:<name>}, qu'une definition nomme au
      * schéma 10 partout où une source de l'ANNEXE A.4 se nomme. Elle s'enregistre sur le serveur comme chez le client,
      * avec le mod qui la livre : un joueur sans ce mod ne rejoint pas un serveur dont une definition la nomme
@@ -216,6 +239,29 @@ public interface ContentRegistrar {
      * @throws IllegalStateException hors de la phase d'enregistrement
      */
     void registerAttachmentListener(dev.axion.api.attach.AttachmentListener listener);
+
+    /**
+     * Enregistre un écouteur du dommage (ADR-243 D2, CAP-11) : il juge les impacts entrés par Java, peut refuser ou réduire les
+     * chocs physiques d'une assembly pour un tick, et reçoit les gros dégâts. Les écouteurs sont appelés dans l'ordre des mods,
+     * puis de leur enregistrement.
+     *
+     * @param listener l'écouteur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerDamageListener(dev.axion.api.damage.DamageListener listener) {
+        throw new UnsupportedOperationException("registerDamageListener : ce registraire ne suit pas le dommage");
+    }
+
+    /**
+     * Enregistre un autorisateur des commandes d'AXION (ADR-243 D12) : il dit qui peut les lancer, à la place du niveau
+     * d'opérateur ; le premier avis qu'un autorisateur donne l'emporte, et sans avis les permissions de Forge décident.
+     *
+     * @param authorizer l'autorisateur
+     * @throws IllegalStateException hors de la phase d'enregistrement
+     */
+    default void registerCommandAuthorizer(CommandAuthorizer authorizer) {
+        throw new UnsupportedOperationException("registerCommandAuthorizer : ce registraire ne suit pas les commandes");
+    }
 
     /**
      * Enregistre un écouteur des sièges (ADR-174 D1, CAP-11) : il suit chaque montée et chaque descente sur le serveur,

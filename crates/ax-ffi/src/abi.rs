@@ -78,6 +78,10 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 84 depuis les outils du dommage (ADR-243, chantier 10 de M6) : opcodes `SET_DAMAGE_GATE` (169, 16 octets : l'assembly, un
+/// facteur de 0 à 1 que le tick qui vient applique à l'énergie de ses impacts répartis) et `SET_DAMAGE_SCALES` (170, 24 octets :
+/// la dimension, les multiplicateurs des bosses, de la santé des parts et de l'arrachement) ; ni `DEFN`, ni bloc d'état, ni
+/// `SIM_OUT` n'y changent. 171 à 176 sont réservés, aucun ne sert.
 /// 83 depuis le dommage (ADR-236, C-35) : `axion_sim_submit` lit `impact_count` impacts extérieurs de `IMPACT_IN`
 /// (`ExternalImpact`, 64 octets), opcodes `SET_PART_HEALTH` (145, 16 octets) et `QUEUE_EXPLOSION` (146, 48 octets), `DEFN`
 /// version 15 (la section de dommage, drapeau `DAMAGE`), `SIM_OUT` schéma 26 (la section de dommage, après celle des

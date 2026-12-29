@@ -227,6 +227,26 @@ class ContentRegistryTest {
     }
 
     @Test
+    @DisplayName("T-1512 : les écouteurs du dommage et les autorisateurs des commandes sont gardés avec leur mod, dans l'ordre")
+    void lesEcouteursDuDommageEtLesAutorisateurs() throws IOException {
+        ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);
+        dev.axion.api.damage.DamageListener juge = new dev.axion.api.damage.DamageListener() { };
+        dev.axion.api.damage.DamageListener suit = new dev.axion.api.damage.DamageListener() { };
+        dev.axion.api.content.CommandAuthorizer rangs = (source, command) -> java.util.Optional.of(true);
+        try (ContentRegistry.Session session = registry.open("armes", jar("armes", Map.of()))) {
+            session.registerDamageListener(juge);
+            session.registerDamageListener(suit);
+            session.registerCommandAuthorizer(rangs);
+            assertThrows(NullPointerException.class, () -> session.registerDamageListener(null));
+            assertThrows(NullPointerException.class, () -> session.registerCommandAuthorizer(null));
+        }
+        assertEquals(List.of(new ContentRegistry.ListenerEntry<>("armes", juge),
+                new ContentRegistry.ListenerEntry<>("armes", suit)), registry.damageListeners());
+        assertEquals(List.of(new ContentRegistry.ListenerEntry<>("armes", rangs)), registry.commandAuthorizers());
+        assertEquals(List.of(), registry.errors());
+    }
+
+    @Test
     @DisplayName("ADR-190 D3 : un mod fait envoyer ses données, sous son identifiant ; un second écouteur est refusé et consigné")
     void unModFaitEnvoyerSesDonnees() throws IOException {
         ContentRegistry registry = new ContentRegistry(Long.MAX_VALUE);

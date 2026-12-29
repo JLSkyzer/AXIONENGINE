@@ -1,7 +1,6 @@
 package dev.axion.forge;
 
 import dev.axion.AxionMod;
-import dev.axion.forge.client.VehicleKeys;
 import dev.axion.net.Interpolation;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -456,7 +455,7 @@ public final class FilmDesBuggys {
                 // La première : un appui, une fois le moteur lancé.
                 if (rapports == 0 && dansEtape >= 1.4 && aBord) {
                     rapports = 1;
-                    KeyMapping.click(VehicleKeys.GEAR_UP.getKey());
+                    EntreesScriptees.presser(dev.axion.api.input.InputAction.GEAR_UP);
                 }
                 if (dansEtape >= etape.duree) {
                     zDepart = vehicule.getZ();

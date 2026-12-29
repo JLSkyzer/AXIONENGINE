@@ -492,7 +492,7 @@ Without this block the gearbox is `direct`: one forward and one reverse ratio, f
 | `auto_shift_down_rpm` | 2200 | the automatic shifts down at this speed |
 | `efficiency` | 0.92 | efficiency, in `]0, 1]` |
 
-- **Manual**: starts in neutral; the driver shifts with the gear keys.
+- **Manual**: starts in neutral; the driver shifts with your mod's gear keys ([Input](entrees.md)).
 - **Automatic** and **direct**: start in first; **hold the opposite key** (back) while nearly stopped (below 0.5 m/s) for
   0.3 s to engage reverse. In reverse, the back key accelerates and the forward key brakes.
 
@@ -1205,7 +1205,7 @@ occupant looks, or is driven by the mouse.
   `sensitivity`, within `[-1, 1]`, is how far the position moves per degree of view; negative, it reverses the direction.
   `mode`: `progressive` (the position stays) or `return` (it comes back while the mouse is still); no `rate`. One axis per
   direction and per seat.
-- **The camera does not turn** while an axis holds the mouse. The **"free look"** key (left Alt, rebindable) gives the
+- **The camera does not turn** while an axis holds the mouse. The **"free look"** key (your mod's: left Alt in the witness addon) gives the
   mouse back to the camera, the lever keeping its position; so does an open screen.
 - The driver's client predicts them like the other axes. Neither gaze nor mouse wakes a vehicle.
 - If the mouse no longer raises or lowers a seat's view, the player sat down while looking at the sky or the ground:
@@ -1244,9 +1244,9 @@ Without `mouse`, a seat stays what it was. A plane that offers all three:
 | `modes` | those that are set up, `aim` first | what the player may choose, the first one when getting in; a single one: you impose it |
 | `reticle` | `true` | `false`: AXION draws neither markers nor circle, your mod does |
 
-**The player** changes mode with `Z`; the choice is kept until they leave the game. A held key wins over the gamepad, which
-wins over the mouse: they roll with a key, and the mouse takes the vehicle back when they release it. Left Alt gives the
-mouse back to the camera without changing the piloting. The mouse drives `pitch`, `roll`, `yaw` and `steer`, which the seat
+**The player** changes mode with your mod's "mouse mode" key (`Z` in the witness addon); the choice is kept until they leave the game. A held key wins over the gamepad, which
+wins over the mouse: they roll with a key, and the mouse takes the vehicle back when they release it. Free look (left Alt in
+the witness addon) gives the mouse back to the camera without changing the piloting. The mouse drives `pitch`, `roll`, `yaw` and `steer`, which the seat
 must drive itself, through `controls` or a `direct` or `return` axis. A seat with `mouse` has no axis with a
 [`source`](#gaze-and-mouse): the mouse is not taken twice.
 
@@ -1284,8 +1284,8 @@ Limits: the aim does not go past the vertical (loop with a key) and computes no 
 
 #### The mouse in a circle (`stick`)
 
-The camera does not turn. The circle, its centre and the cursor are drawn in the middle of the screen; `V` recentres the
-cursor.
+The camera does not turn. The circle, its centre and the cursor are drawn in the middle of the screen; your mod's recentre key (`V` in the witness
+addon) recentres the cursor.
 
 | `stick` | When absent | What it is |
 |---|---|---|
@@ -1396,10 +1396,21 @@ values; the six-value constructor leaves them at zero).
 
 ### How the player drives
 
+AXION provides **no keys**: with no mod, a seat only receives the game's own.
+
 | Command | Key |
 |---|---|
 | Accelerate / brake / steer | the movement keys |
 | Handbrake | jump |
+| Get off | sneak |
+
+The rest — commands 1 to 16, shifting a manual gearbox up and down, pitch, roll and yaw, free look, the mouse mode and
+recentring — comes from **your mod's** keys, which it reports to the engine through an input provider: see
+[Input: your keys](entrees.md). The witness addon ships a complete set, with the keys the engine used to give; the example
+definitions of this guide are driven with it:
+
+| Command | Witness addon key |
+|---|---|
 | Shift up / down (manual gearbox) | `R` / `F` |
 | Commands 1 to 8 | `G`, `H`, `J`, `K`, `Y`, `U`, `B`, `N` |
 | Commands 9 and 10 | page up, page down |
@@ -1411,12 +1422,10 @@ values; the six-value constructor leaves them at zero).
 | Yaw left / right | keypad `7` / `9` |
 | Free look (mouse-driven seat) | left Alt |
 | [Mouse piloting](#mouse-piloting): change mode / recentre the cursor | `Z` / `V` |
-| Get off | sneak |
 
-All can be rebound ("AXION ENGINE" category of the controls). None of these commands takes a key of the base game. A player
-who ran the mod before commands 9 to 16 had a key keeps them unbound: the game saved their settings; the reset button of
-each line gives the key. When taking a seat, the player reads `key : label` once for
-each binding, then `key / key : label` (or the name) for each axis.
+All can be rebound (the addon's category in the controls); none takes a key of the base game. When taking a seat, the
+player reads `key : label` once for each binding, then `key / key : label` (or the name) for each axis. The key's name is the
+one your mod's provider gives; with no name, the line writes the command's number.
 
 ### Getting in
 

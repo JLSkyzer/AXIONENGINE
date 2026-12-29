@@ -386,9 +386,9 @@ public final class FilmDuSousMarin {
         boolean enRoute = aBord && (etape == Etape.AVANCE || etape == Etape.BARRES || etape == Etape.GOUVERNAIL);
         minecraft.options.keyUp.setDown(enRoute);
         // Tangage : cabrer un temps, rendre la main, piquer un temps ; direction : à gauche, puis à droite.
-        dev.axion.forge.client.VehicleKeys.PITCH_UP.setDown(aBord && etape == Etape.BARRES && dansEtape < 5.0);
-        dev.axion.forge.client.VehicleKeys.PITCH_DOWN.setDown(aBord && etape == Etape.BARRES && dansEtape > 8.0
-                && dansEtape < 13.0);
+        EntreesScriptees.tangage(dev.axion.seat.VehicleInput.ofKeyPair(
+                aBord && etape == Etape.BARRES && dansEtape < 5.0,
+                aBord && etape == Etape.BARRES && dansEtape > 8.0 && dansEtape < 13.0));
         minecraft.options.keyLeft.setDown(aBord && etape == Etape.GOUVERNAIL && dansEtape < 5.0);
         minecraft.options.keyRight.setDown(aBord && etape == Etape.GOUVERNAIL && dansEtape > 6.0 && dansEtape < 11.0);
         if (aBord && sousMarin instanceof AxionEntity axion) {

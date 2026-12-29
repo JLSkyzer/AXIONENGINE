@@ -168,7 +168,7 @@ retrait.
 ```
 
 !!! example "Le mode sport du buggy d'exemple"
-    Le buggy d'AXION a un mode sport sur la commande 2 (touche H par défaut) : une seule variable, `sport`, règle
+    Le buggy d'AXION a un mode sport sur la commande 2 (la touche H de l'addon témoin) : une seule variable, `sport`, règle
     trois paramètres — couple +30 %, limiteur +500 tr/min, adhérence +20 %. Sa fiche est dans le dépôt d'AXION,
     `content/examples/axion/definitions/example/buggy.json`.
 

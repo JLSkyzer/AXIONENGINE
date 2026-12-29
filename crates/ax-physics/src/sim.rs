@@ -359,6 +359,8 @@ pub struct SimDriver {
     env_clocks: BTreeMap<u64, u64>,
     /// Les zones d'environnement de chaque dimension (`SET_ENV_ZONES`, ADR-214 D3), gardées pour ses grappes à naître.
     env_zones: BTreeMap<u64, Vec<crate::zones::EnvironmentZone>>,
+    /// Les trois multiplicateurs de dégâts de chaque dimension réglée : bosses, santé, arrachement (ADR-243 D4).
+    damage_scales: BTreeMap<u64, [f32; 3]>,
     /// Observateurs du tick : positions monde finies des joueurs de chaque dimension
     /// (ADR-123 §2). État par tick, remis à zéro par [`begin_tick`](Self::begin_tick).
     observers: BTreeMap<u64, Vec<DVec3>>,
@@ -442,6 +444,7 @@ impl SimDriver {
             reliefs: BTreeMap::new(),
             env_clocks: BTreeMap::new(),
             env_zones: BTreeMap::new(),
+            damage_scales: BTreeMap::new(),
             observers: BTreeMap::new(),
             proxy_declarations: BTreeMap::new(),
             retired: WorldCounters::default(),
@@ -552,6 +555,9 @@ impl SimDriver {
         world.set_wake_max_per_body(self.settings.wake_max_per_body);
         world.set_impact_settings(self.settings.impacts);
         world.set_damage_settings(self.settings.damage);
+        if let Some(scales) = self.damage_scales.get(&dimension) {
+            world.set_damage_scales(*scales);
+        }
         world.set_deform_handoff(self.deform_handoff);
         world.set_impact_materials(&self.materials);
         world.set_degraded_solver(self.governor.level() >= DegradationLevel::Degraded1);
@@ -860,7 +866,7 @@ impl SimDriver {
 
     /// Crée une grappe vide dans une dimension, son monde posé sur `origin` (R-610, ADR-207 D1) ; son identifiant n'a
     /// jamais servi dans la dimension.
-    fn new_cluster(&mut self, dimension: u64, origin: DVec3) -> ClusterKey {
+    pub(crate) fn new_cluster(&mut self, dimension: u64, origin: DVec3) -> ClusterKey {
         let next = self.next_cluster.entry(dimension).or_insert(0);
         let key = (dimension, *next);
         *next += 1;
@@ -2441,6 +2447,29 @@ impl SimDriver {
     pub fn set_damage_profile(&mut self, handle: Handle, profile: crate::DamageProfile) -> bool {
         self.assembly_world(handle)
             .is_some_and(|world| world.set_damage_profile(handle, profile))
+    }
+
+    /// Applique `SET_DAMAGE_GATE` (ADR-243 D3) : le jugement d'un écouteur sur l'assembly, pour le tick qui vient. Faux si
+    /// elle est inconnue.
+    pub fn set_damage_gate(&mut self, handle: Handle, factor: f32) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_damage_gate(handle, factor))
+    }
+
+    /// Applique `SET_DAMAGE_SCALES` (ADR-243 D4) : bosses, santé et arrachement d'une dimension, dans toutes ses grappes, et
+    /// pour celles qui naîtront. Trois fois 1 retire le réglage.
+    pub fn set_damage_scales(&mut self, dimension: u64, scales: [f32; 3]) {
+        if scales == ax_model::dm::damage::SetDamageScales::NEUTRAL {
+            self.damage_scales.remove(&dimension);
+        } else {
+            self.damage_scales.insert(dimension, scales);
+        }
+        for (_, sim) in self
+            .dimensions
+            .range_mut((dimension, 0)..=(dimension, u32::MAX))
+        {
+            sim.world.set_damage_scales(scales);
+        }
     }
 
     /// Applique `SET_PART_HEALTH` (ADR-236 D8). Faux pour une assembly inconnue, une part hors table, une fraction hors de
@@ -6288,5 +6317,47 @@ mod tests {
             driver.collect_states()
         };
         assert_eq!(run(), run());
+    }
+
+    /// ADR-243 D4 : les multiplicateurs d'une dimension se posent aux mondes déjà là et naissent avec ceux qui viendront ;
+    /// trois fois 1 retire le réglage (T-1502).
+    #[test]
+    fn t1502_les_multiplicateurs_de_dimension_suivent_les_mondes_deja_la_et_ceux_qui_naissent() {
+        let mut driver = SimDriver::new();
+        // Avant tout monde : le réglage attend la naissance de la grappe.
+        driver.set_damage_scales(3, [2.0, 3.0, 5.0]);
+        let first = driver.new_cluster(3, DVec3::ZERO);
+        assert_eq!(
+            driver.cluster_world(first).unwrap().damage_scales(),
+            [2.0, 3.0, 5.0]
+        );
+        // Une autre dimension n'en reçoit rien.
+        let other = driver.new_cluster(4, DVec3::ZERO);
+        assert_eq!(
+            driver.cluster_world(other).unwrap().damage_scales(),
+            [1.0; 3]
+        );
+        // Un monde déjà là suit un changement ; une seconde grappe de la dimension naît avec lui.
+        driver.set_damage_scales(3, [0.5, 1.0, 7.0]);
+        assert_eq!(
+            driver.cluster_world(first).unwrap().damage_scales(),
+            [0.5, 1.0, 7.0]
+        );
+        let second = driver.new_cluster(3, DVec3::ZERO);
+        assert_eq!(
+            driver.cluster_world(second).unwrap().damage_scales(),
+            [0.5, 1.0, 7.0]
+        );
+        // Trois fois 1 : le réglage est retiré, aux mondes présents comme aux futurs.
+        driver.set_damage_scales(3, [1.0; 3]);
+        assert_eq!(
+            driver.cluster_world(first).unwrap().damage_scales(),
+            [1.0; 3]
+        );
+        let third = driver.new_cluster(3, DVec3::ZERO);
+        assert_eq!(
+            driver.cluster_world(third).unwrap().damage_scales(),
+            [1.0; 3]
+        );
     }
 }

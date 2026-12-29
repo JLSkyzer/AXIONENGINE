@@ -189,6 +189,14 @@ public final class SimCommandStream {
     public static final int SET_PART_HEALTH_BYTES = 16;
     /** Drapeau de {@code SET_PART_HEALTH} : toutes les parts de l'assembly. */
     public static final int PART_HEALTH_ALL = 1;
+    /** Opcode {@code SET_DAMAGE_GATE} (ADR-243 D3). */
+    public static final int OP_SET_DAMAGE_GATE = 169;
+    /** Octets de la charge de {@code SET_DAMAGE_GATE}. */
+    public static final int SET_DAMAGE_GATE_BYTES = 16;
+    /** Opcode {@code SET_DAMAGE_SCALES} (ADR-243 D4). */
+    public static final int OP_SET_DAMAGE_SCALES = 170;
+    /** Octets de la charge de {@code SET_DAMAGE_SCALES}. */
+    public static final int SET_DAMAGE_SCALES_BYTES = 24;
     /** Opcode {@code QUEUE_EXPLOSION} (ADR-236 D8, D10). */
     public static final int OP_QUEUE_EXPLOSION = 146;
     /** Octets de la charge de {@code QUEUE_EXPLOSION}. */
@@ -2248,6 +2256,56 @@ public final class SimCommandStream {
         command.putShort((short) part);
         command.putShort((short) (all ? PART_HEALTH_ALL : 0));
         command.putFloat(health);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_DAMAGE_GATE} (ADR-243 D3) : le jugement d'un écouteur sur une assembly pour ce tick, un
+     * facteur de 0 à 1 que le natif applique à l'énergie de chaque impact qu'il lui répartit, et qui se rend à 1 ensuite.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param factor le facteur, de 0 (tout refusé) à 1 (rien ne change)
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si le facteur n'est pas dans [0, 1]
+     */
+    public SimCommandStream setDamageGate(int handleIndex, int handleGeneration, float factor) {
+        if (!(factor >= 0f && factor <= 1f)) {
+            throw new IllegalArgumentException("facteur du jugement hors de [0, 1] : " + factor);
+        }
+        ByteBuffer command = beginCommand(OP_SET_DAMAGE_GATE, SET_DAMAGE_GATE_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putFloat(factor);
+        command.putInt(0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code SET_DAMAGE_SCALES} (ADR-243 D4) : les multiplicateurs de dégâts d'une dimension — les bosses,
+     * la santé des parts, l'arrachement — chacun dans [0, 16]. Trois fois 1 retire le réglage.
+     *
+     * @param dimension l'identifiant natif de la dimension
+     * @param deform le multiplicateur des bosses
+     * @param health le multiplicateur de la santé perdue
+     * @param tear le multiplicateur de l'arrachement
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si l'un n'est pas dans [0, 16]
+     */
+    public SimCommandStream setDamageScales(long dimension, float deform, float health, float tear) {
+        for (float scale : new float[] {deform, health, tear}) {
+            if (!(scale >= 0f && scale <= 16f)) {
+                throw new IllegalArgumentException("multiplicateur de dégâts hors de [0, 16] : " + scale);
+            }
+        }
+        ByteBuffer command = beginCommand(OP_SET_DAMAGE_SCALES, SET_DAMAGE_SCALES_BYTES);
+        command.putLong(dimension);
+        command.putFloat(deform);
+        command.putFloat(health);
+        command.putFloat(tear);
+        command.putInt(0);
         commands.add(command.array());
         return this;
     }

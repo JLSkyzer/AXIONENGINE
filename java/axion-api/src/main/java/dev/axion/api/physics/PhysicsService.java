@@ -34,6 +34,17 @@ public interface PhysicsService {
         public Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to, Assembly excluded, RayExclusion exclusion) {
             return Optional.empty();
         }
+
+        @Override
+        public java.util.List<BoxHit> overlap(Level level, net.minecraft.world.phys.AABB box, Assembly excluded) {
+            return java.util.List.of();
+        }
+
+        @Override
+        public Optional<BoxHit> sweep(Level level, net.minecraft.world.phys.AABB box, Vec3 motion,
+                Assembly excluded) {
+            return Optional.empty();
+        }
     };
 
     /**
@@ -292,5 +303,43 @@ public interface PhysicsService {
      */
     default Optional<RayHit> raycast(Level level, Vec3 from, Vec3 to) {
         return raycast(level, from, to, null);
+    }
+
+    /**
+     * {@return les assemblies que la boîte pénètre, avec la profondeur et la plus courte sortie pour chacune (ADR-243 D8,
+     * CAP-123)} Contre les formes que la déformation a refaites, au serveur ; un client juge contre la definition posée où
+     * il la dessine. Une assembly dont la boîte englobante ne touche pas la boîte n'est pas interrogée.
+     *
+     * <p>Effet : lecture seule. Thread : au serveur, autoritatif ; au client, son thread principal. Coût : un essai de forme
+     * par assembly proche, hors du budget des rayons.
+     *
+     * @param level le monde
+     * @param box la boîte monde, alignée sur les axes
+     * @param excluded l'assembly à ne pas compter, ou {@code null}
+     * @throws UnsupportedOperationException si ce service ne le sait pas
+     */
+    default java.util.List<BoxHit> overlap(Level level, net.minecraft.world.phys.AABB box, Assembly excluded) {
+        Objects.requireNonNull(level, "level");
+        Objects.requireNonNull(box, "box");
+        throw new UnsupportedOperationException("overlap : ce service ne teste pas de boîte");
+    }
+
+    /**
+     * {@return le premier contact d'une boîte qu'on déplace de {@code motion}, ou vide} Contre les mêmes formes qu'{@link
+     * #overlap}. {@link BoxHit#fraction()} dit quelle part du déplacement la boîte parcourt avant de toucher.
+     *
+     * <p>Effet : lecture seule. Thread et coût : comme {@link #overlap}.
+     *
+     * @param level le monde
+     * @param box la boîte monde au départ
+     * @param motion le déplacement
+     * @param excluded l'assembly à ne pas compter, ou {@code null}
+     * @throws UnsupportedOperationException si ce service ne le sait pas
+     */
+    default Optional<BoxHit> sweep(Level level, net.minecraft.world.phys.AABB box, Vec3 motion, Assembly excluded) {
+        Objects.requireNonNull(level, "level");
+        Objects.requireNonNull(box, "box");
+        Objects.requireNonNull(motion, "motion");
+        throw new UnsupportedOperationException("sweep : ce service ne balaie pas de boîte");
     }
 }

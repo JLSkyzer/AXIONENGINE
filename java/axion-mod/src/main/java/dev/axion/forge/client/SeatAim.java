@@ -3,6 +3,7 @@ package dev.axion.forge.client;
 import dev.axion.definition.Seating;
 import dev.axion.forge.AuthoritativeThread;
 import dev.axion.forge.AxionEntity;
+import dev.axion.input.InputProviders;
 import dev.axion.seat.Gaze;
 import dev.axion.seat.HeldMouse;
 import dev.axion.seat.SeatPlacement;
@@ -15,7 +16,8 @@ import net.minecraft.client.player.LocalPlayer;
  * Le regard et la souris du joueur assis (client, ADR-208 D4). Forge n'offre aucun événement au mouvement de la
  * souris : {@code MouseHandler.turnPlayer} tourne le joueur entre les ticks et l'image. La vue est donc gardée après
  * chaque tick et après chaque image, et ce qu'elle a tourné lui est rendu au début de l'image suivante, avant que la
- * caméra ne se place : un siège qui suit la souris la tient ainsi, sans Mixin. La touche « regard libre » la rend.
+ * caméra ne se place : un siège qui suit la souris la tient ainsi, sans Mixin. Le « regard libre » que les mods rapportent
+ * (l'entrée {@code freeLook}) la rend.
  *
  * <p>Le regard se lit dans le repère du siège, à la pose que l'image dessine. Thread du client seul.
  */
@@ -36,7 +38,7 @@ final class SeatAim {
 
     private static boolean holds(Minecraft minecraft, Seating.Seat seat) {
         return seat != null && seat.followsMouse() && minecraft.screen == null
-                && !VehicleKeys.FREE_LOOK.isDown();
+                && !InputProviders.frame().freeLook();
     }
 
     /**

@@ -208,6 +208,15 @@ public final class AxionRuntime {
      */
     private long simBudgetNs;
 
+    /** La simulation est en pause (ADR-243 D10) : le serveur continue, le natif n'avance plus. */
+    private volatile boolean simPaused;
+
+    /** Les pas que la pause laisse encore passer, un par tick. */
+    private volatile int simSteps;
+
+    /** Le budget que l'administrateur a posé par {@code /axion sim budget}, en ns ; -1 : celui de la configuration. */
+    private volatile long simBudgetOverrideNs = -1L;
+
     /** {@code budgets.idle_hook_ns} : ce que coûte le hook de tick quand rien n'est simulé. */
     private long idleHookBudgetNs;
 
@@ -628,6 +637,13 @@ public final class AxionRuntime {
      * tick lent avec le pas qui l'explique (C-15), lu dans l'export pour les seuls ticks lents.
      */
     private void driveSimulation() {
+        // ADR-243 D10 : /axion sim pause arrête le pas natif ; step <n> en laisse passer n, un par tick.
+        if (simPaused) {
+            if (simSteps <= 0) {
+                return;
+            }
+            simSteps--;
+        }
         if (idleGate != null && simulationHealthy && trace == null && simulationJournal.degradationLevel() == 0
                 && !materialTable.changed() && !distanceScales.pending()
                 && !environments.pending(defaultGravity()) && !zones.pending() && assetsSettled()
@@ -643,7 +659,7 @@ public final class AxionRuntime {
             distanceScales.markChanged();
             environments.markChanged();
             zones.markChanged();
-            simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
+            simBudgetNs = simBudgetOverrideNs >= 0 ? simBudgetOverrideNs : outcome.config().getInt("budgets.sim_ns_per_tick");
             idleHookBudgetNs = outcome.config().getInt("budgets.idle_hook_ns");
             idleGate = new IdleGate(idleHookBudgetNs);
         }
@@ -718,7 +734,8 @@ public final class AxionRuntime {
             dev.axion.diag.ImpactMetrics.GLOBAL.tick(result.impacts());
             // C-35, ADR-236 : ce que le dommage a compté, puis ce que les parts atteintes et les impacts font au jeu.
             dev.axion.diag.DamageMetrics.GLOBAL.tick(result.damage());
-            if (!result.damage().reports().isEmpty() || !result.impacts().reports().isEmpty()) {
+            if (!result.damage().reports().isEmpty() || !result.impacts().reports().isEmpty()
+                    || stateSink.hasPendingDamage()) {
                 stateSink.applyDamage(tick, result.damage(), result.impacts());
             }
             // ADR-240 D3 : les impacts que les champs ont pris, pour les clients distants.
@@ -1027,6 +1044,62 @@ public final class AxionRuntime {
     /** {@return le p95 du tick de simulation au dernier relevé, en ns, ou -1 sans relevé} */
     public long degradationP95Ns() {
         return simulationJournal.lastP95Ns();
+    }
+
+    /** Met la simulation en pause : le natif n'avance plus, le serveur et les entités continuent (ADR-243 D10). */
+    public void pauseSimulation() {
+        simPaused = true;
+    }
+
+    /** Reprend la simulation : les pas en attente sont oubliés. */
+    public void resumeSimulation() {
+        simPaused = false;
+        simSteps = 0;
+    }
+
+    /**
+     * Laisse passer {@code count} pas natifs, un par tick, puis revient à la pause ; met la simulation en pause d'abord si elle
+     * ne l'était pas.
+     *
+     * @param count le nombre de pas, au moins 1
+     */
+    public void stepSimulation(int count) {
+        if (count < 1) {
+            throw new IllegalArgumentException("un nombre de pas d'au moins 1 attendu, pas " + count);
+        }
+        simPaused = true;
+        simSteps = count;
+    }
+
+    /** {@return vrai si la simulation est en pause} */
+    public boolean simulationPaused() {
+        return simPaused;
+    }
+
+    /** {@return le nombre de pas que la pause laisse encore passer} */
+    public int simulationStepsPending() {
+        return simSteps;
+    }
+
+    /**
+     * Pose le budget du tick de simulation que le journal et les paliers jugent, à la place de {@code
+     * budgets.sim_ns_per_tick}, jusqu'au prochain redémarrage ou à {@link #clearSimulationBudget()}. Le natif garde celui de
+     * sa configuration (ADR-243 D10).
+     *
+     * @param nanoseconds le budget, en ns ; 0 : sans limite
+     */
+    public void overrideSimulationBudget(long nanoseconds) {
+        if (nanoseconds < 0) {
+            throw new IllegalArgumentException("un budget de 0 ns ou plus attendu, pas " + nanoseconds);
+        }
+        simBudgetOverrideNs = nanoseconds;
+        simBudgetNs = nanoseconds;
+    }
+
+    /** Rend au budget de la simulation la valeur de la configuration. */
+    public void clearSimulationBudget() {
+        simBudgetOverrideNs = -1L;
+        simBudgetNs = outcome.config().getInt("budgets.sim_ns_per_tick");
     }
 
     /** {@return le budget du tick de simulation que les paliers jugent, en ns ; 0 tant que rien n'est simulé} */
@@ -1406,6 +1479,30 @@ public final class AxionRuntime {
     public void onServerSpeeds(java.util.Map<String, Double> caps, java.util.Map<String, Double> byCategory) {
         speedCaps.replace(DistanceScaleSetting.Source.SERVER, caps);
         vehicleSpeeds = java.util.Map.copyOf(byCategory);
+    }
+
+    /** Les surcharges des multiplicateurs de dégâts de chaque dimension, du fichier de l'administrateur (ADR-243 D4). */
+    private volatile java.util.Map<String, dev.axion.damage.DamageScales.Override> damageScaleOverrides =
+            java.util.Map.of();
+
+    /**
+     * Retient les multiplicateurs de dégâts que le fichier de surcharges règle par dimension ; ils remplacent, clé par clé, ceux
+     * de la configuration (ADR-243 D4).
+     *
+     * @param overrides la surcharge de chaque dimension que le fichier règle, {@code <ns>:<chemin>}
+     */
+    public void onServerDamageScales(java.util.Map<String, dev.axion.damage.DamageScales.Override> overrides) {
+        damageScaleOverrides = java.util.Map.copyOf(overrides);
+    }
+
+    /**
+     * {@return les multiplicateurs de dégâts en vigueur dans une dimension : la configuration, remplacée par la surcharge du
+     * fichier de l'administrateur}
+     *
+     * @param dimension l'identifiant de la dimension, {@code <ns>:<chemin>}
+     */
+    public dev.axion.damage.DamageScales damageScales(String dimension) {
+        return dev.axion.damage.DamageScales.of(outcome().config()).with(damageScaleOverrides.get(dimension));
     }
 
     /** {@return le plafond de vitesse de chaque dimension, de ses trois sources (ADR-211 D5)} */

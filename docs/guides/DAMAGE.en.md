@@ -143,6 +143,85 @@ with the reason.
 At most `damage.max_assemblies_per_tick` assemblies are processed per tick, **in turn**; what time does not allow stays queued (`damage.pending_queue_max`) and goes to the
 next tick, in order. Nothing is lost: beyond the queue, an incoming impact merges into the strongest of its own (`axion.damage.forced_merges`).
 
+## Damage, from a mod
+
+The engine gives the means; the game rule — what a weapon is worth, who may repair, what it costs — stays with the mod ([ADR-243](../decisions/ADR-243.md)).
+`AxionApi.damage()` returns a `DamageService`, and a mod registers a `DamageListener` with `ContentRegistrar#registerDamageListener`.
+
+### Applying an impact and reading what it did
+
+```java
+ImpactSpec impact = ImpactSpec.builder()
+        .point(hit).normal(normal).energy(1800f).flags(ImpactFlag.SHARP).author(shooter).build();
+AxionApi.get().damage().apply(assembly, impact).whenDone(out -> {
+    // out.status(), out.energyIn(), out.energyAbsorbed(), out.energyRemaining(), out.through(), out.exitPoint(), out.parts()
+});
+```
+
+The ticket resolves **at the end of the tick** in which the impact left. Its `DamageOutcome` gives the status (`APPLIED`, `CANCELLED` by a listener, `MISSED` if
+no part was hit, `LOST` if the assembly is gone or damage is off), the energy in, absorbed and remaining, **whether the hit went through** (at least one part destroyed)
+with its **exit point** (the ray of the hit, extended, leaves the assembly's bounding box), each part hit (stage before and after, health, energy absorbed) and the **author**.
+Several hits by the same author on the same assembly in the same tick share their parts, and the result says so (`merged`).
+
+Every impact carries an **author** (`ImpactSpec.Builder#author`): the report, the log and the listeners receive it. Without one, the hit has none.
+
+### Refusing or reducing
+
+A `DamageListener` has two paths, because damage has two entries:
+
+- impacts that enter **through Java** (a Minecraft hit on the assembly, or `DamageService#apply`) pass one by one through `impact(DamageEvent)`: `event.scale(0.5)` reduces,
+  `event.cancel()` refuses. One can only lighten: a factor above 1, negative or not finite is ignored, reductions compose by product, a refusal is final. There is no
+  « invulnerable » state in the engine: a mod that protects an assembly does it through this judgment.
+- **physical** impacts (contacts, falls, crushing) resolve in the native side, with no pass through Java: the listener says `judgesPhysicalImpacts()` and returns
+  `physicalFactor(assembly)`, a factor from 0 to 1 that the native side applies to the energy of every impact of that assembly **for that tick** (it is set again every tick).
+
+A listener's exception is logged naming the mod and refuses nothing; `content.listener_strikes` exceptions in a row disable it (`E-1012`).
+
+### Part health, repair
+
+`parts(assembly)` returns the health and stage of every part that has one; `setPartHealth(assembly, part, 0..1)` sets it (stages and their actions follow as after an
+impact); `repair(assembly)` gives all parts their full health. What a repair costs is **not** in the engine: the mod charges in its own way, then calls.
+`/axion repair <target> [<part>]` is the same as a command, at no cost.
+
+### The log of heavy damage
+
+Damage of at least `damage.log_threshold_energy` (100,000 J by default, a design value) on one part in one tick enters the log (`damage.log_size` lines, 256 by default, most recent
+first), the server log, and reaches `DamageListener#heavyDamage(DamageRecord)` — with the author. `DamageService#recent(n)` and `/axion damage log [n]` read it back.
+
+### Three multipliers per dimension
+
+`damage.deform_multiplier` (dents), `damage.health_multiplier` (part health) and `damage.tear_multiplier` (tearing, the structure energy that M7 will read) multiply what
+the dimension **suffers**: 1 changes nothing, 0 removes the effect, 2 doubles it, up to 16. The native side applies them before the impact goes to the field and to the network: clients replay
+what the server applied. A dimension overrides them, key by key, in `axion-server-overrides.toml`:
+
+```toml
+[dimensions."minecraft:the_nether".damage]
+deform = 0.5
+tear = 0
+```
+
+### Transfer through an attachment
+
+An attachment whose socket declares `"transfer": { "damage": 0.4 }` lets 40 % of the energy the assembly takes pass to the assembly at the other end (T-895). The transfer is
+breadth-first, **each assembly receives at most once** (a loop of attachments does not make energy circle), it stops at `attachment.max_chain` attachments, drops what is below
+`damage.min_impact_energy`, and keeps the author. Listeners judge transferred energy like a Java impact.
+
+### `sweep` and `overlap`
+
+`PhysicsService#overlap(level, box, excluded)` returns the `BoxHit`s of the assemblies a box penetrates (body, collider, depth, shortest exit);
+`PhysicsService#sweep(level, box, motion, excluded)` returns the first contact of a moving box (fraction of the path, normal). On the server they read the collision **as deformation
+reshaped it**; a client judges against the definition where it draws it.
+
+### Simulation paused, step by step
+
+`/axion sim pause`, `resume`, `step <n>` (n native steps, one per tick, then pause), `budget <ns>` (the budget the simulation journal and the tiers judge against; the native side keeps
+the one in the configuration) and `status`. Nothing else stops: the server, entities and players carry on.
+
+### Who may run the commands
+
+By default, operators (Forge level 2). A ranks or permissions mod plugs in with `ContentRegistrar#registerCommandAuthorizer(CommandAuthorizer)`: the first opinion
+(`Optional<Boolean>`) wins; without one, Forge decides. AXION depends on no ranks mod.
+
 ## Assumptions and limits
 
 The model is a real-time approximation (R-1155), neither a Hertz contact nor a finite element computation: the material flows at constant
@@ -155,6 +234,10 @@ pressure under a sphere, the print is a shallow cap (at most half the radius), a
   and 8 of M6).
 - A zone that only designates a region resolves against the regions of the asset; if the asset has no such region, the definition is refused and says so.
 - `DETACHED` is reached by nothing in M6.
+- A listener's factor on physical impacts reduces what damage and the field receive; it reduces **neither** the C-41 impact report (which mods read through events) **nor**
+  what the assembly does to entities and occupants (CAP-21), which the definition sets.
+- An attachment's transfer is not replayed on clients: it is damage, server only.
+- `/axion deform <target> reset` clears the deformation field on the native side; what a client sees afterwards has **not** been checked in game.
 
 The `damage.*` keys are in the [configuration](CONFIGURATION.md). `/axion metrics` gives the `axion.impact.*` counters: impacts, energy in
 joules, merged, rejected, energies clipped to `damage.max_impact_energy`, clamped depths; and `axion.damage.*`: impacts distributed, deferred, force-merged, propagated,

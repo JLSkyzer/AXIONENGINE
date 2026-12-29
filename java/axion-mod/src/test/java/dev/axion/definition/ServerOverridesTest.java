@@ -35,6 +35,42 @@ class ServerOverridesTest {
     private static final String ROUTE = "axion:axion/tires/route.json";
 
     @Test
+    @DisplayName("T-1513 : [dimensions.\"id\".damage] règle les trois multiplicateurs, clé par clé, bornés ; chaque faute est nommée")
+    void lesMultiplicateursDeDegats() {
+        ServerOverrides surcharges = ServerOverrides.parse("""
+                [dimensions."minecraft:the_nether".damage]
+                deform = 2
+                tear = 0
+                [dimensions."monmod:cible".damage]
+                health = 0.25
+                [dimensions."monmod:borne".damage]
+                deform = 16
+                health = 0
+                [dimensions."monmod:trop".damage]
+                deform = 16.5
+                [dimensions."monmod:negatif".damage]
+                health = -1
+                [dimensions."monmod:inconnue".damage]
+                heal = 1
+                [dimensions."monmod:texte".damage]
+                tear = "beaucoup"
+                [dimensions."monmod:vide".damage]
+                """);
+        assertEquals(Set.of("minecraft:the_nether", "monmod:cible", "monmod:borne"), surcharges.damageScales().keySet());
+        assertEquals(new dev.axion.damage.DamageScales.Override(2f, null, 0f),
+                surcharges.damageScales().get("minecraft:the_nether"));
+        assertEquals(new dev.axion.damage.DamageScales.Override(null, 0.25f, null),
+                surcharges.damageScales().get("monmod:cible"));
+        assertEquals(new dev.axion.damage.DamageScales.Override(16f, 0f, null),
+                surcharges.damageScales().get("monmod:borne"));
+        String refus = String.join("\n", surcharges.refusals());
+        for (String fautif : List.of("monmod:trop", "monmod:negatif", "monmod:inconnue", "monmod:texte", "monmod:vide")) {
+            assertTrue(refus.contains(fautif), fautif + " doit être refusée et nommée : " + refus);
+        }
+        assertEquals(5, surcharges.refusals().size(), refus);
+    }
+
+    @Test
     @DisplayName("ADR-207 D5 : [dimensions] règle l'échelle des distances ; chaque faute est refusée et nommée")
     void lesDimensions() {
         ServerOverrides surcharges = ServerOverrides.parse("""
@@ -77,8 +113,8 @@ class ServerOverridesTest {
         assertTrue(refus.contains("dimensions.\"monmod:bande\".near, far : la bande de fondu (80.0, 64.0)"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:sans_echelle\".scale : obligatoire"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:axes\".axes : « horizontal » ou « all » attendu"), refus);
-        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, environment, far,"
-                + " max_speed, near, scale, terrain]"),
+        assertTrue(refus.contains("dimensions.\"monmod:cle\".couleur : clé inconnue ; admises : [axes, damage, environment,"
+                + " far, max_speed, near, scale, terrain]"),
                 refus);
         assertTrue(refus.contains("dimensions.\"pas un identifiant\" : identifiant de dimension attendu"), refus);
         assertTrue(refus.contains("dimensions.\"monmod:texte\".scale : un nombre attendu"), refus);
