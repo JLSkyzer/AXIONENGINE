@@ -1,6 +1,7 @@
 package dev.axion.world;
 
 import dev.axion.world.WorldTilePlanner.SectionKey;
+import java.util.OptionalDouble;
 
 /**
  * Le véhicule qui devance le terrain (ADR-212 Q2, R-648) : la section non prête qu'une assembly atteindrait d'ici
@@ -60,6 +61,9 @@ public final class TerrainGuard {
     /** Les points de course regardés au plus : une vitesse démesurée ne parcourt pas le monde. */
     private static final int MAX_FOLLOW_STEPS = 1024;
 
+    /** L'horizon le plus lointain qu'on lit, en blocs : les points de course regardés, un par bloc (CAP-130). */
+    public static final double MAX_HORIZON_BLOCKS = MAX_FOLLOW_STEPS * FOLLOW_STEP;
+
     private TerrainGuard() {}
 
     /**
@@ -75,29 +79,96 @@ public final class TerrainGuard {
      */
     public static boolean leavesFollowed(double x, double z, double vx, double vz, Followed followed) {
         double speed = Math.hypot(vx, vz);
-        if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(speed) || speed < MIN_SPEED) {
+        if (!Double.isFinite(speed)) {
             return false;
+        }
+        return firstUnfollowed(x, z, vx, vz, speed * LOOKAHEAD_SECONDS + MARGIN_BLOCKS, followed).isPresent();
+    }
+
+    /**
+     * {@return la distance, en blocs le long de sa vitesse horizontale, où la place d'une entité entre dans le premier chunk
+     * que le monde ne suivrait pas, ou vide si elle n'en atteint aucun sur {@code reach} blocs (R-649, CAP-130)} C'est la
+     * marche même de {@link #leavesFollowed}, qui n'en est que la question « y en a-t-il un ? » à la portée de la garde :
+     * même pas d'un bloc, mêmes chunks regardés, même seuil {@link #MIN_SPEED}, même exclusion du chunk où l'entité est
+     * déjà. Le chunk est pris à son bord d'entrée, non au point d'échantillon.
+     *
+     * @param x sa place, en blocs
+     * @param z sa place, en blocs
+     * @param vx sa vitesse, en m/s
+     * @param vz sa vitesse, en m/s
+     * @param reach la portée regardée, en blocs ; au plus {@link #MAX_HORIZON_BLOCKS} sont parcourus
+     * @param followed les chunks où le monde suit une entité
+     */
+    public static OptionalDouble firstUnfollowed(double x, double z, double vx, double vz, double reach, Followed followed) {
+        double speed = Math.hypot(vx, vz);
+        if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(speed) || speed < MIN_SPEED
+                || !Double.isFinite(reach) || !(reach > 0)) {
+            return OptionalDouble.empty();
         }
         int hereX = WorldTileGeometry.sectionOfWorld(x);
         int hereZ = WorldTileGeometry.sectionOfWorld(z);
         int lastX = hereX;
         int lastZ = hereZ;
-        double reach = speed * LOOKAHEAD_SECONDS + MARGIN_BLOCKS;
         int steps = (int) Math.min(MAX_FOLLOW_STEPS, Math.ceil(reach / FOLLOW_STEP));
+        double before = 0;
         for (int i = 1; i <= steps; i++) {
-            double along = Math.min(reach, i * FOLLOW_STEP) / speed;
+            double distance = Math.min(reach, i * FOLLOW_STEP);
+            double along = distance / speed;
             int chunkX = WorldTileGeometry.sectionOfWorld(x + vx * along);
             int chunkZ = WorldTileGeometry.sectionOfWorld(z + vz * along);
             if (chunkX == lastX && chunkZ == lastZ) {
+                before = distance;
                 continue;
             }
             lastX = chunkX;
             lastZ = chunkZ;
             if ((chunkX != hereX || chunkZ != hereZ) && !followed.follows(chunkX, chunkZ)) {
-                return true;
+                return OptionalDouble.of(Math.max(before, Math.min(distance, entry(x, z, vx / speed, vz / speed, chunkX, chunkZ))));
+            }
+            before = distance;
+        }
+        return OptionalDouble.empty();
+    }
+
+    /**
+     * {@return la distance où un engin et son ensemble entrent dans le premier chunk que le monde ne suivrait pas, sur
+     * {@code horizon} blocs, ou vide si aucun de leurs membres n'y entre (CAP-130)} Le plus petit {@link #firstUnfollowed}
+     * des membres, chacun à sa place et à sa vitesse : un groupe est tenu dès que l'un de ses membres l'est (R-649).
+     *
+     * @param horizon la portée demandée, en blocs, dans ]0 ; {@link #MAX_HORIZON_BLOCKS}]
+     * @param members la place et la vitesse de chaque membre, {@code [x, z, vx, vz]}
+     * @param followed les chunks où le monde suit une entité
+     * @throws IllegalArgumentException si l'horizon n'est pas dans le domaine
+     */
+    public static OptionalDouble unreadyDistance(double horizon, java.util.List<double[]> members, Followed followed) {
+        if (!(horizon > 0) || horizon > MAX_HORIZON_BLOCKS) {
+            throw new IllegalArgumentException("horizon : " + horizon + " blocs, dans ]0 ; " + MAX_HORIZON_BLOCKS + "] attendus");
+        }
+        double nearest = Double.POSITIVE_INFINITY;
+        for (double[] member : members) {
+            OptionalDouble blocked = firstUnfollowed(member[0], member[1], member[2], member[3], horizon, followed);
+            if (blocked.isPresent()) {
+                nearest = Math.min(nearest, blocked.getAsDouble());
             }
         }
-        return false;
+        return nearest == Double.POSITIVE_INFINITY ? OptionalDouble.empty() : OptionalDouble.of(nearest);
+    }
+
+    /** {@return la distance, le long du rayon unitaire {@code (ux, uz)} depuis {@code (x, z)}, où il entre dans le chunk} */
+    private static double entry(double x, double z, double ux, double uz, int chunkX, int chunkZ) {
+        int size = WorldTileGeometry.SECTION_SIZE;
+        double enter = 0;
+        if (ux > 0) {
+            enter = Math.max(enter, (chunkX * size - x) / ux);
+        } else if (ux < 0) {
+            enter = Math.max(enter, ((chunkX + 1) * size - x) / ux);
+        }
+        if (uz > 0) {
+            enter = Math.max(enter, (chunkZ * size - z) / uz);
+        } else if (uz < 0) {
+            enter = Math.max(enter, ((chunkZ + 1) * size - z) / uz);
+        }
+        return enter;
     }
 
     /**

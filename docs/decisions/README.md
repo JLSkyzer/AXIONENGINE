@@ -34,6 +34,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-233](ADR-233.md) | Le terrain prêt devant l'engin (M6, chantier 11, CAP-130) | 2026-12-29 | accepté |
 | [ADR-230](ADR-230.md) | Piloter à la souris : libre, ou dans un cercle (CAP-122) | 2026-12-29 | accepté |
 | [ADR-229](ADR-229.md) | Le réservoir largable : une réserve se vide dans l'assembly attachée (CAP-102) | 2026-12-26 | accepté |
 | [ADR-228](ADR-228.md) | Les roues escamotables | 2026-12-26 | accepté |

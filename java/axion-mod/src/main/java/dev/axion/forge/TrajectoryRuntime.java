@@ -471,6 +471,41 @@ public final class TrajectoryRuntime {
         kept.keySet().retainAll(alive);
     }
 
+    /**
+     * {@return jusqu'où le terrain devant l'assembly est prêt, sur {@code horizon} blocs (CAP-130)} Le test est celui de R-649 :
+     * {@link #follows}, par la même marche, {@link dev.axion.world.TerrainGuard#firstUnfollowed}, que celle qui retient l'engin ;
+     * rien n'est retenu ni ralenti. Le groupe lu est l'ensemble que R-649 tient ensemble, à ses vitesses d'avant l'attente quand il
+     * est tenu, non à l'arrêt où il l'est. Sur le thread du serveur seul.
+     *
+     * @param assembly l'assembly lue, côté serveur
+     * @param horizon la portée, en blocs, dans ]0 ; {@value dev.axion.api.assembly.Assembly#MAX_TERRAIN_HORIZON}]
+     */
+    dev.axion.api.assembly.TerrainAhead terrainAhead(AxionEntity assembly, double horizon) {
+        AuthoritativeThread.require();
+        ServerLevel level = (ServerLevel) assembly.level();
+        List<Kept> group = null;
+        for (Hold hold : kept.values()) {
+            for (Kept member : hold.group()) {
+                if (member.assembly().equals(assembly.getUUID())) {
+                    group = hold.group();
+                }
+            }
+        }
+        if (group == null) {
+            group = velocities(assembly, level);
+        }
+        List<double[]> members = new ArrayList<>(group.size());
+        for (Kept member : group) {
+            if (level.getEntity(member.assembly()) instanceof AxionEntity entity) {
+                members.add(new double[] {entity.getX(), entity.getZ(), member.linear().x, member.linear().z});
+            }
+        }
+        java.util.OptionalDouble blocked =
+                dev.axion.world.TerrainGuard.unreadyDistance(horizon, members, (x, z) -> follows(level, x, z));
+        return blocked.isPresent() ? new dev.axion.api.assembly.TerrainAhead(horizon, blocked.getAsDouble(), false)
+                : new dev.axion.api.assembly.TerrainAhead(horizon, horizon, true);
+    }
+
     /** {@return vrai si le monde suit une entité dans ce chunk : il est complet et ses entités sont chargées} */
     private static boolean follows(ServerLevel level, int x, int z) {
         return level.getChunkSource().getChunkNow(x, z) != null && level.areEntitiesLoaded(ChunkPos.asLong(x, z));

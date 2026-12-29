@@ -701,6 +701,83 @@ public final class TrajectoireGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * T-1311 (CAP-130, ADR-233, R-649) : un engin lancé vers un chunk que le monde ne suit pas lit, par {@code terrainAhead}, la
+     * distance qui le sépare du bord de ce chunk : celle que l'essai mesure à part, chunk par chunk, par les lectures mêmes de
+     * Minecraft (chunk complet, entités chargées). Un horizon plus court dit que tout est prêt ; un engin immobile n'a rien devant
+     * lui ; la lecture ne retient ni ne ralentit rien. Écrit sans avoir été joué : la recette de M6 le fait.
+     */
+    @GameTest(template = "test/plancher", batch = SANS_SOL, timeoutTicks = 400)
+    public static void unEnginLitJusquOuLeTerrainEstPret(GameTestHelper helper) {
+        ServerLevel end = helper.getLevel().getServer().getLevel(Level.END);
+        int departX = -8008;
+        int departZ = -8008;
+        ChunkPos base = new ChunkPos(departX >> 4, departZ >> 4);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                end.setChunkForced(base.x + dx, base.z + dz, true);
+            }
+        }
+        ObservateursDeTest.declarer(end, new Vec3(departX, HAUTEUR - 60, departZ));
+        AxionEntity[] engin = new AxionEntity[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(end.getChunkSource().getChunkNow(base.x, base.z) != null
+                        && end.isPositionEntityTicking(base.getWorldPosition())
+                        && end.getChunkSource().getChunkNow(base.x + 3, base.z) != null, "le départ est chargé"))
+                .thenExecute(() -> engin[0] = AssembliesDeTest.poser(end, VEHICULE,
+                        new Vec3(departX, HAUTEUR, departZ), new float[] {0f, 0f, 0f, 1f}))
+                .thenWaitUntil(() -> helper.assertTrue(engin[0] != null && engin[0].hasPhysicalBounds(),
+                        "l'engin est simulé"))
+                .thenExecute(() -> {
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(engin[0]);
+                    dev.axion.api.assembly.TerrainAhead immobile = vue.terrainAhead(200);
+                    helper.assertTrue(immobile.ready() && immobile.distance() == 200,
+                            "immobile, rien devant lui : " + immobile);
+                    for (double refuse : new double[] {0, -1, Double.NaN, dev.axion.api.assembly.Assembly.MAX_TERRAIN_HORIZON + 1}) {
+                        try {
+                            vue.terrainAhead(refuse);
+                            helper.fail("l'horizon " + refuse + " est refusé");
+                        } catch (IllegalArgumentException attendu) {
+                            // Hors du domaine : refusé.
+                        }
+                    }
+                    vue.applyImpulse(new Vec3(MASSE * VITESSE, 0, 0), null);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(engin[0].currentVelocity(false).x > 5.0,
+                        "il roule vers l'est : " + engin[0].currentVelocity(false)))
+                .thenExecute(() -> {
+                    // Le chunk non suivi le plus proche devant lui, cherché sans la garde : les lectures de Minecraft seules.
+                    AxionEntity vehicule = engin[0];
+                    dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(vehicule);
+                    double x = vehicule.getX();
+                    int suivant = (int) Math.floor(x) >> 4;
+                    do {
+                        suivant++;
+                    } while (suivant < base.x + 64 && end.getChunkSource().getChunkNow(suivant, base.z) != null
+                            && end.areEntitiesLoaded(ChunkPos.asLong(suivant, base.z)));
+                    double attendu = suivant * 16.0 - x;
+                    dev.axion.api.assembly.TerrainAhead loin = vue.terrainAhead(1000);
+                    helper.assertTrue(!loin.ready() && Math.abs(loin.distance() - attendu) < 1e-6,
+                            "la distance est celle du bord du chunk non suivi : " + loin + " pour " + attendu);
+                    dev.axion.api.assembly.TerrainAhead court = vue.terrainAhead(attendu - 1.0);
+                    helper.assertTrue(court.ready() && court.distance() == attendu - 1.0,
+                            "un horizon avant le bord : tout est prêt, " + court);
+                    dev.axion.api.assembly.TerrainAhead juste = vue.terrainAhead(attendu + 1.0);
+                    helper.assertTrue(!juste.ready() && Math.abs(juste.distance() - attendu) < 1e-6,
+                            "un horizon au-delà du bord : le bord, " + juste);
+                    helper.assertTrue(vue.speedLimit().causes().isEmpty(), "la lecture ne force aucune vitesse");
+                })
+                .thenExecute(() -> {
+                    engin[0].discard();
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            end.setChunkForced(base.x + dx, base.z + dz, false);
+                        }
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** La route d'un engin autonome, en blocs : bien au-delà du rayon de simulation d'un observateur resté au départ. */
     private static final double ROUTE_AUTONOME = 400.0;
 

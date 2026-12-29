@@ -950,6 +950,20 @@ public final class ForgeAxionApi implements AxionApi {
             serverSide().releaseTrajectory();
         }
 
+        @Override
+        public dev.axion.api.assembly.TerrainAhead terrainAhead(double horizonBlocks) {
+            AxionEntity assembly = serverSide();
+            if (!(horizonBlocks > 0) || horizonBlocks > MAX_TERRAIN_HORIZON) {
+                throw new IllegalArgumentException("terrainAhead : " + horizonBlocks + " blocs, dans ]0 ; "
+                        + MAX_TERRAIN_HORIZON + "] attendus");
+            }
+            TrajectoryRuntime trajectory = TrajectoryRuntime.current();
+            if (trajectory == null) {
+                throw new IllegalStateException("terrainAhead : le serveur ne tient pas encore ses trajectoires");
+            }
+            return trajectory.terrainAhead(assembly, horizonBlocks);
+        }
+
         private static float[] finiteVector(Vec3 velocity, String what) {
             java.util.Objects.requireNonNull(velocity, what);
             return dev.axion.physics.FiniteVelocity.floats(velocity.x, velocity.y, velocity.z, what);

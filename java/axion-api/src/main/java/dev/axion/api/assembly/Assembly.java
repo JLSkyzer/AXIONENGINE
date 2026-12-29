@@ -566,6 +566,36 @@ public interface Assembly {
         throw new UnsupportedOperationException("applyForce : cette assembly ne se pousse pas");
     }
 
+    /** L'horizon le plus lointain de {@link #terrainAhead}, en blocs : un point de la course regardé par bloc. */
+    double MAX_TERRAIN_HORIZON = 1024;
+
+    /** La vitesse horizontale, en m/s, au-dessous de laquelle {@link #terrainAhead} ne voit rien devant : celle de R-648. */
+    double MIN_TERRAIN_SPEED = 0.5;
+
+    /**
+     * Dit jusqu'où le terrain devant l'assembly est prêt (CAP-130, ADR-233) : la distance, le long de sa vitesse horizontale,
+     * avant le premier chunk que le monde ne suivrait pas, complet et à entités chargées étant ce que R-649 teste pour retenir
+     * un engin. La lecture ne retient ni ne ralentit rien : un mod qui veut ralentir devant un terrain neuf pose lui-même
+     * {@link #forceMaxSpeed} et le relâche par {@link #releaseMaxSpeed}.
+     *
+     * <p>Les places de l'assembly et de son ensemble attaché sont regardées avec leurs vitesses, la plus proche l'emporte : le
+     * serveur les retient ensemble. Une assembly que le serveur tient déjà devant un chunk est lue à la vitesse qu'elle avait, non à
+     * l'arrêt où il la tient. Le chunk où une place est déjà ne compte pas. Valable pour toute assembly, pilotée ou non : seule
+     * la tenue demande un conducteur ou {@link #requestTrajectoryLoading}.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755), au serveur. Le client ne sait pas quelles entités le serveur a chargées : la
+     * lecture y est refusée plutôt que devinée, et le ralentissement posé au serveur lui parvient par la voie de
+     * {@link #speedLimit}. Coût : une lecture de chunk par chunk traversé, au plus un par bloc de l'horizon, à la demande seulement.
+     *
+     * @param horizonBlocks la portée, en blocs, dans ]0 ; {@value #MAX_TERRAIN_HORIZON}]
+     * @return la distance prête et si tout l'est jusqu'à l'horizon
+     * @throws IllegalArgumentException si l'horizon n'est pas dans le domaine
+     * @throws IllegalStateException chez un client
+     */
+    default TerrainAhead terrainAhead(double horizonBlocks) {
+        throw new UnsupportedOperationException("terrainAhead : cette assembly ne dit pas son terrain");
+    }
+
     /** Les ticks au plus d'une demande de chargement de trajectoire : une minute ; un mod la renouvelle. */
     int MAX_TRAJECTORY_LOADING_TICKS = 1200;
 

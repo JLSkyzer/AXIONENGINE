@@ -119,6 +119,14 @@ if (!missile.requestTrajectoryLoading(200)) {
 }
 ```
 
+**Reading how far the terrain ahead of a craft is ready** (CAP-130, [ADR-233](../decisions/ADR-233.md)). The server holds a craft in front of a chunk
+the world does not follow (complete, entities loaded: R-649); `assembly.terrainAhead(horizon)` tells you **beforehand** how far it is ready:
+a `TerrainAhead(horizon, distance, ready)`, the distance in blocks along the horizontal velocity to the edge of the first chunk not followed,
+`ready` true if none is reached within the horizon (above 0 up to `Assembly.MAX_TERRAIN_HORIZON`, 1,024 blocks; outside that, `IllegalArgumentException`). It is
+the very test of the hold, the craft's position and its attached ensemble's included; standing still or under `Assembly.MIN_TERRAIN_SPEED` (0.5 m/s) there is nothing ahead. The read
+slows nothing: the mod sets its speed with `forceMaxSpeed`. On the server, on the authoritative thread; the client refuses it (`IllegalStateException`), as it does not know which entities
+the server has loaded. Example: `docs/guides/addons/vehicule.en.md`, "Flying very fast over new terrain".
+
 A dimension's terrain is declared with `AxionApi.get().physics().setDimensionTerrain(dimension,
 Optional.of(DimensionTerrain.Terrain.NONE))`: a dimension without terrain has its unloaded sections empty (see
 `PHYSICS.en.md`, "Flying without terrain"); `dimensionTerrain(level)` reads the terrain in force and its source.

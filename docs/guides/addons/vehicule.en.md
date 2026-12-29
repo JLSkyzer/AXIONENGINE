@@ -1031,7 +1031,24 @@ would be needed for 350 m/s). In front of a chunk the world does not follow yet,
 as soon as the chunk follows. For a craft that must reach Mach 1 (about 340 m/s) or more, two choices: **pre-generate** the area it flies over
 (an already generated corridor holds: the engine gave 3 to 5 green passes out of 5 at 350 m/s), or **slow the craft down**: the definition has
 a single `max_speed`, but a mod can lower it in flight with `assembly.forceMaxSpeed("mymod:terrain", 120.0)` and release it with
-`releaseMaxSpeed("mymod:terrain")` (see `PHYSICS.en.md`); it is up to that mod to decide when the terrain is not ready, AXION does not do it for you. A more powerful server generates faster; this is not measured.
+`releaseMaxSpeed("mymod:terrain")` (see `PHYSICS.en.md`); it is up to that mod to decide when the terrain is not ready, AXION does not do it for you. To decide, `assembly.terrainAhead(horizon)` (ADR-233, CAP-130) says
+how far the terrain ahead of the craft is ready: the distance, in blocks along its velocity, to the edge of the first chunk the world does not follow
+(complete, entities loaded: R-649's own test), and whether everything is ready up to the requested horizon (0 to 1,024 blocks). It holds and slows nothing, and is read on the
+server only. It looks at the craft's position and at its attached ensemble's, and says "ready" when it stands still or moves under 0.5 m/s, where the server no longer holds it:
+
+```java
+// every server tick, for a craft this mod drives: slow down as the terrain runs out
+TerrainAhead ahead = assembly.terrainAhead(400);
+double speed = assembly.linearVelocity().horizontalDistance();
+double braking = speed * speed / (2 * 8.0);             // 8 m/s² of braking: the mod's own choice
+if (!ahead.ready() && ahead.distance() < braking + 30) {
+    assembly.forceMaxSpeed("mymod:terrain", Math.max(10.0, Math.sqrt(2 * 8.0 * Math.max(0, ahead.distance() - 30))));
+} else {
+    assembly.releaseMaxSpeed("mymod:terrain");
+}
+```
+
+The braking law is the mod's; R-649 stays the safety net if the chunk is later than expected. A more powerful server generates faster; this is not measured.
 
 ## 8. Seats, commands, variables
 

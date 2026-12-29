@@ -1040,7 +1040,24 @@ seraient nécessaires pour 350 m/s). Devant un chunk que le monde ne suit pas en
 dès que le chunk suit. Pour un engin qui doit aller à Mach 1 (environ 340 m/s) ou plus, deux choix : **précharger** la zone survolée
 (un couloir déjà généré tient : le moteur y a donné 3 à 5 passes vertes sur 5 à 350 m/s), ou **ralentir l'engin** : la definition n'a
 qu'une `max_speed`, mais un mod peut la baisser en vol par `assembly.forceMaxSpeed("monmod:terrain", 120.0)` et la relâcher par
-`releaseMaxSpeed("monmod:terrain")` (voir `PHYSICS.md`) ; c'est à lui de décider quand le terrain n'est pas prêt, AXION ne le fait pas à sa place. Un serveur plus puissant génère plus vite ; ce n'est pas mesuré.
+`releaseMaxSpeed("monmod:terrain")` (voir `PHYSICS.md`) ; c'est à lui de décider quand le terrain n'est pas prêt, AXION ne le fait pas à sa place. Pour le décider, `assembly.terrainAhead(horizon)` (ADR-233, CAP-130) dit
+jusqu'où le terrain devant l'engin est prêt : la distance, en blocs le long de sa vitesse, jusqu'au bord du premier chunk que le monde ne suit pas
+(complet, entités chargées : le test même de R-649), et si tout est prêt jusqu'à l'horizon demandé (de 0 à 1 024 blocs). Elle ne retient ni ne ralentit rien, et se lit
+au serveur seulement. Elle regarde la place de l'engin et celle de son ensemble attaché, et dit « prêt » à l'arrêt ou sous 0,5 m/s, là où le serveur ne retient plus :
+
+```java
+// à chaque tick du serveur, pour un engin que ce mod mène : ralentir à mesure que le terrain manque
+TerrainAhead devant = assembly.terrainAhead(400);
+double vitesse = assembly.linearVelocity().horizontalDistance();
+double freinage = vitesse * vitesse / (2 * 8.0);        // 8 m/s² de freinage : le choix du mod
+if (!devant.ready() && devant.distance() < freinage + 30) {
+    assembly.forceMaxSpeed("monmod:terrain", Math.max(10.0, Math.sqrt(2 * 8.0 * Math.max(0, devant.distance() - 30))));
+} else {
+    assembly.releaseMaxSpeed("monmod:terrain");
+}
+```
+
+La loi de freinage est celle du mod ; R-649 reste le filet si le chunk tarde plus que prévu. Un serveur plus puissant génère plus vite ; ce n'est pas mesuré.
 
 ## 8. Les sièges, les commandes, les variables
 

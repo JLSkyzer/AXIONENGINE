@@ -5092,7 +5092,7 @@ Chantiers :
   - [ ] 9. **ce qui suit la tôle** (Sonnet) : CAP-124, sockets, porte désalignée, `drives_joint`, traînée ; T-950, T-963
   - [ ] 10. **API, outils, attaches** (Sonnet) : services (CAP-11), écouteurs, `sweep` et `overlap`, transfert de dommage (CAP-15), overlay,
         commandes ; T-895
-  - [ ] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance
+  - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 vert ; T-1311 (GameTest) écrit, **à jouer à la recette de M6**
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
 - [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7.
 - [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons choisis par AXION selon sa propre logique, jamais avancés ni déplacés pour une demande (Killian, 2026-12-29), à confirmer à l'audit de chaque jalon :

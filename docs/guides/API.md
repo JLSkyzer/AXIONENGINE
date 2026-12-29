@@ -121,6 +121,14 @@ if (!missile.requestTrajectoryLoading(200)) {
 }
 ```
 
+**Lire jusqu'où le terrain devant un engin est prêt** (CAP-130, [ADR-233](../decisions/ADR-233.md)). Le serveur retient un engin devant un chunk
+que le monde ne suit pas (complet, entités chargées : R-649) ; `assembly.terrainAhead(horizon)` dit **avant** jusqu'où c'est prêt :
+un `TerrainAhead(horizon, distance, ready)`, la distance en blocs le long de la vitesse horizontale jusqu'au bord du premier chunk non suivi,
+`ready` vrai si aucun n'est atteint sur l'horizon (de 0 exclu à `Assembly.MAX_TERRAIN_HORIZON`, 1 024 blocs ; hors de là, `IllegalArgumentException`). C'est
+le test de l'attente elle-même, place de l'engin et de son ensemble attaché comprises ; à l'arrêt ou sous `Assembly.MIN_TERRAIN_SPEED` (0,5 m/s) il n'y a rien devant. La lecture
+ne ralentit rien : le mod règle sa vitesse par `forceMaxSpeed`. Au serveur sur le thread autoritatif ; le client la refuse (`IllegalStateException`), il ne sait pas quelles entités
+le serveur a chargées. Exemple : `docs/guides/addons/vehicule.fr.md`, « Voler très vite sur du terrain neuf ».
+
 Le terrain d'une dimension se dit par `AxionApi.get().physics().setDimensionTerrain(dimension,
 Optional.of(DimensionTerrain.Terrain.NONE))` : une dimension sans terrain a ses sections non chargées vides (voir
 `PHYSICS.md`, « Le vol sans terrain ») ; `dimensionTerrain(level)` lit le terrain en vigueur et sa source.
