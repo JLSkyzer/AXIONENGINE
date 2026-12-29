@@ -567,7 +567,7 @@ impl SetDamageGate {
     }
 }
 
-/// Payload de `SET_DAMAGE_SCALES` (ADR-243 D4) : 24 octets. Les trois multiplicateurs de dégâts d'une dimension (B-006) : le
+/// Payload de `SET_DAMAGE_SCALES` (ADR-243 D4) : 24 octets. Les trois multiplicateurs de dégâts d'une dimension : le
 /// réglage d'un serveur qui veut des voitures plus solides, des bosses sans pièces perdues, ou des dégâts complets dans une
 /// seule dimension. Chacun multiplie ce que C-35 applique **avant** qu'il parte au champ et au réseau, de sorte que le client
 /// rejoue ce que le serveur a appliqué. `1` ne change rien, `0` supprime l'effet ; chacun est fini et dans `[0, MAX]`.
