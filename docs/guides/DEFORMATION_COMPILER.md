@@ -45,7 +45,7 @@ Les annotations ne servent pas à *activer* : elles servent à **régler**. Tout
 | Clé | Ce qu'elle fait |
 |---|---|
 | `part` | nomme la pièce à laquelle le node appartient (les enfants la portent aussi, jusqu'à une autre pièce) ; sans elle, c'est le nom du node |
-| `deform_region` | règle la région du node : `name`, `resolution` (trois entiers de 2 à 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` ou `volume`) |
+| `deform_region` | règle la région du node : `name`, `resolution` (trois entiers de 2 à 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` ou `volume`), `allow_tear` (`true` : la tôle peut se déchirer) |
 | `deform_weight_group` | groupe de sommets des poids : l'attribut glTF personnalisé du même nom, en majuscules (`_DEFORM` pour `deform`) |
 | `no_deform` | `true` : la pièce reste rigide, sans région ni poids |
 | `structural_links` | liste d'objets `{ "to": "autre_pièce", "kind": "hinge", "capacity": …, "tensile": …, "shear": …, "torque": …, "propagation": … }` |
@@ -68,6 +68,18 @@ Exemple, une porte tenue par une charnière et un loquet :
   }
 }
 ```
+
+### Laisser la tôle se déchirer (expérimental)
+
+Avec `"deform_region": { "allow_tear": true }`, un choc plus fort que la résistance à la rupture du matériau (`fracture_strength`) ouvre une fente là où il
+frappe. Il faut aussi `deformation.tear_enabled = true`, et une qualité `Q-3` ou plus pour la voir.
+
+- La fente écarte les sommets qui existent ; aucune face n'est ajoutée. Un panneau très peu découpé montre donc peu de chose : donne-lui des sommets.
+- **Le bord déchiré est un matériau que tu nommes** : pour un matériau `tole`, ajoute au modèle un matériau `tole_torn`. Sans lui, la tôle garde le sien.
+  Beaucoup d'exporteurs retirent un matériau que rien n'utilise : pose-le sur une petite face cachée. L'affichage de ce bord en jeu vient avec le rendu de la déformation.
+- Quand trop de cellules sont déchirées (`tear_max_cells_per_region`, 8 % par défaut), la région est comptée comme rompue. Le détachement de la pièce viendra
+  avec le dommage structurel.
+- Pour essayer sans recompiler : `axion-cli deform … --tear`.
 
 ### Les liaisons forment un réseau, pas un arbre
 

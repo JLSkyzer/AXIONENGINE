@@ -1666,3 +1666,51 @@ fn t1330_un_max_disp_declare_au_dela_du_plafond_est_ramene_au_plafond() {
         compiled.warnings
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T-1545 — la déchirure se déclare (ADR-245 D3).
+// ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn t1545_l_auteur_dit_quelle_region_se_dechire_tuiles_comprises() {
+    let mut pieces = carrosserie();
+    // Le châssis, que l'automatique pave, le capot, et un toit qui dit non.
+    pieces[0] = pieces[0]
+        .clone()
+        .axion(r#""deform_region":{"allow_tear":true}"#);
+    pieces[1] = pieces[1]
+        .clone()
+        .axion(r#""deform_region":{"allow_tear": true,"resolution":[6,2,5]}"#);
+    pieces[2] = pieces[2]
+        .clone()
+        .axion(r#""deform_region":{"allow_tear":false}"#);
+    let compiled = compile_scene(&pieces, AssetOptions::DEFAULT);
+    let relu = relis(&compiled);
+    let mut tuiles = 0;
+    for (region, nom) in relu.deform.regions.iter().zip(&relu.deform.names) {
+        assert_eq!(
+            region.has(region_flags::ALLOW_TEAR),
+            !nom.starts_with("toit"),
+            "{nom}"
+        );
+        tuiles += u32::from(region.has(region_flags::TILED | region_flags::ALLOW_TEAR));
+    }
+    assert!(
+        tuiles > 1,
+        "le châssis est pavé, et chaque tuile se déchire"
+    );
+    assert!(!compiled.warnings.iter().any(|w| w.contains("allow_tear")));
+
+    // Rien de dit : rien ne se déchire. Une valeur illisible se signale, et ne déchire rien.
+    let relu = relis(&compile_scene(&carrosserie(), AssetOptions::DEFAULT));
+    assert!(!relu
+        .deform
+        .regions
+        .iter()
+        .any(|r| r.has(region_flags::ALLOW_TEAR)));
+    pieces[0] = piece("chassis", [0.0, 0.0, 0.0], [2.0, 0.25, 0.9])
+        .axion(r#""deform_region":{"allow_tear":"oui"}"#);
+    let compiled = compile_scene(&pieces[..1], AssetOptions::DEFAULT);
+    assert!(compiled.warnings.iter().any(|w| w.contains("allow_tear")));
+    assert!(!relis(&compiled).deform.regions[0].has(region_flags::ALLOW_TEAR));
+}

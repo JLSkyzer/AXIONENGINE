@@ -170,6 +170,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-245](ADR-245.md) | La tôle se déchire, et le moteur lit les régions que le compilateur écrit | 2026-12-29 | accepté |
 | [ADR-237](ADR-237.md) | Le champ de déformation : un seul champ plastique, cinq façons de le montrer | 2026-12-29 | accepté |
 | [ADR-138](ADR-138.md) | Les bibliothèques C de la chaîne d'assets allouent par l'allocateur compteur (INV-08) | 2026-10-15 | accepté |
 | [ADR-116](ADR-116.md) | `enhanced-determinism` de parry est activé pour tout le workspace | 2026-09-27 | accepté

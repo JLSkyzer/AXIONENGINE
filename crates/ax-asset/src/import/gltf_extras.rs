@@ -237,8 +237,16 @@ fn parse_deform(
             name: string_value(&region, "name"),
             thickness: number_value(&region, "thickness"),
             max_disp: number_value(&region, "max_disp"),
+            allow_tear: bool_value(&region, "allow_tear").unwrap_or(false),
             ..DeclaredRegion::default()
         };
+        if bool_value(&region, "allow_tear").is_none() && find_key(&region, "allow_tear").is_some()
+        {
+            warnings.push(
+                "deform_region.allow_tear : vrai ou faux attendu, la région ne se déchire pas"
+                    .to_owned(),
+            );
+        }
         let resolution = number_array(&region, "resolution");
         if resolution.len() == 3 {
             declared.resolution = Some([resolution[0], resolution[1], resolution[2]]);

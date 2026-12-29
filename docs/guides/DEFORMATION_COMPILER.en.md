@@ -44,7 +44,7 @@ Annotations do not *enable* anything: they **tune**. All of them live in `extras
 | Key | What it does |
 |---|---|
 | `part` | names the part the node belongs to (its children carry it too, until another part); without it, the node's name |
-| `deform_region` | tunes the node's region: `name`, `resolution` (three integers from 2 to 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` or `volume`) |
+| `deform_region` | tunes the node's region: `name`, `resolution` (three integers from 2 to 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` or `volume`), `allow_tear` (`true`: the sheet may tear) |
 | `deform_weight_group` | the vertex group of the weights: the custom glTF attribute of the same name, in capitals (`_DEFORM` for `deform`) |
 | `no_deform` | `true`: the part stays rigid, with no region and no weight |
 | `structural_links` | list of objects `{ "to": "other_part", "kind": "hinge", "capacity": …, "tensile": …, "shear": …, "torque": …, "propagation": … }` |
@@ -67,6 +67,17 @@ Example, a door held by a hinge and a latch:
   }
 }
 ```
+
+### Let the sheet tear (experimental)
+
+With `"deform_region": { "allow_tear": true }`, a hit stronger than the material's fracture strength (`fracture_strength`) opens a slit where it lands. It also
+takes `deformation.tear_enabled = true`, and quality `Q-3` or higher to see it.
+
+- The slit moves existing vertices apart; no face is added. A panel with very few cuts therefore shows little: give it vertices.
+- **The torn edge is a material you name**: for a material `sheet`, add a material `sheet_torn` to the model. Without it, the sheet keeps its own.
+  Many exporters drop a material nothing uses: put it on a small hidden face. Showing that edge in game comes with the deformation renderer.
+- When too many cells are torn (`tear_max_cells_per_region`, 8% by default), the region counts as broken. Detaching the part will come with structural damage.
+- To try it without recompiling: `axion-cli deform … --tear`.
 
 ### Links form a network, not a tree
 

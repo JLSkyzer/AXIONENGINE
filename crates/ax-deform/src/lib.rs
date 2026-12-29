@@ -10,12 +10,15 @@
 //! - [`store`] : les champs de toutes les assemblies, leur file d'impacts, leurs budgets ;
 //! - [`level`] : les cinq niveaux, et la vue réduite d'un champ ;
 //! - [`snapshot`] : l'instantané compact (22.3) ;
+//! - [`tear`] : les cellules déchirées, et l'écart de leurs sommets ;
+//! - [`compiled`] : les régions qu'un asset porte, en mètres dans le repère de leur part ;
 //! - [`surface`] : un sommet et sa normale sous le champ.
 //!
 //! Le noyau est dans `ax_det::dent`. Rien ici ne modifie un nœud plastique autrement que par lui, la réparation comprise.
 //!
-//! Exigences : R-210..R-213, R-481, R-1200..R-1233, R-1290..R-1299. Invariants : INV-14, INV-16, INV-18.
+//! Exigences : R-210..R-213, R-481, R-1200..R-1233, R-1280..R-1283, R-1290..R-1299. Invariants : INV-14, INV-16, INV-18.
 
+pub mod compiled;
 pub mod level;
 mod pages;
 mod pool;
@@ -24,12 +27,15 @@ pub mod snapshot;
 pub mod store;
 pub mod surface;
 mod task;
+pub mod tear;
 
+pub use compiled::{CompiledError, CompiledRegions};
 pub use level::{DeformLevel, View};
 pub use pool::Pool;
 pub use region::{DeformDefinition, DeformMaterial, RegionDef, RegionError, Sample};
 pub use snapshot::SnapshotError;
 pub use store::{
-    Clock, DeformSettings, DeformStats, DeformStore, RegionInfo, RepairError, Serial, StepReport,
+    Clock, DeformSettings, DeformStats, DeformStore, RegionInfo, RepairError, Rupture,
+    RuptureCause, Serial, StepReport,
 };
 pub use task::{Runner, Task};

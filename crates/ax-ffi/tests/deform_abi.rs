@@ -96,6 +96,7 @@ fn tick(ctx: u64, commands: &[(u32, Vec<u8>)]) {
 fn materials() -> Vec<u8> {
     let steel = PhysicsMaterial {
         yield_strength: 2.5e8,
+        fracture_strength: 4.0e8,
         hardness_pressure: 7.5e8,
         plasticity: 0.8,
         damping: 0.1,

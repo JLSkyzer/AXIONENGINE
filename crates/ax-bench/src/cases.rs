@@ -374,6 +374,8 @@ pub mod deformation {
                 max_deformed: usize::MAX,
                 max_residuals: 4096,
                 elastic_release_s: 5.0,
+                tear: false,
+                tear_max_share: 0.08,
                 shown: true,
                 record: false,
             });
@@ -444,6 +446,7 @@ pub mod deformation {
                 plasticity: 0.8,
             },
             damping: 0.1,
+            fracture_strength: 4.0e8,
         };
         let samples = (0..SAMPLES)
             .map(|vertex| Sample {

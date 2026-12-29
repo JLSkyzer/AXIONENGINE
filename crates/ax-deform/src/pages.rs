@@ -91,6 +91,9 @@ impl<const N: usize> Layer<N> {
 /// Le champ plastique : 16 pages au plus.
 pub type PlasticLayer = Layer<16>;
 
+/// Les cellules déchirées d'une région, un bit chacune : une page, qui tient les 3 375 cellules de la plus grande grille.
+pub type TornLayer = Layer<1>;
+
 /// Une couche à huit octets par élément : 32 pages au plus.
 pub type WideLayer = Layer<32>;
 
@@ -109,6 +112,18 @@ impl PlasticLayer {
         nodes: &[Step3],
     ) -> Result<(), MemoryError> {
         self.store(arena, nodes, |q| [q[0] as u8, q[1] as u8, q[2] as u8, 0])
+    }
+}
+
+impl TornLayer {
+    /// Lit le masque.
+    pub fn load_mask(&self, arena: &PageArena, out: &mut [u8]) {
+        self.load(arena, 0, out, |[b]: [u8; 1]| b);
+    }
+
+    /// Écrit le masque.
+    pub fn store_mask(&mut self, arena: &mut PageArena, mask: &[u8]) -> Result<(), MemoryError> {
+        self.store(arena, mask, |b| [b])
     }
 }
 

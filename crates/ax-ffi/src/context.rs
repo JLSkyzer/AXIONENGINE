@@ -1028,6 +1028,7 @@ impl Session {
 
     /// Retire une definition du registre ; faux si elle n'y était pas.
     pub fn remove_definition(&mut self, definition: u64) -> bool {
+        self.deform.forget_definition(definition);
         self.definitions.remove(&definition).is_some()
     }
 
@@ -1502,6 +1503,8 @@ mod tests {
                     max_deformed: 16,
                     max_residuals: 0,
                     elastic_release_s: 5.0,
+                    tear: false,
+                    tear_max_share: 0.08,
                     shown: false,
                     record: false,
                 },

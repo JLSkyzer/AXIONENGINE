@@ -2,8 +2,8 @@
 //! magasin de champs.
 
 use ax_deform::{
-    Clock, DeformDefinition, DeformLevel, DeformMaterial, DeformSettings, DeformStats, DeformStore,
-    Pool, RegionDef, RegionError, Sample,
+    Clock, CompiledRegions, DeformDefinition, DeformLevel, DeformMaterial, DeformSettings,
+    DeformStats, DeformStore, Pool, RegionDef, RegionError, Sample,
 };
 use ax_det::DentMaterial;
 use ax_jobs::JobSystem;
@@ -16,6 +16,7 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::integrity::DeformRegionDesc;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_telemetry::{MetricId, Telemetry, TelemetryBuilder};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,6 +58,7 @@ fn material(entry: &PhysicsMaterial) -> DeformMaterial {
             plasticity: entry.plasticity,
         },
         damping: entry.damping,
+        fracture_strength: entry.fracture_strength,
     }
 }
 
@@ -70,11 +72,32 @@ fn handle(bytes: &[u8]) -> Option<Handle> {
     Some(Handle::new(word(bytes, 0)?, word(bytes, 4)?))
 }
 
+/// Les régions qu'une definition donne à ses assemblies (ADR-245 D6).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DefinitionRegions {
+    /// Celles de l'asset.
+    pub compiled: Arc<CompiledRegions>,
+    /// Par région : la part de la definition qui la porte, et son matériau dans la table de la session.
+    pub owners: Vec<(u16, u16)>,
+}
+
+/// Les régions d'une definition, construites avec une table de matériaux.
+#[derive(Debug)]
+struct Built {
+    revision: u64,
+    source: Arc<DefinitionRegions>,
+    definition: Arc<DeformDefinition>,
+}
+
 /// La déformation d'une session.
 #[derive(Debug)]
 pub(crate) struct Deformation {
     pub(crate) store: DeformStore,
     materials: Vec<DeformMaterial>,
+    /// Avance à chaque table reçue.
+    revision: u64,
+    /// Une construction par definition et par table : ses assemblies la partagent (INV-16).
+    built: BTreeMap<u64, Built>,
     /// `render.max_deform_pages_per_frame` : pages écrites par appel au plus. Le reste attend le suivant.
     max_pages: usize,
     /// Commandes de régions refusées.
@@ -88,6 +111,8 @@ impl Deformation {
         Self {
             store: DeformStore::new(settings),
             materials: Vec::new(),
+            revision: 0,
+            built: BTreeMap::new(),
             max_pages,
             refused_regions: 0,
             refused_blocks: 0,
@@ -97,6 +122,7 @@ impl Deformation {
     /// Retient la table des matériaux de la session. Les régions déjà données gardent leur loi : la changer sous un champ
     /// ferait diverger deux côtés qui ne la reçoivent pas au même tick.
     pub(crate) fn set_materials(&mut self, payload: &[u8]) {
+        self.revision += 1;
         self.materials = payload
             .get(SetPhysicsMaterials::BYTES..)
             .unwrap_or(&[])
@@ -104,6 +130,58 @@ impl Deformation {
             .filter_map(PhysicsMaterial::read_le)
             .map(|entry| material(&entry))
             .collect();
+    }
+
+    /// Donne à une assembly neuve les régions de sa definition.
+    pub(crate) fn declare_definition(
+        &mut self,
+        handle: Handle,
+        definition: u64,
+        regions: &Arc<DefinitionRegions>,
+        clock: Clock,
+    ) -> Result<(), RegionsError> {
+        let known = self
+            .built
+            .get(&definition)
+            .filter(|b| b.revision == self.revision && Arc::ptr_eq(&b.source, regions))
+            .map(|b| Arc::clone(&b.definition));
+        let shared = match known {
+            Some(shared) => shared,
+            None => {
+                let built = regions
+                    .compiled
+                    .build(
+                        |rank| regions.owners[rank].0,
+                        |rank| {
+                            let material = usize::from(regions.owners[rank].1);
+                            self.materials.get(material).copied()
+                        },
+                    )
+                    .map_err(|(rank, error)| {
+                        self.refused_regions += 1;
+                        error.map_or(RegionsError::Material(rank), |error| {
+                            RegionsError::Region(rank, error)
+                        })
+                    })?;
+                let shared = Arc::new(built);
+                self.built.insert(
+                    definition,
+                    Built {
+                        revision: self.revision,
+                        source: Arc::clone(regions),
+                        definition: Arc::clone(&shared),
+                    },
+                );
+                shared
+            }
+        };
+        self.store.declare(handle, shared, clock);
+        Ok(())
+    }
+
+    /// Oublie ce qui a été construit pour une definition retirée. Ses assemblies gardent leurs régions.
+    pub(crate) fn forget_definition(&mut self, definition: u64) {
+        self.built.remove(&definition);
     }
 
     /// Applique un `SET_DEFORM_REGIONS`.
@@ -157,14 +235,9 @@ impl Deformation {
                 .materials
                 .get(usize::from(desc.material))
                 .ok_or(RegionsError::Material(rank))?;
-            let start = desc.anchor_mask_offset as usize;
-            let mask = start
-                .checked_add(desc.node_count.div_ceil(8) as usize)
-                .and_then(|end| anchors.get(start..end))
-                .ok_or(RegionsError::Region(rank, RegionError::Anchors))?;
+            let samples = core::mem::take(&mut by_region[rank]);
             built.push(
-                RegionDef::new(&desc, material, mask)
-                    .and_then(|region| region.with_samples(core::mem::take(&mut by_region[rank])))
+                RegionDef::from_table(&desc, material, anchors, samples)
                     .map_err(|error| RegionsError::Region(rank, error))?,
             );
         }
@@ -269,7 +342,7 @@ impl Deformation {
 /// Ce que la déformation publie (R-500).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DeformMetrics {
-    totals: [MetricId; 12],
+    totals: [MetricId; 14],
     assemblies: MetricId,
     dormant_bytes: MetricId,
     step: MetricId,
@@ -288,6 +361,8 @@ impl DeformMetrics {
             "compacted",
             "evicted",
             "woken",
+            "torn_cells",
+            "ruptures",
             "refused_regions",
             "refused_blocks",
         ];
@@ -321,6 +396,8 @@ impl DeformMetrics {
             compacted,
             evicted,
             woken,
+            torn_cells,
+            ruptures,
         } = *deform.store.stats();
         let values = [
             applied,
@@ -333,6 +410,8 @@ impl DeformMetrics {
             compacted,
             evicted,
             woken,
+            torn_cells,
+            ruptures,
             deform.refused_regions,
             deform.refused_blocks,
         ];
@@ -345,5 +424,87 @@ impl DeformMetrics {
 
     pub(crate) fn record_step(&self, registry: &Telemetry, nanos: u64) {
         registry.record(self.step, nanos);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::impacts::tests::{node, regions};
+    use ax_model::dm::scene::NONE_U32;
+
+    fn table(yield_strength: f32) -> Vec<u8> {
+        let mut out = [1u32.to_le_bytes(), 0u32.to_le_bytes()].concat();
+        PhysicsMaterial {
+            yield_strength,
+            fracture_strength: 4.0e8,
+            hardness_pressure: 7.5e8,
+            deformation_resistance: 1.0,
+            spread_factor: 1.0,
+            ..PhysicsMaterial::read_le(&[0; PhysicsMaterial::BYTES]).expect("matériau")
+        }
+        .write_le(&mut out);
+        out
+    }
+
+    /// T-1548 (INV-16) — les assemblies d'une definition partagent une construction, refaite pour une autre table de matériaux ou
+    /// une autre version de la definition, et rendue avec elle.
+    #[test]
+    fn t1548_les_assemblies_partagent_leurs_regions() {
+        let compiled = || {
+            Arc::new(DefinitionRegions {
+                compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
+                owners: vec![(0, 0), (1, 0)],
+            })
+        };
+        let source = compiled();
+        let settings = DeformSettings {
+            enabled: true,
+            max_bytes: 1 << 20,
+            max_assembly_bytes: 1 << 18,
+            max_deformed: 8,
+            max_residuals: 16,
+            elastic_release_s: 5.0,
+            tear: false,
+            tear_max_share: 0.08,
+            shown: false,
+            record: false,
+        };
+        let mut deform = Deformation::new(settings, 16);
+        let declare = |deform: &mut Deformation, index: u32, source: &Arc<DefinitionRegions>| {
+            deform.declare_definition(Handle::new(index, 1), 77, source, Clock::Simulation)
+        };
+        // Un matériau hors de la table : la région est nommée, le refus compté.
+        assert!(matches!(
+            declare(&mut deform, 0, &source),
+            Err(RegionsError::Material(0))
+        ));
+        assert_eq!((deform.refused_regions, deform.built.len()), (1, 0));
+        deform.set_materials(&table(2.5e8));
+        declare(&mut deform, 0, &source).expect("régions");
+        declare(&mut deform, 1, &source).expect("régions");
+        let shared = Arc::clone(&deform.built[&77].definition);
+        assert_eq!(
+            Arc::strong_count(&shared),
+            4,
+            "deux assemblies, le registre et l'essai"
+        );
+        assert_eq!(shared.regions()[1].part(), 1);
+        declare(&mut deform, 2, &compiled()).expect("régions");
+        assert!(!Arc::ptr_eq(&shared, &deform.built[&77].definition));
+        let second = Arc::clone(&deform.built[&77].definition);
+        deform.set_materials(&table(3.0e8));
+        let again = Arc::clone(&deform.built[&77].source);
+        declare(&mut deform, 3, &again).expect("régions");
+        assert!(!Arc::ptr_eq(&second, &deform.built[&77].definition));
+        deform.forget_definition(77);
+        assert!(deform.built.is_empty());
+        // Une table refusée compte aussi.
+        deform.set_materials(&table(0.0));
+        assert!(matches!(
+            declare(&mut deform, 4, &source),
+            Err(RegionsError::Region(0, RegionError::Law))
+        ));
+        assert_eq!(deform.refused_regions, 2);
     }
 }

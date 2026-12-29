@@ -9,6 +9,11 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- La tôle se déchire, et le moteur lit les régions du compilateur (M6, chantier 4b, ADR-245, CAP-128, amendement A408, R-1280 à R-1283, T-1540 à T-1549) :
+  une région annotée `allow_tear` s'ouvre là où un choc dépasse la rupture de son matériau, les mêmes cellules chez tous, sans changer un bit du champ ;
+  trop déchirée, elle est signalée rompue ; sans déchirure, le dépassement se signale aussi. Expérimental, éteint par défaut. Une assembly naît avec les régions
+  de son asset, en mètres quelle que soit l'échelle du modèle, et un choc connaît la maille qu'il frappe. `axion-cli deform` joue ces régions et prend `--tear`.
+  Aucun format ne change. Rien ne se voit encore en jeu, aucun GameTest joué. Un instantané ne porte pas encore la place des fentes.
 - La physique du serveur dit ce que chaque choc casse (M6, chantier 2, ADR-235, C-41, CAP-125, CAP-126, amendement A398, R-670 à R-673, R-1155 à R-1158, R-1180, T-1340 à T-1359) :
   l'énergie d'un contact est le travail de ses impulsions sur le tick, partagée entre les deux côtés (le plus tendre en prend plus, jamais plus que le total) ; une charge
   tenue enfonce jusqu'à un équilibre, puis plus rien ; une roue, une chenille ou une patte marque ce qu'elle écrase ; chaque impact porte sa part, sa nature et son auteur.

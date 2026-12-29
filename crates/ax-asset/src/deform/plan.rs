@@ -184,6 +184,10 @@ pub(crate) fn plan_group(
         region_flags::SHELL
     } else {
         region_flags::VOLUME
+    } | if declared.is_some_and(|d| d.allow_tear) {
+        region_flags::ALLOW_TEAR
+    } else {
+        0
     };
 
     let all_members: Vec<usize> = (0..group.points.len()).collect();

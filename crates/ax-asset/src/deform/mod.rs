@@ -27,7 +27,8 @@ use ax_model::dm::integrity::{
 };
 use ax_model::dm::physics::{collider_flags, ColliderShape};
 use ax_model::dm::scene::{name_hash, part_flags, PartDesc, NONE_U16, NONE_U32};
-use frame::{dot, Affine, Vec3};
+use frame::{dot, Vec3};
+pub use frame::{world_transforms, Affine};
 use graph::{Box3, GraphInput};
 use plan::{plan_group, Group, GroupPlan, Planned, Point};
 use seams::{build_seams, seam_faces, SeamInfo};

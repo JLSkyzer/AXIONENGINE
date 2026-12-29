@@ -15,11 +15,13 @@ use core::mem::size_of;
 use crate::animation::AnimatedAsset;
 use crate::definition::AssetView;
 use ax_asset::a3d::{
-    decode_animations, decode_bones, decode_colliders, A3dError, A3dFile, A3dLimits,
-    AnimationTable, SectionMask, SectionTag, TextureTable,
+    decode_animations, decode_bones, decode_colliders, decode_deform, decode_geometry,
+    decode_structure, A3dError, A3dFile, A3dLimits, AnimationTable, DecodedGeometry, SectionMask,
+    SectionTag, TextureTable,
 };
 use ax_asset::load::{decode_sections, render_sections};
 use ax_asset::optimize::{LodTable, MAX_LOD_LEVELS};
+use ax_deform::CompiledRegions;
 use ax_model::dm::animation::BoneDesc;
 use ax_model::dm::handle::Handle;
 use ax_model::dm::material::{texture_source, TextureDesc};
@@ -77,6 +79,8 @@ pub struct DefinitionSections {
     children: Vec<ColliderDesc>,
     anim: Option<Vec<u8>>,
     bones: Vec<BoneDesc>,
+    /// Les régions de déformation (`DEFM`), en mètres.
+    regions: Option<Arc<CompiledRegions>>,
 }
 
 impl DefinitionSections {
@@ -89,6 +93,7 @@ impl DefinitionSections {
             children: &self.children,
             anim: self.anim.as_deref(),
             bones: &self.bones,
+            regions: self.regions.as_ref(),
         }
     }
 
@@ -98,6 +103,7 @@ impl DefinitionSections {
             + self.points.len() * size_of::<[f32; 3]>()
             + self.anim.as_ref().map_or(0, Vec::len)
             + self.bones.len() * size_of::<BoneDesc>()
+            + self.regions.as_ref().map_or(0, |r| r.resident_bytes())
     }
 }
 
@@ -204,6 +210,8 @@ pub struct LoadedAsset {
     animation: Option<Arc<AnimatedAsset>>,
     /// Pourquoi la table `ANIM` a été refusée, si elle l'a été : l'asset se rend alors au repos.
     anim_refused: Option<String>,
+    /// Ce qu'il y a à dire des régions de déformation : table refusée, ou région qu'aucun choc n'atteindra.
+    deform_notes: Vec<String>,
     /// Ce qu'une definition compile, si `PHYS` a été chargée (ADR-156 D3).
     definition: Option<Arc<DefinitionSections>>,
 }
@@ -303,7 +311,7 @@ impl LoadedAsset {
     }
 
     /// Les avertissements de l'asset (ADR-156 D4) : une ligne par table refusée sans que l'asset le
-    /// soit — `LODM`, puis `ANIM` —, son motif compris. Java ne peut pas les nommer lui-même : il ne
+    /// soit — `LODM`, `ANIM`, puis `DEFM` —, son motif compris. Java ne peut pas les nommer lui-même : il ne
     /// lit pas ces tables. Vide si rien n'a été refusé.
     #[must_use]
     pub fn warnings(&self) -> Vec<String> {
@@ -314,6 +322,7 @@ impl LoadedAsset {
         if let Some(reason) = &self.anim_refused {
             lines.push(format!("table ANIM refusée, asset au repos : {reason}"));
         }
+        lines.extend_from_slice(&self.deform_notes);
         lines
     }
 
@@ -453,6 +462,7 @@ pub fn decode_render_asset(
     // ADR-156 D3 : ce qu'une definition compile. `PHYS` invalide refuse l'asset, comme toute section
     // demandée ; `ANIM` est gardée telle quelle, la compilation la juge, et `SKEL` illisible ne laisse
     // aucun os, son motif dit avec celui de `ANIM`.
+    let mut deform_notes = Vec::new();
     let definition = if sections.contains(SectionTag::PHYS) {
         let (colliders, points, children) = match file.section(SectionTag::PHYS)? {
             Some(bytes) => decode_colliders(&bytes)?,
@@ -483,7 +493,26 @@ pub fn decode_render_asset(
         } else {
             Vec::new()
         };
+        // ADR-245 D6 : les régions viennent avec les colliders, sans être demandées, comme `LODM` avec `GEOM`.
+        let geometry = sections.contains(SectionTag::GEOM).then_some(&geometry);
+        let regions = match read_regions(&file, &nodes, geometry) {
+            Ok(regions) => regions,
+            Err(reason) => {
+                deform_notes.push(format!("table DEFM refusée, asset sans région : {reason}"));
+                None
+            }
+        };
+        if let Some(regions) = &regions {
+            for (placement, name) in regions.placements().iter().zip(regions.names()) {
+                if !placement.rigid {
+                    deform_notes.push(format!(
+                        "région « {name} » : sa part a une échelle inégale ou un miroir, aucun choc ne l'atteindra"
+                    ));
+                }
+            }
+        }
         Some(Arc::new(DefinitionSections {
+            regions: regions.map(Arc::new),
             nodes: nodes.clone(),
             colliders,
             points,
@@ -546,8 +575,40 @@ pub fn decode_render_asset(
         lod_refused,
         animation,
         anim_refused,
+        deform_notes,
         definition,
     })
+}
+
+/// Les régions d'un conteneur, avec les sommets du niveau de détail 0 ; `None` s'il n'en porte pas. La géométrie se lit ici
+/// quand personne ne l'a demandée.
+fn read_regions(
+    file: &A3dFile<'_>,
+    nodes: &[NodeDesc],
+    geometry: Option<&DecodedGeometry>,
+) -> Result<Option<CompiledRegions>, String> {
+    let text = |error: A3dError| error.to_string();
+    let Some(bytes) = file.section(SectionTag::DEFM).map_err(text)? else {
+        return Ok(None);
+    };
+    let section = decode_deform(&bytes).map_err(text)?;
+    if section.regions.is_empty() {
+        return Ok(None);
+    }
+    let parts = match file.section(SectionTag::STRC).map_err(text)? {
+        Some(bytes) => decode_structure(&bytes).map_err(text)?.parts,
+        None => Vec::new(),
+    };
+    let own = match geometry {
+        Some(_) => None,
+        None => match file.section(SectionTag::GEOM).map_err(text)? {
+            Some(bytes) => Some(decode_geometry(&bytes).map_err(text)?),
+            None => None,
+        },
+    };
+    CompiledRegions::new(section, &parts, nodes, geometry.or(own.as_ref()))
+        .map(Some)
+        .map_err(|error| error.to_string())
 }
 
 /// Un slot du magasin : sa génération, et l'asset qu'il porte s'il est occupé.
@@ -683,6 +744,79 @@ mod tests {
             }
         }
         writer.finish().expect("écriture")
+    }
+
+    /// T-1546 — les régions viennent avec `PHYS`, sommets compris que `GEOM` soit demandée ou non ; abîmées, elles laissent
+    /// l'asset se charger, et l'avertissement le dit.
+    #[test]
+    fn t1546_les_regions_viennent_avec_les_colliders() {
+        let mut obj = String::from("o caisse\n");
+        for corner in 0..8u32 {
+            let c = |bit: u32| if corner >> bit & 1 == 1 { 0.5 } else { -0.5 };
+            obj.push_str(&format!("v {} {} {}\n", c(0), c(1), c(2)));
+        }
+        obj.push_str("f 1 3 4 2\nf 5 6 8 7\nf 1 2 6 5\nf 3 7 8 4\nf 1 5 7 3\nf 2 4 8 6\n");
+        let options = CompileOptions {
+            asset_id: 9,
+            source_hash: 1,
+            limits: ImportLimits::new(1 << 24),
+            dynamic_body: true,
+            authored: AssetOptions::with_collider_mode(ax_asset::collider::ColliderMode::AutoBox),
+        };
+        let bytes = compile(obj.as_bytes(), SourceFormat::Obj, &options, |_| None)
+            .expect("compilation")
+            .bytes;
+        let load = |bytes: &[u8], tags: &[SectionTag]| {
+            decode_render_asset(bytes, 9, SectionMask::of(tags), LIMITS).expect("asset")
+        };
+        let bare = load(&bytes, &[SectionTag::NODE, SectionTag::PHYS]);
+        assert_eq!(bare.warnings(), Vec::<String>::new());
+        let regions = bare.definition_sections().expect("PHYS").regions.clone();
+        let regions = regions.expect("régions");
+        assert!(regions.samples()[0].len() >= 8);
+        let full = load(
+            &bytes,
+            &[SectionTag::NODE, SectionTag::GEOM, SectionTag::PHYS],
+        );
+        assert_eq!(
+            full.definition_sections().expect("PHYS").regions.as_ref(),
+            Some(&regions)
+        );
+        let drawn = load(&bytes, &[SectionTag::NODE, SectionTag::GEOM]);
+        assert!(drawn.definition_sections().is_none());
+
+        let rewritten = |defm: Option<&[u8]>, structure: bool| {
+            let file = A3dFile::open(&bytes, LIMITS).expect("conteneur");
+            let header = file.header();
+            let mut writer =
+                A3dWriter::new(header.asset_id, header.source_hash, header.compiler_version);
+            for tag in [SectionTag::NODE, SectionTag::GEOM, SectionTag::PHYS] {
+                writer
+                    .section(tag, &section_of(&bytes, tag))
+                    .expect("écriture");
+            }
+            if let Some(defm) = defm {
+                writer.section(SectionTag::DEFM, defm).expect("écriture");
+            }
+            if structure {
+                let payload = section_of(&bytes, SectionTag::STRC);
+                writer
+                    .section(SectionTag::STRC, &payload)
+                    .expect("écriture");
+            }
+            writer.finish().expect("écriture")
+        };
+        let defm = section_of(&bytes, SectionTag::DEFM);
+        for (bytes, warned) in [
+            (rewritten(None, true), false),
+            (rewritten(Some(&defm[..defm.len() - 4]), true), true),
+            (rewritten(Some(&defm), false), true),
+        ] {
+            let asset = load(&bytes, &[SectionTag::NODE, SectionTag::PHYS]);
+            assert!(asset.definition_sections().expect("PHYS").regions.is_none());
+            let said = asset.warnings().iter().any(|w| w.contains("DEFM refusée"));
+            assert_eq!(said, warned);
+        }
     }
 
     /// En-tête d'une section `MATL` ou `TEXR` sans entrée, de disposition donnée.

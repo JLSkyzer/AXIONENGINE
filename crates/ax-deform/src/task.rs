@@ -5,6 +5,7 @@
 //! (R-1290).
 
 use crate::region::{DeformDefinition, RegionDef};
+use crate::tear::{mark, Excess};
 use ax_det::dent::{cell_nodes, cell_state, settle};
 use ax_det::{dequantize_i8, quantize_i8, Dent, KernelImpact, Lattice, Step3};
 use ax_model::dm::deform::ResidualEntry;
@@ -20,7 +21,7 @@ const SPRING_DAMPING: f32 = 0.12;
 const SPRING_STEP: f32 = 0.0125;
 
 /// Un résidu s'arrête au quart du déplacement maximal de sa région (14.5, « résidu borné »).
-const RESIDUAL_SHARE: f32 = 0.25;
+pub(crate) const RESIDUAL_SHARE: f32 = 0.25;
 
 /// Exécute des tâches indépendantes.
 pub trait Runner {
@@ -56,6 +57,8 @@ pub(crate) struct RegionWork {
     pub dt: f32,
     /// Ce qui reste avant que l'élastique soit nul ([`crate::DeformSettings::elastic_release_s`]).
     pub remaining: f32,
+    /// Cellules déchirées ; vide si la région ne peut pas se déchirer.
+    pub torn: Vec<u8>,
     before: Vec<Step3>,
     merged: Vec<ResidualEntry>,
     // Résultats.
@@ -67,6 +70,8 @@ pub(crate) struct RegionWork {
     pub inverted: u32,
     pub elastic_inverted: u32,
     pub elastic_live: bool,
+    /// Cellules déchirées, énergie au-delà de la rupture et contrainte de pointe, tous impacts confondus.
+    pub excess: Excess,
 }
 
 /// Le travail d'une assembly.
@@ -106,6 +111,7 @@ impl Task {
         work.inverted = 0;
         work.elastic_inverted = 0;
         work.elastic_live = false;
+        work.excess = Excess::default();
         work
     }
 }
@@ -144,7 +150,7 @@ impl RegionWork {
             .any(|q| q.iter().map(|c| i32::from(*c).pow(2)).sum::<i32>() >= 126 * 126);
     }
 
-    /// Étapes 4 à 8 de 14.4 sur toute la région.
+    /// Étapes 4 à 7 de 14.4 sur toute la région.
     fn strike(&mut self, def: &RegionDef, impact: &KernelImpact) {
         let dent = Dent::new(impact, &def.law);
         let res = def.lattice.res().map(usize::from);
@@ -196,6 +202,11 @@ impl RegionWork {
         if self.transients.residual && changed != 0 && settled.inverted == 0 {
             self.update_residuals(def, &dent);
         }
+        let torn = (!self.torn.is_empty()).then_some(&mut self.torn);
+        let excess = mark(def, &dent, impact.deform_energy, torn);
+        self.excess.cells += excess.cells;
+        self.excess.energy += excess.energy;
+        self.excess.stress = self.excess.stress.max(excess.stress);
     }
 
     /// Borne le déplacement total d'un nœud à `max_disp`, élastique compris (INV-18), et retire de l'élastique ce qui
@@ -353,17 +364,33 @@ impl RegionWork {
                 self.merged.push(entry);
             }
         }
-        if self.merged.len() > self.residual_cap {
-            // Les plus faibles partent : ce sont ceux qui se voient le moins.
-            let strength =
-                |e: &ResidualEntry| -> i32 { e.disp.iter().map(|c| i32::from(*c).pow(2)).sum() };
-            self.merged
-                .sort_unstable_by_key(|e| (-strength(e), e.vertex_index));
-            self.merged.truncate(self.residual_cap);
-            self.merged.sort_unstable_by_key(|e| e.vertex_index);
-        }
+        keep_strongest(&mut self.merged, self.residual_cap);
         core::mem::swap(&mut self.residual, &mut self.merged);
     }
+}
+
+/// Ramène une liste de résidus à `cap` : les plus faibles partent, ce sont ceux qui se voient le moins.
+pub(crate) fn keep_strongest(list: &mut Vec<ResidualEntry>, cap: usize) {
+    if list.len() > cap {
+        let strength =
+            |e: &ResidualEntry| -> i32 { e.disp.iter().map(|c| i32::from(*c).pow(2)).sum() };
+        list.sort_unstable_by_key(|e| (-strength(e), e.vertex_index));
+        list.truncate(cap);
+        list.sort_unstable_by_key(|e| e.vertex_index);
+    }
+}
+
+/// La position d'un point le long des axes de la boîte, en cellules depuis le premier nœud.
+pub(crate) fn units(lattice: &Lattice, point: [f32; 3]) -> [f32; 3] {
+    let origin = lattice.origin();
+    core::array::from_fn(|axis| {
+        let along = lattice.axes()[axis];
+        let length = lattice.cell()[axis];
+        (0..3)
+            .map(|c| (point[c] - origin[c]) * along[c])
+            .sum::<f32>()
+            / (length * length)
+    })
 }
 
 /// Carré de la longueur d'un vecteur.
@@ -376,6 +403,8 @@ pub(crate) fn length2(v: [f32; 3]) -> f32 {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CellAt {
     pub nodes: [usize; 8],
+    /// Son rang par axe.
+    pub cell: [usize; 3],
     /// Position dans la cellule, par axe.
     pub at: [f32; 3],
 }
@@ -384,21 +413,16 @@ impl CellAt {
     pub fn find(lattice: &Lattice, point: [f32; 3]) -> Self {
         let mut cell = [0usize; 3];
         let mut at = [0.0f32; 3];
-        let origin = lattice.origin();
+        let units = units(lattice, point);
         for axis in 0..3 {
-            let along = lattice.axes()[axis];
-            let length = lattice.cell()[axis];
-            let offset = (0..3)
-                .map(|c| (point[c] - origin[c]) * along[c])
-                .sum::<f32>()
-                / (length * length);
             let last = usize::from(lattice.res()[axis]) - 2;
-            let inside = offset.clamp(0.0, (last + 1) as f32);
+            let inside = units[axis].clamp(0.0, (last + 1) as f32);
             cell[axis] = (inside as usize).min(last);
             at[axis] = inside - cell[axis] as f32;
         }
         Self {
             nodes: cell_nodes(lattice.res(), cell[0], cell[1], cell[2]),
+            cell,
             at,
         }
     }
@@ -468,6 +492,7 @@ mod tests {
                 plasticity: 0.8,
             },
             damping: 0.1,
+            fracture_strength: 4.0e8,
         };
         let def = RegionDef::new(&desc, &steel, &[0; 8]).expect("région");
         let mut work = RegionWork {

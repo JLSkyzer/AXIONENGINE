@@ -5089,7 +5089,12 @@ Chantiers :
         rien n'a été joué en jeu, à la recette ; D5 non fait
   - [ ] 3. **dommage** C-35 (Sonnet) : zones, santé, étapes, actions, sources de Minecraft, entités et occupants (CAP-21), cause `axion:damage`
         (CAP-39), registre des sources (CAP-40), R-705 ; T-836 à T-849
-  - [x] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19 — **codé le 2026-12-29** (ADR-237, A400, T-1380 à T-1399, ABI 80, noyau 2). Restent : rejouer `kernel-v2.txt` sur Linux et macOS par la CI puis relever leurs drapeaux (`MATRICE-DETERMINISTE.md`) ; la **déchirure** (R-1280 à R-1283, T-859), qu'aucun chantier n'a ; lire dans `deform` les régions compilées par le chantier 1
+  - [x] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19 — **codé le 2026-12-29** (ADR-237, A400, T-1380 à T-1399, ABI 80, noyau 2). Restent : rejouer `kernel-v2.txt` sur Linux et macOS par la CI puis relever leurs drapeaux (`MATRICE-DETERMINISTE.md`) ; la déchirure et la lecture des régions compilées sont au 4b
+  - [x] 4b. **déchirure et régions compilées** C-42, C-28, C-41, C-74 (Opus) : **codé le 2026-12-29** (ADR-245, A408, T-1540 à T-1549 ; aucun format ne change) : masque des
+        cellules `TORN`, fente à `Q-3`, signal `take_ruptures`, `allow_tear`, `<matériau>_torn`, `DEFM` lue avec `PHYS`, `ImpactTarget.cells`. **Restent** : envoyer un choc à
+        chaque tuile (`DeformDefinition::touched`, un `seq` par copie) → chantier 3 ; bascule de matériau et masque à l'écran (schéma 2 de `DEFORM_OUT` à réserver) → chantier 6 ;
+        régions d'un client sans assembly native → chantiers 6 et 7 ; masque dans l'instantané et la sauvegarde (version 2 à réserver) → chantiers 7 et 8 ; lire
+        `take_ruptures`, et un matériau « tôle creuse » (~3e5 Pa) sans quoi une roue ne marque pas une tôle → chantier 9 ; coût au calme → chantier 12
   - [ ] 5. **collision déformée** C-45 (Opus) : refit budgété, formes par instance (CAP-123, serveur), corps fixes et menés (CAP-127) ; T-855 à
         T-858, B-21
   - [ ] 6. **rendu** C-68 (Sonnet) : pages, variante déformée, normales, repli CPU, LOD, os et morphs ; T-815, T-851, T-853, T-908, T-910 à

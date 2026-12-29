@@ -2262,9 +2262,9 @@ Spécifié intégralement en **PARTIE 14**.
 
 **Budget.** `budgets.deformation_ns_per_tick` (défaut 1,5 ms), `budgets.deform_mem_bytes` (défaut 128 MiB).
 
-**Metrics.** `axion.deform.` : `applied`, `stale`, `refused`, `refused_memory`, `refused_count`, `inverted_cells`, `deferred`, `compacted`, `evicted`, `woken`, `refused_regions`, `refused_blocks`, `assemblies`, `dormant_bytes`, `step_ns` (ADR-237, amendement A400).
+**Metrics.** `axion.deform.` : `applied`, `stale`, `refused`, `refused_memory`, `refused_count`, `inverted_cells`, `deferred`, `compacted`, `evicted`, `woken`, `torn_cells`, `ruptures`, `refused_regions`, `refused_blocks`, `assemblies`, `dormant_bytes`, `step_ns` (ADR-237, amendement A400 ; `torn_cells` et `ruptures` : A408).
 
-**Tests.** T-808..T-828, tenus par T-1380 à T-1399 (ADR-237).
+**Tests.** T-808..T-828, tenus par T-1380 à T-1399 (ADR-237) ; T-859, tenu par T-1540 à T-1549 (ADR-245).
 
 ## 5.35 C-43 : Structural Integrity
 
@@ -2611,7 +2611,7 @@ axion-cli compile <src> -o <out.a3d> [--options options.json]
 axion-cli inspect <file.a3d>          structure, sections, régions, graphe structurel
 axion-cli validate <file.a3d|json>
 axion-cli lod <file.a3d> --ratios ...
-axion-cli deform <file.a3d> --impact x,y,z --energy J --normal x,y,z [--radius m] [--stress Pa]
+axion-cli deform <file.a3d> --impact x,y,z --energy J --normal x,y,z [--radius m] [--stress Pa] [--tear]
                  [--impact …]… [--res nx,ny,nz] [--thickness m] [--max-disp m] -o out.obj
           (applique une séquence d'impacts hors jeu et exporte le résultat ; chaque --impact ouvre un choc)
 axion-cli diff <a.a3d> <b.a3d>
@@ -2879,6 +2879,7 @@ Spécifié en **PARTIE 19.9**.
 | `META` | noms complets, unités, auteur, licence, options de compilation | ✔ | ✔ |
 | `EXTR` | extras auteur non interprétés, exposés à l'API | ✔ | ✔ |
 
+- `DEFM` et `STRC` se lisent au natif avec `PHYS`, sans bit de section ; une table refusée laisse l'asset se charger, sans région, et un avertissement le dit (A408, ADR-245 D6).
 - `DEFM` et `STRC`, disposition 1 (A397, ADR-234 D9), petit-boutiste, chaque tableau annoncé dans un en-tête borné avant toute allocation (R-901). `DEFM` : en-tête de 32 octets (`layout`, `region_count`, `anchor_bytes`, `binding_count`, `seam_count`, `names_bytes`, 8 octets nuls), `DeformRegionDesc[]` (88 octets), bitsets d'ancrage (un bit par nœud, complétés à 4 octets), `HullBindingDesc[]` (20 octets : collider, point, cellule, position dans la cellule), `SeamNodeDesc[]` (8 octets : région, nœud, région propriétaire, nœud propriétaire), noms (un octet de longueur puis les octets). `STRC` : en-tête de 16 octets, `StructuralPartDesc[]` (24 octets : empreinte du nom, node racine, parent, plage de régions), `StructuralLinkDesc[]` (56 octets), `order: u16[]`. Le conteneur passe en 1.2 : un fichier 1.1, qui n'a pas ces sections, se relit tel quel (R-880, R-891).
 - R-880 : tout lecteur ignore proprement une section de tag inconnu.
 - R-881 : sections alignées sur 16 octets pour l'accès direct aux structures `repr(C)`.
@@ -2965,7 +2966,7 @@ damage_zone | deform_region | cloth_anchor | particle_set | internal | hidden
 - R-910 : un node de rôle `collider`, `socket`, `damage_zone`, `deform_region`, `cloth_anchor` ou `camera` n'est jamais rendu ; un node `camera` n'a pas non plus de collision (ADR-170 D3, amendement A20).
 - R-911 : un extras inconnu est **conservé** en section `EXTR` et exposé à l'API, jamais interprété.
 - R-912 : un extras invalide produit un avertissement et le défaut, sauf s'il rend l'asset incohérent (`E-3009`).
-- Annotations de déformation lues par C-28 (A397) : `part` (le node qui la porte en est la racine, ses descendants la portent jusqu'à une autre part), `deform_region` (`name`, `resolution`, `thickness`, `max_disp`, `anchor_faces`, `mode`), `deform_weight_group` (l'attribut de sommet glTF du même nom, en majuscules et préfixé d'un tiret bas : `_AXION_DEFORM` pour `axion_deform`, un flottant par sommet dans `[0, 1]`), `structural_links` et **`no_deform`** (booléen : la part reste rigide, sans région ni poids). Une liaison déclarée n'est jamais recalculée ; ce qui manque s'estime (15.1bis).
+- Annotations de déformation lues par C-28 (A397) : `part` (le node qui la porte en est la racine, ses descendants la portent jusqu'à une autre part), `deform_region` (`name`, `resolution`, `thickness`, `max_disp`, `anchor_faces`, `mode`, `allow_tear` : la région peut se déchirer, A408), `deform_weight_group` (l'attribut de sommet glTF du même nom, en majuscules et préfixé d'un tiret bas : `_AXION_DEFORM` pour `axion_deform`, un flottant par sommet dans `[0, 1]`), `structural_links` et **`no_deform`** (booléen : la part reste rigide, sans région ni poids). Une liaison déclarée n'est jamais recalculée ; ce qui manque s'estime (15.1bis).
 - R-913 : **aucune annotation n'est obligatoire.** Un GLB brut produit un asset complet grâce aux générations automatiques de C-28. Les annotations contrôlent, elles n'activent pas.
 
 ## 8.3 Addon Blender (C-75)
@@ -4433,7 +4434,8 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
     4 itérations) jusqu'à jacobien positif
  6. accumulation : R.energy += E_def ; R.max_strain = max(...) ; R.last_seq = seq
  7. déchirure (si R.flags & ALLOW_TEAR et sigma_local > M.fracture_strength) :
-    marquer la cellule TORN -> voir 14.10
+    marquer la cellule TORN -> voir 14.10. sigma_local d'une cellule : la
+    contrainte au point de la cellule le plus proche du choc (A408)
  8. marquer les tranches modifiées dans dirty_slabs ; version += 1
 ```
 
@@ -4582,10 +4584,10 @@ VARIANTES DE COLLIDER
 
 ## 14.10 Déchirure
 
-- R-1280 : la déchirure est **`EXPERIMENTAL`** en V1.0, activée par région (`ALLOW_TEAR`) et par niveau (`Q-3`+). Elle est **implémentée**, pas seulement spécifiée (R-003).
-- R-1281 : mécanisme : lorsqu'une cellule dépasse `fracture_strength`, elle est marquée `TORN`. Les sommets appartenant à une cellule `TORN` reçoivent un déplacement supplémentaire séparant les deux côtés selon la normale de rupture, et le matériau bascule sur une variante « bord déchiré » (matériau déclaré). Aucune retopologie n'a lieu : la géométrie n'est pas re-maillée.
-- R-1282 : au-delà de `tear.max_cells_per_region` (défaut 8 %), la région entière est considérée rompue et déclenche le mécanisme de rupture structurelle (PARTIE 15), qui lui **peut** détacher une part entière — ce qui produit une vraie séparation, avec une géométrie propre issue de la découpe en parts précompilée.
-- R-1283 : fallback : si la déchirure est désactivée, le dépassement de `fracture_strength` alimente directement le dommage structurel. Le résultat reste correct, simplement moins spectaculaire.
+- R-1280 : la déchirure est **`EXPERIMENTAL`** en V1.0, activée par région (`ALLOW_TEAR`, posé par l'annotation `deform_region.allow_tear`, 8.2), par `deformation.tear_enabled` et, pour ce qui s'en **voit**, par niveau (`Q-3`+). Elle est **implémentée**, pas seulement spécifiée (R-003 ; ADR-245, amendement A408). Le masque des cellules `TORN` se calcule des seuls impacts arrondis, à tout niveau et des deux côtés ; il ne change ni le plastique ni son empreinte (R-291), au bit près.
+- R-1281 : mécanisme : lorsqu'une cellule dépasse `fracture_strength`, strictement, elle est marquée `TORN` ; une cellule dont les huit nœuds sont ancrés ne se déchire pas. Les sommets appartenant à une cellule `TORN` reçoivent un déplacement supplémentaire séparant les deux côtés selon la normale de rupture — la direction de plus grand étirement de la cellule —, de l'allongement de sa demi-largeur, un pas du champ au moins et un quart de `max_disp` au plus, nul au contact d'une cellule intacte ; il voyage avec les résidus. Le matériau bascule sur une variante « bord déchiré » (matériau déclaré : celui du même modèle dont le nom est celui du matériau suivi de `_torn` ; sans lui, le matériau reste). Aucune retopologie n'a lieu : la géométrie n'est pas re-maillée.
+- R-1282 : au-delà de `deformation.tear_max_cells_per_region` (défaut 8 %), la région entière est considérée rompue et déclenche le mécanisme de rupture structurelle (PARTIE 15), qui lui **peut** détacher une part entière — ce qui produit une vraie séparation, avec une géométrie propre issue de la découpe en parts précompilée. Le champ le **signale** (`DeformStore::take_ruptures` : assembly, région, part, cause, cellules, énergie au-delà de la rupture, contrainte de pointe), au plus une fois par région entre deux lectures, les énergies sommées ; la PARTIE 15 le lit.
+- R-1283 : fallback : si la déchirure est désactivée, ou la région sans `ALLOW_TEAR`, le dépassement de `fracture_strength` alimente directement le dommage structurel, par le même signal. L'énergie au-delà est `E_def × (sigma − fracture_strength) / sigma`. Le résultat reste correct, simplement moins spectaculaire.
 
 ## 14.11 Budgets, mémoire et performance
 
@@ -4682,6 +4684,7 @@ T-856  collision cohérente avec la géométrie déformée, écart <= seuil déc
 T-857  refit budgété : au plus N par tick, priorité respectée
 T-858  refit n'éveille pas un body endormi et ne modifie pas sa vitesse
 T-859  déchirure : cellules TORN, bascule de matériau, seuil de rupture régionale
+       (tenu par T-1540 à T-1545 ; la bascule à l'écran est à C-68)
 ```
 
 ## 14.14 Acceptance de la PARTIE 14
@@ -4818,7 +4821,7 @@ Déclencheurs de rupture d'une liaison L :
   - L.integrity atteint 0
   - la force, le couple ou l'énergie instantanés dépassent tensile/shear/torque
   - la part associée atteint DESTROYED et déclare detach_threshold
-  - une région ALLOW_TEAR dépasse tear.max_cells_per_region
+  - une région ALLOW_TEAR dépasse deformation.tear_max_cells_per_region
 
 Conséquence :
  1. le joint physique associé (s'il existe) est détruit -> événement JOINT_BROKEN
@@ -6207,6 +6210,16 @@ T-1396 instantané : aller-retour au bit près, abîmé il est refusé et ne cha
 T-1397 IF-04, les commandes et les options à la frontière (A400, R-293, R-294, `ax-ffi/tests/deform_abi.rs`, `abi.rs`, `ax-model`)
 T-1398 résidus bornés et plafonnés, ressorts de `Q-4`, retour à zéro (A400, 14.5, R-1295, `ax-deform/tests/field.rs`)
 T-1399 les trois marches de la mémoire, sans rien perdre du plastique (A400, R-481, idem)
+T-1540 déchirure : le même masque à tout niveau, seuil strict, ancrages ; le plastique au bit près avec ou sans (A408, T-859, `ax-deform/tests/tear.rs`)
+T-1541 l'écart ouvre la fente des deux côtés, borné, nul au contact d'une cellule intacte (A408, R-1281, idem)
+T-1542 région rompue au-delà de la part admise ; sans déchirure, le dépassement se signale (A408, R-1282, R-1283, idem)
+T-1543 la fente survit au sommeil, se referme à la réparation ; l'instantané dit qu'elle existe, pas où (A408, idem)
+T-1544 la fente se montre à `Q-3` et au-dessus, par la couche des résidus (A408, R-1280, idem)
+T-1545 `allow_tear` déclaré, tuiles comprises ; le bord déchiré trouvé par son nom (A408, `ax-asset/tests/deform_compile.rs`, `ax-model`)
+T-1546 les régions compilées en mètres, dans le repère rigide de leur part ; incohérentes, elles se refusent (A408, `ax-deform/tests/compiled.rs`)
+T-1547 un choc au bord d'une tuile atteint ses voisines (A408, CAP-128, `ax-deform/tests/tear.rs`)
+T-1548 une assembly naît avec les régions de son asset ; un choc vise leur maille (A408, `ax-ffi/tests/deform_regions_abi.rs`, `impacts.rs`)
+T-1549 axion-cli deform joue les régions compilées et montre la déchirure (A408, R-830, `ax-cli`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -6876,7 +6889,7 @@ fermée du schéma s'étend par un registre de l'API (ADR-160 D5).
 
 | Sous-système | Q-0 | Q-1 | Q-2 (défaut) | Q-3 | Q-4 |
 |---|---|---|---|---|---|
-| `deformation` | variantes de mesh | plastique ≤ 6³ | + élastique, ≤ 10³ | + résidus, ≤ 14³ | + masse-ressort, ≤ 16³, déchirure |
+| `deformation` | variantes de mesh | plastique ≤ 6³ | + élastique, ≤ 10³ | + résidus, ≤ 14³, déchirure | + masse-ressort, ≤ 16³ |
 | `particles` | figé | 4 itérations, proxies | + collision monde | + auto-collision, déchirure | + sous-pas doublés |
 | `shadows` | aucune | contact | carte 1024, PCF 3×3 | carte 2048, PCF 5×5 | + cascade unique affinée |
 | `decals` | aucun | 16 par assembly | 32 | 64 | 64 + haute résolution |
@@ -9317,6 +9330,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A396 | 2026-12-29 | ADR-233 (chantier 11 de M6, CAP-130 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-649 complétée (la lecture `terrainAhead`), tests T-1310 et T-1311 ; 21.11 : T-1310, T-1311 ; A.7 : CAP-130 tenue | API : `Assembly.terrainAhead`, `Assembly.MAX_TERRAIN_HORIZON`, `Assembly.MIN_TERRAIN_SPEED`, `TerrainAhead` (méthode `default`, `@Experimental`, rien de retiré) ; ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration ; la garde de R-649 ne change pas d'un verdict (`TerrainGuard.leavesFollowed` interroge la marche que la lecture partage) ; le GameTest T-1311 n'est pas joué avant la recette de M6 ; A395 et A393 sont réservés à d'autres lots |
 | A398 | 2026-12-29 | ADR-235 (chantier 2 de M6, C-41, CAP-125 et CAP-126 ; choix recommandés, sous l'autonomie donnée par Killian) | 5.33 : énergie = travail des impulsions sur le tick, partage entre les deux côtés, R-673 (1 GJ), appuis sans collider, auteur, métriques ; 13.5 : R-1180 (équilibre) ; 21.11 : T-1340 à T-1359 ; budgets et A.3 : `damage.max_impact_energy`, `damage.crush_speed`, `damage.author_memory_s` ; A.7 : CAP-125, CAP-126 | `SIM_OUT` 24 → 25 (section des impacts), `SIM_IN` 137 `SET_IMPACT_AUTHOR` (138 à 144 rendus) ; ABI laissée à 79 : aucun numéro n'était réservé ; ni format, ni protocole ; masse effective des événements corrigée ; `IMPACT_IN` se lit au chantier 3 ; contradiction avec R-1053 signalée, non tranchée ; rien n'est joué en jeu avant la recette de M6 |
 | A400 | 2026-12-29 | ADR-237 (chantier 4 de M6 ; choix recommandés, sous l'autonomie donnée par Killian) : le champ de déformation | 3.17 : `SET_DEFORM_REGIONS`, `SET_DEFORM_LEVEL`, `OBSERVE_DEFORM` ; 4.4 : `DEFORM_IN` ; 4.6 : R-293, R-294 ; 5.13 : R-481 (rien de plastique ne se perd) ; 5.12 : R-513 ; 5.61 : options de `deform` ; 14.2 : R-1201 ; 14.4 : R-1219 ; 14.5 : R-1229, table des niveaux ; 14.11 : table des budgets ; 21.11 : T-1380 à T-1399 ; 22.3 : enveloppe ; 25.2 ; A.7 : CAP-53 | ABI 79 → 80, `DET_KERNEL_VERSION` 1 → 2 (empreintes déterministes nouvelles : un client et un serveur de versions différentes passent en `SNAPSHOT`), kind de tampon 16, opcodes 153 à 155 ; ni protocole, ni schéma de definition, ni sauvegarde, ni clé de configuration |
+| A408 | 2026-12-29 | ADR-245 (chantier 4b de M6 ; choix recommandés, sous l'autonomie donnée par Killian) : la déchirure, et les régions compilées lues par le moteur | 5.34 : métriques, essais ; 7.3 : `DEFM` et `STRC` lues avec `PHYS` ; 8.2 : `allow_tear` ; 14.4 : étape 7 ; 14.10 : R-1280 à R-1283 ; 21.11 : T-1540 à T-1549 ; 24.2 : la déchirure est à `Q-3`, comme R-1280 le dit, et non à `Q-4` ; A.7 : CAP-128 | aucun format : ni ABI, ni `DET_KERNEL_VERSION`, ni compilateur, ni protocole, ni schéma, ni sauvegarde, ni clé de configuration (`tear_enabled` et `tear_max_cells_per_region` existaient, elles sont lues) ; le masque n'est pas dans l'instantané (22.3) : un client arrivé en cours voit la bosse, pas la fente |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |
@@ -10034,7 +10048,7 @@ ses trouvailles s'ajoutent ici.
 | CAP-125 | Les appuis sans collider frappent : une roue, une chenille, une patte ou un bogie, dont l'appui est un rayon, produit un impact des deux côtés (l'engin écrasé et la jante), sans qu'un engin arrêté sur un autre le ronge (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D5, amendement A398, T-1357 à T-1359) pour la roue, la chenille et la patte ; un bogie, tenu à sa voie, n'appuie sur aucun corps ; reste à voir en jeu, avec le champ | M6 |
 | CAP-126 | L'écrasement lent : une charge tenue (presse, godet, poids posé) déforme par sa force, jusqu'à un équilibre qui s'atteint et s'arrête, sans vitesse d'impact (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **impacts produits au natif** (ADR-235 D4, R-1180, amendement A398, T-1349, T-1350) ; reste à voir en jeu, avec le champ | M6 |
 | CAP-127 | Les corps fixes et les corps menés (glissière, barrière, bâtiment, plateforme) se déforment, collision comprise (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
-| CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue côté compilation** (ADR-234, amendement A397) : une pièce qui demande plus de 16 nœuds par axe est pavée, les nœuds des coutures se placent aux mêmes bits (table de coutures, validée), T-1339 ; le champ qui lit et écrit les nœuds de couture sous leur propriétaire est au chantier 4 | M6 |
+| CAP-128 | Les grandes pièces : une coque ou une aile longue se couvre de plusieurs régions sans fente à la couture, avec des creux à l'échelle du choc ; automatique, réglable par la definition (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue côté compilation** (ADR-234, amendement A397) : une pièce qui demande plus de 16 nœuds par axe est pavée, les nœuds des coutures se placent aux mêmes bits (table de coutures, validée), T-1339 ; **les régions sont lues par le moteur** (ADR-245, amendement A408, T-1546 à T-1548) : une assembly naît avec elles, un choc vise la maille de la pièce entière, et `touched` donne les tuiles qu'il atteint ; reste à envoyer le choc à chacune (chantier 3) et à recoudre les nœuds que la correction de non-inversion aurait écartés | M6 |
 | CAP-129 | L'état de départ : une assembly naît déjà endommagée (épave, décor), par la definition ou par l'API, bornée comme un impact, sauvegardée (audit 9, ADR-231, amendement A394 ; jalon proposé) | M6 |
 | CAP-130 | Le terrain prêt devant un engin : l'API dit jusqu'où les chunks de sa course sont complets et leurs entités chargées (ce que R-649 teste), au serveur et en lecture, pour qu'un mod règle sa vitesse par `forceMaxSpeed` ; le client ne le connaît pas et ne répond rien ; prolonge CAP-97 et CAP-107 ; demandée par Killian le 2026-12-29 (audit 9, ADR-231, amendement A394 ; jalon proposé) ; **tenue** (ADR-233, amendement A396) : `Assembly.terrainAhead(horizon)`, une lecture du serveur qui suit la marche et le prédicat de R-649, sans freiner ; le client la refuse (R-1755) plutôt que de la deviner ; T-1310 en pur, T-1311 en jeu **écrit, non joué** avant la recette de M6 | M6 |
 | CAP-131 | Le choc étalé : l'écrasement de la tôle freine l'engin sur sa course au lieu d'un arrêt en un sous-pas, l'énergie prise par la déformation étant ôtée au mouvement ; prédit (audit 9, ADR-231, amendement A394 ; jalon proposé) | M7 |

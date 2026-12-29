@@ -32,6 +32,8 @@ pub struct DeclaredRegion {
     pub anchor_faces: u8,
     /// Mode, ou l'automatique.
     pub mode: Option<DeclaredMode>,
+    /// La région peut se déchirer (R-1280).
+    pub allow_tear: bool,
 }
 
 /// Une liaison structurelle que l'auteur déclare (`axion.structural_links[]`). Une valeur absente est estimée (15.1bis).

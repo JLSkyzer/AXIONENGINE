@@ -13,6 +13,7 @@
 
 use crate::dm::geometry::mesh_flags;
 use crate::dm::limits;
+use crate::dm::scene::{name_hash, name_hash_extend};
 
 /// Slot de texture vide : la texture neutre du slot s'applique (C-26).
 pub const NO_TEXTURE: u16 = u16::MAX;
@@ -84,6 +85,22 @@ pub mod material_flags {
     pub const DECAL_RECEIVER: u16 = 1 << 4;
     /// Tous les drapeaux connus : un bit hors de ce masque est refusé.
     pub const KNOWN: u16 = VERTEX_COLOR | TINTABLE | FULLBRIGHT | WEAR_ENABLED | DECAL_RECEIVER;
+}
+
+/// Ce qui, ajouté au nom d'un matériau, nomme sa variante « bord déchiré » (R-1281, ADR-245 D3).
+pub const TORN_SUFFIX: &str = "_torn";
+
+/// La variante « bord déchiré » d'un matériau : celui du même modèle dont le nom est le sien suivi de [`TORN_SUFFIX`].
+///
+/// `None` s'il n'y en a pas, si `index` sort de la table, ou si le matériau n'a pas de nom.
+#[must_use]
+pub fn torn_variant(materials: &[MaterialDesc], index: usize) -> Option<usize> {
+    let name = materials.get(index)?.name_hash;
+    if name == name_hash("") {
+        return None;
+    }
+    let wanted = name_hash_extend(name, TORN_SUFFIX);
+    materials.iter().position(|m| m.name_hash == wanted)
 }
 
 /// Matériau de rendu (DM-05).
@@ -471,6 +488,34 @@ mod tests {
             flags: material_flags::VERTEX_COLOR | material_flags::DECAL_RECEIVER,
             wear_profile: 9,
         }
+    }
+
+    /// T-1545 — le bord déchiré d'un matériau est celui qui porte son nom suivi de `_torn`.
+    #[test]
+    fn t1545_le_bord_dechire_se_trouve_par_son_nom() {
+        let named = |name: &str| MaterialDesc {
+            name_hash: name_hash(name),
+            ..materiau()
+        };
+        let table = [
+            named("vitre"),
+            named("tôle_torn"),
+            named("tôle"),
+            named(""),
+            named("_torn"),
+            MaterialDesc {
+                name_hash: 0,
+                ..materiau()
+            },
+        ];
+        assert_eq!(torn_variant(&table, 2), Some(1));
+        assert_eq!(torn_variant(&table, 0), None);
+        assert_eq!(torn_variant(&table, 1), None);
+        // Sans nom, « _torn » serait la variante de tous.
+        assert_eq!(torn_variant(&table, 3), None);
+        assert_eq!(torn_variant(&table, 5), None);
+        assert_eq!(torn_variant(&table, 9), None);
+        assert_eq!(TORN_SUFFIX, "_torn");
     }
 
     fn embarquee() -> TextureDesc {

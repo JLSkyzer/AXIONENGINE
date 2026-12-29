@@ -157,5 +157,6 @@ An unknown or invalid option gets the model refused (`E-7001`); a missing `schem
   ```
 
   The point and the normal (pointing out of the panel) are in model space, in metres; the energy is in joules. Repeating
-  `--impact` chains hits. For now a single steel region covers the whole model: the preview shows the shape of a hit, not yet
-  your definition's regions or materials.
+  `--impact` chains hits. The tool plays the regions compilation wrote, all in generic steel: it does not know your definition's materials.
+  `--tear` lets the sheet tear, and torn faces then change material in the OBJ. `--res`, `--thickness` or `--max-disp` replace the model's
+  regions with a single one covering all of it.

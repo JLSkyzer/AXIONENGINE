@@ -97,8 +97,14 @@ pub mod node_state {
 /// ne pouvait retrouver depuis un nom.
 #[must_use]
 pub const fn name_hash(name: &str) -> u64 {
-    let bytes = name.as_bytes();
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    name_hash_extend(0xcbf2_9ce4_8422_2325, name)
+}
+
+/// L'empreinte d'un nom suivi de `suffix`, à partir de celle du nom : FNV-1a se prolonge octet par octet.
+#[must_use]
+pub const fn name_hash_extend(hash: u64, suffix: &str) -> u64 {
+    let bytes = suffix.as_bytes();
+    let mut hash = hash;
     let mut index = 0;
     while index < bytes.len() {
         hash ^= bytes[index] as u64;

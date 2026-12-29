@@ -158,5 +158,6 @@ Une option inconnue ou invalide fait refuser le modèle (`E-7001`) ; un `schema`
   ```
 
   Le point et la normale (vers l'extérieur de la tôle) sont dans l'espace du modèle, en mètres ; l'énergie, en joules. Répéter
-  `--impact` enchaîne les chocs. Pour l'instant, une seule région en acier couvre tout le modèle : l'aperçu montre la forme d'un choc, pas
-  encore les régions ni les matériaux de ta definition.
+  `--impact` enchaîne les chocs. L'outil joue les régions que la compilation a écrites, toutes en acier générique : il ne connaît pas les matériaux de
+  ta definition. `--tear` laisse la tôle se déchirer, et les faces déchirées changent alors de matériau dans l'OBJ. `--res`, `--thickness` ou
+  `--max-disp` remplacent les régions du modèle par une seule, qui le couvre en entier.

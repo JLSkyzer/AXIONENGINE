@@ -2566,6 +2566,17 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
         }
         None => return AXION_E_INVALID_BUFFER,
     };
+    // ADR-237, ADR-245 : la déformation vit dans la session. La table des matériaux d'abord : les régions des assemblies créées
+    // ici, puis celles que le flux donne, la désignent.
+    let Ok(deformation) = ax_physics::commands_of(&bytes, command_count, &DEFORM_OPCODES) else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    for (_, payload) in deformation
+        .iter()
+        .filter(|(op, _)| *op == opcode::SET_PHYSICS_MATERIALS)
+    {
+        session.deform().set_materials(payload);
+    }
     // CREATE_ASSEMBLY dépend d'ax-asset (décodage de la section PHYS) : la
     // frontière — seule à lier ax-asset et ax-physics — l'extrait et
     // l'applique ici, avant le reste du flux (qu'ax-physics reporte).
@@ -2593,16 +2604,6 @@ fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
             session.forget_animation(handle);
             session.deform().store.forget(handle);
         }
-    }
-    // ADR-237 : la déformation vit dans la session. La table des matériaux d'abord, que les régions du même flux désignent.
-    let Ok(deformation) = ax_physics::commands_of(&bytes, command_count, &DEFORM_OPCODES) else {
-        return AXION_E_INVALID_BUFFER;
-    };
-    for (_, payload) in deformation
-        .iter()
-        .filter(|(op, _)| *op == opcode::SET_PHYSICS_MATERIALS)
-    {
-        session.deform().set_materials(payload);
     }
     for (op, payload) in &deformation {
         match *op {
@@ -2747,6 +2748,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     // ADR-216 D6 : les surfaces mobiles, proxies compris — le monde prédit pose les mêmes vitesses sur ses proxies.
     let moving_surfaces = compiled.moving_surfaces.clone();
     let impact_targets = compiled.impact_targets.clone();
+    let regions = compiled.regions.clone();
     let physics = session.physics();
     let Some(created) = physics.create_assembly_bodies_coupled(
         header.dimension,
@@ -2760,6 +2762,12 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
         self_collision,
     ) else {
         return;
+    };
+    // Un monde prédit, et le proxy qu'il pose, n'avancent un champ qu'au rejeu des impacts reçus (ADR-237).
+    let clock = if kinematic || physics.mode() == ax_physics::SimMode::ClientPredicted {
+        Clock::Replay
+    } else {
+        Clock::Simulation
     };
     // ADR-153 D3 : l'état que la sauvegarde a gardé, rendu avant tout pas, sans événement.
     if let Some(restored) = &restored {
@@ -2846,6 +2854,15 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     // 22.4, ADR-153 D4 : une assembly chargée naît endormie, ses vitesses gelées.
     if header.flags & create_assembly_flags::ASLEEP != 0 && !kinematic {
         physics.suspend_assembly(header.handle);
+    }
+    // ADR-245 D6 : ses régions de déformation, proxies compris. Un SET_DEFORM_REGIONS du même flux les remplacera.
+    if let Some(regions) = regions {
+        let deform = session.deform();
+        if let Err(refusal) =
+            deform.declare_definition(header.handle, header.definition, &regions, clock)
+        {
+            session.set_last_error(refusal.to_string());
+        }
     }
     // R-1430 : le serveur ne joue l'animation que si un collider en dépend.
     if let Some(animation) = animation {
@@ -3415,10 +3432,12 @@ struct DeformOptions {
     max_residuals: u64,
     max_pages: u64,
     elastic_release_s: f32,
+    tear: bool,
+    tear_max_share: f32,
 }
 
 /// Chemins des options de la déformation retenues par la frontière (ADR-237). Son budget de temps est un des budgets de durée.
-const DEFORM_PATHS: [&str; 7] = [
+const DEFORM_PATHS: [&str; 9] = [
     "deformation.enabled",
     "budgets.deform_mem_bytes",
     "deformation.max_field_bytes_per_assembly",
@@ -3426,6 +3445,8 @@ const DEFORM_PATHS: [&str; 7] = [
     "deformation.max_residual_vertices",
     "render.max_deform_pages_per_frame",
     "deformation.elastic_release_s",
+    "deformation.tear_enabled",
+    "deformation.tear_max_cells_per_region",
 ];
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
@@ -3564,6 +3585,8 @@ impl AppliedConfig {
                 max_deformed: cap(options.max_deformed),
                 max_residuals: size(options.max_residuals),
                 elastic_release_s: options.elastic_release_s,
+                tear: options.tear,
+                tear_max_share: options.tear_max_share,
                 shown: side == Side::Client,
                 // Le réseau (chantier 7) lit les impacts appliqués ; sans lecteur, les retenir ne ferait que grossir.
                 record: false,
@@ -3577,6 +3600,10 @@ impl AppliedConfig {
         let options = &mut self.deform;
         match parsed {
             ParsedValue::Bool(value) if path == "deformation.enabled" => options.enabled = *value,
+            ParsedValue::Bool(value) if path == "deformation.tear_enabled" => options.tear = *value,
+            ParsedValue::Float(value) if path == "deformation.tear_max_cells_per_region" => {
+                options.tear_max_share = *value as f32;
+            }
             ParsedValue::Float(value) if path == "deformation.elastic_release_s" => {
                 options.elastic_release_s = *value as f32;
             }
@@ -3816,12 +3843,24 @@ mod tests {
                 max_deformed: 256,
                 max_residuals: 4096,
                 elastic_release_s: 5.0,
+                tear: false,
+                tear_max_share: 0.08,
                 shown: true,
                 record: false,
             }
         );
         let server = AppliedConfig::from_defaults().deform_limits(Side::Server);
         assert!(!server.settings.shown);
+        // T-1542 : la déchirure se règle.
+        let mut applied = AppliedConfig::from_defaults();
+        assert!(applied.accept_deform("deformation.tear_enabled", &ParsedValue::Bool(true)));
+        assert!(applied.accept_deform(
+            "deformation.tear_max_cells_per_region",
+            &ParsedValue::Float(0.25)
+        ));
+        let settings = applied.deform_limits(Side::Server).settings;
+        assert!(settings.tear);
+        assert_eq!(settings.tear_max_share.to_bits(), 0.25f32.to_bits());
     }
 
     /// La troncature tombe toujours sur une frontière de caractère : un message

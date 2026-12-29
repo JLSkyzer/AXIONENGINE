@@ -20,6 +20,7 @@ pub const STEEL: DeformMaterial = DeformMaterial {
         plasticity: 0.8,
     },
     damping: 0.1,
+    fracture_strength: 4.0e8,
 };
 
 pub fn desc(res: [u8; 3], center: [f32; 3], half: [f32; 3]) -> DeformRegionDesc {
@@ -98,6 +99,8 @@ pub fn settings(shown: bool) -> DeformSettings {
         max_deformed: 256,
         max_residuals: 4096,
         elastic_release_s: 5.0,
+        tear: true,
+        tear_max_share: 0.08,
         shown,
         record: !shown,
     }

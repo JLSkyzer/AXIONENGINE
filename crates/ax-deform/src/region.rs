@@ -1,7 +1,10 @@
 //! Une région de déformation prête à servir : sa grille, sa loi, ses ancrages.
 
-use ax_det::{DentLaw, DentMaterial, Lattice};
-use ax_model::dm::integrity::DeformRegionDesc;
+use crate::compiled::anchor_mask;
+use crate::task::units;
+use crate::tear::{cell_count, reach};
+use ax_det::{Dent, DentLaw, DentMaterial, KernelImpact, Lattice};
+use ax_model::dm::integrity::{region_flags, DeformRegionDesc};
 
 /// Régions d'une definition au plus : le rang voyage en `u16`, dont la dernière valeur dit « aucune ».
 pub const MAX_REGIONS: usize = u16::MAX as usize;
@@ -13,6 +16,8 @@ pub struct DeformMaterial {
     pub dent: DentMaterial,
     /// Retour élastique, en fraction par seconde.
     pub damping: f32,
+    /// Contrainte de rupture, en pascals (R-1281).
+    pub fracture_strength: f32,
 }
 
 /// Un sommet qui peut porter un résidu (`Q-3` et au-delà).
@@ -63,6 +68,9 @@ pub struct RegionDef {
     pub(crate) lattice: Lattice,
     pub(crate) law: DentLaw,
     pub(crate) damping: f32,
+    pub(crate) fracture: f32,
+    flags: u8,
+    root_node: u32,
     anchors: Vec<u64>,
     pub(crate) samples: Vec<Sample>,
 }
@@ -91,7 +99,9 @@ impl RegionDef {
         let law = DentLaw::new(&material.dent, desc.thickness, desc.max_disp, &lattice)
             .filter(|law| law.max_disp() <= lattice.extent())
             .ok_or(RegionError::Law)?;
-        if !(0.0..=f32::MAX).contains(&material.damping) {
+        let fracture = material.fracture_strength;
+        if !((0.0..=f32::MAX).contains(&material.damping) && fracture > 0.0 && fracture.is_finite())
+        {
             return Err(RegionError::Law);
         }
         let mut words = vec![0u64; nodes.div_ceil(64)];
@@ -105,9 +115,28 @@ impl RegionDef {
             lattice,
             law,
             damping: material.damping,
+            fracture,
+            flags: desc.flags,
+            root_node: desc.root_node,
             anchors: words,
             samples: Vec::new(),
         })
+    }
+
+    /// Juge une région dont les ancrages sont dans une table commune, à `desc.anchor_mask_offset`, et lui donne ses sommets : ce
+    /// que portent une section `DEFM` et une commande `SET_DEFORM_REGIONS`.
+    ///
+    /// # Erreurs
+    ///
+    /// [`RegionError`].
+    pub fn from_table(
+        desc: &DeformRegionDesc,
+        material: &DeformMaterial,
+        anchors: &[u8],
+        samples: Vec<Sample>,
+    ) -> Result<Self, RegionError> {
+        let mask = anchor_mask(desc, anchors).ok_or(RegionError::Anchors)?;
+        Self::new(desc, material, mask)?.with_samples(samples)
     }
 
     /// Donne les sommets qui peuvent porter un résidu, rangs croissants.
@@ -145,6 +174,37 @@ impl RegionDef {
         &self.law
     }
 
+    /// Ses sommets, rangs croissants.
+    #[must_use]
+    pub fn samples(&self) -> &[Sample] {
+        &self.samples
+    }
+
+    /// La région peut se déchirer (`ALLOW_TEAR`, R-1280).
+    #[must_use]
+    pub const fn tearable(&self) -> bool {
+        self.flags & region_flags::ALLOW_TEAR != 0
+    }
+
+    /// Carré de la distance d'un point à la boîte, nul dedans.
+    #[must_use]
+    pub fn distance2(&self, point: [f32; 3]) -> f32 {
+        let at = units(&self.lattice, point);
+        (0..3)
+            .map(|axis| {
+                let end = f32::from(self.lattice.res()[axis] - 1);
+                let beyond = (at[axis] - at[axis].max(0.0).min(end)) * self.lattice.cell()[axis];
+                beyond * beyond
+            })
+            .sum()
+    }
+
+    /// Ses cellules.
+    #[must_use]
+    pub fn cell_count(&self) -> usize {
+        cell_count(self.lattice.res())
+    }
+
     /// Un nœud ancré ne bouge jamais (T-818).
     #[must_use]
     pub fn anchored(&self, node: usize) -> bool {
@@ -175,6 +235,30 @@ impl DeformDefinition {
     #[must_use]
     pub fn regions(&self) -> &[RegionDef] {
         &self.regions
+    }
+
+    /// Les régions qu'un choc sur `region` atteint, rangs croissants, à la fin de `out` : elle, et les tuiles de la même pièce que son
+    /// rayon touche. Un choc près d'une couture creuse les deux côtés ; chaque copie prend son propre `seq`.
+    ///
+    /// Un choc hors de toute boîte reste à `region`. Rien ne s'ajoute si elle est hors de la table.
+    pub fn touched(&self, region: u16, impact: &KernelImpact, out: &mut Vec<u16>) {
+        let Some(hit) = self.regions.get(usize::from(region)) else {
+            return;
+        };
+        let first = out.len();
+        if hit.flags & region_flags::TILED != 0 {
+            for (rank, tile) in self.regions.iter().enumerate() {
+                if tile.flags & region_flags::TILED != 0
+                    && (tile.part, tile.root_node) == (hit.part, hit.root_node)
+                    && reach(tile, &Dent::new(impact, &tile.law)) > 0.0
+                {
+                    out.push(rank as u16);
+                }
+            }
+        }
+        if out.len() == first {
+            out.push(region);
+        }
     }
 
     /// Leur nombre.

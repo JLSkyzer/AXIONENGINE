@@ -11,11 +11,11 @@ pub(crate) type Vec3 = [f64; 3];
 
 /// Transformation affine : `p ↦ lineaire · p + translation`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Affine {
+pub struct Affine {
     /// Matrice, rangée par rangée.
     pub linear: [[f64; 3]; 3],
     /// Translation.
-    pub translation: Vec3,
+    pub translation: [f64; 3],
 }
 
 pub(crate) fn dot(a: Vec3, b: Vec3) -> f64 {
@@ -44,13 +44,14 @@ pub(crate) fn scale(a: Vec3, factor: f64) -> Vec3 {
 
 impl Affine {
     /// La transformation neutre.
-    pub(crate) const IDENTITY: Self = Self {
+    pub const IDENTITY: Self = Self {
         linear: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         translation: [0.0; 3],
     };
 
     /// Échelle, puis rotation, puis translation : l'ordre de glTF et de DM-02.
-    pub(crate) fn from_local(local: &Transform) -> Self {
+    #[must_use]
+    pub fn from_local(local: &Transform) -> Self {
         let [x, y, z, w] = local.rotation.map(f64::from);
         let norm2 = x * x + y * y + z * z + w * w;
         // `2 / |q|²` plutôt que `2` : un quaternion que C-22 a accepté est proche de l'unité sans l'être exactement.
@@ -86,13 +87,15 @@ impl Affine {
     }
 
     /// Applique la transformation à un point.
-    pub(crate) fn apply(&self, p: Vec3) -> Vec3 {
+    #[must_use]
+    pub fn apply(&self, p: [f64; 3]) -> [f64; 3] {
         let row = |r: usize| dot(self.linear[r], p) + self.translation[r];
         [row(0), row(1), row(2)]
     }
 
     /// `self` appliquée après `inner` : `p ↦ self(inner(p))`.
-    pub(crate) fn then_inner(&self, inner: &Self) -> Self {
+    #[must_use]
+    pub fn then_inner(&self, inner: &Self) -> Self {
         let mut linear = [[0.0; 3]; 3];
         for (row, out) in linear.iter_mut().enumerate() {
             for (column, cell) in out.iter_mut().enumerate() {
@@ -108,7 +111,8 @@ impl Affine {
     }
 
     /// L'inverse, ou `None` si la partie linéaire est singulière.
-    pub(crate) fn inverse(&self) -> Option<Self> {
+    #[must_use]
+    pub fn inverse(&self) -> Option<Self> {
         let m = &self.linear;
         let c0 = cross(m[1], m[2]);
         let c1 = cross(m[2], m[0]);
@@ -136,7 +140,8 @@ impl Affine {
 }
 
 /// La transformation en espace asset de chaque node, dans l'ordre des nodes (un parent précède ses enfants, C-22).
-pub(crate) fn world_transforms(nodes: &[NodeDesc]) -> Vec<Affine> {
+#[must_use]
+pub fn world_transforms(nodes: &[NodeDesc]) -> Vec<Affine> {
     let mut world: Vec<Affine> = Vec::with_capacity(nodes.len());
     for node in nodes {
         let local = Affine::from_local(&node.local);

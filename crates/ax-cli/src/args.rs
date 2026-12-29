@@ -218,8 +218,9 @@ fn parse_deform(args: &[String]) -> Result<Command, CliError> {
     let mut impacts: Vec<ImpactArgs> = Vec::new();
     // Énergie et normale de chaque impact : données, ou reprises du précédent.
     let mut given: Vec<(bool, bool)> = Vec::new();
-    let mut resolution = [12u8, 8, 12];
-    let (mut thickness, mut max_disp) = (0.001f32, None);
+    let mut resolution = None;
+    let (mut thickness, mut max_disp) = (None, None);
+    let mut tear = false;
 
     let mut index = 0;
     while index < args.len() {
@@ -234,12 +235,16 @@ fn parse_deform(args: &[String]) -> Result<Command, CliError> {
             continue;
         }
         index += 1;
+        if option == "--tear" {
+            tear = true;
+            continue;
+        }
         let value = value_of(args, index, option, "une valeur")?;
         index += 1;
         match option {
             "-o" | "--out" => output = Some(value),
-            "--res" => resolution = triple(option, &value)?,
-            "--thickness" => thickness = number(option, &value)?,
+            "--res" => resolution = Some(triple(option, &value)?),
+            "--thickness" => thickness = Some(number(option, &value)?),
             "--max-disp" => max_disp = Some(number(option, &value)?),
             "--impact" => {
                 let previous = impacts.last().copied().unwrap_or(ImpactArgs {
@@ -290,6 +295,7 @@ fn parse_deform(args: &[String]) -> Result<Command, CliError> {
         resolution,
         thickness,
         max_disp,
+        tear,
     }))
 }
 
@@ -465,13 +471,28 @@ mod tests {
                         ..first
                     }
                 ],
-                resolution: [4, 5, 6],
-                thickness: 0.001,
+                resolution: Some([4, 5, 6]),
+                thickness: None,
                 max_disp: Some(0.1),
+                tear: false,
             })
         );
         let hit = ["--impact", "0,0,0", "--energy", "1", "--normal", "0,1,0"];
         assert!(parse_of(&[&["deform", "a", "-o", "b"], &hit[..]].concat()).is_ok());
+        // `--tear` ne prend pas de valeur, où qu'il soit.
+        for torn in [
+            [&["deform", "--tear", "a", "-o", "b"], &hit[..]].concat(),
+            [&["deform", "a", "-o", "b"], &hit[..], &["--tear"]].concat(),
+        ] {
+            assert!(matches!(
+                parse_of(&torn).unwrap(),
+                Command::Deform(DeformArgs {
+                    tear: true,
+                    resolution: None,
+                    ..
+                })
+            ));
+        }
         for wrong in [
             [&["deform", "a"], &hit[..]].concat(),
             [&["deform", "-o", "b"], &hit[..]].concat(),

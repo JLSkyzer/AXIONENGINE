@@ -10,13 +10,15 @@
 
 use crate::level::{bucket, effective_res, DeformLevel, View};
 use crate::pages::{
-    residual_bytes, vector_bytes, PlasticLayer, WideLayer, PLASTIC_PER_PAGE, WIDE_PER_PAGE,
+    residual_bytes, vector_bytes, PlasticLayer, TornLayer, WideLayer, PLASTIC_PER_PAGE,
+    WIDE_PER_PAGE,
 };
 use crate::region::{DeformDefinition, RegionDef};
 use crate::snapshot::{self, RegionBlob, SnapshotError};
-use crate::task::{Runner, Task, Transients};
+use crate::task::{keep_strongest, Runner, Task, Transients};
+use crate::tear::{mask_bytes, mend, separation, torn_count};
 use ax_det::dent::{cell_nodes, cell_state, settle};
-use ax_det::{dequantize_i8, digest_field, QuantizedImpact, Step3};
+use ax_det::{dequantize_i8, digest_field, quantize_i8, QuantizedImpact, Step3};
 use ax_mem::{ArenaClass, ArenaCounter, PageArena, DEFORM_PAGE_BYTES};
 use ax_model::dm::deform::{
     field_flags, DeformFieldHeader, DeformLayer, DeformPage, ResidualEntry, PAGE_NODES,
@@ -51,6 +53,10 @@ pub struct DeformSettings {
     pub max_residuals: usize,
     /// `deformation.elastic_release_s`.
     pub elastic_release_s: f32,
+    /// `deformation.tear_enabled` (R-1280). Éteint, un dépassement de la rupture devient un signal (R-1283).
+    pub tear: bool,
+    /// `deformation.tear_max_cells_per_region` : part des cellules au-delà de laquelle une région est rompue (R-1282).
+    pub tear_max_share: f32,
     /// Ce côté affiche : il tient l'élastique et les résidus, et prépare des pages. Faux au serveur, que personne ne
     /// regarde.
     pub shown: bool,
@@ -94,6 +100,11 @@ struct Field {
     elastic: WideLayer,
     velocity: WideLayer,
     residual: WideLayer,
+    /// Cellules déchirées, hors du plastique et de son empreinte.
+    torn: TornLayer,
+    /// Énergie au-delà de la rupture que rien n'a encore signalée, et sa contrainte de pointe.
+    excess: f32,
+    peak: f32,
     residual_count: usize,
     /// Résidus que la dernière écriture a montrés : s'il en reste moins, les places libérées s'effacent.
     residual_shown: usize,
@@ -154,16 +165,30 @@ impl Field {
         }
     }
 
+    /// Un écart de fente se montre par la couche des résidus : ce qui le change la réécrit.
+    fn mark_gaps(&mut self) {
+        self.pending[DeformLayer::Residual as usize] = u16::MAX;
+    }
+
+    fn pages(&self) -> usize {
+        self.plastic.held() + self.torn.held() + self.transient_pages()
+    }
+
     fn release(&mut self, arena: &mut PageArena) {
         self.release_transients(arena);
         self.plastic.release(arena);
+        self.torn.release(arena);
     }
 }
 
 /// Ce qu'un champ endormi garde hors de l'arène, à côté de son instantané.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Kept {
     region: u16,
+    /// Le masque des cellules déchirées ; vide sans.
+    torn: Vec<u8>,
+    excess: f32,
+    peak: f32,
     energy: f32,
     max_strain: f32,
     version: u32,
@@ -207,11 +232,7 @@ impl Assembly {
     }
 
     fn pages(&self) -> usize {
-        self.fields
-            .iter()
-            .flatten()
-            .map(|f| f.plastic.held() + f.transient_pages())
-            .sum()
+        self.fields.iter().flatten().map(|f| f.pages()).sum()
     }
 }
 
@@ -238,6 +259,40 @@ pub struct DeformStats {
     pub evicted: u64,
     /// Champs réveillés.
     pub woken: u64,
+    /// Cellules déchirées.
+    pub torn_cells: u64,
+    /// Ruptures signalées ([`Rupture`]).
+    pub ruptures: u64,
+}
+
+/// Pourquoi une région a cédé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuptureCause {
+    /// Trop de ses cellules sont déchirées (R-1282).
+    Torn,
+    /// La rupture est dépassée et la région ne se déchire pas (R-1283).
+    Overload,
+}
+
+/// Une région qui a cédé : ce que la PARTIE 15 lit pour rompre une liaison ou user une part.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rupture {
+    /// L'assembly.
+    pub assembly: Handle,
+    /// La région.
+    pub region: u16,
+    /// Sa part.
+    pub part: u16,
+    /// Pourquoi.
+    pub cause: RuptureCause,
+    /// Ses cellules déchirées.
+    pub torn: u32,
+    /// Ses cellules.
+    pub cells: u32,
+    /// Énergie au-delà de la rupture depuis le signal précédent, en joules.
+    pub energy: f32,
+    /// La plus haute contrainte depuis le signal précédent, en pascals.
+    pub stress: f32,
 }
 
 /// Ce qu'un pas a fait.
@@ -262,6 +317,10 @@ pub struct RegionInfo {
     pub pages: usize,
     /// Plus grand déplacement plastique, en mètres.
     pub max_plastic: f32,
+    /// Cellules déchirées.
+    pub torn: u32,
+    /// Elles dépassent la part admise (R-1282).
+    pub ruptured: bool,
 }
 
 /// Ce qui empêche une réparation.
@@ -296,6 +355,8 @@ pub struct DeformStore {
     order: Vec<(bool, u64, (u32, u32))>,
     scratch: Scratch,
     applied: Vec<(Handle, QuantizedImpact)>,
+    /// Ruptures que personne n'a encore lues, une par région au plus, par assembly puis région.
+    ruptures: Vec<Rupture>,
     stats: DeformStats,
     dormant_bytes: usize,
 }
@@ -306,8 +367,41 @@ struct Scratch {
     before: Vec<Step3>,
     elastic: Vec<[f32; 3]>,
     residual: Vec<ResidualEntry>,
+    merged: Vec<ResidualEntry>,
+    torn: Vec<u8>,
     view: View,
     page: Vec<u8>,
+}
+
+impl Scratch {
+    /// Ajoute aux résidus l'écart des sommets dont la cellule est déchirée (R-1281).
+    fn add_gaps(&mut self, region: &RegionDef, cap: usize) {
+        let step = region.law.step();
+        self.merged.clear();
+        // Un sommet de plus par page ferait sinon grandir la liste en pleine boucle (R-1290).
+        self.merged.reserve(region.samples.len());
+        let mut old = self.residual.iter().peekable();
+        for sample in &region.samples {
+            let mut entry = ResidualEntry {
+                vertex_index: sample.vertex,
+                disp: [0; 3],
+                _pad: 0,
+            };
+            if let Some(found) = old.next_if(|e| e.vertex_index == sample.vertex) {
+                entry = *found;
+            }
+            if let Some(gap) = separation(region, &self.plastic, &self.torn, sample.position) {
+                for (d, g) in entry.disp.iter_mut().zip(gap) {
+                    *d = quantize_i8(dequantize_i8(*d, step) + g, step);
+                }
+            }
+            if entry.disp != [0; 3] {
+                self.merged.push(entry);
+            }
+        }
+        keep_strongest(&mut self.merged, cap);
+        core::mem::swap(&mut self.residual, &mut self.merged);
+    }
 }
 
 fn key(handle: Handle) -> (u32, u32) {
@@ -334,6 +428,7 @@ impl DeformStore {
             order: Vec::new(),
             scratch: Scratch::default(),
             applied: Vec::new(),
+            ruptures: Vec::new(),
             stats: DeformStats::default(),
             dormant_bytes: 0,
         }
@@ -374,6 +469,7 @@ impl DeformStore {
         }
         self.active.remove(&key);
         self.showing.remove(&key);
+        self.ruptures.retain(|r| r.assembly != handle);
         true
     }
 
@@ -609,12 +705,7 @@ impl DeformStore {
             }
         }
         let definition = Arc::clone(&assembly.definition);
-        let sampled = definition
-            .regions()
-            .iter()
-            .filter(|r| !r.samples.is_empty())
-            .count()
-            .max(1);
+        let share = residual_share(&self.settings, &definition);
         let mut taken = 0;
         for (rank, region) in definition.regions().iter().enumerate() {
             let hit = assembly
@@ -636,9 +727,8 @@ impl DeformStore {
             } else {
                 Transients::default()
             };
-            let cap = (self.settings.max_residuals / sampled)
-                .min(region.samples.len())
-                .min(32 * WIDE_PER_PAGE);
+            let cap = residual_cap(share, region);
+            let tears = self.settings.tear && region.tearable();
             let base_seq = assembly.field(rank).map_or(0, |f| f.last_seq);
             let work = task.next();
             work.region = rank;
@@ -659,7 +749,7 @@ impl DeformStore {
                 continue;
             }
             let count = work.impacts.len() as u64;
-            let mut wanted = missing_pages(assembly.field(rank), region, transients, cap);
+            let mut wanted = missing_pages(assembly.field(rank), region, transients, cap, tears);
             if !self.fit_assembly(assembly, rank, wanted, task)
                 || !self.make_room(pinned, reserved + taken + wanted)
             {
@@ -669,7 +759,7 @@ impl DeformStore {
                 }
                 self.stats.compacted += 1;
                 transients = Transients::default();
-                wanted = missing_pages(assembly.field(rank), region, transients, cap);
+                wanted = missing_pages(assembly.field(rank), region, transients, cap, tears);
                 if count == 0 || !self.make_room(pinned, reserved + taken + wanted) {
                     self.stats.refused_memory += count;
                     task.used -= 1;
@@ -704,6 +794,13 @@ impl DeformStore {
             work.velocity
                 .resize(if transients.springs { nodes } else { 0 }, [0.0; 3]);
             field.velocity.load_vectors(&self.arena, &mut work.velocity);
+            let mask = if tears {
+                mask_bytes(region.lattice.res())
+            } else {
+                0
+            };
+            work.torn.resize(mask, 0);
+            field.torn.load_mask(&self.arena, &mut work.torn);
             if transients.residual {
                 // Un sommet de plus touché chaque tick ferait sinon grandir la liste en pleine boucle (R-1290).
                 work.reserve_residuals(region.samples.len());
@@ -738,7 +835,8 @@ impl DeformStore {
         let definition = Arc::clone(&assembly.definition);
         for work in &mut task.work[..task.used] {
             let region = &definition.regions()[work.region];
-            let field = assembly.field_mut(work.region).expect("champ préparé");
+            let rank = work.region;
+            let field = assembly.field_mut(rank).expect("champ préparé");
             const RESERVED: &str = "place réservée avant la tâche";
             if work.dirty_slabs != 0 {
                 field
@@ -766,6 +864,53 @@ impl DeformStore {
                 }
                 field.elastic_live = work.elastic_live;
             }
+            if work.excess.cells > 0 {
+                field
+                    .torn
+                    .store_mask(&mut self.arena, &work.torn)
+                    .expect(RESERVED);
+                field.set_flag(field_flags::TORN, true);
+                self.stats.torn_cells += u64::from(work.excess.cells);
+            }
+            if field.torn.held() > 0 && !work.impacts.is_empty() {
+                field.mark_gaps();
+            }
+            if work.excess.energy > 0.0 {
+                field.excess += work.excess.energy;
+                field.peak = field.peak.max(work.excess.stress);
+                let torn = torn_count(&work.torn);
+                let cells = region.cell_count() as u32;
+                let tears = !work.torn.is_empty();
+                if !tears || torn as f32 > self.settings.tear_max_share * cells as f32 {
+                    let rupture = Rupture {
+                        assembly: Handle::new(key.0, key.1),
+                        region: rank as u16,
+                        part: region.part,
+                        cause: if tears {
+                            RuptureCause::Torn
+                        } else {
+                            RuptureCause::Overload
+                        },
+                        torn,
+                        cells,
+                        energy: core::mem::take(&mut field.excess),
+                        stress: core::mem::take(&mut field.peak),
+                    };
+                    self.stats.ruptures += 1;
+                    let place = |r: &Rupture| (r.assembly.index, r.assembly.generation, r.region);
+                    match self.ruptures.binary_search_by_key(&place(&rupture), place) {
+                        Ok(at) => {
+                            let known = &mut self.ruptures[at];
+                            *known = Rupture {
+                                energy: known.energy + rupture.energy,
+                                stress: known.stress.max(rupture.stress),
+                                ..rupture
+                            };
+                        }
+                        Err(at) => self.ruptures.insert(at, rupture),
+                    }
+                }
+            }
             if work.transients.residual && !work.impacts.is_empty() {
                 field
                     .residual
@@ -791,7 +936,7 @@ impl DeformStore {
         for slot in &mut assembly.fields {
             let Some(field) = slot else { continue };
             field.quiet += dt;
-            let empty = field.plastic.held() == 0 && !field.elastic_live;
+            let empty = field.plastic.held() == 0 && field.torn.held() == 0 && !field.elastic_live;
             let written = !shown || field.pending == [0; 3];
             if empty && field.quiet >= release && written {
                 field.release(&mut self.arena);
@@ -903,8 +1048,17 @@ impl DeformStore {
         let mut kept = Vec::new();
         for (rank, slot) in assembly.fields.iter_mut().enumerate() {
             if let Some(mut field) = slot.take() {
+                let mut torn = Vec::new();
+                if field.torn.held() > 0 {
+                    let region = &assembly.definition.regions()[rank];
+                    torn.resize(mask_bytes(region.lattice.res()), 0);
+                    field.torn.load_mask(&self.arena, &mut torn);
+                }
                 kept.push(Kept {
                     region: rank as u16,
+                    torn,
+                    excess: field.excess,
+                    peak: field.peak,
                     energy: field.energy,
                     max_strain: field.max_strain,
                     version: field.version,
@@ -930,7 +1084,8 @@ impl DeformStore {
         let needed: usize = blobs
             .iter()
             .map(|b| b.nodes.len().div_ceil(PLASTIC_PER_PAGE))
-            .sum();
+            .sum::<usize>()
+            + dormant.kept.iter().filter(|k| !k.torn.is_empty()).count();
         if !self.make_room(pinned, reserved + needed) {
             return false;
         }
@@ -946,6 +1101,8 @@ impl DeformStore {
                 version: kept.version,
                 last_seq: kept.last_seq,
                 pending: kept.pending,
+                excess: kept.excess,
+                peak: kept.peak,
                 ..Field::default()
             });
             if let Some(blob) = blobs.iter().find(|b| b.region == kept.region) {
@@ -954,6 +1111,13 @@ impl DeformStore {
                     .plastic
                     .store_steps(&mut self.arena, &blob.nodes)
                     .expect("place faite");
+            }
+            if !kept.torn.is_empty() {
+                field
+                    .torn
+                    .store_mask(&mut self.arena, &kept.torn)
+                    .expect("place faite");
+                field.set_flag(field_flags::TORN, true);
             }
             assembly.fields[usize::from(kept.region)] = Some(field);
         }
@@ -1020,6 +1184,29 @@ impl DeformStore {
         Some(found.map_or_else(|| vec![[0; 3]; nodes], |b| b.nodes))
     }
 
+    /// Le masque des cellules déchirées d'une région, un bit par cellule ([`crate::tear::cell_index`]), champs endormis compris ;
+    /// vide si aucune ne l'est.
+    #[must_use]
+    pub fn torn(&self, handle: Handle, region: u16) -> Vec<u8> {
+        let Some(assembly) = self.assemblies.get(key(handle)) else {
+            return Vec::new();
+        };
+        if let Some(dormant) = &assembly.dormant {
+            let kept = dormant.kept.iter().find(|k| k.region == region);
+            return kept.map_or_else(Vec::new, |k| k.torn.clone());
+        }
+        let mut mask = Vec::new();
+        if let Some(field) = assembly
+            .field(usize::from(region))
+            .filter(|f| f.torn.held() > 0)
+        {
+            let region = &assembly.definition.regions()[usize::from(region)];
+            mask.resize(mask_bytes(region.lattice.res()), 0);
+            field.torn.load_mask(&self.arena, &mut mask);
+        }
+        mask
+    }
+
     /// Le champ élastique d'une région, en mètres ; vide sans.
     #[must_use]
     pub fn elastic(&self, handle: Handle, region: u16) -> Vec<[f32; 3]> {
@@ -1069,6 +1256,7 @@ impl DeformStore {
         let plastic_end = count * 3;
         let mut nodes = vec![[0; 3]; count as usize];
         field.plastic.load_steps(&self.arena, &mut nodes);
+        let torn = torn_count(&self.torn(handle, region));
         let largest: i32 = nodes
             .iter()
             .map(|q| q.iter().map(|c| i32::from(*c).pow(2)).sum())
@@ -1092,8 +1280,10 @@ impl DeformStore {
                 residual_count: field.residual_count as u32,
                 last_seq: field.last_seq,
             },
-            pages: field.plastic.held() + field.transient_pages(),
+            pages: field.pages(),
             max_plastic: (largest as f32).sqrt() * def.law.step(),
+            torn,
+            ruptured: torn as f32 > self.settings.tear_max_share * def.cell_count() as f32,
         })
     }
 
@@ -1126,6 +1316,8 @@ impl DeformStore {
 
     /// Remplace un champ par un instantané autoritatif, tel quel, sans rejeu (R-1721). Les impacts en attente qu'il compte
     /// déjà seront écartés par leur rang.
+    ///
+    /// L'instantané dit qu'une région est déchirée, pas où : un champ qui a son masque le garde, un autre n'en a pas.
     ///
     /// # Erreurs
     ///
@@ -1163,7 +1355,13 @@ impl DeformStore {
                 continue;
             }
             let field = slot.get_or_insert_with(Box::default);
-            field.release(&mut self.arena);
+            field.release_transients(&mut self.arena);
+            field.plastic.release(&mut self.arena);
+            if blob.is_none_or(|b| u32::from(b.flags) & field_flags::TORN == 0) {
+                field.torn.release(&mut self.arena);
+            }
+            field.excess = 0.0;
+            field.peak = 0.0;
             field.energy = 0.0;
             field.max_strain = 0.0;
             field.flags = 0;
@@ -1252,7 +1450,23 @@ impl DeformStore {
                 &mut scratch.plastic,
             );
             field.release_transients(&mut self.arena);
-            if scratch.plastic == scratch.before {
+            let mut mended = false;
+            if field.torn.held() > 0 {
+                scratch.torn.resize(mask_bytes(region.lattice.res()), 0);
+                field.torn.load_mask(&self.arena, &mut scratch.torn);
+                mended = mend(region, &scratch.plastic, &mut scratch.torn);
+                field
+                    .torn
+                    .store_mask(&mut self.arena, &scratch.torn)
+                    .expect("un masque réparé ne prend pas de page");
+                field.set_flag(field_flags::TORN, field.torn.held() > 0);
+                field.mark_gaps();
+            }
+            if field.torn.held() == 0 && scratch.plastic.iter().all(|q| *q == [0; 3]) {
+                // Un instantané a pu la dire déchirée sans dire où : à plat, elle ne l'est plus.
+                field.set_flag(field_flags::TORN, false);
+            }
+            if scratch.plastic == scratch.before && !mended {
                 continue;
             }
             field
@@ -1265,6 +1479,7 @@ impl DeformStore {
             field.mark_plastic(region, level, u32::MAX);
             field.max_strain = strain(region, &scratch.plastic);
             field.energy *= 1.0 - amount;
+            field.excess *= 1.0 - amount;
             field.flags &= !field_flags::SATURATED;
             changed += 1;
         }
@@ -1321,6 +1536,7 @@ impl DeformStore {
     ) -> usize {
         let level = assembly.level.unwrap_or(self.level);
         let definition = Arc::clone(&assembly.definition);
+        let share = residual_share(&self.settings, &definition);
         let scratch = &mut self.scratch;
         let mut written = 0;
         for (rank, field) in assembly.fields.iter_mut().enumerate() {
@@ -1350,6 +1566,11 @@ impl DeformStore {
             field
                 .residual
                 .load_residuals(&self.arena, field.residual_count, &mut scratch.residual);
+            if level.residual() && field.torn.held() > 0 {
+                scratch.torn.resize(mask_bytes(region.lattice.res()), 0);
+                field.torn.load_mask(&self.arena, &mut scratch.torn);
+                scratch.add_gaps(region, residual_cap(share, region));
+            }
             let counts = [
                 scratch.view.plastic.len(),
                 scratch.view.elastic.len(),
@@ -1405,7 +1626,7 @@ impl DeformStore {
                     written += 1;
                 }
             }
-            field.residual_shown = field.residual_count;
+            field.residual_shown = scratch.residual.len();
             field.dirty_slabs = 0;
         }
         written
@@ -1415,6 +1636,12 @@ impl DeformStore {
     /// réseau envoie, et eux seuls (R-292).
     pub fn take_applied(&mut self, out: &mut Vec<(Handle, QuantizedImpact)>) {
         out.append(&mut self.applied);
+    }
+
+    /// Rend les régions qui ont cédé depuis le dernier appel, par assembly puis région (R-1282, R-1283). Une région qui a cédé
+    /// plusieurs fois n'y est qu'une fois, ses énergies sommées.
+    pub fn take_ruptures(&mut self, out: &mut Vec<Rupture>) {
+        out.append(&mut self.ruptures);
     }
 
     /// Compteurs depuis l'ouverture.
@@ -1485,12 +1712,28 @@ fn strain(region: &RegionDef, nodes: &[Step3]) -> f32 {
     largest
 }
 
+/// Résidus que chaque région à sommets peut porter.
+fn residual_share(settings: &DeformSettings, definition: &DeformDefinition) -> usize {
+    let sampled = definition
+        .regions()
+        .iter()
+        .filter(|r| !r.samples.is_empty())
+        .count();
+    settings.max_residuals / sampled.max(1)
+}
+
+/// Ce que `region` en prend : un par sommet au plus, et ce que ses pages tiennent.
+fn residual_cap(share: usize, region: &RegionDef) -> usize {
+    share.min(region.samples.len()).min(32 * WIDE_PER_PAGE)
+}
+
 /// Pages qu'une région pourrait encore prendre.
 fn missing_pages(
     field: Option<&Field>,
     region: &RegionDef,
     transients: Transients,
     residuals: usize,
+    tears: bool,
 ) -> usize {
     let nodes = region.lattice.node_count();
     let (plastic, elastic, velocity, residual) = field.map_or((0, 0, 0, 0), |f| {
@@ -1512,6 +1755,7 @@ fn missing_pages(
         + wide(transients.elastic, nodes, elastic)
         + wide(transients.springs, nodes, velocity)
         + wide(transients.residual, residuals, residual)
+        + usize::from(tears && field.is_none_or(|f| f.torn.held() == 0))
 }
 
 /// Les assemblies par rang. Une assembly se sort le temps de la servir, puis se remet : le reste du magasin reste libre,

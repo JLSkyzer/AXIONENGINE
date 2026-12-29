@@ -1,24 +1,32 @@
 //! Les impacts à la frontière (C-41, ADR-235 D6, D9) : ce qu'un choc frappe sur chaque collider d'une definition, et le
 //! rapport que Java lit.
 
-use ax_math::{Quat, Vec3};
+use crate::definition::GENERIC_STEEL;
+use ax_asset::deform::{world_transforms, Affine};
+use ax_deform::CompiledRegions;
+use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::definition::SummaryNode;
 use ax_model::dm::impact_report::{ImpactReport, ImpactSectionHeader};
 use ax_model::dm::physics::ColliderDesc;
 use ax_model::dm::scene::{NodeDesc, NONE_U16, NONE_U32};
-use ax_physics::{ImpactCounters, ImpactTarget, ResolvedImpact};
+use ax_physics::{ImpactCells, ImpactCounters, ImpactTarget, ResolvedImpact};
 
 /// Ce qu'un choc frappe sur chaque collider de chaque corps, au rang où [`crate::assembly`] l'a rangé.
 ///
 /// La part est celle que le collider nomme, sinon la part de la definition dont le node racine est le plus proche ancêtre
 /// du node porteur, sinon la racine (FM-32). `parts` donne le node racine de chaque part de la definition.
+///
+/// `regions` donne les régions de l'asset et le node racine de chaque corps. Un collider dont la région y est reçoit sa maille, et le
+/// repère de la part de cette région : celui où le champ vit (ADR-245 D7).
 pub(crate) fn targets(
     bodies: usize,
     colliders: &[ColliderDesc],
     nodes: &[NodeDesc],
     anatomy: &[SummaryNode],
     parts: &[u32],
+    regions: Option<(&CompiledRegions, &[u32])>,
 ) -> Vec<Vec<ImpactTarget>> {
+    let world = regions.map_or_else(Vec::new, |_| world_transforms(nodes));
     let mut targets: Vec<Vec<ImpactTarget>> = vec![Vec::new(); bodies];
     for (index, collider) in colliders.iter().enumerate() {
         let carrier = nodes
@@ -56,9 +64,79 @@ pub(crate) fn targets(
                 target.part_rotation = Quat::from_array(root.rotation);
             }
         }
+        if let Some((regions, roots)) = regions {
+            let rank = usize::from(target.region);
+            if let Some(cells) = regions.cells(rank) {
+                target.cells = Some(ImpactCells {
+                    center: Vec3::from_array(cells.center),
+                    rotation: Quat::from_array(cells.rotation),
+                    half: Vec3::from_array(cells.half),
+                    resolution: cells.resolution,
+                    thickness: cells.thickness,
+                });
+                let place = &regions.placements()[rank];
+                (target.part_translation, target.part_rotation) = anatomy
+                    .get(place.root as usize)
+                    .filter(|root| root.body as usize == body)
+                    .map_or_else(
+                        || rest_pose(&world, roots, body, &place.to_asset),
+                        |root| {
+                            (
+                                Vec3::from_array(root.translation),
+                                Quat::from_array(root.rotation),
+                            )
+                        },
+                    );
+            }
+        }
         slot.push(target);
     }
     targets
+}
+
+/// Un repère rigide de l'asset, vu du corps `body` à la pose de repos. Une région peut s'étendre sur un corps qu'un joint détache de
+/// la racine de sa part : sa matière suit ce corps, et ses coordonnées de repos restent les siennes.
+fn rest_pose(world: &[Affine], roots: &[u32], body: usize, place: &Affine) -> (Vec3, Quat) {
+    // Le corps racine a pour repère l'asset (ADR-151 D2).
+    let root = roots
+        .get(body)
+        .filter(|_| body != 0)
+        .and_then(|root| world.get(*root as usize));
+    let vector = |v: [f64; 3]| Vec3::from_array(v.map(|c| c as f32));
+    let rotation = |linear: &[[f64; 3]; 3]| {
+        let column = |c: usize| vector([0, 1, 2].map(|r| linear[r][c])).normalize_or_zero();
+        Quat::from_mat3(&Mat3::from_cols(column(0), column(1), column(2)))
+    };
+    let (at, turn) = (vector(place.translation), rotation(&place.linear));
+    root.map_or((at, turn), |root| {
+        let back = rotation(&root.linear).conjugate();
+        (
+            back * (at - vector(root.translation)),
+            (back * turn).normalize(),
+        )
+    })
+}
+
+/// La part de la definition qui porte un node, et le matériau de la plus proche qui en déclare un : la racine (FM-32) et l'acier
+/// générique (R-1032) à défaut.
+pub(crate) fn owner(
+    nodes: &[NodeDesc],
+    parts: &[u32],
+    materials: &[u16],
+    node: usize,
+) -> (u16, u16) {
+    let part = nearest_part(nodes, parts, node).unwrap_or(0);
+    // Une part déclarée plus loin l'emporte sur une précédente de même racine, comme pour les colliders.
+    let (declared, named): (Vec<u32>, Vec<u16>) = parts
+        .iter()
+        .copied()
+        .zip(materials.iter().copied())
+        .rev()
+        .filter(|(_, material)| *material != NONE_U16)
+        .unzip();
+    let material =
+        nearest_part(nodes, &declared, node).map_or(GENERIC_STEEL, |rank| named[usize::from(rank)]);
+    (part, material)
 }
 
 /// La part dont le node racine est `node` ou son plus proche ancêtre. Une chaîne plus longue que la table est un cycle, que
@@ -124,12 +202,12 @@ fn report(impact: &ResolvedImpact) -> ImpactReport {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ax_model::dm::geometry::Transform;
     use ax_model::dm::physics::ColliderShape;
 
-    fn node(parent: u32, collider: u32, region: u16) -> NodeDesc {
+    pub(crate) fn node(parent: u32, collider: u32, region: u16) -> NodeDesc {
         NodeDesc {
             name_hash: 0,
             parent,
@@ -190,7 +268,7 @@ mod tests {
             boite(NONE_U16, 6, NONE_U16),
             boite(NONE_U16, 7, 8),
         ];
-        let found = targets(2, &colliders, &nodes, &anatomy, &[2, 0]);
+        let found = targets(2, &colliders, &nodes, &anatomy, &[2, 0], None);
         assert_eq!(found[0].len(), 2);
         assert_eq!(found[1].len(), 1);
         // Sans node porteur : la racine de l'assembly, au repère du corps.
@@ -219,8 +297,152 @@ mod tests {
             &nodes,
             &anatomy,
             &[0, 1],
+            None,
         );
         assert_eq!(found[0][0].part, 1);
         assert_eq!(found[0][0].part_translation, Vec3::ZERO);
+    }
+
+    /// Les régions d'une caisse (node 0) et d'une porte (node 1, à 3 m et tournée d'un quart de tour autour de `y`) dont la
+    /// seconde région, rang 1, a la porte pour racine de part.
+    pub(crate) fn regions(nodes: &[NodeDesc]) -> CompiledRegions {
+        use ax_asset::a3d::DeformSection;
+        use ax_model::dm::integrity::{DeformRegionDesc, StructuralPartDesc};
+        let region = |part: u16| DeformRegionDesc {
+            name_hash: u64::from(part),
+            root_node: 0,
+            part,
+            res: [4, 3, 2],
+            flags: 0,
+            obb_center: [0.1, 0.2, 0.3],
+            obb_half: [1.0, 0.5, 0.25],
+            obb_rot: [0.0, 0.0, 0.0, 1.0],
+            thickness: 0.002,
+            max_disp: 0.1,
+            anchor_mask_offset: 0,
+            node_count: 24,
+            hull_binding_offset: 0,
+            hull_binding_count: 0,
+            material: 0,
+            _pad: 0,
+        };
+        let part = |root_node: u32| StructuralPartDesc {
+            name_hash: 0,
+            root_node,
+            parent_part: NONE_U16,
+            region_first: 0,
+            region_count: 1,
+            _pad: 0,
+            _pad2: 0,
+        };
+        let section = DeformSection {
+            regions: vec![region(0), region(1)],
+            names: vec!["caisse".to_owned(), "porte".to_owned()],
+            anchor_masks: vec![0; 3],
+            bindings: Vec::new(),
+            seams: Vec::new(),
+        };
+        CompiledRegions::new(section, &[part(0), part(1)], nodes, None).expect("régions")
+    }
+
+    /// T-1548 — un collider dont la région est connue reçoit sa maille et le repère de la part de cette région : lu de
+    /// l'anatomie sur le même corps, calculé au repos sur un autre.
+    #[test]
+    fn t1548_un_choc_vise_la_maille_et_le_repere_de_sa_region() {
+        let mut nodes = [node(NONE_U32, 0, 0), node(0, 1, 1)];
+        nodes[1].local.translation = [3.0, 0.0, 0.0];
+        let turn = [
+            0.0,
+            core::f32::consts::FRAC_1_SQRT_2,
+            0.0,
+            core::f32::consts::FRAC_1_SQRT_2,
+        ];
+        nodes[1].local.rotation = turn;
+        let regions = regions(&nodes);
+        let anatomy = [pose(0, 0.5), pose(1, 7.0)];
+        let colliders = [
+            boite(NONE_U16, NONE_U16, 0),
+            boite(NONE_U16, NONE_U16, 1),
+            boite(NONE_U16, NONE_U16, 9),
+        ];
+        let mut carried = nodes.to_vec();
+        carried.push(node(0, 2, 9));
+        let poses = [pose(0, 0.5), pose(1, 7.0), pose(0, 2.0)];
+        let found = targets(
+            2,
+            &colliders,
+            &carried,
+            &poses,
+            &[0],
+            Some((&regions, &[0, 1])),
+        );
+        let cells = found[0][0].cells.expect("la maille de la caisse");
+        assert_eq!(cells.center, Vec3::new(0.1, 0.2, 0.3));
+        assert_eq!(cells.half, Vec3::new(1.0, 0.5, 0.25));
+        assert_eq!((cells.resolution, cells.thickness), ([4, 3, 2], 0.002));
+        assert_eq!(found[0][0].part_translation, Vec3::X * 0.5);
+        // La porte n'est pas une part de la definition : la sienne reste la caisse, son repère est celui de l'asset.
+        assert_eq!(found[1][0].part, 0);
+        assert!(found[1][0].cells.is_some());
+        assert_eq!(found[1][0].part_translation, Vec3::X * 7.0);
+        // Une région hors de la table ne change rien.
+        assert_eq!(found[0][1].cells, None);
+        assert_eq!(found[0][1].part_translation, Vec3::X * 0.5);
+
+        // Le collider de la porte frappé sur la région de la caisse : celle-ci vue du corps de la porte, au repos.
+        let crossed = [node(NONE_U32, NONE_U32, NONE_U16), nodes[1]];
+        let mut far = boite(NONE_U16, NONE_U16, 0);
+        far.region = 0;
+        let mut crossed = crossed;
+        crossed[1].collider = 0;
+        crossed[1].region = NONE_U16;
+        let found = targets(
+            2,
+            &[far],
+            &crossed,
+            &anatomy,
+            &[0],
+            Some((&regions, &[0, 1])),
+        );
+        let target = &found[1][0];
+        let inverse = Quat::from_array(turn).conjugate();
+        assert!((target.part_translation - inverse * (Vec3::X * -3.0)).length() < 1.0e-5);
+        assert!(target.part_rotation.dot(inverse).abs() > 0.999_99);
+
+        // À l'inverse, la région de la porte frappée sur le corps racine, dont le repère est l'asset et non son node.
+        let mut raised = crossed;
+        raised[0].local.translation = [0.0, 5.0, 0.0];
+        (raised[0].collider, raised[1].collider) = (0, NONE_U32);
+        let regions = self::regions(&raised);
+        let near = boite(NONE_U16, NONE_U16, 1);
+        let found = targets(
+            2,
+            &[near],
+            &raised,
+            &anatomy,
+            &[0],
+            Some((&regions, &[0, 1])),
+        );
+        let target = &found[0][0];
+        assert!((target.part_translation - Vec3::new(3.0, 5.0, 0.0)).length() < 1.0e-5);
+        assert!(target.part_rotation.dot(Quat::from_array(turn)).abs() > 0.999_99);
+    }
+
+    /// T-1548 — la part et le matériau d'une région : ceux de sa plus proche part, la racine et l'acier générique à défaut.
+    #[test]
+    fn t1548_une_region_prend_la_part_et_le_materiau_de_son_node() {
+        let nodes = [
+            node(NONE_U32, NONE_U32, NONE_U16),
+            node(0, NONE_U32, NONE_U16),
+            node(1, NONE_U32, NONE_U16),
+        ];
+        assert_eq!(owner(&nodes, &[1, 0], &[5, 6], 2), (0, 5));
+        assert_eq!(owner(&nodes, &[1, 0], &[5, 6], 0), (1, 6));
+        // Une part sans matériau garde la région ; le matériau vient de la suivante.
+        assert_eq!(owner(&nodes, &[1, 0], &[NONE_U16, 6], 2), (0, 6));
+        assert_eq!(owner(&nodes, &[1], &[NONE_U16], 2), (0, GENERIC_STEEL));
+        assert_eq!(owner(&nodes, &[], &[], 2), (0, GENERIC_STEEL));
+        // Deux parts de même racine : le matériau de la dernière déclarée.
+        assert_eq!(owner(&nodes, &[1, 1], &[5, 6], 2), (0, 6));
     }
 }

@@ -63,6 +63,8 @@ pub(crate) struct AssetView<'a> {
     pub anim: Option<&'a [u8]>,
     /// Les os de la section `SKEL` (DM-10).
     pub bones: &'a [BoneDesc],
+    /// Les régions de déformation de l'asset (ADR-245 D6).
+    pub regions: Option<&'a std::sync::Arc<ax_deform::CompiledRegions>>,
 }
 
 /// Une definition compilée : ce que `CREATE_ASSEMBLY` reprend tel quel (ADR-156 D4), et ce que le
@@ -110,6 +112,8 @@ pub(crate) struct CompiledDefinition {
     pub moving_surfaces: Vec<ax_physics::MovingSurfaceSpec>,
     /// Ce qu'un choc frappe sur chaque collider de chaque corps (ADR-235 D6).
     pub impact_targets: Vec<Vec<ax_physics::ImpactTarget>>,
+    /// Ses régions de déformation, chacune avec sa part et son matériau.
+    pub regions: Option<std::sync::Arc<crate::deform::DefinitionRegions>>,
     /// Les colliders de chaque corps, formes construites, pour le balayage d'une boîte (ADR-178 D1) :
     /// bâtis au premier appel, puis gardés avec la definition.
     pub prepared: std::sync::OnceLock<Vec<ax_physics::PreparedBody>>,
@@ -865,19 +869,35 @@ fn finish(
         .iter()
         .map(|part| nodes.get(part.root as usize).copied().unwrap_or(NONE_U32))
         .collect();
+    let roots: Vec<u32> = entries.iter().map(|entry| entry.root_node).collect();
     let impact_targets = crate::impacts::targets(
         prepared.bodies.len(),
         &colliders,
         asset.nodes,
         &prepared.anatomy,
         &parts,
+        asset.regions.map(|regions| (&**regions, &*roots)),
     );
+    let regions = asset.regions.map(|compiled| {
+        let materials: Vec<u16> = definition.parts.iter().map(|part| part.material).collect();
+        std::sync::Arc::new(crate::deform::DefinitionRegions {
+            owners: compiled
+                .placements()
+                .iter()
+                .map(|placement| {
+                    crate::impacts::owner(asset.nodes, &parts, &materials, placement.root as usize)
+                })
+                .collect(),
+            compiled: std::sync::Arc::clone(compiled),
+        })
+    });
 
     Ok(CompiledDefinition {
         impact_targets,
+        regions,
         self_collision: header.flags & definition_flags::SELF_COLLISION != 0,
         assembly_mass,
-        roots: entries.iter().map(|entry| entry.root_node).collect(),
+        roots,
         bodies: prepared.bodies,
         joints: prepared.joints,
         couplings: definition
@@ -1178,6 +1198,7 @@ mod tests {
             children: &[],
             anim: None,
             bones: &[],
+            regions: None,
         }
     }
 

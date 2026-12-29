@@ -71,7 +71,7 @@ USAGE :
     axion-cli bench-asset <source> [--static-body] [--options <fichier>]
     axion-cli deform <fichier.a3d> --impact x,y,z --energy J --normal x,y,z
                      [--radius m] [--stress Pa] [--impact …]… [--res nx,ny,nz]
-                     [--thickness m] [--max-disp m] -o <sortie.obj>
+                     [--thickness m] [--max-disp m] [--tear] -o <sortie.obj>
     axion-cli mannequin [<dossier>] [--force]
     axion-cli help
 
@@ -95,9 +95,10 @@ COMMANDES :
               l'asset ; --energy (joules qui vont à la déformation), --normal
               (sortante), --radius (indenteur, 0.05 m) et --stress (pression
               d'indentation du matériau) le règlent, et valent pour les suivants.
-              Une région couvre l'asset entier, en acier générique : --res
-              (12,8,12 nœuds), --thickness (0.001 m), --max-disp (moitié de la plus
-              petite dimension).
+              Les régions sont celles que la compilation a écrites, en acier
+              générique. --res (12,8,12 nœuds), --thickness (0.001 m) ou --max-disp
+              (moitié de la plus petite dimension) les remplacent par une seule
+              région sur l'asset entier. --tear laisse la tôle se déchirer.
     mannequin Écrit le mannequin du joueur de Minecraft, aux vraies cotes, en GLB :
               joueur_large.glb et joueur_fin.glb, avec leurs poses debout,
               accroupi et assis (ADR-177 D2). Dans <dossier> (« mannequin » par
