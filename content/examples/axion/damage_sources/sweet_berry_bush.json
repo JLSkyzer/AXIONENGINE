@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:sweet_berry_bush",
+  "energy_per_damage_point": 20.0,
+  "origin": "contact",
+  "flags": [
+    "sharp"
+  ],
+  "sample_mode": "center"
+}

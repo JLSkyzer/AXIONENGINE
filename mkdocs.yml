@@ -92,7 +92,7 @@ plugins:
             Physique: Physics
             Rendu: Rendering
             Matériaux physiques: Physical materials
-            Les chocs: Impacts
+            Les chocs et le dommage: Impacts and damage
 
 nav:
   - Accueil: index.md
@@ -128,7 +128,7 @@ nav:
       - Physique: PHYSICS.md
       - Rendu: RENDERING.md
       - Matériaux physiques: MATERIALS.md
-      - Les chocs: DAMAGE.md
+      - Les chocs et le dommage: DAMAGE.md
 
 extra_css:
   - stylesheets/extra.css

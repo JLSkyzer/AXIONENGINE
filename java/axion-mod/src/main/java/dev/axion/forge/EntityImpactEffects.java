@@ -80,13 +80,18 @@ public final class EntityImpactEffects implements SimEventSink {
         AuthoritativeThread.require();
         // ADR-187 D2 : les chocs que des mods écoutent, quels que soient les réglages de poussée et de dégâts.
         AssemblyEvents.contacts(assemblies, events);
-        if (!push && !damage) {
-            return;
-        }
         for (EntityImpacts.Impact impact : EntityImpacts.gather(events)) {
             AxionEntity assembly =
                     assemblies.assembly(impact.assemblyIndex(), impact.assemblyGeneration());
             if (assembly == null) {
+                continue;
+            }
+            // CAP-21 (ADR-236 D12) : la definition règle ce que son assembly fait aux entités ; ce qu'elle ne dit pas suit le
+            // serveur.
+            dev.axion.definition.Damage.EntityRule rule = assembly.damageEntities();
+            boolean pushes = rule.push() != null ? rule.push() : push;
+            boolean hurts = rule.hurt() != null ? rule.hurt() : damage;
+            if (!pushes && !hurts) {
                 continue;
             }
             Entity target = assembly.level().getEntity(impact.entity());
@@ -96,11 +101,11 @@ public final class EntityImpactEffects implements SimEventSink {
             try {
                 // Ce que l'assembly porte est transporté, pas poussé par elle (ADR-210 D4).
                 CarrySupports.Support support = CarrySupports.of(target);
-                if (push && !(target instanceof Player) && (support == null || support.assembly() != assembly)) {
+                if (pushes && !(target instanceof Player) && (support == null || support.assembly() != assembly)) {
                     pushAway(target, impact);
                 }
-                if (damage && target instanceof LivingEntity living) {
-                    hurt(living, impact);
+                if (hurts && target instanceof LivingEntity living) {
+                    hurt(living, impact, rule.multiplier());
                 }
             } catch (RuntimeException failure) {
                 // `hurt` passe par les événements Forge des autres mods, que le bus ne protège
@@ -135,8 +140,8 @@ public final class EntityImpactEffects implements SimEventSink {
     }
 
     /** Blesse une entité vivante selon la courbe de chute, sur sa vitesse d'approche. */
-    private void hurt(LivingEntity target, EntityImpacts.Impact impact) {
-        float amount = (float) EntityImpacts.fallDamage(impact.approachSpeed());
+    private void hurt(LivingEntity target, EntityImpacts.Impact impact, double multiplier) {
+        float amount = (float) (EntityImpacts.fallDamage(impact.approachSpeed()) * multiplier);
         if (amount <= 0.0f) {
             return;
         }

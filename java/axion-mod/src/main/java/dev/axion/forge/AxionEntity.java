@@ -2996,6 +2996,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     setWearByName(action.name().isEmpty() ? null : action.name(), action.value());
                     continue;
                 }
+                // ADR-236 D12 : les actions qu'une étape de part ajoute ne changent aucun node.
+                if (runStageAction(action, writer)) {
+                    continue;
+                }
                 if (action.kind() != Seating.NodeActionKind.EMIT) {
                     written.add(action.node());
                     if (action.kind() == Seating.NodeActionKind.SWAP && action.with() >= 0) {
@@ -3009,7 +3013,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     case MATERIAL -> next.material(action.node(), action.emissive(), action.color());
                     case SWAP -> next.swapped(action.node(), action.with(), dev.axion.entity.NodeCauses.ACTION);
                     // Traités plus haut : un événement, un plein ou un pneu changé ne changent aucun node.
-                    case EMIT, REFUEL, SET_WEAR, ADDON -> next;
+                    case EMIT, REFUEL, SET_WEAR, ADDON, SET_VARIABLE, JAM_JOINT, DISABLE_SEAT, PLAY_ANIMATION -> next;
                 };
             }
         } catch (IllegalArgumentException refused) {
@@ -3019,6 +3023,224 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         nodeStates = next;
         written.forEach(node -> noteNodeAuthor(node, java.util.Optional.of("une action de definition")));
+    }
+
+    /** Un joint à gripper : ce que {@code jam_joint} d'une étape de part demande, envoyé au prochain tick (ADR-236 D12). */
+    record Jam(int joint, float misalignment) {}
+
+    private final List<Jam> pendingJams = new ArrayList<>();
+    /** Les sièges qu'une étape de part a condamnés (ADR-236 D12) ; ce que la sauvegarde en garde vient au chantier 8. */
+    private final java.util.BitSet disabledSeats = new java.util.BitSet();
+
+    /**
+     * Joue les actions que seule une étape de part porte (ADR-236 D12) : poser une variable, gripper un joint, condamner un
+     * siège, jouer une animation.
+     *
+     * @param action l'action
+     * @param writer qui la joue, pour le journal
+     * @return vrai si c'en est une, jouée ; faux : elle change l'état d'un node ou relève d'un autre exécuteur
+     */
+    private boolean runStageAction(Seating.NodeAction action, String writer) {
+        switch (action.kind()) {
+            case SET_VARIABLE -> {
+                AssemblyVariables held = variables();
+                Seating seating = seating();
+                if (held != null && seating != null && action.node() >= 0) {
+                    int seats = held.declared().get(action.node()).perSeat() ? Math.max(1, seating.seats().size()) : 1;
+                    try {
+                        for (int seat = 0; seat < seats; seat++) {
+                            held.set(action.node(), seat, action.value(), writer);
+                        }
+                    } catch (IllegalArgumentException refused) {
+                        // ADR-167 D2 : ce que la variable règle sortirait de ses bornes ; rien ne change.
+                        logRefusals(List.of(refused.getMessage() + " (" + writer + ")"));
+                    }
+                }
+                return true;
+            }
+            case JAM_JOINT -> {
+                if (action.node() >= 0) {
+                    pendingJams.add(new Jam(action.node(), dev.axion.definition.PartStageActions.JAM_MISALIGNMENT));
+                }
+                return true;
+            }
+            case DISABLE_SEAT -> {
+                disableSeat(action.node());
+                return true;
+            }
+            case PLAY_ANIMATION -> {
+                try {
+                    animation.setSpeed(action.node(), 1f);
+                    animation.play(action.name(), action.node(), 1f, 0f);
+                } catch (IllegalArgumentException refused) {
+                    LOGGER.warn("AXION : assembly {}, animation d'une étape de part refusée — {}", getUUID(),
+                            refused.getMessage());
+                }
+                return true;
+            }
+            default -> {
+                return false;
+            }
+        }
+    }
+
+    /** Condamne un siège : plus personne n'y monte, et qui l'occupait en descend (ADR-236 D12). */
+    private void disableSeat(int seat) {
+        if (seat < 0 || disabledSeats.get(seat)) {
+            return;
+        }
+        disabledSeats.set(seat);
+        for (Entity passenger : new ArrayList<>(getPassengers())) {
+            if (seatOf(passenger) == seat) {
+                passenger.stopRiding();
+            }
+        }
+    }
+
+    /** Les étapes que les parts ont atteintes, par rang du {@code DEFN} (serveur, ADR-236 D7) ; vide jusqu'au premier coup. */
+    private int[] partStages = new int[0];
+    /** La definition dont on a lu les règles de dommage, et ces règles. */
+    private Definition damageRulesOf;
+    private dev.axion.definition.Damage.EntityRule entityRule;
+    private dev.axion.definition.Damage.OccupantRule occupantRule;
+    private List<String> damagedPartNames = List.of();
+    private Map<String, Map<String, Map<Integer, Double>>> parameterFactors = Map.of();
+
+    private void readDamageRules() {
+        Definition definition = document();
+        if (definition == damageRulesOf) {
+            return;
+        }
+        damageRulesOf = definition;
+        if (definition == null) {
+            entityRule = new dev.axion.definition.Damage.EntityRule(null, null, 1.0);
+            occupantRule = null;
+            damagedPartNames = List.of();
+            parameterFactors = Map.of();
+            return;
+        }
+        entityRule = dev.axion.definition.Damage.entities(definition.root());
+        occupantRule = dev.axion.definition.Damage.occupants(definition.root());
+        damagedPartNames = dev.axion.definition.Damage.partNames(definition.root());
+        parameterFactors = dev.axion.definition.Damage.parameterFactors(definition.root());
+    }
+
+    /**
+     * {@return ce que l'assembly fait aux entités vivantes qu'elle heurte (CAP-21, ADR-236 D12)} Chaque champ absent laisse le
+     * réglage du serveur.
+     */
+    public dev.axion.definition.Damage.EntityRule damageEntities() {
+        readDamageRules();
+        return entityRule;
+    }
+
+    /** {@return ce que l'assembly fait à ceux qu'elle porte (CAP-21), {@code null} sans règle déclarée} */
+    public dev.axion.definition.Damage.OccupantRule damageOccupants() {
+        readDamageRules();
+        return occupantRule;
+    }
+
+    /**
+     * {@return l'étape de la part de ce rang du {@code DEFN}, {@code 0} (intacte) tant qu'aucun coup ne l'a touchée (serveur)}
+     *
+     * @param rank le rang de la part
+     */
+    public int partStage(int rank) {
+        return rank >= 0 && rank < partStages.length ? partStages[rank] : 0;
+    }
+
+    /**
+     * Retient ce que l'étape de dommage a changé aux parts (serveur, ADR-236 D7) : leurs étapes, la cause
+     * {@code axion:damage} des paramètres (CAP-39) puis les actions des étapes franchies (D12).
+     *
+     * @param reports les parts dont la santé a changé ce tick
+     */
+    void applyPartDamage(List<dev.axion.physics.PartDamageReport> reports) {
+        readDamageRules();
+        List<int[]> changes = new ArrayList<>();
+        for (dev.axion.physics.PartDamageReport report : reports) {
+            if (report.part() < 0 || report.part() >= dev.axion.definition.Damage.MAX_ZONES) {
+                continue;
+            }
+            if (report.part() >= partStages.length) {
+                partStages = java.util.Arrays.copyOf(partStages, report.part() + 1);
+            }
+            partStages[report.part()] = report.to();
+            if (report.from() != report.to()) {
+                changes.add(new int[] {report.part(), report.from(), report.to()});
+            }
+        }
+        if (!changes.isEmpty()) {
+            syncDamageParameters();
+        }
+        runStageChanges(changes);
+    }
+
+    /**
+     * Pose la cause {@code axion:damage} de chaque paramètre que {@code damage.parameters} nomme (CAP-39, ADR-236 D12) : par
+     * part, le facteur de la plus haute étape déclarée que la part a atteinte ; le produit sur les parts donne le facteur du
+     * paramètre, et la cause ajoute {@code base × (produit − 1)}. Sans effet sur un paramètre que l'assembly n'a pas.
+     */
+    private void syncDamageParameters() {
+        if (parameterFactors.isEmpty() || level().isClientSide()) {
+            return;
+        }
+        dev.axion.entity.AssemblyParameters held = parameters();
+        if (held == null) {
+            return;
+        }
+        Map<String, Double> products = new java.util.TreeMap<>();
+        for (Map.Entry<String, Map<String, Map<Integer, Double>>> part : parameterFactors.entrySet()) {
+            int rank = damagedPartNames.indexOf(part.getKey());
+            int stage = partStage(rank);
+            for (Map.Entry<String, Map<Integer, Double>> parameter : part.getValue().entrySet()) {
+                products.merge(parameter.getKey(), dev.axion.definition.Damage.factor(parameter.getValue(), stage),
+                        (a, b) -> a * b);
+            }
+        }
+        for (Map.Entry<String, Double> product : products.entrySet()) {
+            int index = held.tuning().indexOf(product.getKey());
+            if (index < 0) {
+                continue;
+            }
+            double base = held.tuning().get(index).base();
+            held.engineCause(dev.axion.definition.Damage.CAUSE, product.getKey(), base * (product.getValue() - 1.0));
+        }
+    }
+
+    /** {@return vrai si une étape de part a condamné ce siège (ADR-236 D12)} */
+    public boolean seatDisabled(int seat) {
+        return seat >= 0 && disabledSeats.get(seat);
+    }
+
+    /** {@return les joints que des étapes de part ont demandé de gripper, une seule fois (serveur, ADR-236 D12)} */
+    List<Jam> takeJams() {
+        if (pendingJams.isEmpty()) {
+            return List.of();
+        }
+        List<Jam> taken = List.copyOf(pendingJams);
+        pendingJams.clear();
+        return taken;
+    }
+
+    /**
+     * Joue les actions des étapes que les parts viennent de franchir (serveur, ADR-236 D12).
+     *
+     * @param changes les parts dont l'étape a changé ce tick : leur rang du {@code DEFN}, l'étape d'avant et l'étape d'après
+     */
+    void runStageChanges(List<int[]> changes) {
+        Seating seating = seating();
+        if (seating == null || seating.stages().isEmpty()) {
+            return;
+        }
+        for (int[] change : changes) {
+            List<Seating.NodeAction> actions = seating.stages().entering(change[0], change[1], change[2]);
+            if (!actions.isEmpty()) {
+                runActions(actions, "la part " + seating.stages().partName(change[0]) + " (étape "
+                        + dev.axion.definition.Damage.STAGES.get(Math.min(change[2], dev.axion.definition.Damage.STAGES.size() - 1))
+                        + ")");
+            }
+        }
     }
 
     /** Les déclencheurs des animations de la definition, relus quand elle change (ADR-174 D4). */
@@ -4565,6 +4787,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (seating == null || seat < 0 || seat >= seating.seats().size()) {
             return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.UNKNOWN_SEAT,
                     "siège de rang " + seat);
+        }
+        if (disabledSeats.get(seat)) {
+            return new dev.axion.api.assembly.SeatResult(dev.axion.api.assembly.SeatResult.Status.REFUSED,
+                    "le siège " + seating.seats().get(seat).name() + " est condamné");
         }
         SeatOccupancy occupancy = occupancy(seating);
         int occupant = occupancy.occupant(seat);
@@ -8937,6 +9163,49 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             boundsMax.set(state.boundsMax());
             setBoundingBox(makeBoundingBox());
         }
+    }
+
+    /** Les coups reçus, convertis en impacts : envoyés au natif au prochain tick, une fois chacun (R-705). */
+    private final List<DamageIntake.Hit> pendingHits = new ArrayList<>();
+    private static final int MAX_PENDING_HITS = 256;
+
+    /**
+     * Un coup de Minecraft sur l'assembly (serveur, R-705) : flèche, épée, explosion, feu, lave — tout ce qui appelle
+     * {@code hurt} — devient un impact que le natif répartit sur les parts (C-35), jamais une santé de plus d'entité. Le type
+     * de dégâts décide du profil (R-1120) ; ce qui contourne l'invulnérabilité ({@code /kill}, le vide) reste à Minecraft.
+     * Vrai si le coup a été pris : une flèche s'y plante, une épée y porte.
+     */
+    @Override
+    public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) {
+        if (level().isClientSide() || isRemoved()) {
+            return false;
+        }
+        if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return super.hurt(source, amount);
+        }
+        if (isInvulnerableTo(source) || isInert() || !(amount > 0f)) {
+            return false;
+        }
+        DamageIntake.Hit hit = DamageIntake.convert(this, source, amount);
+        if (hit == null) {
+            return false;
+        }
+        // Un corps qui tarde à naître ne laisse pas la file grossir sans borne : le plus ancien cède.
+        if (pendingHits.size() >= MAX_PENDING_HITS) {
+            pendingHits.remove(0);
+        }
+        pendingHits.add(hit);
+        return true;
+    }
+
+    /** {@return les coups reçus depuis le dernier tick, une seule fois (serveur, R-705)} */
+    List<DamageIntake.Hit> takeHits() {
+        if (pendingHits.isEmpty()) {
+            return List.of();
+        }
+        List<DamageIntake.Hit> taken = List.copyOf(pendingHits);
+        pendingHits.clear();
+        return taken;
     }
 
     @Override

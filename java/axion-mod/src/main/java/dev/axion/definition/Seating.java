@@ -27,7 +27,8 @@ import java.util.Map;
  * @param sensorNodes le node de chaque capteur déclaré, dans l'ordre de la definition (ADR-174 D5)
  */
 public record Seating(List<Seat> seats, List<Interaction> interactions, List<String> warnings, Variables variables,
-        VehicleViews views, VehicleDashboard dashboard, SocketTable sockets, int[] sensorNodes) {
+        VehicleViews views, VehicleDashboard dashboard, SocketTable sockets, int[] sensorNodes,
+        PartStageActions stages) {
 
     /** Aucun siège, aucune interaction, aucune variable. */
     public static final Seating NONE = new Seating(List.of(), List.of(), List.of(), Variables.NONE);
@@ -38,6 +39,24 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         interactions = List.copyOf(interactions);
         warnings = List.copyOf(warnings);
         sensorNodes = sensorNodes == null ? new int[0] : sensorNodes.clone();
+        stages = stages == null ? PartStageActions.NONE : stages;
+    }
+
+    /**
+     * Une table sans action d'étape de part (ADR-236 D12).
+     *
+     * @param seats les sièges
+     * @param interactions les interactions
+     * @param warnings les actions sans effet
+     * @param variables les variables
+     * @param views les vues
+     * @param dashboard le tableau de bord
+     * @param sockets les sockets
+     * @param sensorNodes le node de chaque capteur
+     */
+    public Seating(List<Seat> seats, List<Interaction> interactions, List<String> warnings, Variables variables,
+            VehicleViews views, VehicleDashboard dashboard, SocketTable sockets, int[] sensorNodes) {
+        this(seats, interactions, warnings, variables, views, dashboard, sockets, sensorNodes, PartStageActions.NONE);
     }
 
     /**
@@ -1240,7 +1259,15 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         /** Poser l'usure du pneu d'une roue, ou de toutes (ADR-176 D4) : la valeur est l'usure, de 0 à 1. */
         SET_WEAR,
         /** Une action qu'un mod enregistre (ADR-174 D6) : son nom est son identifiant. */
-        ADDON
+        ADDON,
+        /** Poser une variable (ADR-236 D12) : {@code node} est son rang, {@code name} son nom, {@code value} sa valeur. */
+        SET_VARIABLE,
+        /** Gripper un joint (ADR-236 D12) : {@code node} est son rang dans la definition, {@code -1} s'il n'existe pas. */
+        JAM_JOINT,
+        /** Condamner un siège (ADR-236 D12) : {@code node} est son rang, {@code -1} s'il n'existe pas. */
+        DISABLE_SEAT,
+        /** Jouer une animation (ADR-236 D12) : {@code name} est le clip, {@code node} la couche. */
+        PLAY_ANIMATION
     }
 
     /**
@@ -1301,16 +1328,33 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         Map<String, Integer> named = new java.util.LinkedHashMap<>();
         for (Interaction interaction : interactions) {
             for (NodeAction action : interaction.actions()) {
-                if (action.kind() == NodeActionKind.EMIT) {
-                    continue;
-                }
-                named.putIfAbsent(action.name(), action.node());
-                if (action.withName() != null) {
-                    named.putIfAbsent(action.withName(), action.with());
+                if (action.kind() != NodeActionKind.EMIT) {
+                    nameNodesOf(action, named);
                 }
             }
         }
+        // ADR-236 D12 : les nodes que les étapes d'une part cachent, montrent ou remplacent se sauvegardent par nom aussi.
+        for (NodeAction action : stages.all()) {
+            if (touchesNode(action)) {
+                nameNodesOf(action, named);
+            }
+        }
         return named;
+    }
+
+    private static void nameNodesOf(NodeAction action, Map<String, Integer> named) {
+        named.putIfAbsent(action.name(), action.node());
+        if (action.withName() != null) {
+            named.putIfAbsent(action.withName(), action.with());
+        }
+    }
+
+    /** {@return vrai si l'action change l'état d'un node : les autres ne portent ni node ni nom de node} */
+    private static boolean touchesNode(NodeAction action) {
+        return switch (action.kind()) {
+            case HIDE, SHOW, MATERIAL, SWAP -> true;
+            case EMIT, REFUEL, SET_WEAR, ADDON, SET_VARIABLE, JAM_JOINT, DISABLE_SEAT, PLAY_ANIMATION -> false;
+        };
     }
 
     /**
@@ -1324,6 +1368,11 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
                 if (action.withName() != null) {
                     targets.putIfAbsent(action.withName(), action.with());
                 }
+            }
+        }
+        for (NodeAction action : stages.all()) {
+            if (action.withName() != null) {
+                targets.putIfAbsent(action.withName(), action.with());
             }
         }
         return targets;
@@ -1518,11 +1567,12 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             Integer node = byPath.get("$.sensors[" + sensor + "].node");
             sensorNodes[sensor] = node == null ? -1 : node;
         }
+        PartStageActions stages = PartStageActions.of(root, byPath, variables, seatRanks);
         return seats.isEmpty() && interactions.isEmpty() && variables.size() == 0 && sockets.isEmpty()
-                && sensorCount == 0
+                && sensorCount == 0 && stages.isEmpty()
                 ? NONE
                 : new Seating(seats, interactions, warnings, variables, VehicleViews.of(root, byPath, seatRanks),
-                        VehicleDashboard.of(root, seatRanks, drivers(seats)), sockets, sensorNodes);
+                        VehicleDashboard.of(root, seatRanks, drivers(seats)), sockets, sensorNodes, stages);
     }
 
     /** Compile un axe accepté : sa variable et les valeurs que la definition ne dit pas (ADR-208 D1). */

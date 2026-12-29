@@ -42,6 +42,7 @@ mod body;
 mod box_sweep;
 mod commands;
 mod config;
+pub mod damage;
 mod debug;
 mod distance_scale;
 mod forces;
@@ -103,12 +104,13 @@ pub use world::vehicles::{
 };
 pub use world::{
     AssemblyNode, AttachEnd, AttachError, AttachmentSpec, BodyFloat, BodyLoad, BodyReports,
-    BodyWater, BogieId, BogieSnapshot, BogieSpec, BogieState, CellMaterials, ImpactCells,
-    ImpactCounters, ImpactSettings, ImpactTarget, Migrated, MovingSurfaceSpec, PairExclusion,
-    PhysicsWorld, Pose, RailControls, RailGuideError, RailRetention, RailSection, RailTrackId,
-    RebaseError, RefitShape, ResolvedImpact, SurfaceError, TrackEndMode, TransferError,
-    WorldCounters, AUTO_TRACK_BASE, BUFFER_DECELERATION, JOIN_COS, JOIN_GAP, MAX_AXLES, MAX_BOGIES,
-    MAX_PAIR_EXCLUSIONS, MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
+    BodyWater, BogieId, BogieSnapshot, BogieSpec, BogieState, CellMaterials, DamageProfile,
+    DeformImpact, ImpactCells, ImpactCounters, ImpactSettings, ImpactTarget, Migrated,
+    MovingSurfaceSpec, PairExclusion, PartProfile, PhysicsWorld, Pose, RailControls,
+    RailGuideError, RailRetention, RailSection, RailTrackId, RebaseError, RefitShape,
+    ResolvedImpact, SurfaceError, TrackEndMode, TransferError, WorldCounters, AUTO_TRACK_BASE,
+    BUFFER_DECELERATION, JOIN_COS, JOIN_GAP, MAX_AXLES, MAX_BOGIES, MAX_PAIR_EXCLUSIONS,
+    MAX_PLACE_GAP, MAX_SECTIONS, SEEK_SUBSTEPS,
 };
 pub use zones::{
     sample_zones, EnvironmentZone, ZoneBase, ZoneOp, ZoneSample, ZoneShape, MAX_ZONE_GRAVITY,

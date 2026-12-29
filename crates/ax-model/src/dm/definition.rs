@@ -29,9 +29,11 @@
 //! VehicleDesc                                 si `VEHICLE` : voir [`super::vehicle`] (ADR-159)
 //! TracksDesc                                  si `TRACKS` : voir [`super::tracks`] (ADR-217)
 //! MovingSurfacesDesc                          si `MOVING_SURFACES` : voir [`super::surfaces`] (ADR-216 D5)
+//! DamageDesc                                  si `DAMAGE` : voir [`super::damage`] (ADR-236 D6)
 //! ```
 
 use super::commands::{AssemblyBodyEntry, MAX_ASSEMBLY_BODIES};
+use super::damage::{DamageDesc, DamageError};
 use super::joints::{CouplingDesc, JointDesc, MAX_COUPLINGS};
 use super::physics::BodyDesc;
 use super::scene::{NONE_U16, NONE_U32};
@@ -42,11 +44,11 @@ use super::vehicle::VehicleDesc;
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 15 depuis la section de dommage, à la fin (ADR-236 D6, drapeau `DAMAGE`) ; 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 14;
+pub const DEFN_VERSION: u16 = 15;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -58,8 +60,10 @@ pub mod definition_flags {
     pub const TRACKS: u16 = 1 << 2;
     /// Une section des surfaces mobiles termine le `DEFN` (ADR-216 D5) ; elle n'exige pas de véhicule.
     pub const MOVING_SURFACES: u16 = 1 << 3;
+    /// Une section de dommage termine le `DEFN`, après les surfaces mobiles (ADR-236 D6) : les zones, la santé et les seuils de chaque part.
+    pub const DAMAGE: u16 = 1 << 4;
     /// Tous les drapeaux connus.
-    pub const ALL: u16 = SELF_COLLISION | VEHICLE | TRACKS | MOVING_SURFACES;
+    pub const ALL: u16 = SELF_COLLISION | VEHICLE | TRACKS | MOVING_SURFACES | DAMAGE;
 }
 
 /// Catégorie d'une [`DefinitionRef`] : la table de l'asset où son nom se résout.
@@ -282,6 +286,8 @@ pub struct Definition {
     pub tracks: Option<TracksDesc>,
     /// Ses surfaces mobiles, s'il en a (ADR-216 D5).
     pub moving_surfaces: Option<MovingSurfacesDesc>,
+    /// Son dommage, s'il en déclare (ADR-236 D6) : une entrée par part, au rang des `parts`.
+    pub damage: Option<DamageDesc>,
 }
 
 impl Definition {
@@ -303,7 +309,8 @@ impl Definition {
                 let mut flags = self.header.flags
                     & !(definition_flags::VEHICLE
                         | definition_flags::TRACKS
-                        | definition_flags::MOVING_SURFACES);
+                        | definition_flags::MOVING_SURFACES
+                        | definition_flags::DAMAGE);
                 if self.vehicle.is_some() {
                     flags |= definition_flags::VEHICLE;
                 }
@@ -312,6 +319,9 @@ impl Definition {
                 }
                 if self.moving_surfaces.is_some() {
                     flags |= definition_flags::MOVING_SURFACES;
+                }
+                if self.damage.is_some() {
+                    flags |= definition_flags::DAMAGE;
                 }
                 flags
             },
@@ -345,6 +355,9 @@ impl Definition {
         }
         if let Some(surfaces) = &self.moving_surfaces {
             surfaces.write_le(out);
+        }
+        if let Some(damage) = &self.damage {
+            damage.write_le(out);
         }
     }
 
@@ -491,6 +504,19 @@ impl Definition {
         } else {
             None
         };
+        // ADR-236 D6 : le dommage, à la toute fin ; une entrée par part.
+        let damage =
+            if header.flags & definition_flags::DAMAGE != 0 {
+                let (damage, size) = DamageDesc::read_le(&bytes[at..], parts.len(), node_ref)
+                    .map_err(|error| match error {
+                        DamageError::Truncated => DefnError::Truncated,
+                        DamageError::Field(field) => DefnError::Field(field),
+                    })?;
+                at += size;
+                Some(damage)
+            } else {
+                None
+            };
 
         if at != bytes.len() {
             return Err(DefnError::Trailing);
@@ -506,6 +532,7 @@ impl Definition {
             vehicle,
             tracks,
             moving_surfaces,
+            damage,
         })
     }
 }
@@ -870,6 +897,7 @@ mod tests {
             vehicle: None,
             tracks: None,
             moving_surfaces: None,
+            damage: None,
         }
     }
 
@@ -1018,8 +1046,8 @@ mod tests {
         magic[0] = b'X';
         assert_eq!(Definition::read_le(&magic), Err(DefnError::Magic));
         let mut version = bytes;
-        version[4] = 15;
-        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(15)));
+        version[4] = 16;
+        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(16)));
     }
 
     #[test]
@@ -1191,6 +1219,73 @@ mod tests {
         assert_eq!(DefinitionSummary::read_le(&bytes[..bytes.len() - 1]), None);
         bytes.push(0);
         assert_eq!(DefinitionSummary::read_le(&bytes), None, "octet en trop");
+    }
+
+    #[test]
+    fn t1361_le_dommage_termine_le_defn_et_ses_refus_sont_nommes() {
+        use crate::dm::damage::{DamageZoneDesc, PartDamageDesc};
+        let mut definition = porte();
+        definition.damage = Some(DamageDesc {
+            zones: vec![DamageZoneDesc {
+                node: 0,
+                part: 0,
+                parent: NONE_U16,
+                multiplier: 1.5,
+                deform_multiplier: 1.0,
+                region_hash: 0,
+            }],
+            parts: vec![PartDamageDesc {
+                max_health: 100.0,
+                propagation: 0.3,
+                scratched: 0.9,
+                damaged: 0.5,
+                heavy: 0.2,
+            }],
+        });
+        let bytes = octets(&definition);
+        assert_eq!(
+            u16::from_le_bytes([bytes[6], bytes[7]]) & definition_flags::DAMAGE,
+            definition_flags::DAMAGE,
+            "le drapeau est posé à l'écriture"
+        );
+        assert_eq!(bytes.len(), octets(&porte()).len() + 4 + 32 + 20);
+        // L'en-tête relu porte les comptes et le drapeau que l'écriture a posés : le dommage se compare à part.
+        let read = Definition::read_le(&bytes).unwrap();
+        assert_eq!(
+            read.damage, definition.damage,
+            "la section se relit à l'identique"
+        );
+        assert_eq!(
+            read.header.flags & definition_flags::DAMAGE,
+            definition_flags::DAMAGE
+        );
+        // Une section par part : le compte doit être celui des parts.
+        let mut other = definition.clone();
+        other
+            .damage
+            .as_mut()
+            .unwrap()
+            .parts
+            .push(PartDamageDesc::NONE);
+        assert_eq!(
+            Definition::read_le(&octets(&other)),
+            Err(DefnError::Field("parts"))
+        );
+        // Le node d'une zone est une référence NODE : le rang 1 est un clip.
+        let mut other = definition.clone();
+        other.damage.as_mut().unwrap().zones[0].node = 1;
+        assert_eq!(
+            Definition::read_le(&octets(&other)),
+            Err(DefnError::Field("zones.node"))
+        );
+        // Un octet de plus, ou de moins, après la section.
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(Definition::read_le(&longer), Err(DefnError::Trailing));
+        assert_eq!(
+            Definition::read_le(&bytes[..bytes.len() - 1]),
+            Err(DefnError::Truncated)
+        );
     }
 
     #[test]

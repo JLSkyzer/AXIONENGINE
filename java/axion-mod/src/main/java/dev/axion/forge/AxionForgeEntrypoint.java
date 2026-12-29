@@ -230,6 +230,8 @@ public final class AxionForgeEntrypoint {
                 new Family(ContentKind.DIMENSION, "échelle de dimension", runtime::onDimensionScaleReload),
                 // ADR-213 D3 : la densité d'un fluide, la plus faible de ses trois sources.
                 new Family(ContentKind.FLUID, "densité de fluide", runtime::onFluidDensityReload),
+                // ADR-236 D10 : les sources de dégâts, que le registre réseau porte avec son empreinte (CAP-40).
+                new Family(ContentKind.DAMAGE_SOURCE, "source de dégâts", runtime::onDamageSourceReload),
                 // Les definitions rebâtissent le registre réseau ; s'il a changé, il repart vers les joueurs
                 // distants (ADR-150 D5).
                 new Family(ContentKind.DEFINITION, "definition", source -> {

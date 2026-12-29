@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-18.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-19.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 18, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 19, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 18;
+    public static final int SCHEMA = 19;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -343,6 +343,18 @@ public final class DefinitionBuilder {
      */
     public DefinitionBuilder custom(String key, Object value) {
         object(values, "custom").put(Objects.requireNonNull(key, "key"), value);
+        return this;
+    }
+
+    /**
+     * {@code damage}.
+     *
+     * @param config règle l'objet ; rappelée, elle complète le même
+     * @return ce réglage, pour enchaîner
+     */
+    public DefinitionBuilder damage(Consumer<Damage> config) {
+        Map<String, Object> nested = object(values, "damage");
+        Objects.requireNonNull(config, "config").accept(new Damage(nested));
         return this;
     }
 
@@ -2095,6 +2107,133 @@ public final class DefinitionBuilder {
          */
         public Coupling type(String value) {
             values.put("type", Objects.requireNonNull(value, "type"));
+            return this;
+        }
+    }
+
+    /** {@code damage.entities}. */
+    @Experimental
+    public static final class DamageEntities {
+
+        private final Map<String, Object> values;
+
+        private DamageEntities(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code damage.entities.hurt}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DamageEntities hurt(boolean value) {
+            values.put("hurt", value);
+            return this;
+        }
+
+        /**
+         * {@code damage.entities.multiplier} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DamageEntities multiplier(double value) {
+            values.put("multiplier", value);
+            return this;
+        }
+
+        /**
+         * {@code damage.entities.push}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DamageEntities push(boolean value) {
+            values.put("push", value);
+            return this;
+        }
+    }
+
+    /** {@code damage.occupants}. */
+    @Experimental
+    public static final class DamageOccupants {
+
+        private final Map<String, Object> values;
+
+        private DamageOccupants(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code damage.occupants.multiplier} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DamageOccupants multiplier(double value) {
+            values.put("multiplier", value);
+            return this;
+        }
+
+        /**
+         * {@code damage.occupants.threshold_speed} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DamageOccupants thresholdSpeed(double value) {
+            values.put("threshold_speed", value);
+            return this;
+        }
+    }
+
+    /** {@code damage}. */
+    @Experimental
+    public static final class Damage {
+
+        private final Map<String, Object> values;
+
+        private Damage(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code damage.entities}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Damage entities(Consumer<DamageEntities> config) {
+            Map<String, Object> nested = object(values, "entities");
+            Objects.requireNonNull(config, "config").accept(new DamageEntities(nested));
+            return this;
+        }
+
+        /**
+         * {@code damage.occupants}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Damage occupants(Consumer<DamageOccupants> config) {
+            Map<String, Object> nested = object(values, "occupants");
+            Objects.requireNonNull(config, "config").accept(new DamageOccupants(nested));
+            return this;
+        }
+
+        /**
+         * {@code damage.parameters}.
+         *
+         * @param part clé de la table
+         * @param parameter clé de la table
+         * @param stage clé de la table
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public Damage parameter(String part, String parameter, String stage, double value) {
+            Map<String, Object> table = path(values, "parameters", part, parameter);
+            table.put(Objects.requireNonNull(stage, "stage"), value);
             return this;
         }
     }
@@ -4977,6 +5116,117 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code on_part_stage.*.set_material_param}. */
+    @Experimental
+    public static final class OnPartStageSetMaterialParam {
+
+        private final Map<String, Object> values;
+
+        private OnPartStageSetMaterialParam(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code on_part_stage.*.set_material_param.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSetMaterialParam node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.set_material_param.param} : parmi {@code emissive}, {@code color}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSetMaterialParam param(String value) {
+            values.put("param", Objects.requireNonNull(value, "param"));
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.set_material_param.value}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSetMaterialParam value(boolean value) {
+            values.put("value", value);
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.set_material_param.value}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSetMaterialParam value(double value) {
+            values.put("value", value);
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.set_material_param.value}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSetMaterialParam value(String value) {
+            values.put("value", value);
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.set_material_param.value}. Toute valeur de JSON, vérifiée par
+         * {@link DefinitionDocument}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSetMaterialParam value(Object value) {
+            values.put("value", value);
+            return this;
+        }
+    }
+
+    /** {@code on_part_stage.*.swap_mesh}. */
+    @Experimental
+    public static final class OnPartStageSwapMesh {
+
+        private final Map<String, Object> values;
+
+        private OnPartStageSwapMesh(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code on_part_stage.*.swap_mesh.node} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSwapMesh node(String value) {
+            values.put("node", Objects.requireNonNull(value, "node"));
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.swap_mesh.with} : {@code null} : aucun.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStageSwapMesh with(String value) {
+            values.put("with", value);
+            return this;
+        }
+    }
+
     /** {@code on_part_stage.*}. */
     @Experimental
     public static final class OnPartStage {
@@ -5076,46 +5326,13 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code on_part_stage.*.disable_seat}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage disableSeat(boolean value) {
-            values.put("disable_seat", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.disable_seat}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage disableSeat(double value) {
-            values.put("disable_seat", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.disable_seat}.
+         * {@code on_part_stage.*.disable_seat} : nom (seat) dans le modèle.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
          */
         public OnPartStage disableSeat(String value) {
-            values.put("disable_seat", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.disable_seat}. Toute valeur de JSON, vérifiée par {@link DefinitionDocument}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage disableSeat(Object value) {
-            values.put("disable_seat", value);
+            values.put("disable_seat", Objects.requireNonNull(value, "disable_seat"));
             return this;
         }
 
@@ -5153,90 +5370,25 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code on_part_stage.*.play_animation}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage playAnimation(boolean value) {
-            values.put("play_animation", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.play_animation}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage playAnimation(double value) {
-            values.put("play_animation", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.play_animation}.
+         * {@code on_part_stage.*.play_animation} : nom (animation) dans le modèle.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
          */
         public OnPartStage playAnimation(String value) {
-            values.put("play_animation", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.play_animation}. Toute valeur de JSON, vérifiée par {@link DefinitionDocument}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage playAnimation(Object value) {
-            values.put("play_animation", value);
+            values.put("play_animation", Objects.requireNonNull(value, "play_animation"));
             return this;
         }
 
         /**
          * {@code on_part_stage.*.set_material_param}.
          *
-         * @param value la valeur
+         * @param config règle l'objet ; rappelée, elle complète le même
          * @return ce réglage, pour enchaîner
          */
-        public OnPartStage setMaterialParam(boolean value) {
-            values.put("set_material_param", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.set_material_param}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage setMaterialParam(double value) {
-            values.put("set_material_param", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.set_material_param}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage setMaterialParam(String value) {
-            values.put("set_material_param", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.set_material_param}. Toute valeur de JSON, vérifiée par {@link DefinitionDocument}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage setMaterialParam(Object value) {
-            values.put("set_material_param", value);
+        public OnPartStage setMaterialParam(Consumer<OnPartStageSetMaterialParam> config) {
+            Map<String, Object> nested = object(values, "set_material_param");
+            Objects.requireNonNull(config, "config").accept(new OnPartStageSetMaterialParam(nested));
             return this;
         }
 
@@ -5254,46 +5406,35 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code on_part_stage.*.show_node}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage showNode(boolean value) {
-            values.put("show_node", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.show_node}.
-         *
-         * @param value la valeur
-         * @return ce réglage, pour enchaîner
-         */
-        public OnPartStage showNode(double value) {
-            values.put("show_node", value);
-            return this;
-        }
-
-        /**
-         * {@code on_part_stage.*.show_node}.
+         * {@code on_part_stage.*.show_node} : nom (node) dans le modèle.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
          */
         public OnPartStage showNode(String value) {
-            values.put("show_node", value);
+            values.put("show_node", Objects.requireNonNull(value, "show_node"));
             return this;
         }
 
         /**
-         * {@code on_part_stage.*.show_node}. Toute valeur de JSON, vérifiée par {@link DefinitionDocument}.
+         * {@code on_part_stage.*.spawn_debris}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
          */
-        public OnPartStage showNode(Object value) {
-            values.put("show_node", value);
+        public OnPartStage spawnDebris(boolean value) {
+            values.put("spawn_debris", value);
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.spawn_debris}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStage spawnDebris(double value) {
+            values.put("spawn_debris", value);
             return this;
         }
 
@@ -5304,18 +5445,30 @@ public final class DefinitionBuilder {
          * @return ce réglage, pour enchaîner
          */
         public OnPartStage spawnDebris(String value) {
-            values.put("spawn_debris", Objects.requireNonNull(value, "spawn_debris"));
+            values.put("spawn_debris", value);
             return this;
         }
 
         /**
-         * {@code on_part_stage.*.swap_mesh} : nom (mesh) dans le modèle.
+         * {@code on_part_stage.*.spawn_debris}. Toute valeur de JSON, vérifiée par {@link DefinitionDocument}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
          */
-        public OnPartStage swapMesh(String value) {
-            values.put("swap_mesh", Objects.requireNonNull(value, "swap_mesh"));
+        public OnPartStage spawnDebris(Object value) {
+            values.put("spawn_debris", value);
+            return this;
+        }
+
+        /**
+         * {@code on_part_stage.*.swap_mesh}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public OnPartStage swapMesh(Consumer<OnPartStageSwapMesh> config) {
+            Map<String, Object> nested = object(values, "swap_mesh");
+            Objects.requireNonNull(config, "config").accept(new OnPartStageSwapMesh(nested));
             return this;
         }
     }
@@ -5731,6 +5884,50 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code parts[].stages}. */
+    @Experimental
+    public static final class PartStages {
+
+        private final Map<String, Object> values;
+
+        private PartStages(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code parts[].stages.damaged} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartStages damaged(double value) {
+            values.put("damaged", value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].stages.heavy} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartStages heavy(double value) {
+            values.put("heavy", value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].stages.scratched} : au moins 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartStages scratched(double value) {
+            values.put("scratched", value);
+            return this;
+        }
+    }
+
     /** {@code parts[]}. */
     @Experimental
     public static final class Part {
@@ -5921,6 +6118,18 @@ public final class DefinitionBuilder {
          */
         public Part rootNode(String value) {
             values.put("root_node", Objects.requireNonNull(value, "root_node"));
+            return this;
+        }
+
+        /**
+         * {@code parts[].stages}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Part stages(Consumer<PartStages> config) {
+            Map<String, Object> nested = object(values, "stages");
+            Objects.requireNonNull(config, "config").accept(new PartStages(nested));
             return this;
         }
 

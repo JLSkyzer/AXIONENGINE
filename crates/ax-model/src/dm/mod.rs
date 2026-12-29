@@ -25,6 +25,7 @@
 pub mod animation;
 pub mod attachments;
 pub mod commands;
+pub mod damage;
 pub mod debug;
 pub mod definition;
 pub mod deform;

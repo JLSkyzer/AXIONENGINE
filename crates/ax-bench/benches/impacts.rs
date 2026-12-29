@@ -8,7 +8,7 @@
 // peut pas porter de documentation de notre part.
 #![allow(missing_docs)]
 
-use ax_bench::cases::impacts::{exterieurs, monde, CAISSES, IMPACTS, TICK};
+use ax_bench::cases::impacts::{exterieurs, monde, monde_dommage, CAISSES, IMPACTS, TICK};
 use ax_math::Vec3;
 use ax_physics::Stage;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -30,6 +30,31 @@ fn bench_impacts(c: &mut Criterion) {
                     world.advance(TICK);
                     total += Duration::from_nanos(world.stage_duration(Stage::Impacts));
                     assert_eq!(black_box(world.take_impacts()).0.len(), count as usize);
+                }
+                total
+            });
+        });
+    }
+    group.finish();
+
+    // L'étape 8 seule, sur les mêmes N impacts : ce que C-35 coûte à ce plafond, face à `budgets.damage_ns_per_tick`.
+    let mut group = c.benchmark_group("B-18/dommage");
+    for count in IMPACTS {
+        let mut world = monde_dommage(count.div_ceil(16));
+        let impacts = exterieurs(count);
+        group.throughput(Throughput::Elements(u64::from(count)));
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_custom(|iterations| {
+                let mut total = Duration::ZERO;
+                for _ in 0..iterations {
+                    for impact in &impacts {
+                        world.queue_external_impact(*impact);
+                    }
+                    world.advance(TICK);
+                    total += Duration::from_nanos(world.stage_duration(Stage::Damage));
+                    let (_, counters) = world.take_damage();
+                    assert_eq!(black_box(counters.processed), count);
+                    world.take_impacts();
                 }
                 total
             });

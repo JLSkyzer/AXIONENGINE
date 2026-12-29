@@ -41,6 +41,7 @@ use ax_model::dm::commands::{
     MAX_LEG_FOOT_ORDERS, MAX_LOAD_ENTRIES, MAX_SET_MOVING_SURFACES, MAX_SET_TRACK_TORQUES,
     MAX_TERRAIN_CHUNK, MAX_TERRAIN_COLUMNS, MAX_TERRAIN_HEIGHT, MAX_TILE_PALETTE, NO_RAIL_TRACK,
 };
+use ax_model::dm::damage::{set_part_health_flags, QueueExplosion, SetPartHealth};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::PhysicsMaterial;
 use ax_model::dm::vehicle::VehicleInput;
@@ -258,6 +259,34 @@ fn apply_one(
             expect_len(payload, SetImpactAuthor::BYTES)?;
             driver.set_impact_author(read_handle(payload, 0), read_u32(payload, 8));
             outcome.applied += 1;
+        }
+        // ADR-236 D8 : rendre de la santé à une part, ou à toutes ; une fraction hors de [0, 1], des drapeaux inconnus ou
+        // une part hors table sont refusés et comptés.
+        opcode::SET_PART_HEALTH => {
+            expect_len(payload, SetPartHealth::BYTES)?;
+            let flags = read_u16(payload, 10);
+            let part = read_u16(payload, 8);
+            let fraction = read_f32(payload, 12);
+            let all = flags & set_part_health_flags::ALL != 0;
+            let known = flags & !set_part_health_flags::KNOWN == 0;
+            if known
+                && driver.set_part_health(read_handle(payload, 0), (!all).then_some(part), fraction)
+            {
+                outcome.applied += 1;
+            } else {
+                outcome.sanitized += 1;
+            }
+        }
+        // ADR-236 D8, D10 : une explosion devient des impacts sur les assemblies qu'elle atteint.
+        opcode::QUEUE_EXPLOSION => {
+            expect_len(payload, QueueExplosion::BYTES)?;
+            match QueueExplosion::read_le(payload) {
+                Some(explosion) => {
+                    driver.queue_explosion(&explosion);
+                    outcome.applied += 1;
+                }
+                None => outcome.sanitized += 1,
+            }
         }
         // ADR-183 D3 : figer une assembly, ou la rendre au moteur.
         opcode::SET_FROZEN => {

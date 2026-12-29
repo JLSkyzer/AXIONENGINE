@@ -41,17 +41,20 @@ import java.util.function.ToIntFunction;
  * véhicule          : si {@link #FLAG_VEHICLE}, voir {@link VehicleSpec} (ADR-159)
  * chenilles         : si {@link #FLAG_TRACKS}, voir {@link Tracks} (ADR-217)
  * surfaces          : si {@link #FLAG_MOVING_SURFACES}, voir {@link MovingSurfaces} (ADR-216 D5)
+ * dommage           : si {@link #FLAG_DAMAGE} (ADR-236 D6) : zones u16, parts u16, puis les zones, 32 o chacune (node u32, part u16,
+ *                     parent u16, multiplicateur f32, multiplicateur de déformation f32, empreinte de la région u64, 8 o à zéro),
+ *                     puis une entrée de 20 o par part du DEFN (santé f32, propagation f32, trois seuils f32)
  * </pre>
  */
 public final class DefinitionEncoder {
 
     /**
-     * Version du format : 12 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6), 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
+     * Version du format : 15 depuis la section de dommage, à la fin (ADR-236 D6), 14 depuis les parts de véhicule, 12 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6), 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
      * section véhicule (ADR-218, ADR-219), 9 depuis l'équilibre d'un deux-roues (ADR-215), 8 depuis le véhicule
      * sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
      * (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3).
      */
-    public static final int VERSION = 14;
+    public static final int VERSION = 15;
 
     /** Taille de l'en-tête, en octets. */
     public static final int HEADER_BYTES = 36 + 2 * BodyDescription.WIRE_BYTES;
@@ -79,6 +82,15 @@ public final class DefinitionEncoder {
 
     /** Une section des surfaces mobiles termine le {@code DEFN} (ADR-216 D5) ; elle ne demande pas de véhicule. */
     static final int FLAG_MOVING_SURFACES = 8;
+
+    /** Une section de dommage termine le DEFN (ADR-236 D6) : les zones, la santé et les seuils des parts. */
+    static final int FLAG_DAMAGE = 16;
+
+    /** Taille d'une zone de dommage, en octets. */
+    public static final int DAMAGE_ZONE_BYTES = 32;
+
+    /** Taille de la santé et des seuils d'une part, en octets. */
+    public static final int DAMAGE_PART_BYTES = 20;
 
     /** La part porte au moins une région de déformation (R-623). */
     static final int PART_DEFORMABLE = 1;
@@ -247,6 +259,9 @@ public final class DefinitionEncoder {
 
         // ADR-149 D2, R-623 : chaque part par son root_node, son matériau et sa déformabilité.
         List<int[]> parts = new ArrayList<>();
+        // ADR-236 D6 : le rang de chaque part dans le DEFN, qui saute les parts sans root_node, et sa déclaration.
+        Map<String, Integer> partRanks = new HashMap<>();
+        List<JsonObject> partDeclarations = new ArrayList<>();
         if (root.get("parts") instanceof JsonArray declared) {
             for (int i = 0; i < declared.size(); i++) {
                 if (!(declared.get(i) instanceof JsonObject part)) {
@@ -263,9 +278,15 @@ public final class DefinitionEncoder {
                 int flags = part.get("deform_regions") instanceof JsonArray regions && !regions.isEmpty()
                         ? PART_DEFORMABLE
                         : 0;
+                if (part.get("name") instanceof JsonPrimitive partName) {
+                    partRanks.put(partName.getAsString(), parts.size());
+                }
+                partDeclarations.add(part);
                 parts.add(new int[] {reference, material, flags});
             }
         }
+        List<Damage.Zone> zones = Damage.zones(root);
+        boolean damage = !zones.isEmpty() || partDeclarations.stream().anyMatch(part -> Damage.health(part) > 0f);
 
         boolean vehicle = VehicleSpec.declared(root);
         boolean tracked = vehicle && Tracks.declared(root);
@@ -279,12 +300,13 @@ public final class DefinitionEncoder {
                 + parts.size() * PART_BYTES
                 + (vehicle ? VehicleSpec.size(root) : 0)
                 + (tracked ? Tracks.size(root) : 0)
-                + (surfaces ? MovingSurfaces.size(root) : 0);
+                + (surfaces ? MovingSurfaces.size(root) : 0)
+                + (damage ? 4 + zones.size() * DAMAGE_ZONE_BYTES + parts.size() * DAMAGE_PART_BYTES : 0);
         ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         out.put("DEFN".getBytes(StandardCharsets.US_ASCII));
         out.putShort((short) VERSION);
         out.putShort((short) ((selfCollision ? FLAG_SELF_COLLISION : 0) | (vehicle ? FLAG_VEHICLE : 0)
-                | (tracked ? FLAG_TRACKS : 0) | (surfaces ? FLAG_MOVING_SURFACES : 0)));
+                | (tracked ? FLAG_TRACKS : 0) | (surfaces ? FLAG_MOVING_SURFACES : 0) | (damage ? FLAG_DAMAGE : 0)));
         out.putInt(groups.membership(root));
         out.putInt(groups.filter(root));
         out.putFloat(physics.mass());
@@ -342,6 +364,43 @@ public final class DefinitionEncoder {
         if (surfaces) {
             MovingSurfaces.write(root, byPath, out);
         }
+        if (damage) {
+            writeDamage(zones, partDeclarations, partRanks, byPath, out);
+        }
         return new Encoded(out.array(), references);
+    }
+
+    /**
+     * Écrit la section de dommage (ADR-236 D6) : les zones dans l'ordre de la definition, puis, pour chaque part du DEFN, sa
+     * santé, ce qu'elle transmet et ses seuils.
+     */
+    private static void writeDamage(List<Damage.Zone> zones, List<JsonObject> parts, Map<String, Integer> partRanks,
+            Map<String, Integer> byPath, ByteBuffer out) {
+        Map<String, Integer> zoneRanks = new HashMap<>();
+        for (int rank = 0; rank < zones.size(); rank++) {
+            zoneRanks.putIfAbsent(zones.get(rank).name(), rank);
+        }
+        out.putShort((short) zones.size());
+        out.putShort((short) parts.size());
+        for (Damage.Zone zone : zones) {
+            Integer node = byPath.get("$.damage_zones[" + zone.index() + "].node");
+            Integer part = zone.part() == null ? null : partRanks.get(zone.part());
+            Integer parent = zone.parent() == null ? null : zoneRanks.get(zone.parent());
+            out.putInt(node == null ? NONE_U32 : node);
+            out.putShort((short) (part == null ? NONE_U16 : part));
+            out.putShort((short) (parent == null ? NONE_U16 : parent));
+            out.putFloat(zone.multiplier());
+            out.putFloat(zone.deformMultiplier());
+            out.putLong(zone.region() == null ? 0L : DefinitionIds.hash(zone.region()));
+            out.putLong(0L);
+        }
+        for (JsonObject part : parts) {
+            Damage.Stages stages = Damage.stages(part);
+            out.putFloat(Damage.health(part));
+            out.putFloat(Damage.propagation(part));
+            out.putFloat(stages.scratched());
+            out.putFloat(stages.damaged());
+            out.putFloat(stages.heavy());
+        }
     }
 }

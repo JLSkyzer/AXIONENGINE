@@ -105,10 +105,13 @@ pub mod impacts {
     use super::{BTreeMap, CiCase, Value};
     use crate::measure::{measure, MeasureConfig};
     use ax_math::{Quat, Vec3};
+    use ax_model::dm::damage::PartDamageDesc;
     use ax_model::dm::impact::{ExternalImpact, ImpactOrigin};
+    use ax_model::dm::scene::NONE_U16;
+    use ax_physics::damage::DamageSettings;
     use ax_physics::{
-        BodyCollider, BodyId, BodyKind, ContactMaterial, Handle, ImpactSettings, PhysicsConfig,
-        PhysicsWorld, Shape,
+        BodyCollider, BodyId, BodyKind, ContactMaterial, DamageProfile, Handle, ImpactSettings,
+        ImpactTarget, PartProfile, PhysicsConfig, PhysicsWorld, Shape,
     };
     use std::hint::black_box;
 
@@ -200,6 +203,37 @@ pub mod impacts {
                 }
             })
             .collect()
+    }
+
+    /// Les caisses de [`monde`] dotées d'un profil de dommage d'une seule part, assez de santé pour qu'aucune étape ne change
+    /// (le coût mesuré est celui de la répartition, pas celui des rapports), et la chaîne de C-35 sans plafond ni budget :
+    /// ce que coûte, en entier, la répartition de tous les impacts d'un tick (ADR-236 D4).
+    #[must_use]
+    pub fn monde_dommage(caisses: u32) -> PhysicsWorld {
+        let (mut world, ids) = monde(caisses, 0.0, true);
+        world.set_damage_settings(DamageSettings {
+            max_assemblies: usize::MAX,
+            budget_ns: 0,
+            ..DamageSettings::default()
+        });
+        for (rang, id) in (0u32..).zip(ids) {
+            assert!(world.set_impact_targets(id, &[ImpactTarget::default()]));
+            assert!(world.set_damage_profile(
+                Handle::new(rang + 1, 1),
+                DamageProfile {
+                    zones: Vec::new(),
+                    parts: vec![PartProfile {
+                        desc: PartDamageDesc {
+                            max_health: 1.0e9,
+                            ..PartDamageDesc::NONE
+                        },
+                        parent: NONE_U16,
+                        material: NONE_U16,
+                    }],
+                }
+            ));
+        }
+        world
     }
 
     /// Cas de non-régression B-18 : un tick qui résout [`CI_IMPACTS`] impacts, sans gravité ni contact.

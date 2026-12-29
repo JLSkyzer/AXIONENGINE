@@ -241,6 +241,8 @@ pub struct SimSettings {
     pub sim_budget_ns: u64,
     /// Le solveur d'impacts (`damage.*`, ADR-235).
     pub impacts: crate::ImpactSettings,
+    /// La chaîne de dommage (`damage.*`, `budgets.damage_ns_per_tick`, ADR-236).
+    pub damage: crate::damage::DamageSettings,
 }
 
 impl Default for SimSettings {
@@ -255,6 +257,7 @@ impl Default for SimSettings {
             max_active_bodies: 2048,
             sim_budget_ns: 3_000_000,
             impacts: crate::ImpactSettings::default(),
+            damage: crate::damage::DamageSettings::default(),
         }
     }
 }
@@ -369,6 +372,8 @@ pub struct SimDriver {
     governor: Governor,
     /// Le rôle de tous les mondes, présents et à venir (R-662, ADR-168 D1), posé par `SET_SIM_MODE`.
     mode: SimMode,
+    /// Retient-on les impacts que C-35 rend à C-42 (ADR-236 D5) : posé sur tout monde, d'aujourd'hui ou à naître.
+    deform_handoff: bool,
     /// Le tick en cours rejoue un pas déjà joué (ADR-207 D4) : le monde prédit ne se rebase pas.
     replaying: bool,
     /// Les assemblies dont chaque collecte exporte l'état complet (ADR-168 D1, `SET_STATE_EXPORT`), avec le statut de
@@ -442,6 +447,7 @@ impl SimDriver {
             retired: WorldCounters::default(),
             governor: Governor::new(settings.sim_budget_ns),
             mode: SimMode::Server,
+            deform_handoff: false,
             replaying: false,
             exports: BTreeMap::new(),
             rail_tracks: BTreeMap::new(),
@@ -515,6 +521,15 @@ impl SimDriver {
         }
     }
 
+    /// Demande à tout monde de retenir les impacts répartis par C-35, pour [`take_deform_impacts`](Self::take_deform_impacts)
+    /// (ADR-236 D5) ; sans lui, rien ne s'amasse.
+    pub fn set_deform_handoff(&mut self, keep: bool) {
+        self.deform_handoff = keep;
+        for sim in self.dimensions.values_mut() {
+            sim.world.set_deform_handoff(keep);
+        }
+    }
+
     /// Le rôle des mondes (R-662).
     #[must_use]
     pub fn mode(&self) -> SimMode {
@@ -536,6 +551,8 @@ impl SimDriver {
         world.set_max_events_per_tick(self.settings.max_events_per_tick);
         world.set_wake_max_per_body(self.settings.wake_max_per_body);
         world.set_impact_settings(self.settings.impacts);
+        world.set_damage_settings(self.settings.damage);
+        world.set_deform_handoff(self.deform_handoff);
         world.set_impact_materials(&self.materials);
         world.set_degraded_solver(self.governor.level() >= DegradationLevel::Degraded1);
         if let Some(env) = self.envs.get(&dimension) {
@@ -2285,16 +2302,25 @@ impl SimDriver {
     /// ([`check_world_orders`](Self::check_world_orders)).
     /// Un itérateur, pour que la lecture à chaque tick n'alloue rien.
     pub fn executed_stages(&self) -> impl Iterator<Item = Stage> + '_ {
-        let all = |substep: bool| {
-            self.dimensions.values().flat_map(move |sim| {
-                sim.world
-                    .executed_stages()
-                    .iter()
-                    .copied()
-                    .filter(move |stage| stage.is_substep() == substep)
-            })
-        };
-        all(true).chain(all(false))
+        let substeps = self.dimensions.values().flat_map(|sim| {
+            sim.world
+                .executed_stages()
+                .iter()
+                .copied()
+                .filter(|stage| stage.is_substep())
+        });
+        // Les étapes hors du bloc des sous-pas — la chaîne de dommage — ne se répètent pas d'un monde à l'autre dans
+        // R-660 : chacune vaut une fois, à sa place, dès qu'un monde l'a exécutée (ADR-236 : l'étape 8 suit l'étape 7
+        // de chaque monde, que les mondes se succèdent ou non).
+        let chain = Stage::ORDER
+            .into_iter()
+            .filter(|stage| !stage.is_substep())
+            .filter(|stage| {
+                self.dimensions
+                    .values()
+                    .any(|sim| sim.world.executed_stages().contains(stage))
+            });
+        substeps.chain(chain)
     }
 
     /// Vérifie l'ordre des étapes de chaque monde au dernier pas (R-660).
@@ -2409,6 +2435,72 @@ impl SimDriver {
                         sim.world.set_impact_targets(*body, targets) && all
                     })
         })
+    }
+
+    /// Pose le dommage d'une definition sur une assembly tout juste créée (ADR-236 D6). Faux si elle est inconnue.
+    pub fn set_damage_profile(&mut self, handle: Handle, profile: crate::DamageProfile) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_damage_profile(handle, profile))
+    }
+
+    /// Applique `SET_PART_HEALTH` (ADR-236 D8). Faux pour une assembly inconnue, une part hors table, une fraction hors de
+    /// `[0, 1]`.
+    pub fn set_part_health(&mut self, handle: Handle, part: Option<u16>, fraction: f32) -> bool {
+        self.assembly_world(handle)
+            .is_some_and(|world| world.set_part_health(handle, part, fraction))
+    }
+
+    /// Applique `QUEUE_EXPLOSION` (ADR-236 D8, D10) : l'explosion est convertie en impacts sur chaque assembly de la
+    /// dimension, dans chacune de ses grappes. Rend le nombre d'impacts mis en file.
+    pub fn queue_explosion(&mut self, explosion: &ax_model::dm::damage::QueueExplosion) -> u32 {
+        self.dimensions
+            .range_mut((explosion.dimension, 0)..=(explosion.dimension, u32::MAX))
+            .map(|(_, sim)| sim.world.explode(explosion))
+            .fold(0u32, u32::saturating_add)
+    }
+
+    /// Vide les rapports de dommage de toutes les dimensions et leurs compteurs (C-35, ADR-236 D7).
+    #[must_use]
+    pub fn take_damage(
+        &mut self,
+    ) -> (
+        Vec<ax_model::dm::damage::PartDamageReport>,
+        ax_model::dm::damage::DamageCounters,
+    ) {
+        let mut reports = Vec::new();
+        let mut counters = ax_model::dm::damage::DamageCounters::default();
+        for sim in self.dimensions.values_mut() {
+            let (taken, counted) = sim.world.take_damage();
+            reports.extend(taken);
+            counters.add(&counted);
+        }
+        (reports, counters)
+    }
+
+    /// Les parts dont l'étape de dommage a changé depuis la dernière récolte, toutes dimensions, sans la vider : ce que C-45 refait
+    /// au plus tôt (ADR-236 D5, ADR-238).
+    #[must_use]
+    pub fn stage_changes(&self) -> Vec<(Handle, u16)> {
+        self.dimensions
+            .values()
+            .flat_map(|sim| sim.world.stage_changes())
+            .collect()
+    }
+
+    /// Vide les impacts arrondis que C-35 rend à la déformation (ADR-236 D5), dimension après dimension.
+    #[must_use]
+    pub fn take_deform_impacts(&mut self) -> Vec<crate::DeformImpact> {
+        let mut impacts = Vec::new();
+        for sim in self.dimensions.values_mut() {
+            impacts.extend(sim.world.take_deform_impacts());
+        }
+        impacts
+    }
+
+    /// La santé de chaque part d'une assembly, en fraction, et son étape ; `None` sans dommage déclaré.
+    #[must_use]
+    pub fn part_health(&self, handle: Handle) -> Option<Vec<(f32, u8)>> {
+        self.assembly_world_ref(handle)?.part_health(handle)
     }
 
     /// Applique `SET_IMPACT_AUTHOR` (ADR-235 D8) : l'entité qui mène l'assembly, `0` pour personne. Faux pour une

@@ -176,6 +176,7 @@ fn definition() -> Vec<u8> {
         vehicle: None,
         tracks: None,
         moving_surfaces: None,
+        damage: None,
     }
     .write_le(&mut bytes);
     bytes

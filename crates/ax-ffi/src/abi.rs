@@ -44,9 +44,11 @@ use ax_model::dm::commands::{
     create_assembly_flags, opcode, restored_joint_flags, AnimateAssembly, CreateAssembly,
     RefitColliders,
 };
+use ax_model::dm::damage::PartDamageReport;
 use ax_model::dm::debug::{debug_flags, encode_debug_payload, overlay};
 use ax_model::dm::definition::{summary_flags, Definition, DefinitionRefusal, DefinitionSummary};
 use ax_model::dm::handle::Handle;
+use ax_model::dm::impact::ExternalImpact;
 use ax_model::dm::impact_report::ImpactReport;
 use ax_model::dm::joints::{CouplingState, JointState};
 use ax_model::dm::physics::{BodyBounds, BodyEnvironment, BodyState};
@@ -73,6 +75,10 @@ use ax_physics::{
 /// passe à 48 octets : drapeaux d'attitude et de relèvement, hauteur, force, échelle de vitesse, réserve et consommation),
 /// `SIM_OUT` schéma 19 (`LegReport` de 144 octets : phase, allure, cible et charge de chaque patte), bloc d'état natif
 /// version 13 (la commande du marcheur et le pas imposé de chaque patte : 56 octets par marcheur, 88 par patte).
+/// 83 depuis le dommage (ADR-236, C-35) : `axion_sim_submit` lit `impact_count` impacts extérieurs de `IMPACT_IN`
+/// (`ExternalImpact`, 64 octets), opcodes `SET_PART_HEALTH` (145, 16 octets) et `QUEUE_EXPLOSION` (146, 48 octets), `DEFN`
+/// version 15 (la section de dommage, drapeau `DAMAGE`), `SIM_OUT` schéma 26 (la section de dommage, après celle des
+/// impacts). 80 est celle du champ de déformation (chantier 4 de M6).
 /// 78 depuis le réservoir largable (ADR-229, CAP-102) : opcode `SET_ATTACHMENT_FEEDS` (136, en-tête de 40 octets : l'attache,
 /// le nombre de versements, ce que chaque réserve de chaque extrémité accepte par seconde ; puis 8 octets par versement) ; ni
 /// `DEFN`, ni bloc d'état, ni `SIM_OUT` n'y changent.
@@ -208,7 +214,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 82;
+pub const AXION_ABI_VERSION: u32 = 83;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2514,7 +2520,8 @@ const SERVER_TICK_DT: f32 = 1.0 / 20.0;
 ///
 /// Lit `command_count` commandes du tampon `SimIn` (protocole ADR-114) et les
 /// applique. Un cycle non collecté est clos implicitement et compté (R-282). Les
-/// impacts (M6) ne sont pas encore lus : `impact_count` doit valoir 0.
+/// `impact_count` impacts extérieurs de `IMPACT_IN` (`ExternalImpact`, 64 octets) sont lus et mis en file : C-41 les juge à
+/// l'étape 7 du tick (ADR-236 D9, ABI 83). Un tampon plus court que l'annonce est refusé en entier.
 ///
 /// # Safety
 /// Aucun pointeur n'est déréférencé ; `unsafe` par symétrie avec le reste de
@@ -2524,7 +2531,7 @@ pub unsafe extern "C" fn axion_sim_submit(
     ctx: u64,
     tick: u64,
     command_count: u32,
-    _impact_count: u32,
+    impact_count: u32,
 ) -> i32 {
     shielded(Some(ctx), || {
         match context::with(ctx, false, |session| {
@@ -2532,7 +2539,7 @@ pub unsafe extern "C" fn axion_sim_submit(
             let started = std::time::Instant::now();
             // L'horloge de l'animation serveur : le tick de jeu que Java soumet (ADR-155).
             session.set_sim_tick(tick);
-            let code = submit_commands(session, command_count);
+            let code = submit_commands(session, command_count, impact_count);
             session.record_submit(elapsed_ns(started));
             code
         }) {
@@ -2542,11 +2549,18 @@ pub unsafe extern "C" fn axion_sim_submit(
 }
 
 /// Le travail d'`axion_sim_submit` : ouvre le cycle et applique les commandes du tick.
-fn submit_commands(session: &mut context::Session, command_count: u32) -> i32 {
+fn submit_commands(session: &mut context::Session, command_count: u32, impact_count: u32) -> i32 {
     session.open_sim_cycle();
     // L'état par tick du pilote (observateurs, ADR-123 §2) repart de zéro : seules
     // les commandes de ce tick le rempliront — un tick sans commande n'en a aucun.
     session.physics().begin_tick();
+    // ADR-236 D9 : les impacts extérieurs de Java, avant les commandes du même tick (ils sont jugés à l'étape 7).
+    if impact_count > 0 {
+        let code = submit_impacts(session, impact_count);
+        if code != AXION_OK {
+            return code;
+        }
+    }
     if command_count == 0 {
         return AXION_OK;
     }
@@ -2642,6 +2656,37 @@ const DEFORM_OPCODES: [u32; 5] = [
     opcode::OBSERVE_DEFORM,
     opcode::REFIT_COLLIDERS,
 ];
+/// Lit `impact_count` `ExternalImpact` de `IMPACT_IN` et les met en file (ADR-236 D9). Rien n'y est jugé : C-41 refuse et
+/// compte (`E-8020`) ce qui est malformé ; un impact vers une assembly inconnue se perd sans bruit (elle a pu mourir).
+fn submit_impacts(session: &mut context::Session, impact_count: u32) -> i32 {
+    let Some(wanted) = usize::try_from(impact_count)
+        .ok()
+        .and_then(|count| count.checked_mul(ExternalImpact::BYTES))
+    else {
+        return AXION_E_INVALID_BUFFER;
+    };
+    let bytes = match session.buffers().get_mut(BufferKind::ImpactIn) {
+        Some(buffer) => {
+            let raw = buffer.as_slice();
+            match BufferHeader::read(raw) {
+                Ok(header) if header.kind == BufferKind::ImpactIn => {
+                    match raw.get(HEADER_BYTES..HEADER_BYTES.saturating_add(wanted)) {
+                        Some(tail) => tail.to_vec(),
+                        None => return AXION_E_INVALID_BUFFER,
+                    }
+                }
+                _ => return AXION_E_INVALID_BUFFER,
+            }
+        }
+        None => return AXION_E_INVALID_BUFFER,
+    };
+    for chunk in bytes.chunks_exact(ExternalImpact::BYTES) {
+        if let Some(impact) = ExternalImpact::read_le(chunk) {
+            session.physics().queue_external_impact(impact);
+        }
+    }
+    AXION_OK
+}
 
 /// Le handle `{index, generation}` à la position `at` d'un payload, s'il y tient.
 fn read_handle_at(payload: &[u8], at: usize) -> Option<Handle> {
@@ -2762,6 +2807,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     let impact_targets = compiled.impact_targets.clone();
     let regions = compiled.regions.clone();
     let rest = compiled.rest.clone();
+    let damage_profile = compiled.damage.clone();
     let physics = session.physics();
     let Some(created) = physics.create_assembly_bodies_coupled(
         header.dimension,
@@ -2815,6 +2861,9 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     // ADR-235 D6 : ce qu'un choc frappe sur chaque collider ; un proxy de client n'en produit pas.
     if !kinematic {
         physics.attach_impact_targets(header.dimension, header.handle, &created, &impact_targets);
+        if let Some(profile) = damage_profile {
+            physics.set_damage_profile(header.handle, profile);
+        }
     }
     if !moving_surfaces.is_empty() {
         physics.attach_moving_surfaces(header.dimension, header.handle, &created, &moving_surfaces);
@@ -3233,9 +3282,19 @@ pub unsafe extern "C" fn axion_sim_collect(
             session.sample_animations();
             session.record_stage(Stage::Animation, elapsed_ns(animation));
             // Le pas, mesuré ; FM-21 décide sur sa durée (§25.5).
+            // C-35 garde ce qu'il répartit pour le champ (ADR-236 D5) ; sans ce réglage, rien ne s'amasse.
+            session.physics().set_deform_handoff(true);
             session.step_simulation(SERVER_TICK_DT);
-            // Étape 9 : les impacts du tick, puis le retour élastique (C-42, ADR-237).
+            // Étape 8 -> 9 : les impacts que le dommage vient de répartir vont au champ, puis les impacts du tick et le retour
+            // élastique (C-42, ADR-237, ADR-245 D7).
+            let handed = session.physics().take_deform_impacts();
+            session.deform().queue_damage(&handed);
             session.step_deformation(Clock::Simulation, SERVER_TICK_DT);
+            // Une part qui change d'étape de dommage fait refaire ses colliders au plus tôt, sous le budget (ADR-238 : même
+            // sous le seuil de déplacement).
+            for (assembly, part) in session.physics().stage_changes() {
+                session.refit().request(assembly, part);
+            }
             // Étape 12 : la collision suit le champ (C-45, ADR-238).
             let refits = session.step_refit();
             // Étape 15 (C-40) : la récolte des états et des événements, écrits pour Java.
@@ -3249,6 +3308,7 @@ pub unsafe extern "C" fn axion_sim_collect(
             debug_assert_eq!(states.len(), reports.bounds.len());
             let events = session.physics().drain_events();
             let (impacts, impact_counters) = session.physics().take_impacts();
+            let (damage_reports, damage_counters) = session.physics().take_damage();
             let mut serialization_ns = elapsed_ns(serialization);
             // R-610 : la récolte faite, les mondes devenus sans objet sont détruits — hors de
             // l'étape 15, qui reprend ensuite pour l'écriture.
@@ -3307,7 +3367,9 @@ pub unsafe extern "C" fn axion_sim_collect(
                         })
                         .sum::<usize>()
                     + ImpactReport::SECTION_HEADER_BYTES
-                    + impacts.len() * ImpactReport::BYTES,
+                    + impacts.len() * ImpactReport::BYTES
+                    + PartDamageReport::SECTION_HEADER_BYTES
+                    + damage_reports.len() * PartDamageReport::BYTES,
             );
             for state in states {
                 state.write_le(&mut sim_out_bytes);
@@ -3354,6 +3416,8 @@ pub unsafe extern "C" fn axion_sim_collect(
             AssemblyStateReport::write_section(&reports.walkers, &mut sim_out_bytes);
             // ADR-235 D9 : les impacts du tick et leurs compteurs suivent (schéma 25).
             crate::impacts::write_section(&impacts, &impact_counters, &mut sim_out_bytes);
+            // ADR-236 D7 : la santé et les étapes des parts touchées, et les compteurs de C-35, suivent (schéma 26).
+            PartDamageReport::write_section(&damage_counters, &damage_reports, &mut sim_out_bytes);
             let mut events_bytes = Vec::new();
             for event in &events {
                 event.write_le(&mut events_bytes);
@@ -3498,6 +3562,7 @@ struct PhysicsOptions {
     wake_max_per_body: u32,
     max_active_bodies: u32,
     impacts: ax_physics::ImpactSettings,
+    damage: ax_physics::damage::DamageSettings,
 }
 
 /// Options de la déformation telles que reçues (ADR-237).
@@ -3534,7 +3599,7 @@ const DEFORM_PATHS: [&str; 12] = [
 ];
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
-const PHYSICS_PATHS: [&str; 18] = [
+const PHYSICS_PATHS: [&str; 26] = [
     "sim.fixed_dt",
     "sim.max_substeps",
     "sim.simulation_radius",
@@ -3553,6 +3618,14 @@ const PHYSICS_PATHS: [&str; 18] = [
     "damage.default_blunt_factor",
     "damage.crush_speed",
     "damage.author_memory_s",
+    "damage.max_propagation_depth",
+    "damage.max_assemblies_per_tick",
+    "damage.pending_queue_max",
+    "damage.explosion_sample_area",
+    "damage.default_shear_ratio",
+    "damage.energy_per_health_point",
+    "damage.stage_hysteresis",
+    "damage.explosion_internal_occlusion",
 ];
 
 /// Chemin de l'option qui plafonne un conteneur A3D chargé (ADR-119).
@@ -3596,6 +3669,7 @@ impl AppliedConfig {
                 wake_max_per_body: 0,
                 max_active_bodies: 0,
                 impacts: ax_physics::ImpactSettings::default(),
+                damage: ax_physics::damage::DamageSettings::default(),
             },
             deform: DeformOptions::default(),
         };
@@ -3652,6 +3726,11 @@ impl AppliedConfig {
             max_active_bodies: options.max_active_bodies as usize,
             sim_budget_ns: self.budgets.get(Budget::SimNsPerTick),
             impacts: options.impacts,
+            damage: ax_physics::damage::DamageSettings {
+                enabled: options.impacts.enabled,
+                budget_ns: self.budgets.get(Budget::DamageNsPerTick),
+                ..options.damage
+            },
         }
     }
 
@@ -3752,6 +3831,30 @@ impl AppliedConfig {
             }
             ("damage.author_memory_s", ParsedValue::Float(value)) => {
                 options.impacts.author_memory = *value as f32;
+            }
+            ("damage.max_propagation_depth", ParsedValue::Int(value)) => {
+                options.damage.max_depth = u32::try_from(*value).unwrap_or(0);
+            }
+            ("damage.max_assemblies_per_tick", ParsedValue::Int(value)) => {
+                options.damage.max_assemblies = usize::try_from(*value).unwrap_or(1);
+            }
+            ("damage.pending_queue_max", ParsedValue::Int(value)) => {
+                options.damage.queue_max = usize::try_from(*value).unwrap_or(1);
+            }
+            ("damage.explosion_sample_area", ParsedValue::Float(value)) => {
+                options.damage.explosion_sample_area = *value as f32;
+            }
+            ("damage.default_shear_ratio", ParsedValue::Float(value)) => {
+                options.damage.shear_ratio = *value as f32;
+            }
+            ("damage.energy_per_health_point", ParsedValue::Float(value)) => {
+                options.damage.energy_per_health = *value as f32;
+            }
+            ("damage.stage_hysteresis", ParsedValue::Float(value)) => {
+                options.damage.hysteresis = *value as f32;
+            }
+            ("damage.explosion_internal_occlusion", ParsedValue::Float(value)) => {
+                options.damage.explosion_occlusion = *value as f32;
             }
             ("sim.max_substeps", ParsedValue::Int(value)) => {
                 options.max_substeps = u32::try_from(*value).unwrap_or(0);

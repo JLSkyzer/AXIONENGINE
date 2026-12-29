@@ -6,11 +6,18 @@ use ax_asset::deform::{world_transforms, Affine};
 use ax_deform::compiled::Placement;
 use ax_deform::CompiledRegions;
 use ax_math::{Mat3, Quat, Vec3};
-use ax_model::dm::definition::SummaryNode;
+use ax_model::dm::damage::{DamageDesc, DamageZoneDesc};
+use ax_model::dm::definition::{Definition, SummaryNode};
 use ax_model::dm::impact_report::{ImpactReport, ImpactSectionHeader};
 use ax_model::dm::physics::ColliderDesc;
 use ax_model::dm::scene::{NodeDesc, NONE_U16, NONE_U32};
-use ax_physics::{ImpactCells, ImpactCounters, ImpactTarget, ResolvedImpact};
+use ax_physics::{
+    DamageProfile, ImpactCells, ImpactCounters, ImpactTarget, PartProfile, ResolvedImpact,
+};
+
+/// Pour chaque zone de dommage dans l'ordre de la definition : le node qu'elle couvre ([`NONE_U32`] sans), la part qu'elle
+/// couvre et la région de déformation qu'elle couvre, par son rang dans l'asset ([`NONE_U16`] sans, l'un et l'autre).
+pub(crate) type ZoneLinks = Vec<(u32, u16, u16)>;
 
 /// Ce qu'un choc frappe sur chaque collider de chaque corps, au rang où [`crate::assembly`] l'a rangé.
 ///
@@ -19,6 +26,9 @@ use ax_physics::{ImpactCells, ImpactCounters, ImpactTarget, ResolvedImpact};
 ///
 /// `regions` donne les régions de l'asset et le node racine de chaque corps. Un collider dont la région y est reçoit sa maille, et le
 /// repère de la part de cette région : celui où le champ vit (ADR-245 D7).
+/// `zones` donne, pour chaque zone de dommage de la definition dans son ordre, le node, la part et la région qu'elle couvre
+/// (voir [`ZoneLinks`]). La zone d'un collider est celle du node le plus proche, lui-même ou un ancêtre, qui en nomme une ;
+/// sinon celle de sa région ; sinon celle de sa part ; sinon, sans zone déclarée, celle que l'asset lui donne (ADR-236 D6).
 pub(crate) fn targets(
     bodies: usize,
     colliders: &[ColliderDesc],
@@ -26,6 +36,7 @@ pub(crate) fn targets(
     anatomy: &[SummaryNode],
     parts: &[u32],
     regions: Option<(&CompiledRegions, &[u32])>,
+    zones: &[(u32, u16, u16)],
 ) -> Vec<Vec<ImpactTarget>> {
     let world = regions.map_or_else(Vec::new, |_| world_transforms(nodes));
     let mut targets: Vec<Vec<ImpactTarget>> = vec![Vec::new(); bodies];
@@ -44,13 +55,30 @@ pub(crate) fn targets(
         } else {
             carrier.and_then(|node| nearest_part(nodes, parts, node))
         };
+        let region = if collider.region == NONE_U16 {
+            carrier.map_or(NONE_U16, |node| nodes[node].region)
+        } else {
+            collider.region
+        };
+        let zone = if zones.is_empty() {
+            collider.damage_zone
+        } else {
+            carrier
+                .and_then(|node| zone_of_node(nodes, zones, node))
+                .or_else(|| {
+                    (region != NONE_U16)
+                        .then(|| zones.iter().position(|(_, _, covered)| *covered == region))
+                        .flatten()
+                })
+                .or_else(|| {
+                    part.and_then(|part| zones.iter().position(|(_, covered, _)| *covered == part))
+                })
+                .and_then(|rank| u16::try_from(rank).ok())
+                .unwrap_or(NONE_U16)
+        };
         let mut target = ImpactTarget {
-            zone: collider.damage_zone,
-            region: if collider.region == NONE_U16 {
-                carrier.map_or(NONE_U16, |node| nodes[node].region)
-            } else {
-                collider.region
-            },
+            zone,
+            region,
             ..ImpactTarget::default()
         };
         if let Some(part) = part {
@@ -150,6 +178,107 @@ pub(crate) fn owner(
     let material =
         nearest_part(nodes, &declared, node).map_or(GENERIC_STEEL, |rank| named[usize::from(rank)]);
     (part, material)
+}
+
+/// Le rang de la zone qui couvre `node` : celle de son plus proche ancêtre, lui compris, que la definition nomme.
+fn zone_of_node(nodes: &[NodeDesc], zones: &[(u32, u16, u16)], node: usize) -> Option<usize> {
+    let mut current = node;
+    for _ in 0..nodes.len() {
+        if let Some(rank) = zones
+            .iter()
+            .position(|(covered, _, _)| *covered != NONE_U32 && *covered as usize == current)
+        {
+            return Some(rank);
+        }
+        let parent = nodes.get(current)?.parent;
+        if parent == NONE_U32 {
+            return None;
+        }
+        current = parent as usize;
+    }
+    None
+}
+
+/// Ce que la definition dit du dommage, prêt pour le monde : les zones, et par part sa santé, ses seuils, sa part parente
+/// (la plus proche part ancêtre dans l'arbre des nodes) et son matériau (ADR-236 D6).
+///
+/// `zones` est ce qu'attend [`targets`]. Une zone se situe par un node, une part ou une région : la région se retrouve par
+/// l'empreinte de son nom dans celles que l'asset compilé porte (C-28) ; une région que l'asset n'a pas est refusée,
+/// nommée, plutôt qu'ignorée.
+pub(crate) fn damage_profile(
+    definition: &Definition,
+    asset_nodes: &[NodeDesc],
+    ref_nodes: &[u32],
+    parts: &[u32],
+    regions: Option<&CompiledRegions>,
+) -> Result<Option<(DamageProfile, ZoneLinks)>, String> {
+    let Some(DamageDesc {
+        zones: described,
+        parts: described_parts,
+    }) = definition.damage.as_ref()
+    else {
+        return Ok(None);
+    };
+    let mut links = Vec::with_capacity(described.len());
+    for (rank, zone) in described.iter().enumerate() {
+        let node = if zone.node == NONE_U32 {
+            NONE_U32
+        } else {
+            ref_nodes
+                .get(zone.node as usize)
+                .copied()
+                .unwrap_or(NONE_U32)
+        };
+        let region = if zone.region_hash == 0 {
+            NONE_U16
+        } else {
+            let found = regions.and_then(|regions| {
+                regions
+                    .descs()
+                    .iter()
+                    .position(|desc| desc.name_hash == zone.region_hash)
+                    .and_then(|at| u16::try_from(at).ok())
+            });
+            match found {
+                Some(rank) => rank,
+                // Une zone qui nomme aussi un node ou une part se résout sans elle : seule la région seule n'a pas d'autre appui.
+                None if node == NONE_U32 && zone.part == NONE_U16 => {
+                    return Err(format!(
+                        "la zone de dommage {rank} ne se situe que par une région, que l'asset de la definition n'a pas : \
+                         nomme une région de l'asset, un node ou une part"
+                    ));
+                }
+                None => NONE_U16,
+            }
+        };
+        links.push((node, zone.part, region));
+    }
+    let parts_profile = described_parts
+        .iter()
+        .enumerate()
+        .map(|(rank, desc)| PartProfile {
+            desc: *desc,
+            parent: parts
+                .get(rank)
+                .filter(|root| **root != NONE_U32)
+                .and_then(|root| asset_nodes.get(*root as usize))
+                .filter(|root| root.parent != NONE_U32)
+                .and_then(|root| nearest_part(asset_nodes, parts, root.parent as usize))
+                .unwrap_or(NONE_U16),
+            material: definition
+                .parts
+                .get(rank)
+                .map_or(NONE_U16, |part| part.material),
+        })
+        .collect();
+    let zones: Vec<DamageZoneDesc> = described.clone();
+    Ok(Some((
+        DamageProfile {
+            zones,
+            parts: parts_profile,
+        },
+        links,
+    )))
 }
 
 /// La part dont le node racine est `node` ou son plus proche ancêtre. Une chaîne plus longue que la table est un cycle, que
@@ -281,7 +410,7 @@ pub(crate) mod tests {
             boite(NONE_U16, 6, NONE_U16),
             boite(NONE_U16, 7, 8),
         ];
-        let found = targets(2, &colliders, &nodes, &anatomy, &[2, 0], None);
+        let found = targets(2, &colliders, &nodes, &anatomy, &[2, 0], None, &[]);
         assert_eq!(found[0].len(), 2);
         assert_eq!(found[1].len(), 1);
         // Sans node porteur : la racine de l'assembly, au repère du corps.
@@ -311,6 +440,7 @@ pub(crate) mod tests {
             &anatomy,
             &[0, 1],
             None,
+            &[],
         );
         assert_eq!(found[0][0].part, 1);
         assert_eq!(found[0][0].part_translation, Vec3::ZERO);
@@ -388,6 +518,7 @@ pub(crate) mod tests {
             &poses,
             &[0],
             Some((&regions, &[0, 1])),
+            &[],
         );
         let cells = found[0][0].cells.expect("la maille de la caisse");
         assert_eq!(cells.center, Vec3::new(0.1, 0.2, 0.3));
@@ -416,6 +547,7 @@ pub(crate) mod tests {
             &anatomy,
             &[0],
             Some((&regions, &[0, 1])),
+            &[],
         );
         let target = &found[1][0];
         let inverse = Quat::from_array(turn).conjugate();
@@ -435,6 +567,7 @@ pub(crate) mod tests {
             &anatomy,
             &[0],
             Some((&regions, &[0, 1])),
+            &[],
         );
         let target = &found[0][0];
         assert!((target.part_translation - Vec3::new(3.0, 5.0, 0.0)).length() < 1.0e-5);
@@ -457,5 +590,46 @@ pub(crate) mod tests {
         assert_eq!(owner(&nodes, &[], &[], 2), (0, GENERIC_STEEL));
         // Deux parts de même racine : le matériau de la dernière déclarée.
         assert_eq!(owner(&nodes, &[1, 1], &[5, 6], 2), (0, 6));
+    }
+
+    /// T-1371 : la zone d'un collider est celle du node le plus proche qui en nomme une, sinon celle de sa part, sinon aucune.
+    #[test]
+    fn t1371_la_zone_d_un_collider_vient_de_son_node_puis_de_sa_part() {
+        // 0 racine (collider 0, part 0) → 1 capot (collider 1) → 2 phare (collider 2).
+        let nodes = [
+            node(NONE_U32, 0, NONE_U16),
+            node(0, 1, NONE_U16),
+            node(1, 2, NONE_U16),
+        ];
+        let anatomy = [pose(0, 0.0), pose(0, 1.0), pose(0, 2.0)];
+        let colliders = [
+            boite(NONE_U16, NONE_U16, NONE_U16),
+            boite(NONE_U16, NONE_U16, NONE_U16),
+            boite(NONE_U16, NONE_U16, NONE_U16),
+        ];
+        // Zone 0 : le capot (node 1) ; zone 1 : la part 0 sans node.
+        let zones = [(1, NONE_U16, NONE_U16), (NONE_U32, 0, NONE_U16)];
+        let found = targets(1, &colliders, &nodes, &anatomy, &[0], None, &zones);
+        // Le collider du node 1 et celui du node 2 (son enfant) sont dans la zone du capot ; celui de la racine a la part 0.
+        assert_eq!(found[0][0].zone, 1);
+        assert_eq!(found[0][1].zone, 0);
+        assert_eq!(found[0][2].zone, 0);
+        // Sans part ni zone qui le couvre : aucune.
+        let none = targets(
+            1,
+            &colliders,
+            &nodes,
+            &anatomy,
+            &[],
+            None,
+            &[(NONE_U32, 5, NONE_U16)],
+        );
+        assert!(none[0].iter().all(|target| target.zone == NONE_U16));
+        // Une zone qui ne couvre qu'une région : les colliders de cette région, et eux seuls (la région vient du collider).
+        let region_four = [(NONE_U32, NONE_U16, 4)];
+        let colliders = [boite(NONE_U16, NONE_U16, 4), boite(NONE_U16, NONE_U16, 5)];
+        let found = targets(1, &colliders, &nodes, &anatomy, &[], None, &region_four);
+        assert_eq!(found[0][0].zone, 0);
+        assert_eq!(found[0][1].zone, NONE_U16);
     }
 }

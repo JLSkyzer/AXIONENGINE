@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:fall",
+  "energy_per_damage_point": 800.0,
+  "origin": "fall",
+  "flags": [
+    "blunt"
+  ],
+  "sample_mode": "center"
+}

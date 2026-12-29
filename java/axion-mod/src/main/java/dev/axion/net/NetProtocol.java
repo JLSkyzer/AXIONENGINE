@@ -51,12 +51,13 @@ public final class NetProtocol {
      * descripteur d'états 23 (ADR-150 D6, précision du 2026-12-23), 38 avec {@code C2S_Azimuth} et l'azimut des occupants
      * debout dans le repère de leur siège, descripteur d'états 24 (ADR-209, tranche 7), 39 avec la cible du pas et le
      * matériau du sol de chaque patte dans {@code S2C_Legs} (ADR-219 D9), 40 avec le bloc d'état 16 et la position des roues
-     * escamotables, descripteur d'états 25 (CAP-100, ADR-228).
+     * escamotables, descripteur d'états 25 (CAP-100, ADR-228), 41 avec l'empreinte des sources de dégâts, que le handshake
+     * porte depuis toujours et qui prend un sens : la famille {@code damage_sources} du registre (ADR-236 D11, CAP-40).
      */
-    public static final String VERSION = "AXION-40";
+    public static final String VERSION = "AXION-41";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 40;
+    public static final int PROTOCOL_VERSION = 41;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

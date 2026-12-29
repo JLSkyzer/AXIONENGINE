@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:player_explosion",
+  "energy_per_damage_point": 5000.0,
+  "origin": "explosion",
+  "flags": [
+    "blunt"
+  ],
+  "sample_mode": "explosion"
+}

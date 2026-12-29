@@ -5087,8 +5087,15 @@ Chantiers :
         registre à la réparation → M7 ; coût au plafond de 512 impacts (0,3 à 0,9 ms, machine partagée) à mesurer au calme face au budget de toute la
         chaîne de dommage (1 ms) → chantiers 3 et 12 ; matériaux réels des pièces à faire suivre par C-28 ;
         rien n'a été joué en jeu, à la recette ; D5 non fait
-  - [ ] 3. **dommage** C-35 (Sonnet) : zones, santé, étapes, actions, sources de Minecraft, entités et occupants (CAP-21), cause `axion:damage`
-        (CAP-39), registre des sources (CAP-40), R-705 ; T-836 à T-849
+  - [x] 3. **dommage** C-35 (Sonnet) : **fait le 2026-12-29** ([ADR-236](../docs/decisions/ADR-236.md), A399, T-1360 à T-1379, B-18/dommage) : répartition de l'énergie (13.3),
+        zones et parents, santé, étapes à hystérésis, propagation, file équitable sous budget, `Entity.hurt` unique (R-705) et 28 sources de Minecraft
+        enregistrées par les mods (CAP-40), actions d'étape (CAP-21), cause `axion:damage` (CAP-39), entités et occupants ; schéma 19, `DEFN` 15,
+        `SIM_OUT` 26 (répare le 25 du chantier 2, que Java ne lisait pas), ABI 83, `AXION-41`. **Reste** : santé, étapes et cause non sauvegardées ni répliquées
+        (chantiers 7 et 8) ; les impacts répartis vont au champ (une copie par tuile touchée) mais `take_ruptures` du champ n'est lu par personne (chantier 9, M7) ;
+        D5 (contact au sol de tout `Assembly`) toujours dû au chantier 2 ; rupture, détachement et débris, refusés au schéma 19, attendent M7 ; réglage par part
+        de CAP-21, service d'API et écouteur d'étape au chantier 10 ; valeurs de conception (5 000 J par point, 200 J par point par défaut, occlusion 0,5,
+        blocage 0,05, 28 sources) non mesurées ; trois GameTests compilés, **jamais joués** (recette, chantier 12) ; coût du plafond de 512 impacts :
+        voir « Mesures » d'ADR-236
   - [x] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19 — **codé le 2026-12-29** (ADR-237, A400, T-1380 à T-1399, ABI 80, noyau 2). Restent : rejouer `kernel-v2.txt` sur Linux et macOS par la CI puis relever leurs drapeaux (`MATRICE-DETERMINISTE.md`) ; la déchirure et la lecture des régions compilées sont au 4b
   - [x] 4b. **déchirure et régions compilées** C-42, C-28, C-41, C-74 (Opus) : **codé le 2026-12-29** (ADR-245, A408, T-1540 à T-1549 ; aucun format ne change) : masque des
         cellules `TORN`, fente à `Q-3`, signal `take_ruptures`, `allow_tear`, `<matériau>_torn`, `DEFM` lue avec `PHYS`, `ImpactTarget.cells`. **Restent** : envoyer un choc à

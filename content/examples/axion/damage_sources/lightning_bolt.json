@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:lightning_bolt",
+  "energy_per_damage_point": 50000.0,
+  "origin": "fire",
+  "flags": [
+    "thermal"
+  ],
+  "sample_mode": "center"
+}

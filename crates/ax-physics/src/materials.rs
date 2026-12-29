@@ -4,6 +4,7 @@
 //! et c'est ce rang que portent les colliders, les tuiles et les événements.
 
 use crate::body::ContactMaterial;
+use crate::damage::DamageMaterial;
 use ax_model::dm::physics::PhysicsMaterial;
 
 /// Ce que l'indentation lit d'un matériau (13.3bis) : sans table, ou sans matériau, l'acier générique du moteur.
@@ -56,6 +57,7 @@ impl ImpactMaterial {
 pub struct MaterialTable {
     entries: Vec<ContactMaterial>,
     impacts: Vec<ImpactMaterial>,
+    damage: Vec<DamageMaterial>,
 }
 
 impl MaterialTable {
@@ -73,7 +75,16 @@ impl MaterialTable {
             .take(usize::from(u16::MAX))
             .map(ImpactMaterial::from_table)
             .collect();
-        Self { entries, impacts }
+        let damage = materials
+            .iter()
+            .take(usize::from(u16::MAX))
+            .map(DamageMaterial::from_table)
+            .collect();
+        Self {
+            entries,
+            impacts,
+            damage,
+        }
     }
 
     /// Le contact de l'index `index` ; un index hors de la table — aucun matériau, ou une table
@@ -89,6 +100,11 @@ impl MaterialTable {
     /// Ce que l'indentation lit de chaque entrée, dans leur ordre.
     pub(crate) fn impact_entries(&self) -> &[ImpactMaterial] {
         &self.impacts
+    }
+
+    /// Ce que C-35 lit de chaque entrée, dans leur ordre.
+    pub(crate) fn damage_entries(&self) -> &[DamageMaterial] {
+        &self.damage
     }
 
     /// Nombre d'entrées.

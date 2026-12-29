@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
  * famille, chacun sous son identifiant de ressource.
  *
  * <p>Les familles : les matériaux physiques, les groupes de collision, les pneus et les definitions — ce
- * dont une definition a besoin pour se valider chez le client comme chez le serveur. Les sources de
- * dégâts (M6) et les profils d'usure (M9) viendront avec leurs systèmes.
+ * dont une definition a besoin pour se valider chez le client comme chez le serveur, et les sources de dégâts
+ * (ADR-236, M6) dont l'empreinte est celle du handshake. Les profils d'usure (M9) viendront avec leur système.
  *
  * <p>Les empreintes (21.3) se calculent sur les textes, triés par identifiant : deux serveurs qui ont
  * lu les mêmes fichiers annoncent la même empreinte, quel que soit l'ordre de leur lecture. Celle des
@@ -38,7 +38,9 @@ public final class RegistryContent {
          * Correspondances bloc → matériau, celle de l'administrateur comprise (ADR-165, ADR-168 D6) : les tuiles du monde
          * prédit d'un client distant prennent les matériaux du serveur.
          */
-        BLOCK_MATERIALS(5, "axion/block_materials/");
+        BLOCK_MATERIALS(5, "axion/block_materials/"),
+        /** Sources de dégâts : un type de dégâts de Minecraft et son profil d'énergie (ADR-236 D10, R-1120). */
+        DAMAGE_SOURCES(6, "axion/damage_sources/");
 
         final int code;
         final String prefix;
@@ -97,6 +99,7 @@ public final class RegistryContent {
         files.put(Family.DEFINITIONS, family(Family.DEFINITIONS, definitions));
         files.put(Family.TIRES, new TreeMap<>());
         files.put(Family.BLOCK_MATERIALS, new TreeMap<>());
+        files.put(Family.DAMAGE_SOURCES, new TreeMap<>());
         return new RegistryContent(files);
     }
 
@@ -201,6 +204,14 @@ public final class RegistryContent {
      */
     public long materialsHash() {
         return digest(EMPTY_DIGEST, Family.PHYSICS_MATERIALS, Family.BLOCK_MATERIALS);
+    }
+
+    /**
+     * {@return l'empreinte des sources de dégâts (21.3 {@code damage_sources_hash}, ADR-236 D11)} Celle d'un registre vide
+     * tant qu'aucune n'est enregistrée : le client qui n'en a pas les mêmes que le serveur est refusé en le disant.
+     */
+    public long damageSourcesHash() {
+        return digest(EMPTY_DIGEST, Family.DAMAGE_SOURCES);
     }
 
     private long digest(long seed, Family... families) {

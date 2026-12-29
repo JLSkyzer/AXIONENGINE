@@ -54,9 +54,11 @@ pub(crate) mod attachments;
 pub use attachments::{AttachEnd, AttachError, AttachmentSpec};
 pub use exclusions::{PairExclusion, MAX_PAIR_EXCLUSIONS};
 mod couplings;
+mod damage;
 mod distance;
 mod immersion;
 mod impacts;
+pub use damage::{DamageProfile, DeformImpact, PartProfile};
 pub use impacts::{ImpactCells, ImpactCounters, ImpactSettings, ImpactTarget, ResolvedImpact};
 mod joints;
 mod rails;
@@ -888,6 +890,8 @@ pub struct PhysicsWorld {
     departed_colliders: HashMap<ColliderHandle, BodyIdentity>,
     /// Le solveur d'impacts (C-41, ADR-235).
     impacts: impacts::ImpactState,
+    /// La chaîne de dommage (C-35, ADR-236).
+    damage: damage::DamageState,
 }
 
 /// Le corps cinématique d'un proxy d'entité et la forme qu'il porte.
@@ -1133,6 +1137,7 @@ impl PhysicsWorld {
             sensor_slots: BTreeMap::new(),
             departed_colliders: HashMap::new(),
             impacts: impacts::ImpactState::default(),
+            damage: damage::DamageState::default(),
         }
     }
 
@@ -1688,12 +1693,17 @@ impl PhysicsWorld {
         self.flush_contact_impulses();
         // Étapes 7 à 12 (C-40, R-660) : la **chaîne de dommage** s'exécute une seule fois
         // par tick, après le dernier sous-pas, pour rendre son coût indépendant du nombre
-        // de sous-pas. Étape 7 (C-41, ADR-235) : les impacts. Les suivantes sont à C-35 et C-42..C-45.
+        // de sous-pas. Étape 7 (C-41, ADR-235) : les impacts. Étape 8 (C-35, ADR-236) : le dommage. Les suivantes sont à C-42..C-45.
         if substeps > 0 {
             let impacts_start = Instant::now();
             self.resolve_impacts(substeps);
             self.stage_log
                 .record(Stage::Impacts, elapsed_nanos(impacts_start));
+            // Étape 8 (C-35, ADR-236) : la répartition de ce que l'étape 7 vient de résoudre.
+            let damage_start = Instant::now();
+            self.resolve_damage();
+            self.stage_log
+                .record(Stage::Damage, elapsed_nanos(damage_start));
         }
 
         (substeps, scale_start.filter(|_| substeps > 0))

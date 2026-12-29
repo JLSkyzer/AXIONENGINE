@@ -1,0 +1,38 @@
+{
+  "schema": 19,
+  "asset": "axion:models/test/siege.gltf",
+  "kind": "rigid_object",
+  "parts": [
+    {
+      "name": "caisse",
+      "root_node": "caisse",
+      "material": "axion:steel",
+      "health": 2.0,
+      "propagation": 0.5,
+      "stages": { "scratched": 0.95, "damaged": 0.65, "heavy": 0.3 }
+    },
+    {
+      "name": "porte",
+      "root_node": "porte_d",
+      "material": "axion:steel",
+      "health": 1.0,
+      "propagation": 0.5
+    }
+  ],
+  "variables": {
+    "abimee": { "type": "float", "default": 0, "replicate": "all" }
+  },
+  "on_part_stage": {
+    "caisse": {
+      "DAMAGED": { "set_variable": { "abimee": 1 } },
+      "HEAVY": { "hide_node": "siege_d" },
+      "INTACT": { "show_node": "siege_d", "set_variable": { "abimee": 0 } }
+    },
+    "porte": {
+      "DESTROYED": { "hide_node": "porte_d" }
+    }
+  },
+  "damage": {
+    "entities": { "hurt": true, "multiplier": 0.5 }
+  }
+}

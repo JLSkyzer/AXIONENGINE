@@ -271,6 +271,14 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Concentration factor of a sharp impact: it reduces the effective radius, so increases penetration (13.3bis)."),
     f("damage.default_blunt_factor", 2.0, 1.0, 16.0, "Facteur d'étalement d'un impact contondant : il augmente le rayon efficace.")
         .en("Spreading factor of a blunt impact: it increases the effective radius."),
+    fp("damage.energy_per_health_point", 5000.0, "Énergie, en joules, qui vaut un point de vie d'une part : la santé de la definition (`health`, en points) devient l'énergie que la part encaisse avant d'être détruite. Valeur de conception, à régler à l'œil.")
+        .en("Energy, in joules, that equals one health point of a part: the definition's `health`, in points, becomes the energy the part absorbs before it is destroyed. A design value, to be tuned by eye."),
+    f("damage.stage_hysteresis", 0.02, 0.0, 0.25, "Part de la santé dont elle doit dépasser un seuil d'étape pour que l'étape s'allège (réparation, santé rendue) ; empêche l'étape d'osciller autour du seuil.")
+        .en("Share of health by which it must exceed a stage threshold for the stage to lighten (repair, health restored); stops the stage from oscillating around the threshold."),
+    f("damage.explosion_internal_occlusion", 0.5, 0.0, 1.0, "Part de l'énergie d'un point d'explosion qui passe quand une autre pièce de la même assembly le cache du centre ; 0 : l'abri est total, 1 : aucun abri.")
+        .en("Share of an explosion sample's energy that gets through when another piece of the same assembly hides it from the centre; 0: full cover, 1: no cover."),
+    fp("damage.default_energy_per_point", 200.0, "Énergie, en joules, d'un point de dégâts de Minecraft quand sa source n'a pas de profil dans `damage_sources` (R-1121) : l'impact est contondant, au centre de masse. Valeur de conception, à régler à l'œil.")
+        .en("Energy, in joules, of one Minecraft damage point when its source has no profile in `damage_sources` (R-1121): the impact is blunt, at the centre of mass. A design value, to be tuned by eye."),
     f("damage.default_shear_ratio", 0.6, 0.0, 1.0, "Rapport entre résistance au cisaillement et résistance en traction, quand le matériau ne la déclare pas.")
         .en("Ratio of shear strength to tensile strength, when the material does not declare it."),
 

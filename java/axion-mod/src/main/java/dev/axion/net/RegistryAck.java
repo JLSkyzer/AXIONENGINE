@@ -11,19 +11,20 @@ package dev.axion.net;
  *
  * @param definitionsHash empreinte des definitions et des groupes de collision tenus
  * @param materialsHash empreinte des matériaux physiques tenus
+ * @param damageSourcesHash empreinte des sources de dégâts tenues (ADR-236 D11)
  */
-public record RegistryAck(long definitionsHash, long materialsHash) {
+public record RegistryAck(long definitionsHash, long materialsHash, long damageSourcesHash) {
 
     /** Aucun registre tenu : celui d'un registre vide. */
     public static final RegistryAck NONE =
-            new RegistryAck(RegistryContent.EMPTY_DIGEST, RegistryContent.EMPTY_DIGEST);
+            new RegistryAck(RegistryContent.EMPTY_DIGEST, RegistryContent.EMPTY_DIGEST, RegistryContent.EMPTY_DIGEST);
 
     /**
      * @param registry registre appliqué
      * @return l'acquittement de ce registre
      */
     public static RegistryAck of(RegistryContent registry) {
-        return new RegistryAck(registry.definitionsHash(), registry.materialsHash());
+        return new RegistryAck(registry.definitionsHash(), registry.materialsHash(), registry.damageSourcesHash());
     }
 
     /**
@@ -31,15 +32,17 @@ public record RegistryAck(long definitionsHash, long materialsHash) {
      * @return vrai si l'acquittement est celui de ce registre
      */
     public boolean matches(RegistryContent registry) {
-        return definitionsHash == registry.definitionsHash() && materialsHash == registry.materialsHash();
+        return definitionsHash == registry.definitionsHash() && materialsHash == registry.materialsHash()
+                && damageSourcesHash == registry.damageSourcesHash();
     }
 
     /** {@return le message, genre compris} */
     public byte[] encode() {
-        return new WireWriter(17)
+        return new WireWriter(25)
                 .u8(MessageKinds.REGISTRY_ACK)
                 .i64(definitionsHash)
                 .i64(materialsHash)
+                .i64(damageSourcesHash)
                 .toByteArray();
     }
 
@@ -53,7 +56,8 @@ public record RegistryAck(long definitionsHash, long materialsHash) {
         MessageKinds.expect(reader, MessageKinds.REGISTRY_ACK);
         long definitions = reader.i64();
         long materials = reader.i64();
+        long damageSources = reader.i64();
         reader.expectEnd();
-        return new RegistryAck(definitions, materials);
+        return new RegistryAck(definitions, materials, damageSources);
     }
 }

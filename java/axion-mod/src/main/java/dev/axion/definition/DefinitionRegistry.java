@@ -131,6 +131,16 @@ public final class DefinitionRegistry {
      */
     public static final int SCHEMA_EIGHTEEN = 18;
 
+    /**
+     * Schéma 19 (ADR-236, chantier 3 de M6) : le dommage d'une definition. Les seuils des étapes d'une part,
+     * {@code parts[].stages} ; ce qu'elle fait aux entités et aux occupants, {@code damage.entities} et
+     * {@code damage.occupants} (CAP-21) ; ce que ses étapes font aux paramètres, {@code damage.parameters} (CAP-39) ;
+     * et les actions de {@code on_part_stage} qui touchent les nodes, l'animation, le siège ou le joint, jugées de leur
+     * forme. {@code break_joint}, {@code detach_part} et {@code spawn_debris} y sont refusées, nommées : elles arrivent
+     * avec C-43, C-44 et C-46 (M7).
+     */
+    public static final int SCHEMA_NINETEEN = 19;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -686,14 +696,16 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_FIFTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SIXTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVENTEEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHTEEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHTEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_NINETEEN)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
                             + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + ", " + SCHEMA_SIXTEEN
-                            + ", " + SCHEMA_SEVENTEEN + " et " + SCHEMA_EIGHTEEN + " sont lues");
+                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + " et " + SCHEMA_NINETEEN
+                            + " sont lues");
         }
         return number.intValueExact();
     }

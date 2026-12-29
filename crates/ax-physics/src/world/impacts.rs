@@ -189,6 +189,8 @@ pub struct ResolvedImpact {
     pub depth: f32,
     /// L'entité heurtée, `0` sans.
     pub other_entity: u32,
+    /// L'épaisseur apparente de la région touchée, en mètres : ce que C-35 lit pour la contrainte (13.3, étape 2).
+    pub thickness: f32,
 }
 
 /// Les compteurs du solveur (`axion.impact.*`), depuis la dernière lecture.
@@ -378,6 +380,7 @@ struct Raw {
     other_entity: u32,
     hardness: f32,
     bounds: Bounds,
+    thickness: f32,
 }
 
 /// L'ordre de R-670 : assembly, part, région, cellule, continu.
@@ -394,8 +397,10 @@ pub(super) struct ImpactState {
     presses: BTreeMap<(u64, u32, u64), Press>,
     /// Les forces des derniers ticks de chaque paire, la plus récente d'abord.
     held: BTreeMap<TouchKey, [f32; PRESS_TICKS - 1]>,
-    external: Vec<ExternalImpact>,
+    pub(super) external: Vec<ExternalImpact>,
     waiting: Vec<ResolvedImpact>,
+    /// Les impacts du tick, que C-35 répartit à l'étape suivante (ADR-236 D1).
+    pub(super) fresh: Vec<ResolvedImpact>,
     counters: ImpactCounters,
 }
 
@@ -595,6 +600,7 @@ impl PhysicsWorld {
     /// Prend de la table de la session ce que l'indentation en lit.
     pub(crate) fn set_impact_materials(&mut self, table: &MaterialTable) {
         self.impacts.materials = table.impact_entries().to_vec();
+        self.set_damage_materials(table);
     }
 
     /// Dit ce qu'un choc frappe quand il touche les colliders d'un corps, dans leur ordre de création. Faux si le corps
@@ -702,6 +708,7 @@ impl PhysicsWorld {
         self.impacts
             .assemblies
             .retain(|key, _| members.contains_key(key));
+        self.forget_damage_assemblies();
     }
 
     fn impacts_run(&self) -> bool {
@@ -1275,6 +1282,7 @@ impl PhysicsWorld {
             other_entity,
             hardness: indentation::bounded_hardness(own.law.hardness),
             bounds: *bounds,
+            thickness: target.thickness(),
         }
     }
 
@@ -1602,13 +1610,16 @@ impl PhysicsWorld {
                 depth: below + print.depth,
             },
         );
-        state.waiting.push(ResolvedImpact {
+        let resolved = ResolvedImpact {
             desc: *desc,
             point: self.origin.to_world(raw.point),
             normal: raw.normal,
             depth: print.depth,
             other_entity: raw.other_entity,
-        });
+            thickness: raw.thickness,
+        };
+        state.waiting.push(resolved);
+        state.fresh.push(resolved);
     }
 }
 

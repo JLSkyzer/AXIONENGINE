@@ -72,9 +72,9 @@ public final class SchemaExport {
      * {@code docs/schema/definition-15.json}, le schéma 16 (ADR-209 D4, ADR-211, ADR-215) dans
      * {@code docs/schema/definition-16.json}, le schéma 17 (ADR-217, ADR-218, ADR-219) dans
      * {@code docs/schema/definition-17.json}, le schéma 18 (ADR-213, ADR-214 D4, ADR-216) dans
-     * {@code docs/schema/definition-18.json}.
+     * {@code docs/schema/definition-18.json}, le schéma 19 (ADR-236) dans {@code docs/schema/definition-19.json}.
      *
-     * @param version de 1 à 18
+     * @param version de 1 à 19
      */
     public static String render(int version) {
         return new GsonBuilder()
@@ -119,6 +119,10 @@ public final class SchemaExport {
                                 : version == 14 ? ", l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171,"
                                         + " l'ADR-174, l'ADR-182, l'ADR-188, l'ADR-190, l'ADR-192, l'ADR-204,"
                                         + " l'ADR-206 et l'ADR-208"
+                                : version >= 19 ? ", l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171,"
+                                        + " l'ADR-174, l'ADR-182, l'ADR-188, l'ADR-190, l'ADR-192, l'ADR-204,"
+                                        + " l'ADR-206, l'ADR-208, l'ADR-209, l'ADR-211, l'ADR-213, l'ADR-214, l'ADR-215,"
+                                        + " l'ADR-216, l'ADR-217, l'ADR-218, l'ADR-219 et l'ADR-236"
                                 : version >= 18 ? ", l'ADR-151 D3, l'ADR-163 D2, l'ADR-167, l'ADR-170, l'ADR-171,"
                                         + " l'ADR-174, l'ADR-182, l'ADR-188, l'ADR-190, l'ADR-192, l'ADR-204,"
                                         + " l'ADR-206, l'ADR-208, l'ADR-209, l'ADR-211, l'ADR-213, l'ADR-214, l'ADR-215,"

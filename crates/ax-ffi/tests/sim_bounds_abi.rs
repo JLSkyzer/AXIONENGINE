@@ -142,8 +142,8 @@ fn sim_out_porte_l_emprise_apres_les_etats() {
     let header = BufferHeader::read(out_view).expect("en-tête SIM_OUT lisible");
     assert_eq!(header.kind, BufferKind::SimOut);
     assert_eq!(
-        header.schema_version, 24,
-        "schéma de SIM_OUT (ADR-218 D10 et ADR-219 : les sections des bogies puis des pattes, après les environnements des corps ; ADR-214 D4 : celle des surfaces après les pattes ; ADR-219 tranche 6 : la phase, l'allure, la cible et la charge de chaque patte ; ADR-217 D6 : celle des chenilles après les enveloppes ; ADR-214 D6 puis D8 : les sections des températures et des sillages, après les chenilles ; ADR-219 D8 : celle de l'état des marcheurs, en dernier ; ADR-228 : l'escamotage dans le rapport d'une roue)"
+        header.schema_version, 26,
+        "schéma de SIM_OUT (ADR-218 D10 et ADR-219 : les sections des bogies puis des pattes, après les environnements des corps ; ADR-214 D4 : celle des surfaces après les pattes ; ADR-219 tranche 6 : la phase, l'allure, la cible et la charge de chaque patte ; ADR-217 D6 : celle des chenilles après les enveloppes ; ADR-214 D6 puis D8 : les sections des températures et des sillages, après les chenilles ; ADR-219 D8 : celle de l'état des marcheurs, en dernier ; ADR-228 : l'escamotage dans le rapport d'une roue ; ADR-235 D9 : la section des impacts, que la version 24 du code ne portait pas encore alors que l'ADR la disait 25 ; ADR-236 D7 : celle du dommage, en dernier)"
     );
     let node = &out_view[HEADER_BYTES + 76..HEADER_BYTES + 80];
     assert_eq!(

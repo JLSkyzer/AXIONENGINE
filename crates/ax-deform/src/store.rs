@@ -592,6 +592,39 @@ impl DeformStore {
         queued
     }
 
+    /// Met un impact en attente sur sa région **et sur les tuiles de sa pièce** que sa portée atteint
+    /// ([`DeformDefinition::touched`], ADR-245 D7). Chaque copie ne change que sa région : son rang `seq` reste celui de
+    /// l'impact, car chaque champ compte les siens (`seq` plus grand que le dernier du champ), et deux copies ne sont jamais
+    /// dans le même. Rend le nombre de copies mises en attente ; `0` pour une assembly inconnue ou un impact refusé.
+    pub fn queue_tiled(&mut self, handle: Handle, impact: QuantizedImpact) -> usize {
+        let Some(definition) = self
+            .assemblies
+            .get(key(handle))
+            .map(|assembly| Arc::clone(&assembly.definition))
+        else {
+            return 0;
+        };
+        let mut tiles = Vec::new();
+        definition.touched(impact.codes().region, &impact.kernel(), &mut tiles);
+        if tiles.is_empty() {
+            // Une région hors de la table : le refus se compte, comme pour tout impact.
+            return usize::from(self.queue(handle, impact));
+        }
+        let mut queued = 0;
+        for region in tiles {
+            let mut codes = *impact.codes();
+            codes.region = region;
+            // Les mêmes entiers, une autre région : ce que `from_codes` juge est inchangé.
+            let Ok(copy) = QuantizedImpact::from_codes(codes) else {
+                continue;
+            };
+            if self.queue(handle, copy) {
+                queued += 1;
+            }
+        }
+        queued
+    }
+
     /// Un pas des assemblies de `clock` : applique les impacts en attente, puis avance le retour élastique de `dt` secondes.
     ///
     /// `budget` borne le temps : une fois épuisé, les assemblies restantes attendent, [`MAX_WAIT`] pas au plus. Ce qui

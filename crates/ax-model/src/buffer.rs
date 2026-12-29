@@ -162,7 +162,8 @@ impl BufferKind {
     /// comment lire ce qui suit. Elle change avec la disposition de la charge,
     /// et le lecteur refuse une version qu'il ne connaît pas (R-262, R-491).
     ///
-    /// - `SIM_OUT` = 25 (ADR-235 D9 : la section des impacts, trente-deux octets de compteurs puis `ImpactReport[n]`, après
+    /// - `SIM_OUT` = 26 (ADR-236 D7 : la section de dommage, trente-deux octets de compteurs puis `PartDamageReport[n]`, après
+    ///   celle des impacts ; 25 : ADR-235 D9 : la section des impacts, trente-deux octets de compteurs puis `ImpactReport[n]`, après
     ///   celle des marcheurs ; 24 : CAP-100, ADR-228 : `retraction` dans `WheelReport`, pris sur ses deux octets réservés ; 23 : ADR-219 D8 : la section de l'état des marcheurs, des entrées d'`AssemblyStateReport`, après celle des sillages, et le matériau sous chaque pied dans `LegReport` ; 22 : ADR-214 D8 : la section des sillages, `WakeReport[n]`, après celle des températures ; 21 : ADR-214 D6 : la section des températures, `ThermalReport[n]`, après celle des chenilles ; 20 : ADR-217 D6 : la section des chenilles, `TrackReport[n]`, après celle des enveloppes ; 19 depuis
     ///   ADR-219, tranche 6 : `LegReport` passe à 144 octets, avec la phase, l'allure, la cible et la charge de
     ///   chaque patte ; 18 depuis (ADR-214 D4 : la section des surfaces à incidence, `SurfaceReport[n]`, après celle des pattes ;
@@ -211,7 +212,7 @@ impl BufferKind {
     pub const fn schema_version(self) -> u32 {
         match self {
             BufferKind::Debug | BufferKind::RenderDebug => 2,
-            BufferKind::SimOut => 24,
+            BufferKind::SimOut => 26,
             BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
@@ -579,7 +580,7 @@ mod tests {
                 BufferKind::RenderOut => 4,
                 BufferKind::RenderIn => 4,
                 BufferKind::Debug | BufferKind::RenderDebug => 2,
-                BufferKind::SimOut => 24,
+                BufferKind::SimOut => 26,
                 BufferKind::AssetOut => 1,
                 // ADR-232 : le contrat commun de M6.
                 BufferKind::ImpactIn

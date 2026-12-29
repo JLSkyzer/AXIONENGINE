@@ -73,6 +73,10 @@ alors ignorée (R-1830).
 | `explosion_sample_area` | flottant | `0.5` | `0.0..` | non | non | Aire représentée par un point d'échantillonnage d'explosion, en m². |
 | `default_sharp_factor` | flottant | `8.0` | `1.0..64.0` | non | non | Facteur de concentration d'un impact tranchant : il réduit le rayon efficace, donc augmente la pénétration (13.3bis). |
 | `default_blunt_factor` | flottant | `2.0` | `1.0..16.0` | non | non | Facteur d'étalement d'un impact contondant : il augmente le rayon efficace. |
+| `energy_per_health_point` | flottant | `5000.0` | `0.0..` | non | non | Énergie, en joules, qui vaut un point de vie d'une part : la santé de la definition (`health`, en points) devient l'énergie que la part encaisse avant d'être détruite. Valeur de conception, à régler à l'œil. |
+| `stage_hysteresis` | flottant | `0.02` | `0.0..0.25` | non | non | Part de la santé dont elle doit dépasser un seuil d'étape pour que l'étape s'allège (réparation, santé rendue) ; empêche l'étape d'osciller autour du seuil. |
+| `explosion_internal_occlusion` | flottant | `0.5` | `0.0..1.0` | non | non | Part de l'énergie d'un point d'explosion qui passe quand une autre pièce de la même assembly le cache du centre ; 0 : l'abri est total, 1 : aucun abri. |
+| `default_energy_per_point` | flottant | `200.0` | `0.0..` | non | non | Énergie, en joules, d'un point de dégâts de Minecraft quand sa source n'a pas de profil dans `damage_sources` (R-1121) : l'impact est contondant, au centre de masse. Valeur de conception, à régler à l'œil. |
 | `default_shear_ratio` | flottant | `0.6` | `0.0..1.0` | non | non | Rapport entre résistance au cisaillement et résistance en traction, quand le matériau ne la déclare pas. |
 
 ### `[struct]`

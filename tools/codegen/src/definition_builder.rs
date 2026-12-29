@@ -144,6 +144,11 @@ pub const SINGULARS: &[(&str, &str)] = &[
     ("widgets", "widget"),
 ];
 
+/// Le nom des clés d'une table désignée par son chemin, quand le nom seul ne le dit pas : `damage.parameters` est une table à
+/// trois niveaux (la part, le paramètre, l'étape, ADR-236), alors que `parameters` ailleurs en a un.
+pub const PATH_TABLE_KEYS: &[(&str, &[&str])] =
+    &[("damage.parameters", &["part", "parameter", "stage"])];
+
 /// Le nom des clés d'une table, dans l'ordre de ses niveaux ; `name` par défaut.
 const TABLE_KEYS: &[(&str, &[&str])] = &[
     ("custom", &["key"]),
@@ -371,7 +376,10 @@ fn singular(key: &str) -> Result<&str, String> {
     Ok(key)
 }
 
-fn table_keys(key: &str) -> &'static [&'static str] {
+fn table_keys(jpath: &str, key: &str) -> &'static [&'static str] {
+    if let Some((_, keys)) = PATH_TABLE_KEYS.iter().find(|(p, _)| *p == jpath) {
+        return keys;
+    }
     TABLE_KEYS
         .iter()
         .find(|(k, _)| *k == key)
@@ -611,7 +619,7 @@ impl Generator {
                     ));
                 }
                 Shape::Table(inner) => {
-                    let keys = table_keys(key);
+                    let keys = table_keys(&jpath, key);
                     let mut depth = 1;
                     let mut leaf: &Shape = &inner;
                     while let Shape::Table(next) = leaf {

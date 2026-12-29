@@ -126,4 +126,14 @@ public interface SimStateSink {
      * @param walkers un bloc par marcheur, dans l'ordre du natif
      */
     default void applyWalkers(long tick, List<AssemblyStateReport> walkers) {}
+
+    /**
+     * Reçoit ce que l'étape de dommage a changé (C-35, ADR-236 D7) : la santé et l'étape des parts touchées, et les impacts du
+     * tick, d'où viennent les dégâts aux occupants ; appelée seulement si l'un des deux n'est pas vide.
+     *
+     * @param tick le tick
+     * @param damage les parts dont la santé a changé
+     * @param impacts les impacts que l'étape 7 a résolus
+     */
+    default void applyDamage(long tick, PartDamageReport.Section damage, ImpactReport.Section impacts) {}
 }

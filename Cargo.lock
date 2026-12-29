@@ -200,6 +200,7 @@ dependencies = [
 name = "ax-physics"
 version = "1.0.0"
 dependencies = [
+ "ax-det",
  "ax-math",
  "ax-model",
  "ax-vehicle",

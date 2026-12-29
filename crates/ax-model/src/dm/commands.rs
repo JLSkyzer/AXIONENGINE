@@ -206,6 +206,11 @@ pub mod opcode {
     pub const SET_RETRACTIONS: u32 = 135;
     /// L'entité qui mène une assembly, auteur des chocs qu'elle porte ([`super::SetImpactAuthor`]). ADR-235 D8.
     pub const SET_IMPACT_AUTHOR: u32 = 137;
+    /// Rend à une part, ou à toutes, une fraction de sa santé ([`super::SetPartHealth`]). ADR-236 D8.
+    pub const SET_PART_HEALTH: u32 = 145;
+    /// Convertit une explosion en impacts échantillonnés sur les assemblies qu'elle atteint
+    /// ([`crate::dm::damage::QueueExplosion`]). ADR-236 D8, D10. 146 à 152 sont réservés, aucun ne sert.
+    pub const QUEUE_EXPLOSION: u32 = 146;
 }
 
 /// En-tête de `RESUME_LEGS` (ADR-219 D8) : 12 octets, puis `length` octets, l'état d'un marcheur que `SIM_OUT` a rendu
@@ -2979,6 +2984,8 @@ mod tests {
         assert_eq!(offset_of!(SetAssemblyVelocity, angular), 24);
         assert_eq!(opcode::SET_PILOTED, 34);
         assert_eq!(opcode::SET_IMPACT_AUTHOR, 137);
+        assert_eq!(opcode::SET_PART_HEALTH, 145);
+        assert_eq!(opcode::QUEUE_EXPLOSION, 146);
         assert_eq!(size_of::<SetImpactAuthor>(), SetImpactAuthor::BYTES);
         assert_eq!(offset_of!(SetImpactAuthor, entity), 8);
         assert_eq!(size_of::<SetPiloted>(), SetPiloted::BYTES);

@@ -1,0 +1,611 @@
+//! C-35 dans un monde (T-836 à T-848, T-1372 à T-1375) : impacts extérieurs, santé, propagation, étapes, budget, explosion.
+
+use super::*;
+use crate::body::{BodyCollider, BodyId, ContactMaterial};
+use crate::world::impacts::ImpactTarget;
+use crate::{BodyKind, PhysicsConfig, Shape};
+use ax_math::Quat;
+use ax_model::dm::damage::part_stage;
+
+const TICK: f32 = 1.0 / 20.0;
+const VOITURE: Handle = Handle::new(5, 1);
+const AUTRE: Handle = Handle::new(6, 1);
+
+/// Un impact extérieur ne donne au dommage que la part que le matériau garde (`energy_absorption`, 0,5 par défaut, ADR-235) :
+/// les essais la rétablissent pour parler de l'énergie que C-35 reçoit.
+const ABSORPTION: f32 = 0.5;
+
+fn monde() -> PhysicsWorld {
+    let mut config = PhysicsConfig::new(1.0 / 60.0, 4).expect("configuration valide");
+    config.gravity = Vec3::ZERO;
+    PhysicsWorld::new(config)
+}
+
+fn boite(centre: [f32; 3], demi: [f32; 3], masse: f32) -> BodyCollider {
+    BodyCollider {
+        shape: Shape::Cuboid { half_extents: demi },
+        density: masse / (8.0 * demi[0] * demi[1] * demi[2]),
+        material: ContactMaterial::default(),
+        translation: Vec3::from_array(centre),
+        rotation: Quat::IDENTITY,
+    }
+}
+
+fn part(santé: f32, propagation: f32, parent: u16) -> PartProfile {
+    PartProfile {
+        desc: PartDamageDesc {
+            max_health: santé,
+            propagation,
+            ..PartDamageDesc::NONE
+        },
+        parent,
+        material: NONE_U16,
+    }
+}
+
+/// Une assembly à trois colliders alignés sur x — la porte, le montant, le châssis — chacun sa part : 2, 1, 0.
+fn voiture(world: &mut PhysicsWorld, handle: Handle, parts: Vec<PartProfile>) -> BodyId {
+    let id = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &[
+                boite([0.0, 0.0, 0.0], [1.0, 0.5, 1.0], 1000.0),
+                boite([3.0, 0.0, 0.0], [1.0, 0.5, 1.0], 100.0),
+                boite([6.0, 0.0, 0.0], [1.0, 0.5, 1.0], 100.0),
+            ],
+        )
+        .expect("corps valide");
+    world.set_body_identity(id, handle, 0);
+    let targets: Vec<ImpactTarget> = (0..3)
+        .map(|part| ImpactTarget {
+            part,
+            ..ImpactTarget::default()
+        })
+        .collect();
+    assert!(world.set_impact_targets(id, &targets));
+    assert!(world.set_damage_profile(
+        handle,
+        DamageProfile {
+            zones: Vec::new(),
+            parts
+        }
+    ));
+    id
+}
+
+fn coup(handle: Handle, x: f64, energy: f32) -> ExternalImpact {
+    ExternalImpact {
+        assembly: handle,
+        point: [x, 0.5, 0.0],
+        normal: [0.0, 1.0, 0.0],
+        energy: energy / ABSORPTION,
+        contact_area: 0.0,
+        effective_mass: 0.0,
+        source_id: u16::MAX,
+        origin: ImpactOrigin::Api as u8,
+        flags: impact_flags::BLUNT,
+        author: 7,
+    }
+}
+
+/// Joue un tick et rend ce que C-35 en a dit.
+fn tick(world: &mut PhysicsWorld) -> (Vec<PartDamageReport>, DamageCounters) {
+    world.advance(TICK);
+    world.take_damage()
+}
+
+fn sante(world: &PhysicsWorld, handle: Handle, part: usize) -> f32 {
+    world.part_health(handle).expect("assembly connue")[part].0
+}
+
+#[test]
+fn t1372_un_impact_abime_la_sante_de_sa_part_et_change_son_etape() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    // 100 000 J sur une part de 100 points à 5 000 J le point : 20 points, il reste 0,8.
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    world.advance(TICK);
+    // C-45 refait les colliders de la part qui change d'étape : la liste est lue sans vider les rapports.
+    assert_eq!(world.stage_changes(), vec![(VOITURE, 0)]);
+    let (rapports, compte) = world.take_damage();
+    assert_eq!((compte.processed, compte.deferred), (1, 0));
+    assert_eq!(rapports.len(), 1);
+    assert!(world.stage_changes().is_empty(), "rien après la lecture");
+    let r = rapports[0];
+    assert_eq!(
+        (r.part, r.from, r.to, r.author),
+        (0, 0, part_stage::SCRATCHED, 7)
+    );
+    assert!((r.health - 0.8).abs() < 1.0e-3, "{}", r.health);
+    assert!((sante(&world, VOITURE, 0) - 0.8).abs() < 1.0e-3);
+    // Les deux autres parts n'ont rien reçu.
+    assert_eq!(sante(&world, VOITURE, 1), 1.0);
+    // Un second coup de 200 000 J (40 points) : 0,4, endommagée ; le rapport garde l'étape d'avant le tick.
+    world.queue_external_impact(coup(VOITURE, 0.0, 2.0e5));
+    let (rapports, _) = tick(&mut world);
+    assert_eq!(
+        (rapports[0].from, rapports[0].to),
+        (part_stage::SCRATCHED, part_stage::DAMAGED)
+    );
+    assert!(
+        (rapports[0].health - 0.4).abs() < 1.0e-3,
+        "{}",
+        rapports[0].health
+    );
+    // Un coup qui dépasse tout : la santé s'arrête à zéro, jamais en dessous, et la part est détruite.
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e8));
+    let (rapports, _) = tick(&mut world);
+    assert_eq!(rapports[0].to, part_stage::DESTROYED);
+    assert_eq!(rapports[0].health, 0.0);
+    // Un tick sans impact ne rapporte rien.
+    assert!(tick(&mut world).0.is_empty());
+}
+
+#[test]
+fn t1372_une_part_sans_sante_n_a_ni_etape_ni_rapport_mais_garde_son_energie() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(0.0, 0.0, NONE_U16); 3]);
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (rapports, compte) = tick(&mut world);
+    assert!(rapports.is_empty());
+    assert_eq!(compte.processed, 1);
+    let (structure, surface) = world.part_energies(VOITURE, 0).expect("part connue");
+    assert!(
+        structure + surface > 0.0,
+        "l'énergie de structure et d'usure se compte quand même"
+    );
+}
+
+#[test]
+fn t1373_la_propagation_suit_les_parents_et_s_arrete_a_la_profondeur_maximale() {
+    // 2 → 1 → 0, chacune transmet la moitié.
+    let chaine = vec![
+        part(100.0, 0.5, NONE_U16),
+        part(100.0, 0.5, 0),
+        part(100.0, 0.5, 1),
+    ];
+    let mut world = monde();
+    voiture(&mut world, VOITURE, chaine.clone());
+    world.queue_external_impact(coup(VOITURE, 6.0, 1.0e5));
+    let (rapports, compte) = tick(&mut world);
+    // La part frappée (2) perd 20 points ; sa parente (1) 10 ; l'aïeule (0) 5.
+    let pertes: Vec<f32> = (0..3).map(|p| 1.0 - sante_de(&world, p)).collect();
+    assert!((pertes[2] - 0.2).abs() < 1.0e-3, "{pertes:?}");
+    assert!((pertes[1] - 0.1).abs() < 1.0e-3, "{pertes:?}");
+    assert!((pertes[0] - 0.05).abs() < 1.0e-3, "{pertes:?}");
+    assert_eq!(compte.propagated, 2);
+    assert_eq!(rapports.len(), 3);
+
+    // Profondeur 1 : l'aïeule n'est pas atteinte (R-1150).
+    let mut world = monde();
+    voiture(&mut world, VOITURE, chaine);
+    world.set_damage_settings(DamageSettings {
+        max_depth: 1,
+        ..DamageSettings::default()
+    });
+    world.queue_external_impact(coup(VOITURE, 6.0, 1.0e5));
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!(compte.propagated, 1);
+    assert_eq!(rapports.len(), 2);
+    assert_eq!(sante_de(&world, 0), 1.0);
+
+    fn sante_de(world: &PhysicsWorld, part: usize) -> f32 {
+        sante(world, VOITURE, part)
+    }
+}
+
+#[test]
+fn t1373_une_part_sans_propagation_ne_transmet_rien() {
+    let mut world = monde();
+    voiture(
+        &mut world,
+        VOITURE,
+        vec![
+            part(100.0, 0.0, NONE_U16),
+            part(100.0, 0.0, 0),
+            part(100.0, 0.0, 1),
+        ],
+    );
+    world.queue_external_impact(coup(VOITURE, 6.0, 1.0e5));
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!((rapports.len(), compte.propagated), (1, 0));
+}
+
+#[test]
+fn t1374_la_sante_rendue_remonte_l_etape_avec_hysteresis_et_set_part_health_la_pose() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    // 0,6 de santé : 40 points = 200 000 J → endommagée (seuil 0,65).
+    world.queue_external_impact(coup(VOITURE, 0.0, 2.0e5));
+    tick(&mut world);
+    assert_eq!(
+        world.part_health(VOITURE).unwrap()[0].1,
+        part_stage::DAMAGED
+    );
+    // 0,66 : au-dessus du seuil, pas assez pour l'hystérésis (0,02) : l'étape ne remonte pas.
+    assert!(world.set_part_health(VOITURE, Some(0), 0.66));
+    assert_eq!(
+        world.part_health(VOITURE).unwrap()[0].1,
+        part_stage::DAMAGED
+    );
+    // 0,68 dépasse seuil + hystérésis : elle remonte d'une étape.
+    assert!(world.set_part_health(VOITURE, Some(0), 0.68));
+    assert_eq!(
+        world.part_health(VOITURE).unwrap()[0].1,
+        part_stage::SCRATCHED
+    );
+    // Toutes à la fois, pleine santé : intactes.
+    assert!(world.set_part_health(VOITURE, None, 1.0));
+    assert!(world
+        .part_health(VOITURE)
+        .unwrap()
+        .iter()
+        .all(|&(fraction, stage)| fraction == 1.0 && stage == part_stage::INTACT));
+    // Refus : une fraction hors de [0, 1], une part hors table, une assembly inconnue.
+    assert!(!world.set_part_health(VOITURE, Some(0), 1.5));
+    assert!(!world.set_part_health(VOITURE, Some(9), 0.5));
+    assert!(!world.set_part_health(AUTRE, None, 0.5));
+}
+
+#[test]
+fn t1374_une_part_qui_saute_des_etapes_rapporte_l_etape_d_avant_et_celle_d_apres() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    // 90 points d'un coup : de intacte à gravement endommagée (reste 0,1 < 0,30), sans passer par un tick de chaque étape.
+    world.queue_external_impact(coup(VOITURE, 0.0, 4.5e5));
+    let (rapports, _) = tick(&mut world);
+    assert_eq!(
+        (rapports[0].from, rapports[0].to),
+        (part_stage::INTACT, part_stage::HEAVY)
+    );
+}
+
+#[test]
+fn t1375_le_budget_reporte_sans_rien_perdre_et_la_file_pleine_fond_sans_perdre_d_energie() {
+    // Une assembly servie par tick : les autres attendent leur tour, dans l'ordre.
+    let mut world = monde();
+    let reglages = DamageSettings {
+        max_assemblies: 1,
+        ..DamageSettings::default()
+    };
+    world.set_damage_settings(reglages);
+    let handles: Vec<Handle> = (0..3).map(|rang| Handle::new(10 + rang, 1)).collect();
+    for (rang, handle) in handles.iter().enumerate() {
+        let id = world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::new(0.0, 50.0 * rang as f32, 0.0),
+                Quat::IDENTITY,
+                &[boite([0.0; 3], [1.0, 0.5, 1.0], 1000.0)],
+            )
+            .unwrap();
+        world.set_body_identity(id, *handle, 0);
+        assert!(world.set_impact_targets(id, &[ImpactTarget::default()]));
+        assert!(world.set_damage_profile(
+            *handle,
+            DamageProfile {
+                zones: Vec::new(),
+                parts: vec![part(100.0, 0.0, NONE_U16)]
+            }
+        ));
+        world.queue_external_impact(ExternalImpact {
+            point: [0.0, 50.0 * rang as f64 + 0.5, 0.0],
+            ..coup(*handle, 0.0, 1.0e5)
+        });
+    }
+    let (premier, compte) = tick(&mut world);
+    assert_eq!(
+        (premier.len(), compte.processed, compte.deferred),
+        (1, 1, 2)
+    );
+    let (second, compte) = tick(&mut world);
+    assert_eq!((second.len(), compte.processed, compte.deferred), (1, 1, 1));
+    let (troisieme, compte) = tick(&mut world);
+    assert_eq!(
+        (troisieme.len(), compte.processed, compte.deferred),
+        (1, 1, 0)
+    );
+    // Chacune a été servie une fois, aucune deux : la rotation est équitable.
+    let mut servies: Vec<u32> = [premier[0], second[0], troisieme[0]]
+        .iter()
+        .map(|r| r.assembly.index)
+        .collect();
+    servies.sort_unstable();
+    assert_eq!(servies, vec![10, 11, 12]);
+    for handle in &handles {
+        assert!((sante(&world, *handle, 0) - 0.8).abs() < 1.0e-3);
+    }
+
+    // File pleine : le troisième impact se fond dans le plus fort, énergie sommée, compté.
+    let mut world = monde();
+    world.set_damage_settings(DamageSettings {
+        queue_max: 2,
+        max_assemblies: 0,
+        ..DamageSettings::default()
+    });
+    voiture(&mut world, VOITURE, vec![part(1000.0, 0.0, NONE_U16); 3]);
+    // Trois parts, donc trois impacts que C-41 ne fond pas en un : il en vient trois à la file de deux.
+    for (x, energie) in [(0.0, 1.0e5), (3.0, 3.0e5), (6.0, 2.0e5)] {
+        world.queue_external_impact(coup(VOITURE, x, energie));
+    }
+    let (_, compte) = tick(&mut world);
+    assert_eq!(compte.forced_merges, 1, "un impact fondu, aucun perdu");
+    assert_eq!(world.damage_queued(), 2);
+    // Rien n'a été servi : le tick suivant sert les deux impacts restants, dont celui qui a reçu l'énergie fondue. Les 600 000 J
+    // des trois coups sont tous là : 120 points de vie sur 3 000.
+    world.set_damage_settings(DamageSettings {
+        queue_max: 2,
+        ..DamageSettings::default()
+    });
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!(
+        (rapports.len(), compte.processed, world.damage_queued()),
+        (2, 2, 0)
+    );
+    let perdu: f32 = (0..3).map(|part| 1.0 - sante(&world, VOITURE, part)).sum();
+    assert!((perdu - 0.12).abs() < 1.0e-3, "{perdu}");
+}
+
+#[test]
+fn t1375_un_budget_de_temps_epuise_reporte_le_reste_et_n_en_perd_rien() {
+    let mut world = monde();
+    world.set_damage_settings(DamageSettings {
+        budget_ns: 1,
+        ..DamageSettings::default()
+    });
+    voiture(&mut world, VOITURE, vec![part(1000.0, 0.0, NONE_U16); 3]);
+    for x in [0.0, 3.0, 6.0] {
+        world.queue_external_impact(coup(VOITURE, x, 1.0e5));
+    }
+    // Un impact passe toujours ; le budget d'une nanoseconde coupe là, le reste attend.
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!(
+        (rapports.len(), compte.processed, compte.deferred),
+        (1, 1, 2)
+    );
+    // Sans budget (0), les deux autres passent au tick suivant : 20 points sur 1 000 chacun.
+    world.set_damage_settings(DamageSettings {
+        budget_ns: 0,
+        ..DamageSettings::default()
+    });
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!(
+        (rapports.len(), compte.processed, compte.deferred),
+        (2, 2, 0)
+    );
+    for part in 0..3 {
+        assert!((sante(&world, VOITURE, part) - 0.98).abs() < 1.0e-3);
+    }
+}
+
+/// Une assembly à une part, posée à `hauteur` pour que ses coups ne touchent qu'elle.
+fn solo(world: &mut PhysicsWorld, handle: Handle, hauteur: f32) {
+    let id = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, hauteur, 0.0),
+            Quat::IDENTITY,
+            &[boite([0.0; 3], [1.0, 0.5, 1.0], 1000.0)],
+        )
+        .unwrap();
+    world.set_body_identity(id, handle, 0);
+    assert!(world.set_impact_targets(id, &[ImpactTarget::default()]));
+    assert!(world.set_damage_profile(
+        handle,
+        DamageProfile {
+            zones: Vec::new(),
+            parts: vec![part(100.0, 0.0, NONE_U16)]
+        }
+    ));
+}
+
+fn coup_solo(handle: Handle, hauteur: f64) -> ExternalImpact {
+    ExternalImpact {
+        point: [0.0, hauteur + 0.5, 0.0],
+        ..coup(handle, 0.0, 1.0e5)
+    }
+}
+
+#[test]
+fn t1375_la_rotation_reprend_apres_la_derniere_assembly_servie() {
+    let mut world = monde();
+    world.set_damage_settings(DamageSettings {
+        max_assemblies: 1,
+        ..DamageSettings::default()
+    });
+    let (a, b) = (Handle::new(10, 1), Handle::new(11, 1));
+    solo(&mut world, a, 0.0);
+    solo(&mut world, b, 50.0);
+    world.queue_external_impact(coup_solo(a, 0.0));
+    world.queue_external_impact(coup_solo(b, 50.0));
+    let premier = tick(&mut world).0;
+    assert_eq!(premier[0].assembly.index, 10);
+    // `a` a de nouveau un impact, `b` attend le sien depuis un tick : c'est le tour de `b`, pas celui de `a`.
+    world.queue_external_impact(coup_solo(a, 0.0));
+    let second = tick(&mut world).0;
+    assert_eq!(second[0].assembly.index, 11);
+    let troisieme = tick(&mut world).0;
+    assert_eq!(troisieme[0].assembly.index, 10);
+}
+
+#[test]
+fn t1372_les_energies_de_structure_et_d_usure_se_cumulent_d_un_tick_a_l_autre() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    tick(&mut world);
+    let (structure, usure) = world.part_energies(VOITURE, 0).expect("part connue");
+    assert!(structure > 0.0 && usure > 0.0, "{structure} {usure}");
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    tick(&mut world);
+    let (structure_2, usure_2) = world.part_energies(VOITURE, 0).expect("part connue");
+    assert!(
+        structure_2 > structure * 1.5,
+        "{structure} puis {structure_2}"
+    );
+    assert!(usure_2 > usure * 1.5, "{usure} puis {usure_2}");
+}
+
+#[test]
+fn t1372_deux_coups_du_meme_tick_sur_une_part_font_un_rapport_a_l_energie_sommee() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    // Deux points éloignés de la même part : C-41 ne les fond pas.
+    world.queue_external_impact(coup(VOITURE, -0.9, 1.0e5));
+    world.queue_external_impact(ExternalImpact {
+        author: 9,
+        ..coup(VOITURE, 0.9, 2.0e5)
+    });
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!((rapports.len(), compte.processed), (1, 2));
+    let r = rapports[0];
+    assert!((r.energy - 3.0e5).abs() < 3.0e2, "{}", r.energy);
+    // Le rapport garde l'auteur et la source du dernier impact servi.
+    assert_eq!(r.author, 9);
+}
+
+#[test]
+fn t1372_la_sante_ne_descend_pas_sous_zero_et_la_poser_a_zero_ne_dit_rien() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e8));
+    assert_eq!(tick(&mut world).0[0].health, 0.0);
+    // Détruite, à zéro : la reposer à zéro ne change rien, donc ne rapporte rien (une santé négative le ferait).
+    assert!(world.set_part_health(VOITURE, Some(0), 0.0));
+    assert!(world.take_damage().0.is_empty());
+}
+
+#[test]
+fn t1372_le_dommage_rend_au_champ_ce_qu_il_a_arrondi_et_compte_ce_qui_n_a_pas_de_region() {
+    let mut world = monde();
+    let id = voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    world.set_deform_handoff(true);
+    // Sans région : jugé, compté, pas rendu.
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (_, compte) = tick(&mut world);
+    assert_eq!(compte.no_region, 1);
+    assert!(world.take_deform_impacts().is_empty());
+    // Avec une région : rendu une fois, sa région dans les entiers.
+    let cibles: Vec<ImpactTarget> = (0..3)
+        .map(|part| ImpactTarget {
+            part,
+            region: 2,
+            ..ImpactTarget::default()
+        })
+        .collect();
+    assert!(world.set_impact_targets(id, &cibles));
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (_, compte) = tick(&mut world);
+    assert_eq!(compte.no_region, 0);
+    let rendus = world.take_deform_impacts();
+    assert_eq!(rendus.len(), 1);
+    assert_eq!(
+        (
+            rendus[0].assembly,
+            rendus[0].part,
+            rendus[0].impact.codes().region
+        ),
+        (VOITURE, 0, 2)
+    );
+    // La chaleur ne cabosse pas : aucune énergie de déformation, rien à rendre ni à compter.
+    world.queue_external_impact(ExternalImpact {
+        flags: impact_flags::THERMAL,
+        origin: ImpactOrigin::Fire as u8,
+        ..coup(VOITURE, 0.0, 1.0e5)
+    });
+    let (rapports, compte) = tick(&mut world);
+    assert_eq!((rapports.len(), compte.no_region), (1, 0));
+    assert!(world.take_deform_impacts().is_empty());
+    // Personne ne les retient : ils sont arrondis, comptés, et rien ne s'amasse.
+    world.set_deform_handoff(false);
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    tick(&mut world);
+    assert!(world.take_deform_impacts().is_empty());
+}
+
+#[test]
+fn t1376_une_explosion_echantillonne_l_enveloppe_et_un_abri_interne_reduit_l_energie() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(1.0e6, 0.0, NONE_U16); 3]);
+    let centre = [0.0, 3.0, 0.0];
+    let explosion = QueueExplosion {
+        dimension: 0,
+        center: centre,
+        energy: 1.0e6,
+        diameter: 30.0,
+        author: 3,
+        source: u16::MAX,
+    };
+    let echantillons = world.explode(&explosion);
+    // K = clamp(surface apparente / damage.explosion_sample_area, 4, 64) : plus d'un point, jamais plus de 64 par assembly.
+    assert!((4..=64).contains(&echantillons), "{echantillons}");
+    let (rapports, compte) = tick(&mut world);
+    assert!(compte.processed >= 1 && !rapports.is_empty());
+    assert!(rapports.iter().all(|r| r.author == 3));
+    let recu: f32 = rapports.iter().map(|r| r.energy).sum();
+    assert!(recu > 0.0 && recu <= explosion.energy * 1.0001, "{recu}");
+
+    // L'énergie ne dépasse jamais celle du centre, et une explosion hors de portée n'émet rien.
+    let mut loin = monde();
+    voiture(&mut loin, VOITURE, vec![part(1.0e6, 0.0, NONE_U16); 3]);
+    assert_eq!(
+        loin.explode(&QueueExplosion {
+            center: [0.0, 500.0, 0.0],
+            ..explosion
+        }),
+        0
+    );
+    // Une explosion sans énergie ou sans portée n'émet rien non plus.
+    assert_eq!(
+        loin.explode(&QueueExplosion {
+            energy: 0.0,
+            ..explosion
+        }),
+        0
+    );
+    assert_eq!(
+        loin.explode(&QueueExplosion {
+            diameter: f32::NAN,
+            ..explosion
+        }),
+        0
+    );
+
+    // L'abri : sans occlusion interne (0), la part cachée derrière une autre reçoit moins qu'avec 1.
+    let recu_avec = |abri: f32| {
+        let mut world = monde();
+        world.set_damage_settings(DamageSettings {
+            explosion_occlusion: abri,
+            ..DamageSettings::default()
+        });
+        voiture(&mut world, VOITURE, vec![part(1.0e6, 0.0, NONE_U16); 3]);
+        // Centre dans l'axe des colliders, côté châssis : la porte est cachée derrière le montant.
+        world.explode(&QueueExplosion {
+            center: [-8.0, 0.0, 0.0],
+            ..explosion
+        });
+        tick(&mut world).0.iter().map(|r| r.energy).sum::<f32>()
+    };
+    let (couvert, ouvert) = (recu_avec(0.0), recu_avec(1.0));
+    assert!(
+        couvert > 0.0 && couvert < ouvert,
+        "couvert {couvert} < ouvert {ouvert}"
+    );
+}
+
+#[test]
+fn t1376_le_dommage_ne_tourne_ni_au_client_ni_desactive() {
+    let mut world = monde();
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    world.set_damage_settings(DamageSettings {
+        enabled: false,
+        ..DamageSettings::default()
+    });
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    let (rapports, compte) = tick(&mut world);
+    assert!(rapports.is_empty());
+    assert_eq!(compte.processed, 0);
+    assert_eq!(sante(&world, VOITURE, 0), 1.0);
+}

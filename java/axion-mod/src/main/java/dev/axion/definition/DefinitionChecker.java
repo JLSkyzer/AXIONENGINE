@@ -105,6 +105,7 @@ final class DefinitionChecker {
         checker.resolve();
         checker.checkLinks(root);
         checker.checkZoneParents(root);
+        Damage.checkZones(root, checker::invalid);
         checker.checkSeats(root);
         checker.checkLookSources(root);
         checker.checkInteractions(root);
@@ -163,6 +164,9 @@ final class DefinitionChecker {
             MovingSurfaces.check(root, checker::invalid);
             LegCommands.check(root, checker::invalid);
             Retracts.check(root, checker::invalid);
+        }
+        if (checker.version >= DefinitionRegistry.SCHEMA_NINETEEN && checker.issues.isEmpty()) {
+            Damage.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }
@@ -423,7 +427,7 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_EIGHTEEN) {
+                    && number <= DefinitionRegistry.SCHEMA_NINETEEN) {
                 return (int) number;
             }
         }

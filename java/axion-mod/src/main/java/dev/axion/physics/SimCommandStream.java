@@ -183,6 +183,21 @@ public final class SimCommandStream {
     /** Octets de la charge de {@code SET_IMPACT_AUTHOR}. */
     public static final int SET_IMPACT_AUTHOR_BYTES = 16;
 
+    /** Opcode {@code SET_PART_HEALTH} (ADR-236 D8). */
+    public static final int OP_SET_PART_HEALTH = 145;
+    /** Octets de la charge de {@code SET_PART_HEALTH}. */
+    public static final int SET_PART_HEALTH_BYTES = 16;
+    /** Drapeau de {@code SET_PART_HEALTH} : toutes les parts de l'assembly. */
+    public static final int PART_HEALTH_ALL = 1;
+    /** Opcode {@code QUEUE_EXPLOSION} (ADR-236 D8, D10). */
+    public static final int OP_QUEUE_EXPLOSION = 146;
+    /** Octets de la charge de {@code QUEUE_EXPLOSION}. */
+    public static final int QUEUE_EXPLOSION_BYTES = 48;
+    /** Octets d'un impact d'{@code IMPACT_IN}, schéma 1 (ADR-232). */
+    public static final int EXTERNAL_IMPACT_BYTES = 64;
+    /** Un rang de source absent : l'impact ne vient d'aucune entrée du registre. */
+    public static final int NO_SOURCE = 0xFFFF;
+
     /** Opcode {@code SET_PILOTED} (ADR-192 D5). */
     public static final int OP_SET_PILOTED = 34;
     /** Octets de la charge de {@code SET_PILOTED}. */
@@ -825,6 +840,8 @@ public final class SimCommandStream {
     }
 
     private final List<byte[]> commands = new ArrayList<>();
+    /** Les impacts d'origine Minecraft du tick, à écrire dans {@code IMPACT_IN} (ADR-236 D9), 64 octets chacun. */
+    private final List<byte[]> impacts = new ArrayList<>();
     /** Vrai le temps d'écrire la création d'un proxy cinématique ({@link #createKinematicAssembly}). */
     private boolean kinematicNext;
 
@@ -2169,6 +2186,102 @@ public final class SimCommandStream {
     }
 
     /**
+     * Ajoute une commande {@code SET_PART_HEALTH} (ADR-236 D8) : la santé d'une part, ou de toutes, revient à une fraction
+     * de son maximum ; l'étape se réévalue avec l'hystérésis.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param part la part, dans l'ordre de la definition ; ignorée si {@code all}
+     * @param all vrai pour toutes les parts
+     * @param health la fraction de santé, dans {@code [0, 1]}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si la fraction n'est pas dans {@code [0, 1]} ou la part ne tient pas sur un u16
+     */
+    public SimCommandStream setPartHealth(int handleIndex, int handleGeneration, int part, boolean all, float health) {
+        if (!(health >= 0f && health <= 1f)) {
+            throw new IllegalArgumentException("fraction de santé hors de [0, 1] : " + health);
+        }
+        if (part < 0 || part > 0xFFFF) {
+            throw new IllegalArgumentException("le rang d'une part tient sur un u16 : " + part);
+        }
+        ByteBuffer command = beginCommand(OP_SET_PART_HEALTH, SET_PART_HEALTH_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putShort((short) part);
+        command.putShort((short) (all ? PART_HEALTH_ALL : 0));
+        command.putFloat(health);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code QUEUE_EXPLOSION} (ADR-236 D8, D10) : une explosion que le natif convertit en impacts
+     * ponctuels sur chaque assembly à sa portée (13.2).
+     *
+     * @param dimension la dimension où elle éclate
+     * @param center le centre, dans le monde
+     * @param energy l'énergie au centre, en joules
+     * @param diameter la portée où l'énergie tombe à zéro, en mètres
+     * @param author l'entité qui en est l'auteur, 0 sans
+     * @param source le rang au registre des sources, {@link #NO_SOURCE} sans
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream queueExplosion(long dimension, double[] center, float energy, float diameter, int author,
+            int source) {
+        ByteBuffer command = beginCommand(OP_QUEUE_EXPLOSION, QUEUE_EXPLOSION_BYTES);
+        command.putLong(dimension);
+        command.putDouble(center[0]);
+        command.putDouble(center[1]);
+        command.putDouble(center[2]);
+        command.putFloat(energy);
+        command.putFloat(diameter);
+        command.putInt(author);
+        command.putShort((short) source);
+        command.putShort((short) 0);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute un impact d'origine Minecraft pour {@code IMPACT_IN} (ADR-236 D9, R-705) : jugé à l'étape 7 du tick, avant
+     * le dommage.
+     *
+     * @param handleIndex rang du handle d'assembly frappée
+     * @param handleGeneration génération du handle
+     * @param point le point, en coordonnées du monde
+     * @param normal la normale sortante de la pièce frappée, unitaire
+     * @param energy l'énergie, en joules
+     * @param contactArea l'aire de contact en m², 0 au solveur de la déduire
+     * @param effectiveMass la masse effective en kg, 0 si inconnue
+     * @param sourceId le rang au registre des sources, {@link #NO_SOURCE} sans
+     * @param origin l'origine, dans l'ordre d'{@code ImpactOrigin}
+     * @param flags la nature, bit à bit ({@code SHARP} 1, {@code BLUNT} 2, {@code THERMAL} 4, {@code CONTINUOUS} 8)
+     * @param author l'entité qui en est l'auteur, 0 sans
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream externalImpact(int handleIndex, int handleGeneration, double[] point, float[] normal,
+            float energy, float contactArea, float effectiveMass, int sourceId, int origin, int flags, int author) {
+        ByteBuffer impact = ByteBuffer.allocate(EXTERNAL_IMPACT_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        impact.putInt(handleIndex);
+        impact.putInt(handleGeneration);
+        impact.putDouble(point[0]);
+        impact.putDouble(point[1]);
+        impact.putDouble(point[2]);
+        impact.putFloat(normal[0]);
+        impact.putFloat(normal[1]);
+        impact.putFloat(normal[2]);
+        impact.putFloat(energy);
+        impact.putFloat(contactArea);
+        impact.putFloat(effectiveMass);
+        impact.putShort((short) sourceId);
+        impact.put((byte) origin);
+        impact.put((byte) flags);
+        impact.putInt(author);
+        impacts.add(impact.array());
+        return this;
+    }
+
+    /**
      * Ajoute une commande {@code SET_KINEMATIC} (ADR-183 D4) : au prochain pas, le corps racine d'une assembly figée
      * arrive à la pose donnée, ses autres corps du même mouvement.
      *
@@ -3381,6 +3494,20 @@ public final class SimCommandStream {
         return commands.size();
     }
 
+    /** {@return le nombre d'impacts de Minecraft, à passer à {@code submit} (ADR-236 D9)} */
+    public int impactCount() {
+        return impacts.size();
+    }
+
+    /** {@return les impacts de Minecraft, bout à bout, prêts à écrire dans {@code IMPACT_IN} après son en-tête} */
+    public byte[] impactBytes() {
+        ByteBuffer all = ByteBuffer.allocate(impacts.size() * EXTERNAL_IMPACT_BYTES);
+        for (byte[] impact : impacts) {
+            all.put(impact);
+        }
+        return all.array();
+    }
+
     /**
      * Ajoute à ce flux toutes les commandes d'un autre, dans l'ordre (composition de
      * plusieurs fournisseurs pour un même tick — tuiles du monde, assemblies…).
@@ -3390,6 +3517,7 @@ public final class SimCommandStream {
      */
     public SimCommandStream merge(SimCommandStream other) {
         commands.addAll(other.commands);
+        impacts.addAll(other.impacts);
         return this;
     }
 

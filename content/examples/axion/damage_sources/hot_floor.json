@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:hot_floor",
+  "energy_per_damage_point": 2000.0,
+  "origin": "fire",
+  "flags": [
+    "thermal"
+  ],
+  "sample_mode": "center"
+}

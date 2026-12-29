@@ -410,6 +410,15 @@ public final class ClientSession {
             journal.add(error.report(where));
             return RegistryAck.NONE;
         }
+        // ADR-236 D11 : au handshake, le serveur dit quelles sources de dégâts il a lues ; le registre de la connexion doit
+        // porter les mêmes. En jeu, un rechargement a pu les changer depuis : le registre reçu fait alors foi.
+        if (server != null && "registre de la connexion".equals(where)
+                && registry.damageSourcesHash() != server.damageSourcesHash()) {
+            journal.add(where + " refusé : les sources de dégâts reçues (empreinte "
+                    + Long.toHexString(registry.damageSourcesHash()) + ") ne sont pas celles que le handshake annonce ("
+                    + Long.toHexString(server.damageSourcesHash()) + ") ; le registre des sources de dégâts diffère de celui du serveur");
+            return RegistryAck.NONE;
+        }
         try {
             journal.addAll(sink.apply(registry));
         } catch (RuntimeException failure) {

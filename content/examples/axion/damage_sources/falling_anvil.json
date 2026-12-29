@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:falling_anvil",
+  "energy_per_damage_point": 1500.0,
+  "origin": "fall",
+  "flags": [
+    "blunt"
+  ],
+  "sample_mode": "direct_entity"
+}

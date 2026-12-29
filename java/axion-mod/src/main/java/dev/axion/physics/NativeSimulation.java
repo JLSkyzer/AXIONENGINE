@@ -82,6 +82,9 @@ public final class NativeSimulation {
     /** Le schéma de {@code SIM_OUT} où la section des impacts apparaît, après les marcheurs (ADR-235 D9). */
     private static final int IMPACTS_SINCE_SCHEMA = 25;
 
+    /** Le schéma de {@code SIM_OUT} où la section de dommage apparaît, après celle des impacts (ADR-236 D7). */
+    private static final int DAMAGE_SINCE_SCHEMA = 26;
+
     private final long context;
 
     /** Réutilisé à chaque {@code collect} : aucune allocation par tick. */
@@ -147,11 +150,25 @@ public final class NativeSimulation {
      */
     public int submit(long tick, SimCommandStream commands) {
         int count = commands.count();
-        if (count == 0) {
+        int impactCount = commands.impactCount();
+        if (count == 0 && impactCount == 0) {
             long start = System.nanoTime();
             int code = NativeBridge.submit(context, tick, 0, 0);
             lastSubmitNanos = System.nanoTime() - start;
             return code;
+        }
+        if (impactCount > 0) {
+            int written = writeImpacts(commands);
+            if (written != NativeBridge.OK) {
+                return written;
+            }
+            if (count == 0) {
+                long start = System.nanoTime();
+                int code = NativeBridge.submit(context, tick, 0, impactCount);
+                lastSubmitNanos = System.nanoTime() - start;
+                releaseImpacts();
+                return code;
+            }
         }
 
         byte[] stream = commands.toBytes();
@@ -168,10 +185,43 @@ public final class NativeSimulation {
         buffer.put(stream);
 
         long start = System.nanoTime();
-        int code = NativeBridge.submit(context, tick, count, 0);
+        int code = NativeBridge.submit(context, tick, count, impactCount);
         lastSubmitNanos = System.nanoTime() - start;
         NativeBridge.release(context, BufferKinds.SIM_IN, generation);
+        releaseImpacts();
         return code;
+    }
+
+    /** La génération du tampon {@code IMPACT_IN} acquis pour ce tick, {@code -1} sans. */
+    private int impactGeneration = -1;
+
+    /**
+     * Écrit les impacts de Minecraft dans {@code IMPACT_IN} (ADR-236 D9) : le tampon est acquis, la charge écrite après
+     * l'en-tête que le natif a pré-rempli ; il est relâché après {@code submit}, qui en copie la tranche.
+     *
+     * @return {@link NativeBridge#OK}, ou {@link NativeBridge#E_INVALID_BUFFER} si le tampon manque ou est trop court
+     */
+    private int writeImpacts(SimCommandStream commands) {
+        byte[] bytes = commands.impactBytes();
+        ByteBuffer buffer = NativeBridge.acquire(context, BufferKinds.IMPACT_IN, bytes.length);
+        if (buffer == null) {
+            return NativeBridge.E_INVALID_BUFFER;
+        }
+        impactGeneration = buffer.getInt(GENERATION_OFFSET);
+        buffer.position(BufferKinds.HEADER_BYTES);
+        if (buffer.remaining() < bytes.length) {
+            releaseImpacts();
+            return NativeBridge.E_INVALID_BUFFER;
+        }
+        buffer.put(bytes);
+        return NativeBridge.OK;
+    }
+
+    private void releaseImpacts() {
+        if (impactGeneration >= 0) {
+            NativeBridge.release(context, BufferKinds.IMPACT_IN, impactGeneration);
+            impactGeneration = -1;
+        }
     }
 
     /**
@@ -229,6 +279,7 @@ public final class NativeSimulation {
                 simOut.wakes(),
                 simOut.walkers(),
                 simOut.impacts(),
+                simOut.damage(),
                 events);
     }
 
@@ -256,7 +307,8 @@ public final class NativeSimulation {
             List<ThermalReport> thermals,
             List<WakeReport> wakes,
             List<AssemblyStateReport> walkers,
-            ImpactReport.Section impacts) {}
+            ImpactReport.Section impacts,
+            PartDamageReport.Section damage) {}
 
     /**
      * Lit les {@code state_count} états de {@code SIM_OUT}, depuis le schéma 1 leurs emprises
@@ -273,7 +325,7 @@ public final class NativeSimulation {
         if (buffer == null) {
             return new SimOut(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    ImpactReport.Section.EMPTY);
+                    ImpactReport.Section.EMPTY, PartDamageReport.Section.EMPTY);
         }
         int generation = buffer.getInt(GENERATION_OFFSET);
         int schema = buffer.getInt(SCHEMA_OFFSET);
@@ -295,6 +347,7 @@ public final class NativeSimulation {
         List<WakeReport> wakes = List.of();
         List<AssemblyStateReport> walkers = List.of();
         ImpactReport.Section impacts = ImpactReport.Section.EMPTY;
+        PartDamageReport.Section damage = PartDamageReport.Section.EMPTY;
         long available = Math.max(0, buffer.capacity() - BufferKinds.HEADER_BYTES);
         if ((long) count * BodyState.BYTES <= available) {
             for (int i = 0; i < count; i++) {
@@ -379,6 +432,9 @@ public final class NativeSimulation {
                                                                 if (schema >= IMPACTS_SINCE_SCHEMA) {
                                                                     impacts = impactsAfter(buffer, surfacesAt);
                                                                 }
+                                                                if (schema >= DAMAGE_SINCE_SCHEMA) {
+                                                                    damage = damageAfter(buffer, surfacesAt);
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -395,7 +451,7 @@ public final class NativeSimulation {
         }
         NativeBridge.release(context, BufferKinds.SIM_OUT, generation);
         return new SimOut(bodies, bounds, joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies,
-                legs, surfaces, envelopes, tracks, thermals, wakes, walkers, impacts);
+                legs, surfaces, envelopes, tracks, thermals, wakes, walkers, impacts, damage);
     }
 
     /**
@@ -482,18 +538,42 @@ public final class NativeSimulation {
      * @param surfacesAt l'octet où commence la section des surfaces
      */
     static ImpactReport.Section impactsAfter(ByteBuffer buffer, long surfacesAt) {
+        long at = impactsAt(buffer, surfacesAt);
+        return at < 0 ? ImpactReport.Section.EMPTY : ImpactReport.decodeSection(buffer, (int) at);
+    }
+
+    /**
+     * {@return la santé des parts que C-35 a changées (ADR-236 D7), dont la section suit celle des impacts} Section vide si
+     * le tampon s'arrête avant (l'appelant a jugé le schéma 26).
+     *
+     * @param buffer {@code SIM_OUT}
+     * @param surfacesAt l'octet où commence la section des surfaces
+     */
+    static PartDamageReport.Section damageAfter(ByteBuffer buffer, long surfacesAt) {
+        long impacts = impactsAt(buffer, surfacesAt);
+        if (impacts < 0 || impacts + ImpactReport.SECTION_HEADER_BYTES > buffer.capacity()) {
+            return PartDamageReport.Section.EMPTY;
+        }
+        long at = impacts + ImpactReport.SECTION_HEADER_BYTES
+                + Integer.toUnsignedLong(buffer.getInt((int) impacts)) * ImpactReport.BYTES;
+        return at > Integer.MAX_VALUE ? PartDamageReport.Section.EMPTY
+                : PartDamageReport.decodeSection(buffer, (int) at);
+    }
+
+    /** {@return l'octet où commence la section des impacts, ou -1 si le tampon s'arrête avant} */
+    private static long impactsAt(ByteBuffer buffer, long surfacesAt) {
         long walkersAt = walkersAt(buffer, surfacesAt);
         if (walkersAt < 0) {
-            return ImpactReport.Section.EMPTY;
+            return -1;
         }
         List<AssemblyStateReport> walkers = walkersAfter(buffer, surfacesAt);
         // Une section de marcheurs illisible se rend vide : ce qui la suit n'a plus de place connue.
         if (walkersAt + AssemblyStateReport.SECTION_HEADER_BYTES > buffer.capacity()
                 || walkers.size() != Integer.toUnsignedLong(buffer.getInt((int) walkersAt))) {
-            return ImpactReport.Section.EMPTY;
+            return -1;
         }
         long at = walkersAt + AssemblyStateReport.sectionBytes(walkers);
-        return at > Integer.MAX_VALUE ? ImpactReport.Section.EMPTY : ImpactReport.decodeSection(buffer, (int) at);
+        return at > Integer.MAX_VALUE ? -1 : at;
     }
 
     /** {@return l'octet où commence la section des marcheurs, ou -1 si le tampon s'arrête avant} */

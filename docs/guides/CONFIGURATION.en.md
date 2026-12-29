@@ -73,6 +73,10 @@ ignored (R-1830).
 | `explosion_sample_area` | float | `0.5` | `0.0..` | no | no | Area represented by one explosion sample point, in m². |
 | `default_sharp_factor` | float | `8.0` | `1.0..64.0` | no | no | Concentration factor of a sharp impact: it reduces the effective radius, so increases penetration (13.3bis). |
 | `default_blunt_factor` | float | `2.0` | `1.0..16.0` | no | no | Spreading factor of a blunt impact: it increases the effective radius. |
+| `energy_per_health_point` | float | `5000.0` | `0.0..` | no | no | Energy, in joules, that equals one health point of a part: the definition's `health`, in points, becomes the energy the part absorbs before it is destroyed. A design value, to be tuned by eye. |
+| `stage_hysteresis` | float | `0.02` | `0.0..0.25` | no | no | Share of health by which it must exceed a stage threshold for the stage to lighten (repair, health restored); stops the stage from oscillating around the threshold. |
+| `explosion_internal_occlusion` | float | `0.5` | `0.0..1.0` | no | no | Share of an explosion sample's energy that gets through when another piece of the same assembly hides it from the centre; 0: full cover, 1: no cover. |
+| `default_energy_per_point` | float | `200.0` | `0.0..` | no | no | Energy, in joules, of one Minecraft damage point when its source has no profile in `damage_sources` (R-1121): the impact is blunt, at the centre of mass. A design value, to be tuned by eye. |
 | `default_shear_ratio` | float | `0.6` | `0.0..1.0` | no | no | Ratio of shear strength to tensile strength, when the material does not declare it. |
 
 ### `[struct]`

@@ -490,6 +490,12 @@ impl PhysicsWorld {
             if let Some(impacts) = self.impacts.assemblies.remove(key) {
                 dest.impacts.assemblies.insert(*key, impacts);
             }
+            // ADR-236 : la santé, les étapes et la file de dommage suivent l'assembly.
+            if let Some(damage) = self.damage.assemblies.remove(key) {
+                self.damage.queued = self.damage.queued.saturating_sub(damage.queue_len());
+                dest.damage.queued += damage.queue_len();
+                dest.damage.assemblies.insert(*key, damage);
+            }
             if let Some(mut held) = self.safe_held.remove(key) {
                 for entry in &mut held {
                     entry.remap(&to_body);

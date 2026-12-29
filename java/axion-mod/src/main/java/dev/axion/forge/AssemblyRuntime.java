@@ -735,6 +735,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         pairExclusions(stream);
         impulses(stream);
         moves(stream);
+        jams(stream);
+        hits(stream);
         drives(stream);
         energy(stream);
         thrusters(stream);
@@ -1185,6 +1187,35 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 return;
             }
             stream.moveAssembly(index, GENERATION, move.position(), move.rotation(), move.reset());
+        });
+    }
+
+    /**
+     * Envoie les coups que les assemblies ont reçus (R-705) : un impact ponctuel, ou une explosion que le natif échantillonne
+     * sur l'enveloppe (13.2).
+     */
+    private void hits(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            for (DamageIntake.Hit hit : assembly.takeHits()) {
+                if (hit.explosion()) {
+                    long dimension = DimensionId.of(assembly.level().dimension().location().toString());
+                    stream.queueExplosion(dimension, hit.point(), hit.energy(), hit.diameter(), hit.author(),
+                            hit.sourceId());
+                } else {
+                    stream.externalImpact(index, GENERATION, hit.point(), hit.normal(), hit.energy(), 0f, 0f,
+                            hit.sourceId(), hit.origin(), hit.flags(), hit.author());
+                }
+            }
+        });
+    }
+
+    /** Envoie les joints qu'une étape de part grippe (ADR-236 D12) aux corps qui existent, une fois chacun. */
+    private void jams(SimCommandStream stream) {
+        ledger.forEachBody((index, assembly) -> {
+            for (AxionEntity.Jam jam : assembly.takeJams()) {
+                stream.jamJoint(index, GENERATION, jam.joint(), jam.misalignment());
+                assembly.commandMisalignment(jam.joint(), jam.misalignment());
+            }
         });
     }
 
@@ -1647,6 +1678,29 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
             AxionEntity entity = walker.handleGeneration() == GENERATION ? ledger.entity(walker.handleIndex()) : null;
             if (entity != null) {
                 entity.setWalkState(walker.state());
+            }
+        }
+    }
+
+    @Override
+    public void applyDamage(long tick, dev.axion.physics.PartDamageReport.Section damage,
+            dev.axion.physics.ImpactReport.Section impacts) {
+        AuthoritativeThread.require();
+        // ADR-236 D7, D12 : la santé des parts d'abord — leurs étapes, les paramètres, les actions —, par assembly dans l'ordre
+        // du natif.
+        Map<AxionEntity, List<dev.axion.physics.PartDamageReport>> parts = new LinkedHashMap<>();
+        for (dev.axion.physics.PartDamageReport report : damage.reports()) {
+            AxionEntity entity = report.handleGeneration() == GENERATION ? ledger.entity(report.handleIndex()) : null;
+            if (entity != null) {
+                parts.computeIfAbsent(entity, key -> new ArrayList<>()).add(report);
+            }
+        }
+        parts.forEach(AxionEntity::applyPartDamage);
+        // CAP-21 : ce que l'assembly frappée fait à ses occupants, déclaré par sa definition.
+        for (dev.axion.physics.ImpactReport impact : impacts.reports()) {
+            AxionEntity entity = impact.handleGeneration() == GENERATION ? ledger.entity(impact.handleIndex()) : null;
+            if (entity != null) {
+                OccupantImpacts.apply(entity, impact);
             }
         }
     }

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:player_attack",
+  "energy_per_damage_point": 250.0,
+  "origin": "contact",
+  "flags": [
+    "blunt"
+  ],
+  "sample_mode": "attacker_aim"
+}

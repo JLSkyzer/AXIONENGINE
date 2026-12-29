@@ -56,6 +56,8 @@ import java.util.List;
  *     natif ; liste vide si le {@code SIM_OUT} du natif précède le schéma 23
  * @param impacts impacts résolus du tick et compteurs du solveur (C-41, ADR-235) ; section vide si le {@code SIM_OUT} du natif
  *     précède le schéma 25
+ * @param damage la santé des parts que C-35 a changées et ses compteurs (ADR-236) ; section vide si le {@code SIM_OUT} du
+ *     natif précède le schéma 26
  * @param events événements décodés, dans l'ordre d'émission
  */
 public record CollectResult(
@@ -85,7 +87,22 @@ public record CollectResult(
         List<WakeReport> wakes,
         List<AssemblyStateReport> walkers,
         ImpactReport.Section impacts,
+        PartDamageReport.Section damage,
         List<PhysicsEvent> events) {
+
+    /** Un résultat sans dommage : ce que rendent les sources qui n'en simulent pas, et les natifs d'avant le schéma 26. */
+    public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,
+            int detachCount, int netBytes, int flags, List<BodyState> bodies, List<BodyBounds> bounds,
+            List<JointState> joints, List<WheelReport> wheels, List<VehicleReport> vehicles,
+            List<AssemblyStateReport> states, List<AttachmentReport> attachments, List<CouplingState> couplings,
+            List<ThrusterReport> thrusters, List<BogieReport> bogies, List<LegReport> legs,
+            List<SurfaceReport> surfaces, List<EnvelopeReport> envelopes, List<TrackReport> tracks,
+            List<ThermalReport> thermals, List<WakeReport> wakes, List<AssemblyStateReport> walkers,
+            ImpactReport.Section impacts, List<PhysicsEvent> events) {
+        this(code, stateCount, eventCount, deformPageCount, refitCount, detachCount, netBytes, flags, bodies, bounds,
+                joints, wheels, vehicles, states, attachments, couplings, thrusters, bogies, legs, surfaces, envelopes,
+                tracks, thermals, wakes, walkers, impacts, PartDamageReport.Section.EMPTY, events);
+    }
 
     /** Un résultat sans sillages : ce que rendent les sources qui n'en simulent pas. */
     public CollectResult(int code, int stateCount, int eventCount, int deformPageCount, int refitCount,

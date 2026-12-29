@@ -34,7 +34,7 @@ publique `axion-api`, en Java ou par des fichiers JSON que le mod charge.
 
     Comment AXION simule, rend et choisit ses matériaux physiques.
 
-    [:octicons-arrow-right-24: Physique](PHYSICS.md) · [Rendu](RENDERING.md) · [Matériaux](MATERIALS.md) · [Chocs](DAMAGE.md)
+    [:octicons-arrow-right-24: Physique](PHYSICS.md) · [Rendu](RENDERING.md) · [Matériaux](MATERIALS.md) · [Chocs et dommage](DAMAGE.md)
 
 </div>
 

@@ -1583,6 +1583,8 @@ tasks.named('test', Test).configure {
     // surfaces portantes a incidence ; (ADR-216, tranche 3) : surfaces mobiles, sources surface.<nom>.speed|travel et
     // joint.<nom>.command.
     systemProperty 'axion.schema18.file', rootProject.file('docs/schema/definition-18.json').absolutePath
+    // Le schema 19 (ADR-236) : le dommage (etapes des parts, entites, occupants, parametres).
+    systemProperty 'axion.schema19.file', rootProject.file('docs/schema/definition-19.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath
     // Les schemas publies (definition, persistence-5.md) sont lus par les tests : declares en
     // entree, un document modifie seul relance les tests au lieu de les laisser a jour.

@@ -424,6 +424,32 @@ class PublishedSchemaTest {
     }
 
     @Test
+    @DisplayName("T-284 : docs/schema/definition-19.json est le rendu exact du schéma 19 (ADR-236)")
+    void schemaDixNeufPublieAJour() throws IOException {
+        Path file = property("axion.schema19.file");
+        String rendu = SchemaExport.render(19);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 19 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        JsonObject dixNeuf = JsonParser.parseString(rendu).getAsJsonObject().getAsJsonObject("properties");
+        JsonObject dixHuit = JsonParser.parseString(SchemaExport.render(18)).getAsJsonObject()
+                .getAsJsonObject("properties");
+        assertTrue(dixNeuf.has("damage"), "le schéma 19 porte le dommage");
+        assertFalse(dixHuit.has("damage"), "le schéma 18 ne le connaît pas");
+        assertTrue(rendu.contains("\"stages\""), "le schéma 19 porte les seuils d'étape des parts");
+        assertFalse(SchemaExport.render(18).contains("\"stages\""), "le schéma 18 ne les connaît pas");
+    }
+
+    @Test
     @DisplayName("T-284, T-973 : docs/schema/definition-18.json est le rendu exact du schéma 18 (ADR-213, ADR-214 D4,"
             + " ADR-216)")
     void schemaDixHuitPublieAJour() throws IOException {

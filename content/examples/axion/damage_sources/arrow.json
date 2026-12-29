@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:arrow",
+  "energy_per_damage_point": 60.0,
+  "origin": "projectile",
+  "flags": [
+    "sharp"
+  ],
+  "sample_mode": "direct_entity"
+}

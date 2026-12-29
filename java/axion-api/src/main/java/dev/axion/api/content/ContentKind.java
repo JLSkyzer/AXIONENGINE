@@ -7,7 +7,7 @@ import dev.axion.api.Experimental;
  *
  * <p>Chacune a son dossier sous le dossier qu'un mod enregistre ({@link ContentRegistrar#registerFolder}) :
  * {@code definitions/}, {@code models/}, {@code physics_materials/}, {@code collision_groups/},
- * {@code block_materials/}, {@code tires/}, {@code dimensions/}, {@code fluids/}. AXION les résout dans cet ordre-là, inversé pour les modèles : une
+ * {@code block_materials/}, {@code tires/}, {@code dimensions/}, {@code fluids/}, {@code damage_sources/}. AXION les résout dans cet ordre-là, inversé pour les modèles : une
  * definition nomme son modèle, ses groupes, ses matériaux et ses pneus, qui doivent donc être connus avant
  * elle.
  */
@@ -34,6 +34,11 @@ public enum ContentKind {
      * {@code <ns>:<chemin>}, la source la plus faible des trois.
      */
     FLUID("fluids"),
+    /**
+     * Les sources de dégâts (ADR-236 D10, CAP-40) : un fichier {@code <chemin>.json} par type de dégâts de Minecraft, avec son
+     * profil d'énergie. L'ordre des identifiants de fichier donne le rang de chaque source, que les impacts portent.
+     */
+    DAMAGE_SOURCE("damage_sources"),
     /** Les definitions (C-27). */
     DEFINITION("definitions");
 

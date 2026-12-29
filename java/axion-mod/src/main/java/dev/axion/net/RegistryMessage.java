@@ -39,6 +39,7 @@ public final class RegistryMessage {
                 .u8(MessageKinds.REGISTRY)
                 .i64(content.definitionsHash())
                 .i64(content.materialsHash())
+                .i64(content.damageSourcesHash())
                 .bytes(frame)
                 .toByteArray();
         if (message.length > Fragments.MAX_MESSAGE_BYTES) {
@@ -61,13 +62,16 @@ public final class RegistryMessage {
         MessageKinds.expect(reader, MessageKinds.REGISTRY);
         long definitionsHash = reader.i64();
         long materialsHash = reader.i64();
+        long damageSourcesHash = reader.i64();
         byte[] frame = reader.bytes(Fragments.MAX_MESSAGE_BYTES);
         reader.expectEnd();
         RegistryContent content = RegistryContent.decode(compression.decompress(frame, MAX_CONTENT_BYTES));
-        if (content.definitionsHash() != definitionsHash || content.materialsHash() != materialsHash) {
+        if (content.definitionsHash() != definitionsHash || content.materialsHash() != materialsHash
+                || content.damageSourcesHash() != damageSourcesHash) {
             throw new MalformedPacketException(String.format(
-                    "empreintes du registre reçu %016x / %016x, annoncées %016x / %016x",
-                    content.definitionsHash(), content.materialsHash(), definitionsHash, materialsHash));
+                    "empreintes du registre reçu %016x / %016x / %016x (sources de dégâts), annoncées %016x / %016x / %016x",
+                    content.definitionsHash(), content.materialsHash(), content.damageSourcesHash(), definitionsHash,
+                    materialsHash, damageSourcesHash));
         }
         return content;
     }

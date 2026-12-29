@@ -166,6 +166,9 @@ public final class AxionRuntime {
     private SortedMap<String, byte[]> tireTexts = new TreeMap<>();
     /** Les textes des correspondances bloc → matériau lues : le registre les envoie aux clients (ADR-168 D6). */
     private SortedMap<String, byte[]> blockMaterialTexts = new TreeMap<>();
+    /** Les sources de dégâts lues (ADR-236 D10), et leurs textes, que le registre réseau porte (D11). */
+    private volatile dev.axion.definition.DamageSources damageSources = dev.axion.definition.DamageSources.empty();
+    private SortedMap<String, byte[]> damageSourceTexts = new TreeMap<>();
     /**
      * Ce que le serveur envoie à chaque connexion (ADR-150 D4, D5), rebâti après chaque rechargement
      * des definitions ; {@code null} sans runtime natif ou hors d'un serveur. {@code volatile} : Forge
@@ -713,6 +716,11 @@ public final class AxionRuntime {
             }
             // C-41, ADR-235 : ce que les impacts du tick ont compté.
             dev.axion.diag.ImpactMetrics.GLOBAL.tick(result.impacts());
+            // C-35, ADR-236 : ce que le dommage a compté, puis ce que les parts atteintes et les impacts font au jeu.
+            dev.axion.diag.DamageMetrics.GLOBAL.tick(result.damage());
+            if (!result.damage().reports().isEmpty() || !result.impacts().reports().isEmpty()) {
+                stateSink.applyDamage(tick, result.damage(), result.impacts());
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {
@@ -1242,6 +1250,27 @@ public final class AxionRuntime {
     }
 
     /**
+     * Charge les sources de dégâts d'un rechargement de données (ADR-236 D10, CAP-40), avant les definitions : leurs textes
+     * partent aussi au registre réseau, dont l'empreinte est celle du handshake.
+     *
+     * @param source ressources sous {@code axion/damage_sources}
+     */
+    public void onDamageSourceReload(AssetSource source) {
+        guard("damageSourceReload").run(() -> {
+            dev.axion.definition.DamageSources loaded = dev.axion.definition.DamageSources.load(source);
+            damageSources = loaded;
+            damageSourceTexts = ServerRegistry.read(source);
+            transitions.add(loaded.size() + " source(s) de dégâts chargée(s), " + loaded.refusals().size() + " refusée(s)");
+            loaded.refusals().forEach(transitions::add);
+        });
+    }
+
+    /** {@return les sources de dégâts que les mods ont enregistrées, par type de dégâts de Minecraft (R-1120)} */
+    public dev.axion.definition.DamageSources damageSources() {
+        return damageSources;
+    }
+
+    /**
      * Charge les échelles des distances que les mods enregistrent (ADR-207 D5, CAP-113) : la source « contenu », la plus
      * faible des trois.
      *
@@ -1504,7 +1533,7 @@ public final class AxionRuntime {
     private void rebuildNetSnapshot(DefinitionRegistry loaded, SortedMap<String, byte[]> definitionTexts) {
         try {
             RegistryContent.Builder registry =
-                    ServerRegistry.collect(materialTexts, groupTexts, tireTexts, blockMaterialTexts, loaded,
+                    ServerRegistry.collect(materialTexts, groupTexts, tireTexts, blockMaterialTexts, damageSourceTexts, loaded,
                             definitionTexts);
             ServerSnapshot snapshot = ServerSnapshot.build(outcome.config(), serverConfig(), registry.build(),
                     registry.excluded(),

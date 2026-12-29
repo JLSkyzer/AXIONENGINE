@@ -23,6 +23,9 @@ ax-math.workspace = true
 # §10.7 : les événements physiques sont une structure DM (`PhysicsEvent`), dont
 # la disposition figée vit dans `ax-model::dm` avec les autres types DM.
 ax-model.workspace = true
+# C-35, ADR-236 D5 : l'impact que la répartition rend à la déformation est arrondi une fois, par le noyau qui l'appliquera
+# (`QuantizedImpact`). `ax-det` ne dépend que d'`ax-model` : aucun cycle.
+ax-det.workspace = true
 # C-33, ADR-159 D2 : le modèle de véhicule, en fonctions pures ; ce crate lance ses rayons.
 ax-vehicle.workspace = true
 # C-31 : le moteur physique. Ses handles restent internes au crate (R-1753) ;

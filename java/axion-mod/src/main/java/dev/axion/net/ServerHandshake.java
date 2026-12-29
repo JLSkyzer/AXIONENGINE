@@ -23,7 +23,7 @@ import java.util.List;
  * @param deformationEnabled {@code deformation.enabled}
  * @param deformQuantPolicy politique de quantification de la déformation (R-1641) ; 0 jusqu'en M6
  * @param definitionsHash empreinte des definitions et des groupes de collision (ADR-150 D5)
- * @param damageSourcesHash empreinte des sources de dégâts ; celle d'un registre vide jusqu'en M6
+ * @param damageSourcesHash empreinte des sources de dégâts (ADR-236 D11) ; celle d'un registre vide sans source
  * @param materialsHash empreinte des matériaux physiques
  * @param det empreinte de configuration déterministe du serveur (5.12bis)
  * @param requiredMods les addons que le serveur exige du client, triés par identifiant (ADR-165 D1)
@@ -166,8 +166,8 @@ public record ServerHandshake(
                 config.getBoolean("deformation.enabled"),
                 DEFORM_QUANT_POLICY,
                 registry.definitionsHash(),
-                // Les sources de dégâts viennent avec leur système, en M6 (ADR-150 D5).
-                RegistryContent.EMPTY_DIGEST,
+                // ADR-236 D11 : l'empreinte des sources de dégâts que le serveur a lues.
+                registry.damageSourcesHash(),
                 registry.materialsHash(),
                 det,
                 requiredMods,

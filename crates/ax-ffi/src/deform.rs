@@ -317,6 +317,16 @@ impl Deformation {
         Ok(())
     }
 
+    /// Met en attente ce que C-35 rend à la déformation (ADR-236 D5) : chaque impact arrondi atteint sa région et les tuiles de
+    /// sa pièce que sa portée touche (ADR-245 D7). Une assembly sans champ déclaré n'en reçoit pas, sans bruit : elle ne se
+    /// déforme pas. Rend le nombre de copies mises en attente.
+    pub(crate) fn queue_damage(&mut self, impacts: &[ax_physics::DeformImpact]) -> usize {
+        impacts
+            .iter()
+            .map(|handed| self.store.queue_tiled(handed.assembly, handed.impact))
+            .sum()
+    }
+
     /// Un pas des assemblies de `clock`, sur le pool s'il y en a un.
     pub(crate) fn step(
         &mut self,
@@ -506,5 +516,62 @@ mod tests {
             Err(RegionsError::Region(0, RegionError::Law))
         ));
         assert_eq!(deform.refused_regions, 2);
+    }
+
+    /// T-1372 (ADR-236 D5) — ce que C-35 rend au champ y entre : une assembly qui a ses régions reçoit l'impact, une autre, rien
+    /// et sans bruit.
+    #[test]
+    fn t1372_les_impacts_du_dommage_entrent_au_champ() {
+        use ax_det::{ImpactCodes, QuantizedImpact};
+        let settings = DeformSettings {
+            enabled: true,
+            max_bytes: 1 << 20,
+            max_assembly_bytes: 1 << 18,
+            max_deformed: 8,
+            max_residuals: 16,
+            elastic_release_s: 5.0,
+            tear: false,
+            tear_max_share: 0.08,
+            shown: false,
+            record: false,
+        };
+        let mut deform = Deformation::new(settings, 16);
+        deform.set_materials(&table(2.5e8));
+        let source = Arc::new(DefinitionRegions {
+            compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
+            owners: vec![(0, 0), (1, 0)],
+        });
+        deform
+            .declare_definition(Handle::new(0, 1), 77, &source, Clock::Simulation)
+            .expect("régions");
+        // Un flottant compact est les 24 bits hauts d'un `f32` positif.
+        let compact = |value: f32| value.to_bits() >> 8;
+        let impact = QuantizedImpact::from_codes(ImpactCodes {
+            seq: 1,
+            region: 0,
+            flags: 0,
+            author: 0,
+            point: [0, 0, 512],
+            normal: [0, 0],
+            shear: 0,
+            tangent: [0, 0],
+            deform_energy: compact(1.0e4),
+            stress: compact(1.0e8),
+            indenter_radius: compact(0.05),
+            contact_area: compact(0.01),
+        })
+        .expect("impact sain");
+        let handed = |index: u32| ax_physics::DeformImpact {
+            assembly: Handle::new(index, 1),
+            part: 0,
+            impact,
+        };
+        assert_eq!(deform.queue_damage(&[handed(0)]), 1);
+        assert_eq!(deform.queue_damage(&[handed(5)]), 0, "sans champ, rien");
+        assert_eq!(
+            deform.store.stats().refused,
+            0,
+            "et rien n'est compté refusé"
+        );
     }
 }

@@ -271,16 +271,20 @@ final class SchemaOne {
      */
     static final SchemaNode ROOT_EIGHTEEN = root(18);
 
+    /** Le schéma 19 : le dommage (ADR-236) — la santé, les seuils et les étapes d'une part, ce que le dommage fait aux entités. */
+    static final SchemaNode ROOT_NINETEEN = root(19);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 18
+     * @param version de 1 à 19
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 19 -> ROOT_NINETEEN;
             case 18 -> ROOT_EIGHTEEN;
             case 17 -> ROOT_SEVENTEEN;
             case 16 -> ROOT_SIXTEEN;
@@ -331,7 +335,9 @@ final class SchemaOne {
                 .opt("animations",
                         new Dict(new TextRule.Declares(NameCategory.ANIMATION), animation(version), 128))
                 .opt("on_part_stage", new Dict(new TextRule.Refers(NameCategory.PART),
-                        new Dict(new TextRule.OneOf(STAGES), actions(version), Integer.MAX_VALUE),
+                        new Dict(new TextRule.OneOf(STAGES),
+                                version >= DefinitionRegistry.SCHEMA_NINETEEN ? stageActions(version) : actions(version),
+                                Integer.MAX_VALUE),
                         Integer.MAX_VALUE))
                 .opt("on_detach",
                         new Dict(new TextRule.Refers(NameCategory.PART), actions(version), Integer.MAX_VALUE))
@@ -374,6 +380,26 @@ final class SchemaOne {
                             .opt("offset", number())
                             .build())
                     .build(), Loads.MAX));
+        }
+        if (version >= DefinitionRegistry.SCHEMA_NINETEEN) {
+            // ADR-236 D12, CAP-21, CAP-39 : ce que le dommage fait aux entités, aux occupants et aux paramètres.
+            root.opt("damage", obj()
+                    .opt("entities", obj()
+                            .opt("hurt", bool())
+                            .opt("push", bool())
+                            .opt("multiplier", new Num(0, Damage.MAX_MULTIPLIER, false, false))
+                            .build())
+                    .opt("occupants", obj()
+                            .opt("multiplier", new Num(0, Damage.MAX_MULTIPLIER, false, false))
+                            .opt("threshold_speed", new Num(0, Damage.MAX_SPEED, false, false))
+                            .build())
+                    .opt("parameters", new Dict(new TextRule.Refers(NameCategory.PART),
+                            new Dict(new TextRule.Free(),
+                                    new Dict(new TextRule.OneOf(STAGES),
+                                            new Num(0, Damage.MAX_FACTOR, false, false), Integer.MAX_VALUE),
+                                    Integer.MAX_VALUE),
+                            Integer.MAX_VALUE))
+                    .build());
         }
         if (version >= DefinitionRegistry.SCHEMA_EIGHTEEN) {
             // ADR-213 D2 : 64 flotteurs au plus, chacun une boîte à un node, de volume celui de sa boîte ou déclaré ; la
@@ -1197,6 +1223,14 @@ final class SchemaOne {
             // ADR-190 D4 : les sections d'extension d'une pièce, libres comme celles de la racine.
             part.opt("custom", new Dict(new TextRule.Free(), any(), Integer.MAX_VALUE));
         }
+        if (version >= DefinitionRegistry.SCHEMA_NINETEEN) {
+            // ADR-236 D3 : les seuils des étapes, en fractions de la santé ; leur ordre se juge avec la definition.
+            part.opt("stages", obj()
+                    .opt("scratched", fraction())
+                    .opt("damaged", fraction())
+                    .opt("heavy", fraction())
+                    .build());
+        }
         return part.build();
     }
 
@@ -1593,6 +1627,35 @@ final class SchemaOne {
                 .opt("spawn_debris", id())
                 .opt("play_animation", any())
                 .opt("set_material_param", any())
+                .build();
+    }
+
+    /**
+     * Les actions d'une étape de part, au schéma 19 (ADR-236 D12) : celles de {@link #actions}, chacune de la forme que
+     * l'exécuteur joue. {@code break_joint}, {@code detach_part} et {@code spawn_debris} (C-43, C-44, C-46) restent
+     * déclarables en forme : {@link Damage#check} les refuse, nommées, plutôt que d'y répondre « champ inconnu ».
+     */
+    private static SchemaNode stageActions(int version) {
+        return obj()
+                .opt("set_variable", new Dict(new TextRule.Refers(NameCategory.VARIABLE), number(), Integer.MAX_VALUE))
+                .opt("emit_event", text())
+                .opt("hide_node", refers(NameCategory.NODE))
+                .opt("show_node", refers(NameCategory.NODE))
+                .opt("swap_mesh", obj()
+                        .req("node", refers(NameCategory.NODE))
+                        .opt("with", new Nullable(refers(NameCategory.NODE)))
+                        .build())
+                .opt("jam_joint", refers(NameCategory.JOINT))
+                .opt("break_joint", any())
+                .opt("detach_part", any())
+                .opt("disable_seat", refers(NameCategory.SEAT))
+                .opt("spawn_debris", any())
+                .opt("play_animation", refers(NameCategory.ANIMATION))
+                .opt("set_material_param", obj()
+                        .req("node", refers(NameCategory.NODE))
+                        .req("param", oneOf("emissive", "color"))
+                        .req("value", any())
+                        .build())
                 .build();
     }
 

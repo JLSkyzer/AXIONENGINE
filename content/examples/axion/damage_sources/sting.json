@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:sting",
+  "energy_per_damage_point": 40.0,
+  "origin": "contact",
+  "flags": [
+    "sharp"
+  ],
+  "sample_mode": "attacker_aim"
+}

@@ -1,8 +1,7 @@
-# Impacts
+# Impacts and damage
 
-What the engine computes when something hits, crushes or presses on an assembly (C-41, [ADR-235](../decisions/ADR-235.md)).
-Today it computes the impacts and bends the collision along the deformation field; what they damage, and what is shown, comes with the
-other work items of M6.
+What the engine computes when something hits, crushes or presses on an assembly (C-41, [ADR-235](../decisions/ADR-235.md)), and what that
+energy does to the health of its parts (C-35, [ADR-236](../decisions/ADR-236.md)). It also bends the collision along the deformation field; what is shown comes with the other work items of M6.
 
 ## What an impact carries
 
@@ -65,6 +64,83 @@ assembly shares the shapes of its definition and costs nothing; fully repaired, 
 `/axion metrics` gives `axion.refit.*` (rebuilt, straightened, failed, waiting, duration) and `axion.deform.collider_lag_um`, the largest pending lag, in
 micrometres. On the client, a player is still stopped by the former shape: prediction will follow in another M6 work package. Details are in
 [ADR-238](../decisions/ADR-238.md).
+## Damage: the health of parts
+
+Each impact is split, once per tick, between four uses: **deformation**, **structure** (what breakage will read in M7), **surface wear**
+(paint, in M9) and **loss** (heat, noise). The split follows the material of the piece that was hit:
+
+| [Material](MATERIALS.md) key | Role |
+|---|---|
+| `damage_multiplier` | scales the energy that counts (glass takes more than armour) |
+| `plasticity` | the share of the stress that bends rather than breaks |
+| `yield_strength`, `fracture_strength` | the stresses at which the sheet bends and at which it breaks |
+| `hardness` | the harder the material, the less it wears on the surface |
+| `flags`: `brittle`, `non_deformable` | a brittle material does not bend, it breaks; a non-deformable one never bends |
+
+A part with `health` (in hit points) loses `energy / damage.energy_per_health_point` of it. When it crosses a threshold (`stages.scratched`, `damaged`, `heavy`,
+95 %, 65 % and 30 % of its health by default) it changes **stage**: `INTACT`, `SCRATCHED`, `DAMAGED`, `HEAVY`, `DESTROYED`. A repair only brings it back to the
+previous stage above the threshold plus `damage.stage_hysteresis`, so the stage does not flicker. `propagation` sends a share of the energy to the parent part.
+
+**Zones** (`damage_zones`) give a multiplier to a node, a part or a region, and chain through `parent` (eight levels at most). A zone that designates nothing is
+a parent zone: it only carries its multiplier down to its children.
+
+### What a stage triggers
+
+```json
+"on_part_stage": {
+  "door_l": {
+    "DAMAGED": { "swap_mesh": { "node": "door_l", "with": "door_l_dented" }, "emit_event": "door_dented" },
+    "HEAVY":   { "jam_joint": "door_l_hinge", "disable_seat": "passenger_left" },
+    "INTACT":  { "show_node": "door_l" }
+  }
+}
+```
+
+Entering a stage plays its actions in this order: `set_variable`, `emit_event`, `hide_node`, `show_node`, `swap_mesh`, `set_material_param`, `jam_joint`,
+`disable_seat`, `play_animation`. A part that skips several stages plays the ones it crossed, in order; a repair plays only the stage it lands on. `break_joint`,
+`detach_part` and `spawn_debris` belong to M7: schema 19 refuses them, by name.
+
+### What a stage does to parameters
+
+```json
+"damage": { "parameters": { "engine_block": { "max_power": { "DAMAGED": 0.8, "HEAVY": 0.4, "DESTROYED": 0.0 } } } }
+```
+
+For each parameter, take per part the factor of the highest declared stage the part has reached; the product over the parts is the parameter's factor. The engine adds
+the `axion:damage` cause (`base × (product − 1)`), which `parameters()` and the API list like any other.
+
+### What an assembly does to entities and to its occupants
+
+```json
+"damage": {
+  "entities":  { "hurt": true, "push": false, "multiplier": 0.5 },
+  "occupants": { "multiplier": 1.0, "threshold_speed": 6.0 }
+}
+```
+
+`entities` sets what the assembly does to the entities it hits; what is not written follows `physics.entity_damage` and `physics.entity_push`. `occupants` is **absent by
+default**: those it carries only suffer if the definition says so. Above `threshold_speed` (m/s, relative speed of an impact), each living occupant takes the fall
+curve of that speed, times `multiplier`.
+
+### Minecraft damage
+
+Anything that calls `hurt` on an assembly — sword, arrow, explosion, fire, lava — becomes an impact. The **damage type** picks the profile, in
+`data/<namespace>/axion/damage_sources/<name>.json`, which the mod registers:
+
+```json
+{ "schema": 1, "type": "minecraft:arrow", "energy_per_damage_point": 60.0, "origin": "projectile",
+  "flags": ["sharp"], "sample_mode": "direct_entity" }
+```
+
+`sample_mode` says where the point comes from: `center`, `direct_entity` (the position of the direct entity, a projectile), `attacker_aim` (the attacker's view),
+`explosion` (the engine samples the envelope from the explosion's centre). A damage type with no file gives a blunt impact of `damage.default_energy_per_point` joules
+per point at the centre of mass, with one warning. Server and client must hold the same files: their fingerprint is in the handshake, and a client that differs is refused,
+with the reason.
+
+### The budget
+
+At most `damage.max_assemblies_per_tick` assemblies are processed per tick, **in turn**; what time does not allow stays queued (`damage.pending_queue_max`) and goes to the
+next tick, in order. Nothing is lost: beyond the queue, an incoming impact merges into the strongest of its own (`axion.damage.forced_merges`).
 
 ## Assumptions and limits
 
@@ -72,5 +148,13 @@ The model is a real-time approximation (R-1155), neither a Hertz contact nor a f
 pressure under a sphere, the print is a shallow cap (at most half the radius), and strain rate does not matter. Details are in
 [ADR-235](../decisions/ADR-235.md).
 
+- The conversion values (`damage.energy_per_health_point`, `damage.default_energy_per_point`, the `energy_per_damage_point` of the example files) are **design values, to
+  be tuned by eye**: none is measured.
+- Part health and stages are not yet saved nor sent to clients: they restart full on reload, and the `axion:damage` cause exists on the server only (work items 7
+  and 8 of M6).
+- A zone that only designates a region resolves against the regions of the asset; if the asset has no such region, the definition is refused and says so.
+- `DETACHED` is reached by nothing in M6.
+
 The `damage.*` keys are in the [configuration](CONFIGURATION.md). `/axion metrics` gives the `axion.impact.*` counters: impacts, energy in
-joules, merged, rejected, energies clipped to `damage.max_impact_energy`, clamped depths.
+joules, merged, rejected, energies clipped to `damage.max_impact_energy`, clamped depths; and `axion.damage.*`: impacts distributed, deferred, force-merged, propagated,
+rounding refusals, impacts without region, stage changes.

@@ -1,8 +1,7 @@
-# Les chocs
+# Les chocs et le dommage
 
-Ce que le moteur calcule quand quelque chose heurte, écrase ou presse une assembly (C-41, [ADR-235](../decisions/ADR-235.md)).
-Aujourd'hui, il calcule les impacts et plie la collision avec le champ de déformation ; ce qu'ils abîment, et ce qui se voit, arrive avec les
-autres chantiers de M6.
+Ce que le moteur calcule quand quelque chose heurte, écrase ou presse une assembly (C-41, [ADR-235](../decisions/ADR-235.md)), et ce que
+cette énergie fait de la santé de ses parts (C-35, [ADR-236](../decisions/ADR-236.md)). Il plie aussi la collision avec le champ de déformation ; ce qui se voit arrive avec les autres chantiers de M6.
 
 ## Ce qu'un choc transmet
 
@@ -67,6 +66,84 @@ Une assembly intacte partage les formes de sa definition et ne coûte rien ; ré
 `/axion metrics` donne `axion.refit.*` (refaits, rendus droits, échoués, en attente, durée) et `axion.deform.collider_lag_um`, le plus grand retard en
 attente, en micromètres. Côté client, un joueur est encore arrêté par la forme d'avant : la prédiction suivra dans un chantier de M6. Le détail
 est dans [ADR-238](../decisions/ADR-238.md).
+## Le dommage : la santé des parts
+
+Chaque impact est réparti, une fois par tick, entre quatre usages : **déformation**, **structure** (ce que la casse lira en M7), **usure de
+surface** (la peinture, en M9) et **perte** (chaleur, bruit). La répartition suit la matière de la pièce frappée :
+
+| Clé du matériau | Rôle |
+|---|---|
+| `damage_multiplier` | multiplie l'énergie qui compte (une vitre en reçoit plus qu'un blindage) |
+| `plasticity` | la part de l'effort qui plie plutôt que de casser |
+| `yield_strength`, `fracture_strength` | les contraintes où la tôle plie et où elle rompt |
+| `hardness` | plus la matière est dure, moins elle s'use en surface |
+| `flags` : `brittle`, `non_deformable` | un matériau fragile ne plie pas, il casse ; un matériau indéformable ne plie jamais |
+
+Une part qui a de la `health` (en points de vie) la perd de `énergie / damage.energy_per_health_point`. Quand elle franchit un seuil
+(`stages.scratched`, `damaged`, `heavy`, par défaut 95 %, 65 % et 30 % de sa santé), elle change d'**étape** : `INTACT`, `SCRATCHED`, `DAMAGED`,
+`HEAVY`, `DESTROYED`. Une réparation ne la rend à l'étape d'avant qu'au-dessus du seuil de `damage.stage_hysteresis` : l'étape ne clignote pas.
+`propagation` envoie une part de l'énergie à la part parente.
+
+Les **zones** (`damage_zones`) donnent un multiplicateur à un node, une part ou une région, et se chaînent par `parent` (huit niveaux au plus). Une zone qui
+ne désigne rien est une zone mère : elle ne sert qu'à porter son multiplicateur à ses enfants.
+
+### Ce qu'une étape déclenche
+
+```json
+"on_part_stage": {
+  "door_l": {
+    "DAMAGED": { "swap_mesh": { "node": "door_l", "with": "door_l_dented" }, "emit_event": "door_dented" },
+    "HEAVY":   { "jam_joint": "door_l_hinge", "disable_seat": "passenger_left" },
+    "INTACT":  { "show_node": "door_l" }
+  }
+}
+```
+
+Entrer dans une étape joue ses actions, dans cet ordre : `set_variable`, `emit_event`, `hide_node`, `show_node`, `swap_mesh`, `set_material_param`,
+`jam_joint`, `disable_seat`, `play_animation`. Une part qui saute plusieurs étapes joue celles qu'elle a franchies, dans l'ordre ; une réparation ne joue que celle où
+elle se retrouve. `break_joint`, `detach_part` et `spawn_debris` appartiennent à M7 : le schéma 19 les refuse en le disant.
+
+### Ce que l'étape fait aux paramètres
+
+```json
+"damage": { "parameters": { "engine_block": { "max_power": { "DAMAGED": 0.8, "HEAVY": 0.4, "DESTROYED": 0.0 } } } }
+```
+
+Pour chaque paramètre, on prend par part le facteur de la plus haute étape déclarée que la part a atteinte ; le produit sur les parts donne le facteur du paramètre. Le
+moteur ajoute la cause `axion:damage` (`base × (produit − 1)`), que `parameters()` et l'API listent comme les autres.
+
+### Ce que l'assembly fait aux entités et à ses occupants
+
+```json
+"damage": {
+  "entities":  { "hurt": true, "push": false, "multiplier": 0.5 },
+  "occupants": { "multiplier": 1.0, "threshold_speed": 6.0 }
+}
+```
+
+`entities` règle ce que l'assembly fait aux entités qu'elle heurte ; ce qu'on n'y écrit pas suit `physics.entity_damage` et `physics.entity_push`. `occupants` est
+**absent par défaut** : ceux qu'elle porte ne souffrent que si la definition le dit. Au-dessus de `threshold_speed` (m/s, vitesse relative d'un impact), chaque occupant
+vivant subit la courbe de chute de cette vitesse, multipliée par `multiplier`.
+
+### Les coups de Minecraft
+
+Tout ce qui appelle `hurt` sur une assembly — épée, flèche, explosion, feu, lave — devient un impact. Le **type de dégâts** décide du profil, dans
+`data/<espace>/axion/damage_sources/<nom>.json`, que le mod enregistre :
+
+```json
+{ "schema": 1, "type": "minecraft:arrow", "energy_per_damage_point": 60.0, "origin": "projectile",
+  "flags": ["sharp"], "sample_mode": "direct_entity" }
+```
+
+`sample_mode` dit d'où vient le point : `center` (le centre), `direct_entity` (la position de l'entité directe, un projectile), `attacker_aim` (le regard de
+l'attaquant), `explosion` (le moteur échantillonne l'enveloppe depuis le centre de l'explosion). Un type de dégâts sans fichier donne un impact contondant de
+`damage.default_energy_per_point` joules par point, au centre de masse, et un avertissement une seule fois. Le serveur et le client doivent avoir les mêmes fichiers : leur
+empreinte est dans le handshake, et un client qui diffère est refusé en le disant.
+
+### Le budget
+
+Au plus `damage.max_assemblies_per_tick` assemblies sont traitées par tick, **à tour de rôle** ; ce que le temps ne permet pas reste en file (`damage.pending_queue_max`)
+et passe au tick suivant, dans l'ordre. Rien n'est perdu : au-delà de la file, un impact entrant se fond dans le plus fort de la sienne (`axion.damage.forced_merges`).
 
 ## Hypothèses et limites
 
@@ -74,5 +151,13 @@ Le modèle est une approximation temps réel (R-1155), ni un contact de Hertz, n
 pression constante sous une sphère, l'empreinte est une calotte peu profonde (au plus la moitié du rayon), et la vitesse de déformation
 ne compte pas. Le détail est dans [ADR-235](../decisions/ADR-235.md).
 
+- Les trois valeurs de conversion (`damage.energy_per_health_point`, `damage.default_energy_per_point`, les `energy_per_damage_point` du fichier d'exemple) sont des
+  **valeurs de conception, à régler à l'œil** : aucune n'est mesurée.
+- La santé et les étapes des parts ne sont pas encore sauvegardées ni envoyées aux clients : elles repartent à plein au rechargement, et la cause `axion:damage`
+  n'existe que du côté serveur (chantiers 7 et 8 de M6).
+- Une zone qui ne désigne qu'une région se résout contre les régions de l'asset ; si l'asset n'a pas cette région, la definition est refusée en la nommant.
+- `DETACHED` n'est atteint par rien en M6.
+
 Les clés `damage.*` sont dans la [configuration](CONFIGURATION.md). `/axion metrics` donne les compteurs `axion.impact.*` : impacts,
-énergie en joules, fusionnés, rejetés, énergies coupées à `damage.max_impact_energy`, enfoncements bornés.
+énergie en joules, fusionnés, rejetés, énergies coupées à `damage.max_impact_energy`, enfoncements bornés ; et `axion.damage.*` : impacts répartis,
+reportés, fondus de force, propagés, arrondis refusés, impacts sans région, changements d'étape.

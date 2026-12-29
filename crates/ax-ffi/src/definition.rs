@@ -112,6 +112,8 @@ pub(crate) struct CompiledDefinition {
     pub regions: Option<std::sync::Arc<crate::deform::DefinitionRegions>>,
     /// Ses colliders au repos, que la déformation suit (C-45, ADR-238) ; `None` si aucun ne se refait.
     pub rest: Option<std::sync::Arc<ax_refit::RestAssembly>>,
+    /// Le dommage que la definition déclare : zones, santé et seuils de chaque part (ADR-236 D6) ; `None` sans lui.
+    pub damage: Option<ax_physics::DamageProfile>,
     /// Les colliders de chaque corps, formes construites, pour le balayage d'une boîte (ADR-178 D1) :
     /// bâtis au premier appel, puis gardés avec la definition.
     pub prepared: std::sync::OnceLock<Vec<ax_physics::PreparedBody>>,
@@ -869,6 +871,18 @@ fn finish(
         .map(|part| nodes.get(part.root as usize).copied().unwrap_or(NONE_U32))
         .collect();
     let roots: Vec<u32> = entries.iter().map(|entry| entry.root_node).collect();
+    let (damage, zone_links) = match crate::impacts::damage_profile(
+        definition,
+        asset.nodes,
+        &nodes,
+        &parts,
+        asset.regions.map(|regions| &**regions),
+    )
+    .map_err(|message| Refusal::invalid(None, message))?
+    {
+        Some((profile, links)) => (Some(profile), links),
+        None => (None, Vec::new()),
+    };
     let impact_targets = crate::impacts::targets(
         prepared.bodies.len(),
         &colliders,
@@ -876,6 +890,7 @@ fn finish(
         &prepared.anatomy,
         &parts,
         asset.regions.map(|regions| (&**regions, &*roots)),
+        &zone_links,
     );
     let regions = asset.regions.map(|compiled| {
         let materials: Vec<u16> = definition.parts.iter().map(|part| part.material).collect();
@@ -904,6 +919,7 @@ fn finish(
         impact_targets,
         regions,
         rest,
+        damage,
         self_collision: header.flags & definition_flags::SELF_COLLISION != 0,
         assembly_mass,
         roots,
@@ -1244,6 +1260,7 @@ mod tests {
             vehicle: None,
             tracks: None,
             moving_surfaces: None,
+            damage: None,
         }
     }
 

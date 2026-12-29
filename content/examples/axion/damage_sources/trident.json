@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "type": "minecraft:trident",
+  "energy_per_damage_point": 120.0,
+  "origin": "projectile",
+  "flags": [
+    "sharp"
+  ],
+  "sample_mode": "direct_entity"
+}
