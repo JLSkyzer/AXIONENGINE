@@ -142,6 +142,34 @@ public final class ViewRig {
     }
 
     /**
+     * {@return la prise de vue d'une poursuite pendant la visée à la souris (ADR-230 D3)} La caméra regarde là où le
+     * joueur regarde, derrière le véhicule le long de cette direction ; ni le cap ni la vitesse ne la tournent.
+     *
+     * @param view la vue
+     * @param target la pose du véhicule à l'image
+     * @param size la plus grande dimension horizontale de son emprise, en mètres
+     * @param yaw le lacet du regard, en degrés
+     * @param pitch son tangage, positif vers le bas
+     * @param clip le monde, pour ne pas passer derrière un bloc
+     */
+    public Shot chase(VehicleViews.View view, double[] target, double size, float yaw, float pitch, Clip clip) {
+        double y = Math.toRadians(yaw);
+        double p = Math.toRadians(pitch);
+        double[] forward = {-Math.sin(y) * Math.cos(p), -Math.sin(p), Math.cos(y) * Math.cos(p)};
+        // Le haut de l'image : le véhicule reste sous le centre, que la visée occupe.
+        double[] up = {-Math.sin(y) * Math.sin(p), Math.cos(p), Math.cos(y) * Math.sin(p)};
+        double back = distance(view, size);
+        double raised = Math.max(0, height(view, size) - FOCUS_HEIGHT);
+        double[] focus = {target[0], target[1] + FOCUS_HEIGHT, target[2]};
+        double[] wanted = new double[3];
+        for (int axis = 0; axis < 3; axis++) {
+            wanted[axis] = focus[axis] - forward[axis] * back + up[axis] * raised;
+        }
+        double[] at = clipped(focus, wanted, clip);
+        return new Shot(at[0], at[1], at[2], yaw, pitch);
+    }
+
+    /**
      * {@return la prise de vue d'une poursuite solidaire (ADR-209 D2)} La caméra se tient dans le repère du véhicule —
      * derrière son avant, à sa hauteur le long de son haut — et regarde le point au-dessus de sa pose, la tête droite
      * dans ce repère. Son assiette se lisse sur {@code smoothing_ms} ; la vitesse ne la dirige pas. La souris la fait

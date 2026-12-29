@@ -1199,6 +1199,97 @@ l'occupant regarde, ou se mènent à la souris.
 - Si la souris ne monte plus la vue d'un siège, c'est qu'on s'y est assis en regardant le ciel ou le sol : relever la vue
   au regard libre.
 
+### Piloter à la souris
+
+Au **schéma 18** ([ADR-230](../../decisions/ADR-230.md)), tu choisis, siège par siège, ce que fait la souris du conducteur :
+
+| Mode | La souris | Ce que le siège déclare |
+|---|---|---|
+| `aim`, souris libre | montre **où aller** : le véhicule s'y tourne de lui-même | `mouse.aim` |
+| `stick`, souris dans un cercle | déplace un curseur dans un cercle au milieu de l'écran : son écart au centre est **la position du manche** | `mouse.stick` |
+| `keys`, clavier | tourne la caméra ; les touches conduisent | rien de plus |
+
+Sans `mouse`, un siège reste ce qu'il était. Un avion qui propose les trois :
+
+```json
+{ "name": "pilote", "node": "siege", "role": "driver", "controls": ["throttle", "brake", "pitch", "roll", "yaw"],
+  "mouse": {
+    "aim": {
+      "pitch": { "gain": 0.06, "damping": 0.021 },
+      "roll": { "gain": 0.05, "damping": 0.015, "max_bank": 45, "bank_gain": 1.5 },
+      "yaw": { "gain": 0.04, "damping": 0.02, "limit": 0.5 },
+      "min_speed": 10
+    },
+    "stick": { "x": "roll", "y": "pitch" },
+    "modes": ["aim", "stick", "keys"]
+  } }
+```
+
+| `mouse` | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `aim` | pas de souris libre | ses réglages, ci-dessous |
+| `stick` | pas de cercle | ses réglages, ci-dessous |
+| `modes` | ceux qui sont réglés, `aim` d'abord | ce que le joueur peut choisir, le premier à la montée ; un seul : tu l'imposes |
+| `reticle` | `true` | `false` : AXION ne dessine ni repères ni cercle, ton mod les dessine |
+
+**Le joueur** change de mode avec `Z` ; son choix est gardé jusqu'à ce qu'il quitte le jeu. Une touche tenue passe avant la
+manette, qui passe avant la souris : il fait un tonneau à la touche, et la souris reprend l'engin quand il la lâche. Alt
+gauche rend la souris à la caméra sans rien changer au pilotage. La souris mène `pitch`, `roll`, `yaw` et `steer`, que le
+siège doit mener lui-même, par `controls` ou par un axe `direct` ou `return`. Un siège qui a `mouse` n'a pas d'axe à
+[`source`](#le-regard-et-la-souris) : la souris ne se prend pas deux fois.
+
+#### La souris libre (`aim`)
+
+Un cercle montre où le joueur vise, une croix où l'engin pointe. L'horizon reste droit, même sur une vue `attached`.
+
+| `aim` | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `pitch`, `yaw`, `roll`, `steer` | elle ne mène pas cette commande | une boucle |
+| `min_speed` | 0 | la vitesse, en m/s, sous laquelle elle ne commande rien |
+| `pointer` | le corps du véhicule | le node dont l'avant (`-Z`) est montré par la croix : un canon porté par un joint |
+
+| Une boucle | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `gain` | obligatoire | la commande par degré d'écart : à 0,05, elle est à fond à 20° |
+| `damping` | 0 | la commande retirée par degré par seconde de rotation : ce qui empêche de dépasser |
+| `max_rate` | aucune | la vitesse de rotation à ne pas dépasser, en degrés par seconde ; demande `damping` |
+| `limit` | 1 | la plus grande commande |
+| `max_bank` (`roll`) | obligatoire | l'inclinaison demandée au plus, en degrés, jusqu'à 90 ; un engin vif la dépasse un peu dans un demi-tour |
+| `bank_gain` (`roll`) | 1 | les degrés d'inclinaison par degré d'écart de côté |
+| `reverse` (`steer`) | `invert` | en marche arrière, `invert` braque à l'envers (des roues, des chenilles en `clutch_brake`) ; `keep` non (des chenilles en `differential`) |
+
+**Régler les gains.** Commence par `gain` seul, assez pour que l'engin tourne franchement. S'il dépasse et bat autour de la
+visée, monte `damping` jusqu'à ce qu'il s'arrête net : le tiers du `gain` est un bon départ. Un engin lourd demande plus de
+`damping`. Un petit écart qui reste vient d'un effort constant (un avion qu'il faut tenir cabré) : un axe
+[`trim`](#la-compensation-trim) le reprend.
+
+- **Une voiture ou un char** : `"aim": { "steer": { "gain": 0.05, "damping": 0.01 } }`. L'engin prend le cap visé quand il
+  avance ; il ne tourne pas sur place, sauf des chenilles à `pivot`.
+- **Une tourelle, une pelleteuse** : `"look": true` au siège et `"aim": {}`, sans boucle. La visée reste fixe dans le monde
+  quand le châssis tourne, et la tourelle lit `seat.<n>.look_yaw` et `seat.<n>.look_pitch` par la `command` de ses
+  [moteurs de joint](../PHYSICS.md). C'est aussi ce que fait un siège de tireur : un passager ne conduit pas.
+
+Limites : la visée ne passe pas la verticale (une boucle se fait à la touche) et ne calcule pas de correction de tir.
+
+#### La souris dans un cercle (`stick`)
+
+La caméra ne tourne pas. Le cercle, son centre et le curseur sont dessinés au milieu de l'écran ; `V` recentre le curseur.
+
+| `stick` | Sans déclaration | Ce que c'est |
+|---|---|---|
+| `x`, `y` | au moins l'un | ce que mènent l'écart horizontal (à droite : positif) et l'écart vertical (en haut : positif) : `pitch`, `yaw`, `roll` ou `steer` |
+| `sensitivity` | 0.025 | la part du rayon parcourue par degré dont la souris aurait tourné la vue |
+| `return_rate` | le curseur **reste** où on le laisse | il revient au centre, à cette part du rayon par seconde |
+
+Le curseur ne sort pas du cercle : au bord, la commande est à fond ; en diagonale, chacune vaut 0,71, comme sur un manche rond.
+Un volant se déclare `"stick": { "x": "steer", "return_rate": 1 }`.
+
+Le joueur règle son confort dans `[input]` d'`axion-client.toml` ([CONFIGURATION](../CONFIGURATION.md)) : `stick_radius`, la
+taille du cercle à l'écran (elle ne change pas la course) ; `stick_deadzone` ; `stick_sensitivity`, qui multiplie la tienne ;
+`stick_invert`, le haut et le bas échangés.
+
+Aucun des deux modes ne mène les gaz, ni ne donne plus qu'un manche : le serveur borne la souris pareil.
+
 ### Un exemple complet : le poste de manœuvre
 
 `axion:example/control_post` réunit les deux : un siège, devant à sa droite un levier à cinq crans, devant à gauche une
@@ -1307,6 +1398,7 @@ les pose par `DriverInput` (neuf valeurs ; le constructeur à six valeurs les la
 | Roulis à gauche / à droite | pavé numérique `4` / `6` |
 | Lacet à gauche / à droite | pavé numérique `7` / `9` |
 | Regard libre (siège à la souris) | Alt gauche |
+| [Souris qui pilote](#piloter-a-la-souris) : changer de mode / recentrer le curseur | `Z` / `V` |
 | Descendre | s'accroupir |
 
 Toutes sont réassignables (catégorie « AXION ENGINE » des contrôles). Aucune de ces commandes ne prend une touche du jeu de

@@ -2,6 +2,7 @@ package dev.axion.seat;
 
 import dev.axion.definition.Seating;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
 
 /**
@@ -225,6 +226,23 @@ public record VehicleInput(float throttle, float brake, float steer, float clutc
             int rank = valueRank(control);
             if (seat.analog(control) || value[rank] == 0f) {
                 value[rank] = clamp((float) device.applyAsDouble(control), control.lowest());
+            }
+        }
+        return of(value, gear, flags, gaze);
+    }
+
+    /**
+     * {@return cette entrée, complétée par la souris d'un siège (ADR-230 D2)} Un contrôle que la souris mène la suit tant
+     * que ni touche ni périphérique ne le pousse.
+     *
+     * @param driven vrai pour un contrôle que la souris mène
+     * @param mouse la position qu'elle demande à ce contrôle
+     */
+    public VehicleInput withMouse(Predicate<Seating.Control> driven, ToDoubleFunction<Seating.Control> mouse) {
+        float[] value = values();
+        for (Seating.Control control : Seating.Control.values()) {
+            if (control != Seating.Control.GEAR && driven.test(control) && value[valueRank(control)] == 0f) {
+                value[valueRank(control)] = clamp((float) mouse.applyAsDouble(control), control.lowest());
             }
         }
         return of(value, gear, flags, gaze);

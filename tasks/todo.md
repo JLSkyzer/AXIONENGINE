@@ -4741,6 +4741,12 @@ les commits cités sont ceux de `master`.
     · [ ] vu pendant ADR-223, non expliqué : dix avions roulant ensemble à 55 m/s, serveur jusqu'à 518 ticks en retard, quatre
       secoués au sol (une roue à −0,15 m, un renversé) ; jamais seul (15 vols). Hypothèse : sol de collision en retard sous
       cette charge ; à mesurer (date d'arrivée des colliders de terrain contre la position des roues)
+    · [x] piloter à la souris ([ADR-230](../docs/decisions/ADR-230.md), CAP-122, A393, R-1132, T-1296 à T-1306) :
+      `seats[].mouse`, souris libre (`aim`), dans un cercle (`stick`) ou clavier (`keys`), touches `Z` et `V`
+    · [ ] **reste d'ADR-230** : la jouer dans un vrai client et la filmer (tenue de la souris, caméra, repères, cercle : code relu,
+      pas vu), avion puis tourelle ; régler les gains d'un engin lourd
+    · [ ] **à proposer à Killian** (ADR-230) : lire ou imposer le mode de pilotage d'un joueur par l'API ; gains de visée par
+      assembly à chaud ; mode préféré gardé d'une session à l'autre
     · **à proposer à Killian** (ADR-208, Clôture point 3) : un registre de l'API pour qu'un mod alimente un axe depuis un
       périphérique du client de plus — la liste des sources d'un axe est fermée (ADR-160 D5)
     · non essayé à la clôture : un véhicule mené au levier qui remorque ; coût (temps, octets) non mesuré ; `--levier` non

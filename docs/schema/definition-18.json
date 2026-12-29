@@ -1878,6 +1878,213 @@
             },
             "maxItems": 32,
             "x-axion-code": "E-3050"
+          },
+          "mouse": {
+            "type": "object",
+            "properties": {
+              "aim": {
+                "type": "object",
+                "properties": {
+                  "pitch": {
+                    "type": "object",
+                    "properties": {
+                      "gain": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10
+                      },
+                      "damping": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "max_rate": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 720
+                      },
+                      "limit": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "gain"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "yaw": {
+                    "type": "object",
+                    "properties": {
+                      "gain": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10
+                      },
+                      "damping": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "max_rate": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 720
+                      },
+                      "limit": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "gain"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "roll": {
+                    "type": "object",
+                    "properties": {
+                      "gain": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10
+                      },
+                      "damping": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "max_rate": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 720
+                      },
+                      "limit": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "max_bank": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 90
+                      },
+                      "bank_gain": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10
+                      }
+                    },
+                    "required": [
+                      "gain",
+                      "max_bank"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "steer": {
+                    "type": "object",
+                    "properties": {
+                      "gain": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 10
+                      },
+                      "damping": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10
+                      },
+                      "max_rate": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 720
+                      },
+                      "limit": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "reverse": {
+                        "type": "string",
+                        "enum": [
+                          "invert",
+                          "keep"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "gain"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "min_speed": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "pattern": "^[ -~]{1,64}$",
+                    "x-axion-refers": "node"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "stick": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "string",
+                    "enum": [
+                      "pitch",
+                      "yaw",
+                      "roll",
+                      "steer"
+                    ]
+                  },
+                  "y": {
+                    "type": "string",
+                    "enum": [
+                      "pitch",
+                      "yaw",
+                      "roll",
+                      "steer"
+                    ]
+                  },
+                  "sensitivity": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "return_rate": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "additionalProperties": false
+              },
+              "reticle": {
+                "type": "boolean"
+              },
+              "modes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "aim",
+                    "stick",
+                    "keys"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 3,
+                "x-axion-code": "E-3050"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

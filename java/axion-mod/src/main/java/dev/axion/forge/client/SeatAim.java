@@ -35,7 +35,8 @@ final class SeatAim {
     }
 
     private static boolean holds(Minecraft minecraft, Seating.Seat seat) {
-        return seat != null && seat.followsMouse() && minecraft.screen == null && !VehicleKeys.FREE_LOOK.isDown();
+        return seat != null && seat.followsMouse() && minecraft.screen == null
+                && !VehicleKeys.FREE_LOOK.isDown();
     }
 
     /**
@@ -70,7 +71,10 @@ final class SeatAim {
         if (seat != null && seat.look() && player.getVehicle() instanceof AxionEntity assembly) {
             SeatPlacement.Pose pose = assembly.seatPoseAt(assembly.seatOf(player), assembly.renderPose(partialTick));
             if (pose != null) {
-                look = Gaze.seen(player.getYRot(), player.getXRot(), pose.rotation());
+                // Souris libre, le regard envoyé est la visée, même quand le regard libre tourne la caméra ailleurs.
+                look = MousePilot.aims()
+                        ? Gaze.seen(MousePilot.direction().yaw(), MousePilot.direction().pitch(), pose.rotation())
+                        : Gaze.seen(player.getYRot(), player.getXRot(), pose.rotation());
             }
         }
     }

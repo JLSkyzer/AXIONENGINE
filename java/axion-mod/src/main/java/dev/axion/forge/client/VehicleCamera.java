@@ -99,9 +99,18 @@ public final class VehicleCamera {
         return active;
     }
 
-    /** {@return vrai si la vue active suit le roulis et le tangage, le joueur ne tenant pas l'horizon} */
+    /**
+     * {@return vrai si la vue active suit le roulis et le tangage, le joueur ne tenant pas l'horizon} En visée à la souris,
+     * jamais : la visée est fixe dans le monde (ADR-230 D3).
+     */
     static boolean attached() {
-        return active != null && active.attitude() == VehicleViews.Attitude.ATTACHED && !levelHorizon && !overridden;
+        return active != null && active.attitude() == VehicleViews.Attitude.ATTACHED && !levelHorizon && !overridden
+                && !MousePilot.aims();
+    }
+
+    /** La poursuite repart du cap du véhicule : la visée à la souris vient d'être prise ou rendue. */
+    static void restart() {
+        rig.reset();
     }
 
     /** {@return le lacet du regard de la vue solidaire dans le siège, en degrés, positif à droite ; {@code NaN} hors d'elle} */
@@ -266,6 +275,13 @@ public final class VehicleCamera {
                             (from, to) -> free(minecraft, player, from, to));
                     place(event, held.x(), held.y(), held.z(), held.yaw(), held.pitch());
                     event.setRoll(event.getRoll() + held.roll());
+                    return;
+                }
+                if (MousePilot.aims()) {
+                    ViewRig.Shot chased = rig.chase(view,
+                            new double[] {target.x + shift.x, target.y, target.z + shift.z}, size,
+                            player.getViewYRot(partialTick), playerPitch, (from, to) -> free(minecraft, player, from, to));
+                    place(event, chased.x(), chased.y(), chased.z(), chased.yaw(), chased.pitch());
                     return;
                 }
                 ViewRig.Shot shot = rig.follow(view, new double[] {target.x + shift.x, target.y, target.z + shift.z},

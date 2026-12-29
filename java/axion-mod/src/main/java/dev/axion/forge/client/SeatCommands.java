@@ -1,5 +1,6 @@
 package dev.axion.forge.client;
 
+import dev.axion.definition.SeatMouse;
 import dev.axion.definition.Seating;
 import dev.axion.forge.AxionEntity;
 import java.util.List;
@@ -48,10 +49,16 @@ final class SeatCommands {
         shownSeat = seat;
         trims = new double[0];
         List<Seating.Axis> axes = assembly.seatAxes(seat);
-        if (!bindings.isEmpty() || !axes.isEmpty()) {
-            player.displayClientMessage(line(bindings, axes,
+        Seating.Seat declared = assembly.declaredSeat(seat);
+        SeatMouse mouse = declared == null ? null : declared.mouse();
+        if (!bindings.isEmpty() || !axes.isEmpty() || mouse != null) {
+            MutableComponent line = line(bindings, axes,
                     command -> VehicleKeys.COMMANDS.get(command - 1).getTranslatedKeyMessage(),
-                    VehicleKeys.FREE_LOOK.getTranslatedKeyMessage()), true);
+                    VehicleKeys.FREE_LOOK.getTranslatedKeyMessage());
+            if (mouse != null) {
+                mouse(line, mouse.modes(), VehicleKeys.MOUSE_MODE.getTranslatedKeyMessage());
+            }
+            player.displayClientMessage(line, true);
         }
     }
 
@@ -114,7 +121,7 @@ final class SeatCommands {
      * @param key le nom de la touche d'une commande, de 1 à 16
      * @param freeLook le nom de la touche du regard libre
      */
-    static Component line(List<Seating.Binding> bindings, List<Seating.Axis> axes, IntFunction<Component> key,
+    static MutableComponent line(List<Seating.Binding> bindings, List<Seating.Axis> axes, IntFunction<Component> key,
             Component freeLook) {
         MutableComponent line = Component.empty();
         for (Seating.Binding binding : bindings) {
@@ -150,6 +157,23 @@ final class SeatCommands {
             separate(line).append(freeLook).append(" : ").append(Component.translatable("key.axion.free_look"));
         }
         return line;
+    }
+
+    /**
+     * Ajoute à la ligne du siège les modes de la souris que sa touche fait défiler, ou le seul qu'il a.
+     *
+     * @param line la ligne
+     * @param modes les modes du siège
+     * @param key le nom de la touche
+     */
+    static void mouse(MutableComponent line, List<SeatMouse.Mode> modes, Component key) {
+        separate(line);
+        if (modes.size() > 1) {
+            line.append(key).append(" : ");
+        }
+        for (int rank = 0; rank < modes.size(); rank++) {
+            line.append(rank == 0 ? "" : " / ").append(MousePilot.name(modes.get(rank)));
+        }
     }
 
     private static MutableComponent separate(MutableComponent line) {

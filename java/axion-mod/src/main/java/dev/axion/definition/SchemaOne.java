@@ -1320,8 +1320,51 @@ final class SchemaOne {
                     .build());
             // ADR-218 : ce que son occupant actionne au clic sans se lever.
             seat.opt("buttons", cap(refers(NameCategory.NODE), SeatButtons.MAX));
+            // ADR-230 : ce que fait la souris. Ce qu'elle mène et ses modes se jugent avec le siège (SeatMouse.check).
+            seat.opt("mouse", mouse());
         }
         return seat.build();
+    }
+
+    /** ADR-230 D1 : la souris d'un siège, libre, dans un cercle, ou les deux au choix du joueur. */
+    private static SchemaNode mouse() {
+        return obj()
+                .opt("aim", aim())
+                .opt("stick", obj()
+                        .opt("x", oneOf("pitch", "yaw", "roll", "steer"))
+                        .opt("y", oneOf("pitch", "yaw", "roll", "steer"))
+                        .opt("sensitivity", new Num(0, 1, true, false))
+                        .opt("return_rate", new Num(0, 100, true, false))
+                        .build())
+                .opt("reticle", bool())
+                .opt("modes", new Arr(oneOf("aim", "stick", "keys"), 1, 3, true))
+                .build();
+    }
+
+    /**
+     * ADR-230 D2 : la souris libre d'un siège. Une boucle par commande, en degrés ; le roulis dit l'inclinaison qu'il
+     * vise, la direction ce qu'elle fait en marche arrière.
+     */
+    private static SchemaNode aim() {
+        return obj()
+                .opt("pitch", loop().build())
+                .opt("yaw", loop().build())
+                .opt("roll", loop()
+                        .req("max_bank", new Num(0, 90, true, false))
+                        .opt("bank_gain", new Num(0, 10, true, false))
+                        .build())
+                .opt("steer", loop().opt("reverse", oneOf("invert", "keep")).build())
+                .opt("min_speed", new Num(0, 1000, false, false))
+                .opt("pointer", refers(NameCategory.NODE))
+                .build();
+    }
+
+    private static ObjBuilder loop() {
+        return obj()
+                .req("gain", new Num(0, 10, true, false))
+                .opt("damping", new Num(0, 10, false, false))
+                .opt("max_rate", new Num(0, 720, true, false))
+                .opt("limit", new Num(0, 1, true, false));
     }
 
     /**

@@ -879,6 +879,36 @@ pub const CLIENT: &[ConfigOption] = &[
         "Exposant de la réponse : 1 linéaire, au-delà plus fin près du neutre.",
     ))
     .en("Response exponent: 1 is linear, above it is finer near neutral."),
+    hot(f(
+        "input.stick_radius",
+        0.25,
+        0.05,
+        0.5,
+        "Rayon du cercle où la souris est un manche, en part de la hauteur de l'écran.",
+    ))
+    .en("Radius of the circle where the mouse is a stick, as a share of the screen height."),
+    hot(f(
+        "input.stick_deadzone",
+        0.05,
+        0.0,
+        0.9,
+        "Part du rayon ignorée autour du centre du cercle ; le reste s'étend à toute la course.",
+    ))
+    .en("Share of the radius ignored around the circle's centre; the remainder is stretched over the full travel."),
+    hot(f(
+        "input.stick_sensitivity",
+        1.0,
+        0.1,
+        10.0,
+        "Vitesse du curseur dans le cercle, multipliée à celle du véhicule et à celle de la souris du jeu.",
+    ))
+    .en("Speed of the cursor in the circle, multiplied by the vehicle's and by the game's mouse sensitivity."),
+    hot(b(
+        "input.stick_invert",
+        false,
+        "Inverse le haut et le bas du manche à la souris.",
+    ))
+    .en("Swaps up and down of the mouse stick."),
     hot(e(
         "input.device_throttle",
         "right_trigger",

@@ -97,6 +97,8 @@ seat, through a barrel roll or a loop.
 - The `axion:example/plane` example (and the helicopter) declares an attached cockpit view and an attached chase view next to
   its level ones: `F5` cycles through them.
 - The player can keep everything level (section 7).
+- With the [free mouse](vehicule.en.md#mouse-piloting), an attached view stays level, and a `follow` view sits behind the
+  vehicle along the aim, at its `distance` and `height`, without recentring.
 
 ## 3. Place a camera on your model, in Blender
 

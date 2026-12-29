@@ -157,6 +157,10 @@ What a test flight in game measured (automatic pilot using the same keys, no win
 26° of bank, touchdown at 25 m/s and −2 m/s vertical, then a 72-block slide. These are the figures of that flight, not
 the limits of the plane.
 
+**Or with the mouse.** `Z` switches to the [free mouse](vehicule.en.md#mouse-piloting): you show where to go and the plane turns
+there from 10 m/s up, banking about 65° at most in a U-turn. `Z` again: the mouse in a circle, whose cursor is the stick (`V` recentres
+it). Once more: the keyboard alone. W stays yours in all three.
+
 ## 8. Lighter than air: balloons and hot-air balloons
 
 A balloon has no wing: it floats in the air like a cork in water. Declare its **envelopes** (schema 18, sixteen at

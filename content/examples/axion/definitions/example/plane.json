@@ -160,7 +160,36 @@
         "pitch",
         "roll",
         "yaw"
-      ]
+      ],
+      "mouse": {
+        "aim": {
+          "pitch": {
+            "gain": 0.06,
+            "damping": 0.021
+          },
+          "roll": {
+            "gain": 0.05,
+            "damping": 0.015,
+            "max_bank": 45.0,
+            "bank_gain": 1.5
+          },
+          "yaw": {
+            "gain": 0.04,
+            "damping": 0.02,
+            "limit": 0.5
+          },
+          "min_speed": 10.0
+        },
+        "stick": {
+          "x": "roll",
+          "y": "pitch"
+        },
+        "modes": [
+          "keys",
+          "aim",
+          "stick"
+        ]
+      }
     }
   ],
   "interaction": [

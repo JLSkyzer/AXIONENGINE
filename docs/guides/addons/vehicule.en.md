@@ -1191,6 +1191,97 @@ occupant looks, or is driven by the mouse.
 - If the mouse no longer raises or lowers a seat's view, the player sat down while looking at the sky or the ground:
   level the view with free look.
 
+### Mouse piloting
+
+At **schema 18** ([ADR-230](../../decisions/ADR-230.md)), you choose, seat by seat, what the driver's mouse does:
+
+| Mode | The mouse | What the seat declares |
+|---|---|---|
+| `aim`, free mouse | shows **where to go**: the vehicle turns there by itself | `mouse.aim` |
+| `stick`, mouse in a circle | moves a cursor in a circle in the middle of the screen: its offset from the centre is **the stick position** | `mouse.stick` |
+| `keys`, keyboard | turns the camera; the keys drive | nothing more |
+
+Without `mouse`, a seat stays what it was. A plane that offers all three:
+
+```json
+{ "name": "pilote", "node": "siege", "role": "driver", "controls": ["throttle", "brake", "pitch", "roll", "yaw"],
+  "mouse": {
+    "aim": {
+      "pitch": { "gain": 0.06, "damping": 0.021 },
+      "roll": { "gain": 0.05, "damping": 0.015, "max_bank": 45, "bank_gain": 1.5 },
+      "yaw": { "gain": 0.04, "damping": 0.02, "limit": 0.5 },
+      "min_speed": 10
+    },
+    "stick": { "x": "roll", "y": "pitch" },
+    "modes": ["aim", "stick", "keys"]
+  } }
+```
+
+| `mouse` | When absent | What it is |
+|---|---|---|
+| `aim` | no free mouse | its settings, below |
+| `stick` | no circle | its settings, below |
+| `modes` | those that are set up, `aim` first | what the player may choose, the first one when getting in; a single one: you impose it |
+| `reticle` | `true` | `false`: AXION draws neither markers nor circle, your mod does |
+
+**The player** changes mode with `Z`; the choice is kept until they leave the game. A held key wins over the gamepad, which
+wins over the mouse: they roll with a key, and the mouse takes the vehicle back when they release it. Left Alt gives the
+mouse back to the camera without changing the piloting. The mouse drives `pitch`, `roll`, `yaw` and `steer`, which the seat
+must drive itself, through `controls` or a `direct` or `return` axis. A seat with `mouse` has no axis with a
+[`source`](#gaze-and-mouse): the mouse is not taken twice.
+
+#### The free mouse (`aim`)
+
+A circle shows where the player aims, a cross where the vehicle points. The horizon stays level, even on an `attached` view.
+
+| `aim` | When absent | What it is |
+|---|---|---|
+| `pitch`, `yaw`, `roll`, `steer` | it does not drive this control | a loop |
+| `min_speed` | 0 | the speed, in m/s, under which it commands nothing |
+| `pointer` | the vehicle body | the node whose front (`-Z`) the cross shows: a gun carried by a joint |
+
+| A loop | When absent | What it is |
+|---|---|---|
+| `gain` | required | command per degree of error: at 0.05 it is full at 20° |
+| `damping` | 0 | command removed per degree per second of rotation: what prevents overshoot |
+| `max_rate` | none | the rotation speed not to exceed, in degrees per second; needs `damping` |
+| `limit` | 1 | the largest command |
+| `max_bank` (`roll`) | required | the bank asked for at most, in degrees, up to 90; a nimble vehicle exceeds it a little in a U-turn |
+| `bank_gain` (`roll`) | 1 | degrees of bank per degree of sideways error |
+| `reverse` (`steer`) | `invert` | in reverse, `invert` steers the other way (wheels, `clutch_brake` tracks); `keep` does not (`differential` tracks) |
+
+**Tuning the gains.** Start with `gain` alone, enough for the vehicle to turn briskly. If it overshoots and swings around the
+aim, raise `damping` until it stops cleanly: a third of `gain` is a good start. A heavy vehicle needs more `damping`. A small
+remaining error comes from a constant effort (a plane that must be held nose-up): a [`trim`](#trim) axis takes it over.
+
+- **A car or a tank**: `"aim": { "steer": { "gain": 0.05, "damping": 0.01 } }`. The vehicle takes the aimed heading as it moves
+  forward; it does not turn on the spot, except tracks with `pivot`.
+- **A turret, an excavator**: `"look": true` on the seat and `"aim": {}`, with no loop. The aim stays fixed in the world when
+  the hull turns, and the turret reads `seat.<n>.look_yaw` and `seat.<n>.look_pitch` through the `command` of its
+  [joint motors](../PHYSICS.md). A gunner seat works the same way: a passenger does not drive.
+
+Limits: the aim does not go past the vertical (loop with a key) and computes no lead.
+
+#### The mouse in a circle (`stick`)
+
+The camera does not turn. The circle, its centre and the cursor are drawn in the middle of the screen; `V` recentres the
+cursor.
+
+| `stick` | When absent | What it is |
+|---|---|---|
+| `x`, `y` | at least one | what the horizontal offset (right: positive) and the vertical offset (up: positive) drive: `pitch`, `yaw`, `roll` or `steer` |
+| `sensitivity` | 0.025 | the share of the radius travelled per degree the mouse would have turned the view |
+| `return_rate` | the cursor **stays** where it is left | it comes back to the centre, at this share of the radius per second |
+
+The cursor does not leave the circle: at the edge the command is full; diagonally each one is 0.71, as on a round stick. A
+steering wheel is `"stick": { "x": "steer", "return_rate": 1 }`.
+
+Players set their comfort in `[input]` of `axion-client.toml` ([CONFIGURATION](../CONFIGURATION.en.md)): `stick_radius`, the
+size of the circle on screen (it does not change the travel); `stick_deadzone`; `stick_sensitivity`, which multiplies yours;
+`stick_invert`, up and down swapped.
+
+Neither mode drives the throttle, nor gives more than a stick could: the server bounds the mouse the same way.
+
 ### A complete example: the operator post
 
 `axion:example/control_post` puts both together: a seat, a five-notch lever front right, a load that climbs a mast with
@@ -1299,6 +1390,7 @@ values; the six-value constructor leaves them at zero).
 | Roll left / right | keypad `4` / `6` |
 | Yaw left / right | keypad `7` / `9` |
 | Free look (mouse-driven seat) | left Alt |
+| [Mouse piloting](#mouse-piloting): change mode / recentre the cursor | `Z` / `V` |
 | Get off | sneak |
 
 All can be rebound ("AXION ENGINE" category of the controls). None of these commands takes a key of the base game. A player

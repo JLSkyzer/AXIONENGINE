@@ -1,6 +1,7 @@
 package dev.axion.forge.client;
 
 import dev.axion.AxionMod;
+import dev.axion.definition.Seating;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.RuntimeAccess;
 import dev.axion.forge.net.AxionNetwork;
@@ -78,6 +79,7 @@ public final class ClientNetworkEvents {
             }
             // ADR-208 D4 : la vue que la souris tournera avant la prochaine image.
             SeatAim.keep(Minecraft.getInstance());
+            MousePilot.keep(Minecraft.getInstance());
             VehicleCamera.afterFrame(Minecraft.getInstance());
         }
     }
@@ -93,17 +95,21 @@ public final class ClientNetworkEvents {
         if (!(player.getVehicle() instanceof AxionEntity assembly)) {
             GEAR.reset();
             SeatCommands.forget();
+            MousePilot.forget();
             return;
         }
         int seat = assembly.seatOf(player);
+        MousePilot.tick(player, assembly, seat);
         byte gear = GEAR.select(assembly.getId(), VehicleKeys.presses(VehicleKeys.GEAR_UP),
                 VehicleKeys.presses(VehicleKeys.GEAR_DOWN), assembly.gearRange());
         if (assembly.seatTakesInput(seat)) {
             // ADR-208 D4 : le regard de la dernière image et le mouvement de la souris depuis l'entrée d'avant.
-            VehicleInput input = AnalogDevice.complete(VehicleInput.ofKeys(player.input.forwardImpulse,
-                    player.input.leftImpulse, player.input.jumping, gear, VehicleKeys.heldCommands())
-                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw()),
-                    assembly.declaredSeat(seat))
+            VehicleInput keys = VehicleInput.ofKeys(player.input.forwardImpulse, player.input.leftImpulse,
+                    player.input.jumping, gear, VehicleKeys.heldCommands())
+                    .withAttitude(VehicleKeys.pitch(), VehicleKeys.roll(), VehicleKeys.yaw());
+            Seating.Seat declared = assembly.declaredSeat(seat);
+            // ADR-230 : la souris du siège entre ici, avant l'envoi : ce qui part est ce qui se prédit et se rejoue.
+            VehicleInput input = MousePilot.complete(AnalogDevice.complete(keys, declared), assembly)
                     .withGaze(SeatAim.drain());
             // ADR-168 D3 : l'entrée partie s'applique aussitôt au véhicule prédit, qui règle aussi leur cadence.
             ClientPrediction.sendInputs(connection.getConnection(), assembly, seat, input);
@@ -126,13 +132,16 @@ public final class ClientNetworkEvents {
             ClientSnapshots.onFrame(System.nanoTime(), minecraft.isPaused());
             VehicleCamera.beforeFrame(minecraft);
             SeatAim.takeMouse(minecraft);
+            MousePilot.takeMouse(minecraft);
             SeatedPassengers.onFrame(minecraft, event.renderTickTime);
             VehicleCamera.onFrame(minecraft, event.renderTickTime);
+            MousePilot.onFrame(minecraft);
             SeatAim.aim(minecraft, event.renderTickTime);
             CarriedPlayer.onFrame(minecraft, event.renderTickTime);
             CarriedOthers.onFrame(minecraft, event.renderTickTime);
         } else {
             SeatAim.keep(Minecraft.getInstance());
+            MousePilot.keep(Minecraft.getInstance());
             VehicleCamera.afterFrame(Minecraft.getInstance());
         }
     }

@@ -157,6 +157,10 @@ Ce qu'un vol d'essai du jeu a mesuré (pilote automatique, les mêmes touches, s
 de haut, 26° d'inclinaison, un toucher à 25 m/s et −2 m/s à la verticale, puis 72 blocs de glissade. Ce sont les
 chiffres de ce vol, pas les limites de l'avion.
 
+**Ou à la souris.** `Z` passe à la [souris libre](vehicule.fr.md#piloter-a-la-souris) : tu montres où aller, l'avion s'y tourne
+dès 10 m/s, incliné de 65° environ au plus dans un demi-tour. `Z` encore : la souris dans un cercle, dont le curseur est le manche (`V` le
+recentre). Encore : le clavier seul. W reste à toi dans les trois.
+
 ## 8. Plus léger que l'air : ballons et montgolfières
 
 Un ballon n'a pas d'aile : il flotte dans l'air comme un bouchon dans l'eau. Déclare ses **enveloppes** (schéma 18,

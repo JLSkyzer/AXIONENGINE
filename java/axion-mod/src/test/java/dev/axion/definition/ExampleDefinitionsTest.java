@@ -370,6 +370,13 @@ class ExampleDefinitionsTest {
         assertEquals(Foils.CONTROL_PITCH, surfaces.get(2).control());
         assertEquals(Foils.CONTROL_YAW, surfaces.get(3).control());
         assertEquals(List.of("helice"), Thrusters.names(racine));
+        // ADR-230 : au clavier d'abord, la souris libre ou dans un cercle au choix du joueur.
+        List<DefinitionChecker.AssetReference> references = DefinitionChecker.assetReferences(racine);
+        SeatMouse souris = Seating.of(racine, references, new int[references.size()]).seats().get(0).mouse();
+        assertEquals(List.of(SeatMouse.Mode.KEYS, SeatMouse.Mode.AIM, SeatMouse.Mode.STICK), souris.modes());
+        for (Seating.Control control : List.of(Seating.Control.PITCH, Seating.Control.ROLL)) {
+            assertTrue(souris.drives(SeatMouse.Mode.AIM, control) && souris.drives(SeatMouse.Mode.STICK, control));
+        }
     }
 
     @Test

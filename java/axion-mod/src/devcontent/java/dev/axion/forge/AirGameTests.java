@@ -354,7 +354,7 @@ public final class AirGameTests {
     }
 
     /** Force les chunks autour de l'avion et là où il sera dans les six secondes, pour qu'aucun mur invisible ne l'arrête. */
-    private static void charger(ServerLevel level, Set<Long> chunks, Vec3 position, Vec3 vitesse) {
+    static void charger(ServerLevel level, Set<Long> chunks, Vec3 position, Vec3 vitesse) {
         for (int pas = 0; pas <= 6; pas++) {
             Vec3 point = position.add(vitesse.x * pas, 0.0, vitesse.z * pas);
             int cx = ((int) Math.floor(point.x)) >> 4;

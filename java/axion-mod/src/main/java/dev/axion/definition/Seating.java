@@ -217,9 +217,10 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
      * @param occupant la pose, l'échelle et l'œil de son occupant (ADR-177 D1)
      * @param axes ses axes de pilotage, dans l'ordre de la definition (ADR-208 D1)
      * @param look vrai s'il demande le regard de son occupant (ADR-208 D4)
+     * @param mouse ce que la souris y fait (ADR-230), {@code null} si la definition ne le dit pas
      */
     public record Seat(String name, int node, boolean driver, List<float[]> exits, int controls,
-            List<Binding> bindings, Occupant occupant, List<Axis> axes, boolean look) {
+            List<Binding> bindings, Occupant occupant, List<Axis> axes, boolean look, SeatMouse mouse) {
 
         /** Copie les positions de sortie, les commandes et les axes. */
         public Seat {
@@ -227,6 +228,24 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             bindings = List.copyOf(bindings);
             occupant = occupant == null ? Occupant.DEFAULT : occupant;
             axes = List.copyOf(axes);
+        }
+
+        /**
+         * Un siège qui ne dit rien de la souris.
+         *
+         * @param name son nom
+         * @param node l'index de son node
+         * @param driver vrai pour le siège conducteur
+         * @param exits ses positions de sortie
+         * @param controls ses contrôles
+         * @param bindings ses commandes liées
+         * @param occupant la pose, l'échelle et l'œil de son occupant
+         * @param axes ses axes
+         * @param look vrai s'il demande le regard de son occupant
+         */
+        public Seat(String name, int node, boolean driver, List<float[]> exits, int controls,
+                List<Binding> bindings, Occupant occupant, List<Axis> axes, boolean look) {
+            this(name, node, driver, exits, controls, bindings, occupant, axes, look, null);
         }
 
         /**
@@ -1436,7 +1455,8 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
             seats.add(new Seat(name, node(byPath, path + ".node"),
                     "driver".equals(text(seat, "role")), exits, controls, bindings,
                     Occupant.of(seat.get("occupant") instanceof JsonObject occupant ? occupant : null, variables), axes,
-                    seat.get("look") instanceof JsonPrimitive look && look.isBoolean() && look.getAsBoolean()));
+                    seat.get("look") instanceof JsonPrimitive look && look.isBoolean() && look.getAsBoolean(),
+                    SeatMouse.of(seat, path, byPath)));
         }
         List<Interaction> interactions = new ArrayList<>();
         List<String> warnings = new ArrayList<>();

@@ -8253,6 +8253,452 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code seats[].mouse.aim.pitch}. */
+    @Experimental
+    public static final class SeatMouseAimPitch {
+
+        private final Map<String, Object> values;
+
+        private SeatMouseAimPitch(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.pitch.damping} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimPitch damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.pitch.gain} : plus de 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimPitch gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.pitch.limit} : plus de 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimPitch limit(double value) {
+            values.put("limit", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.pitch.max_rate} : plus de 0 ; au plus 720.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimPitch maxRate(double value) {
+            values.put("max_rate", value);
+            return this;
+        }
+    }
+
+    /** {@code seats[].mouse.aim.roll}. */
+    @Experimental
+    public static final class SeatMouseAimRoll {
+
+        private final Map<String, Object> values;
+
+        private SeatMouseAimRoll(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll.bank_gain} : plus de 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimRoll bankGain(double value) {
+            values.put("bank_gain", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll.damping} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimRoll damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll.gain} : plus de 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimRoll gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll.limit} : plus de 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimRoll limit(double value) {
+            values.put("limit", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll.max_bank} : plus de 0 ; au plus 90.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimRoll maxBank(double value) {
+            values.put("max_bank", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll.max_rate} : plus de 0 ; au plus 720.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimRoll maxRate(double value) {
+            values.put("max_rate", value);
+            return this;
+        }
+    }
+
+    /** {@code seats[].mouse.aim.steer}. */
+    @Experimental
+    public static final class SeatMouseAimSteer {
+
+        private final Map<String, Object> values;
+
+        private SeatMouseAimSteer(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.steer.damping} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimSteer damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.steer.gain} : plus de 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimSteer gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.steer.limit} : plus de 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimSteer limit(double value) {
+            values.put("limit", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.steer.max_rate} : plus de 0 ; au plus 720.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimSteer maxRate(double value) {
+            values.put("max_rate", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.steer.reverse} : parmi {@code invert}, {@code keep}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimSteer reverse(String value) {
+            values.put("reverse", Objects.requireNonNull(value, "reverse"));
+            return this;
+        }
+    }
+
+    /** {@code seats[].mouse.aim.yaw}. */
+    @Experimental
+    public static final class SeatMouseAimYaw {
+
+        private final Map<String, Object> values;
+
+        private SeatMouseAimYaw(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.yaw.damping} : au moins 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimYaw damping(double value) {
+            values.put("damping", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.yaw.gain} : plus de 0 ; au plus 10.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimYaw gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.yaw.limit} : plus de 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimYaw limit(double value) {
+            values.put("limit", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.yaw.max_rate} : plus de 0 ; au plus 720.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAimYaw maxRate(double value) {
+            values.put("max_rate", value);
+            return this;
+        }
+    }
+
+    /** {@code seats[].mouse.aim}. */
+    @Experimental
+    public static final class SeatMouseAim {
+
+        private final Map<String, Object> values;
+
+        private SeatMouseAim(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.min_speed} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAim minSpeed(double value) {
+            values.put("min_speed", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.pitch}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAim pitch(Consumer<SeatMouseAimPitch> config) {
+            Map<String, Object> nested = object(values, "pitch");
+            Objects.requireNonNull(config, "config").accept(new SeatMouseAimPitch(nested));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.pointer} : nom (node) dans le modèle.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAim pointer(String value) {
+            values.put("pointer", Objects.requireNonNull(value, "pointer"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.roll}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAim roll(Consumer<SeatMouseAimRoll> config) {
+            Map<String, Object> nested = object(values, "roll");
+            Objects.requireNonNull(config, "config").accept(new SeatMouseAimRoll(nested));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.steer}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAim steer(Consumer<SeatMouseAimSteer> config) {
+            Map<String, Object> nested = object(values, "steer");
+            Objects.requireNonNull(config, "config").accept(new SeatMouseAimSteer(nested));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.aim.yaw}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseAim yaw(Consumer<SeatMouseAimYaw> config) {
+            Map<String, Object> nested = object(values, "yaw");
+            Objects.requireNonNull(config, "config").accept(new SeatMouseAimYaw(nested));
+            return this;
+        }
+    }
+
+    /** {@code seats[].mouse.stick}. */
+    @Experimental
+    public static final class SeatMouseStick {
+
+        private final Map<String, Object> values;
+
+        private SeatMouseStick(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.stick.return_rate} : plus de 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseStick returnRate(double value) {
+            values.put("return_rate", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.stick.sensitivity} : plus de 0 ; au plus 1.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseStick sensitivity(double value) {
+            values.put("sensitivity", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.stick.x} : parmi {@code pitch}, {@code yaw}, {@code roll}, {@code steer}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseStick x(String value) {
+            values.put("x", Objects.requireNonNull(value, "x"));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.stick.y} : parmi {@code pitch}, {@code yaw}, {@code roll}, {@code steer}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouseStick y(String value) {
+            values.put("y", Objects.requireNonNull(value, "y"));
+            return this;
+        }
+    }
+
+    /** {@code seats[].mouse}. */
+    @Experimental
+    public static final class SeatMouse {
+
+        private final Map<String, Object> values;
+
+        private SeatMouse(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code seats[].mouse.aim}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouse aim(Consumer<SeatMouseAim> config) {
+            Map<String, Object> nested = object(values, "aim");
+            Objects.requireNonNull(config, "config").accept(new SeatMouseAim(nested));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.modes} : au moins 1 élément ; au plus 3 éléments.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouse modes(String... items) {
+            values.put("modes", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.reticle}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouse reticle(boolean value) {
+            values.put("reticle", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse.stick}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public SeatMouse stick(Consumer<SeatMouseStick> config) {
+            Map<String, Object> nested = object(values, "stick");
+            Objects.requireNonNull(config, "config").accept(new SeatMouseStick(nested));
+            return this;
+        }
+    }
+
     /** {@code seats[].occupant.poses[]}. */
     @Experimental
     public static final class SeatOccupantPoseChoice {
@@ -8488,6 +8934,18 @@ public final class DefinitionBuilder {
          */
         public Seat look(boolean value) {
             values.put("look", value);
+            return this;
+        }
+
+        /**
+         * {@code seats[].mouse}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Seat mouse(Consumer<SeatMouse> config) {
+            Map<String, Object> nested = object(values, "mouse");
+            Objects.requireNonNull(config, "config").accept(new SeatMouse(nested));
             return this;
         }
 

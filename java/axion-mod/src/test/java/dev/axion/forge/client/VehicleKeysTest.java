@@ -74,10 +74,13 @@ class VehicleKeysTest {
         autres.forEach(key -> prises.add(key.getDefaultKey()));
         List<KeyMapping> libres = new ArrayList<>(vol());
         libres.add(VehicleKeys.FREE_LOOK);
+        libres.add(VehicleKeys.MOUSE_MODE);
+        libres.add(VehicleKeys.MOUSE_CENTER);
         for (KeyMapping key : libres) {
             InputConstants.Key touche = key.getDefaultKey();
             assertFalse(InputConstants.UNKNOWN.equals(touche), key.getName());
             assertFalse(CONDUITE.contains(touche.getValue()), key.getName() + " prend une touche de conduite");
+            assertFalse(JEU.contains(touche.getValue()), key.getName() + " prend une touche du jeu");
             assertTrue(prises.add(touche), key.getName() + " prend une touche déjà prise");
         }
     }
@@ -88,6 +91,8 @@ class VehicleKeysTest {
         List<KeyMapping> toutes = new ArrayList<>(VehicleKeys.COMMANDS);
         toutes.addAll(vol());
         toutes.add(VehicleKeys.FREE_LOOK);
+        toutes.add(VehicleKeys.MOUSE_MODE);
+        toutes.add(VehicleKeys.MOUSE_CENTER);
         for (String langue : new String[] {"fr_fr", "en_us"}) {
             try (InputStream flux = VehicleKeysTest.class.getResourceAsStream("/assets/axion/lang/" + langue + ".json")) {
                 assertNotNull(flux, langue);

@@ -83,6 +83,15 @@ public final class VehicleKeys {
             "key.axion.free_look", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT,
             CATEGORY);
 
+    /** Mode de la souris (ADR-230) : fait défiler ceux que le siège propose. Z, libre au jeu. */
+    public static final KeyMapping MOUSE_MODE = new KeyMapping(
+            "key.axion.mouse_mode", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, CATEGORY);
+
+    /** Recentrage du manche à la souris (ADR-230) : le curseur revient au milieu de son cercle. V, libre au jeu. */
+    public static final KeyMapping MOUSE_CENTER = new KeyMapping(
+            "key.axion.mouse_center", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V,
+            CATEGORY);
+
     private static KeyMapping keypad(String name, int key) {
         return new KeyMapping("key.axion." + name, KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, key,
                 CATEGORY);
@@ -107,6 +116,8 @@ public final class VehicleKeys {
         event.register(YAW_LEFT);
         event.register(YAW_RIGHT);
         event.register(FREE_LOOK);
+        event.register(MOUSE_MODE);
+        event.register(MOUSE_CENTER);
     }
 
     /** {@return le tangage que ses touches tiennent, positif nez en haut} */

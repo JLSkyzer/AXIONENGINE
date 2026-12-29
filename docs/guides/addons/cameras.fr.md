@@ -98,6 +98,8 @@ siège, jusqu'au tonneau et à la boucle.
 - L'exemple `axion:example/plane` (et l'hélicoptère) déclare une vue solidaire de cockpit et de poursuite à côté de ses vues à
   l'horizon : `F5` les fait défiler.
 - Le joueur peut tout tenir à l'horizon (section 7).
+- Avec la [souris libre](vehicule.fr.md#piloter-a-la-souris), une vue solidaire tient l'horizon, et une vue `follow` se
+  place derrière le véhicule le long de la visée, à sa `distance` et sa `height`, sans se recentrer.
 
 ## 3. Poser une caméra sur ton modèle, dans Blender
 

@@ -328,7 +328,7 @@ minecraft {
             // -PessaiEspaces=axion_fuite : un passage ciblé, qui ne lance que les tests de ces espaces (ADR-226, R-2411) ;
             // le passage complet, sans elle, lance aussi ceux de la fuite de monde fermé.
             property 'forge.enabledGameTestNamespaces',
-                    project.findProperty('essaiEspaces') ?: "${mod_id},example_addon,axion_fuite"
+                    project.findProperty('essaiEspaces') ?: "${mod_id},example_addon,axion_fuite,axion_visee"
             // -PessaiTas=true : si le parcours des références ne voit rien qui retienne un monde fermé, l'essai copie le tas
             // dans .runs/gametest/fuite-tas.hprof, que tools/diag/TasDeFuite.java lit hors ligne (ADR-226).
             property 'axion.fuite.tas', project.findProperty('essaiTas') ?: 'false'
