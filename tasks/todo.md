@@ -5140,6 +5140,9 @@ Chantiers :
       le moteur (outil, sans touche par défaut), seule touche enregistrée par AXION ; le mod se distribue par GitHub (versions), Modrinth et CurseForge.
       **Objectifs chiffrés (profils)** : petit serveur 50 joueurs et 50 mods (mini PC), gros serveur dédié 350 mods et 100 à 300 joueurs ou plus, solo d'environ 310 mods ;
       vue lointaine légère et distance de vue réglable au-delà de 96 blocs.
+      **Déformation d'une plateforme à l'autre (Killian, 2026-12-29)** : le creux n'a pas à être identique au bit près entre plateformes ; il doit se voir quoi qu'il arrive. M6 ne se bloque donc sur aucune
+      preuve croisée Windows/Linux/macOS de la déformation (`validated:false` du noyau 2 restent tels quels, la CI rejoue sans en faire une condition) ; le serveur et un client de plateformes différentes retombent
+      sur `SNAPSHOT` par le mécanisme d'empreintes du chantier 7, déjà prévu.
       **Vitesse reprise après l'attente d'un chunk (demande d'usage, 2026-12-29)** : `ImposedVelocity.linear` ne garde la demande d'un mod que si sa composante horizontale atteint `TerrainGuard.MIN_SPEED` ; une
       demande purement verticale (un engin qui arrive et reçoit `(0, -35, 0)`) retombe sur la course gardée, donc zéro. Rien ne justifie de la perdre : la garde ne regarde que le cap horizontal vers un chunk absent.
       À corriger en petit lot : garder la composante verticale demandée, l'horizontale suivant la règle actuelle ; un essai « arrivée avec une vitesse verticale seule » ; amendement A391 précisé.
