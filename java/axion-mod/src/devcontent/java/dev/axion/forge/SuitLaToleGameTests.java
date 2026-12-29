@@ -14,9 +14,10 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
  * déclare deux pièces déformables (le châssis et la carrosserie, en tôle creuse) et laisse ce que la déformation change à la
  * conduite à son défaut : les roues suivent, la traînée monte de 1,5 par mètre jusqu'à 1.
  *
- * <p>Ces essais se compilent avec le lot ; ils n'ont pas été joués à la livraison du chantier 9, qui ne lance pas le jeu. Ils
- * dépendent de ce que le dommage de Minecraft atteigne le champ de la pièce frappée : ce que la recette de M6 vérifie. Ce que le
- * natif en fait est jugé sans le jeu (T-1485 à T-1493).
+ * <p>Le véhicule d'essai est {@code buggy_tole.glb}, le buggy d'exemple et un repère {@code toit} que la tôle du châssis porte, à
+ * 5 cm sous le toit : le creux d'une tôle d'acier ne fait que 4 mm sur 12 cm de rayon, et seul ce qui est monté à fleur de peau
+ * le lit. Ces essais dépendent de ce que le dommage atteigne le champ de la pièce frappée ; ce que le natif en fait est jugé sans
+ * le jeu (T-1485 à T-1493, T-1499).
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)
@@ -33,9 +34,6 @@ public final class SuitLaToleGameTests {
      * (200 points) en restent à des fractions de pas, jamais assez pour déplacer un node (T-1499).
      */
     private static final float COLLISION = 3.0e5f;
-
-    /** Les points de dégât qui valent {@link #COLLISION} d'un coup, à 100 J le point sans profil. */
-    private static final float DEGATS = COLLISION / 100f;
 
     /** Le {@code ImpactFlag.BLUNT} des coups de l'API : un contact large, qui enfonce. */
     private static final int BLUNT = 1 << 1;
@@ -62,24 +60,22 @@ public final class SuitLaToleGameTests {
         return plus;
     }
 
-    /** Frappe l'assembly d'un coup ordinaire de {@code Entity.hurt} (R-705) : au milieu de sa boîte, sans type particulier. */
-    private static void frapper(GameTestHelper helper, AxionEntity assembly) {
-        assembly.hurt(helper.getLevel().damageSources().generic(), DEGATS);
-    }
-
     /**
-     * Frappe la tôle juste au-dessus du volant, comme le ferait un impact de l'API (ADR-243). Un coup de {@code hurt} tombe au
-     * milieu de la boîte, sur la surface du collider qui en est la plus proche : à plus de 30 cm de ce qui est monté sur la tôle,
-     * qu'un creux de 12 cm de rayon n'atteint jamais. Le natif pose le point sur le collider le plus proche, la région est
-     * celle de sa pièce.
+     * Frappe la tôle au-dessus du repère {@code toit}, comme le ferait un impact de l'API (ADR-243) : le natif pose le point sur le
+     * collider le plus proche, et la région est celle de sa pièce. Le creux d'une tôle d'acier est petit (4 mm de profondeur sur
+     * un rayon d'une maille, 12 cm) : il n'est lu que par ce qui est monté dessus, à fleur de peau. Le repère {@code toit} de
+     * {@code buggy_tole.glb} est là pour cela, à 5 cm sous le toit ; le point est décalé de 10 cm vers l'avant, là où la pente du
+     * toit donne au creux sa pleine profondeur (essai natif T-1499, jeu : 2,7 mm au repère). Ni le volant, qui est à 33 cm sous le
+     * toit, ni le siège, dont le plancher est un bord ancré du champ, ne bougent d'un coup de cette taille ; un {@code hurt} tombe
+     * au milieu de la boîte, sur le dessous du véhicule, que le champ ancre : il abîme la santé sans creuser (CI du 29/12).
      */
-    private static void frapperLeVolant(AxionEntity assembly) {
-        int volant = assembly.assetNodeNames().indexOf("volant");
-        SeatPlacement.Pose pose = assembly.nodePose(volant);
+    private static void frapperLeToit(AxionEntity assembly) {
+        int toit = assembly.assetNodeNames().indexOf("toit");
+        SeatPlacement.Pose pose = toit < 0 ? null : assembly.nodePose(toit);
         if (pose == null) {
-            throw new GameTestAssertException("le volant n'a pas de pose : " + volant);
+            throw new GameTestAssertException("le toit n'a pas de pose : " + toit);
         }
-        assembly.queueHit(new DamageIntake.Hit(false, new double[] {pose.x(), pose.y() + 0.15, pose.z()},
+        assembly.queueHit(new DamageIntake.Hit(false, new double[] {pose.x(), pose.y() + 0.15, pose.z() - 0.10},
                 new float[] {0f, 1f, 0f}, COLLISION, 0f, dev.axion.physics.SimCommandStream.NO_SOURCE, ORIGINE_API, BLUNT, 0,
                 "axion:api"));
     }
@@ -104,7 +100,7 @@ public final class SuitLaToleGameTests {
                 helper.assertTrue(assembly.follow().unchanged() || plusGrandDecalage(assembly) == 0.0,
                         "intacte, rien ne bouge");
                 fait[0] = true;
-                frapperLeVolant(assembly);
+                frapperLeToit(assembly);
                 throw new GameTestAssertException("en attente de la tôle");
             }
             double decalage = plusGrandDecalage(assembly);
@@ -128,7 +124,7 @@ public final class SuitLaToleGameTests {
                     helper.assertTrue(!assembly.wheelJammed(roue), "intacte, aucune roue n'est grippée");
                 }
                 fait[0] = true;
-                frapperLeVolant(assembly);
+                frapperLeToit(assembly);
                 throw new GameTestAssertException("en attente de la tôle");
             }
             FollowBlock block = assembly.follow();
@@ -155,7 +151,7 @@ public final class SuitLaToleGameTests {
             if (!fait[0]) {
                 helper.assertTrue(assembly.follow().dragScale() == 1f, "intacte, la traînée est la sienne");
                 fait[0] = true;
-                frapper(helper, assembly);
+                frapperLeToit(assembly);
                 throw new GameTestAssertException("en attente de la tôle");
             }
             float echelle = assembly.follow().dragScale();

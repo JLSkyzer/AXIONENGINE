@@ -69,6 +69,17 @@ pub(crate) fn targets(
                     let part = nodes[carrier?].part;
                     first_region_of_part(regions, part)
                 })
+                // Ni le collider, ni son node, ni la pièce de l'asset de son node n'ont de région (un asset sans pièce déclarée : la
+                // seule pièce de l'asset est celle du mesh, le collider est un frère) : la tôle de la part de la definition qui le
+                // porte, la première région rigide que son node racine contient (ADR-241 D9, T-1590).
+                .or_else(|| {
+                    let (regions, _) = regions?;
+                    // Seulement quand le node n'est d'aucune pièce de l'asset : une pièce déclarée qui n'a pas de région n'en
+                    // emprunte pas une autre (T-1499).
+                    (nodes[carrier?].part == NONE_U16).then_some(())?;
+                    let root = *parts.get(usize::from(part?))?;
+                    first_region_under(nodes, regions, root)
+                })
                 .unwrap_or(NONE_U16)
         };
         let zone = if zones.is_empty() {
@@ -135,6 +146,31 @@ fn first_region_of_part(regions: &CompiledRegions, part: u16) -> Option<u16> {
         .zip(regions.placements())
         .find(|((_, desc), place)| desc.part == part && place.rigid)
         .map(|((rank, _), _)| rank)
+}
+
+/// La première région rigide dont le node racine est `root` ou en descend : la tôle que porte le sous-arbre d'une part de la
+/// definition, [`NONE`](NONE_U16) à défaut. Une chaîne plus longue que la table est un cycle, que C-22 refuse : elle s'arrête là.
+fn first_region_under(nodes: &[NodeDesc], regions: &CompiledRegions, root: u32) -> Option<u16> {
+    if root == NONE_U32 {
+        return None;
+    }
+    let under = |start: u32| {
+        let mut current = start;
+        for _ in 0..=nodes.len() {
+            if current == root {
+                return true;
+            }
+            match nodes.get(current as usize).map(|node| node.parent) {
+                Some(parent) if parent != NONE_U32 => current = parent,
+                _ => return false,
+            }
+        }
+        false
+    };
+    (0u16..)
+        .zip(regions.placements())
+        .find(|(_, place)| place.rigid && under(place.root))
+        .map(|(rank, _)| rank)
 }
 
 /// Le repère d'une région vu du corps `body` : la pose de sa racine dans ce corps, ou sa pose de repos si un joint l'en détache.
@@ -635,6 +671,59 @@ pub(crate) mod tests {
         // Sans régions d'asset, rien ne change.
         let bare = targets(1, &colliders, &nodes, &anatomy, &[0], None, &[]);
         assert_eq!(bare[0][0].region, NONE_U16);
+    }
+
+    /// T-1590 — un asset sans pièce déclarée (`siege.gltf`) : le collider généré est le frère du mesh, aucun de leurs nodes ne porte de
+    /// pièce, et la seule région a pour racine le node du mesh. Le collider frappe la tôle de la part de la definition qui le porte :
+    /// la première région rigide que le node racine de cette part contient. Une part dont le sous-arbre n'a pas de région n'en donne
+    /// pas, une pièce déclarée sans région n'en emprunte pas une autre (T-1499), et une région que le collider ou son node nomme
+    /// l'emporte toujours.
+    #[test]
+    fn t1590_un_collider_frere_du_mesh_frappe_la_tole_de_la_part_qui_le_porte() {
+        // Le node 0 est la racine, la part de la definition ; le node 1, le mesh qui porte la région ; le node 2, le collider
+        // généré (frère, sans pièce) ; le node 3, hors de tout : un node racine à part.
+        let nodes = [
+            node(NONE_U32, NONE_U32, NONE_U16),
+            node(0, NONE_U32, 0),
+            node(0, 0, NONE_U16),
+            node(NONE_U32, 1, NONE_U16),
+        ];
+        let regions = regions(&nodes);
+        let anatomy = [pose(0, 0.0), pose(0, 0.0), pose(0, 0.0), pose(0, 0.0)];
+        let colliders = [
+            boite(NONE_U16, NONE_U16, NONE_U16),
+            boite(NONE_U16, NONE_U16, NONE_U16),
+        ];
+        // Une seule part : la racine du node 0. La région `regions()` a pour racine le node 0.
+        let found = targets(
+            1,
+            &colliders,
+            &nodes,
+            &anatomy,
+            &[0],
+            Some((&regions, &[0])),
+            &[],
+        );
+        assert_eq!(
+            found[0][0].region, 0,
+            "le frère du mesh frappe la tôle de sa part"
+        );
+        // Le collider du node 3 ne descend d'aucune part : rien à frapper.
+        assert_eq!(found[0][1].region, NONE_U16, "hors de toute part");
+        // Une part dont la racine est le node 3 ne contient pas la région.
+        let ailleurs = targets(
+            1,
+            &colliders,
+            &nodes,
+            &anatomy,
+            &[3],
+            Some((&regions, &[3])),
+            &[],
+        );
+        assert_eq!(
+            ailleurs[0][1].region, NONE_U16,
+            "la région n'est pas dans son sous-arbre"
+        );
     }
 
     /// T-1548 — la part et le matériau d'une région : ceux de sa plus proche part, la racine et l'acier générique à défaut.

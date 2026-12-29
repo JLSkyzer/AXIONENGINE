@@ -6320,8 +6320,8 @@ T-1494 Java : les nodes qui suivent, `carrier_lost`, les sections écrites, la d
 T-1495 Java : le bloc de suivi se lit octet par octet ; trop court, périmé, refusé (A405, idem, `FollowBlockTest`)
 T-1496 ce que le pas pose au monde physique : le décalage de chaque roue, propulseur et surface demandés, les roues grippées, le facteur de traînée ; rien pour ce qui n'est pas demandé (A405, R-1053, R-1100, `ax-refit/tests/follow.rs`)
 T-1497 une definition sans la section se comporte exactement comme avant : aucun décalage, aucun grippage, aucune hausse de traînée (A405, INV, `FollowTest`)
-T-1498 en jeu, **écrits et compilés, non joués avant la recette de M6** : T-950 (une porte désalignée), T-961 (un passage de roue enfoncé), T-963 (une carrosserie froissée traîne plus) (A405, R-1053, R-1100, R-932)
-T-1499 un coup de Minecraft creuse la tôle par la vraie frontière : la région d'un collider généré vient de la pièce de son node ; le volant suit, la traînée monte (A405, CAP-124, R-705, `follow_damage_abi.rs`)
+T-1498 en jeu : T-950 (une porte désalignée), T-961 (un passage de roue enfoncé), T-963 (une carrosserie froissée traîne plus), sur `vehicule_tole`, dont le repère `toit` est à fleur de la tôle ; joués sur le mini PC le 2026-12-29 (A405, R-1053, R-1100, R-932)
+T-1499 un coup de Minecraft creuse la tôle par la vraie frontière : la région d'un collider généré vient de la pièce de son node ; le repère `toit` que la tôle du châssis porte à fleur de peau suit le creux, la traînée monte (A405, CAP-124, R-705, `follow_damage_abi.rs`, `buggy_tole.glb`)
 T-950 un siège se pose où la tôle l'a mis, sa rotation reste la sienne (A405, R-941, `SeatPlacementTest`)
 T-1420 un tampon de pages abîmé s'arrête à la première page fautive, sans panique ; les précédentes sont lues (A402, R-1240, `DeformStoreTest`)
 T-1421 seules les pages sales partent au GPU, au plus `render.max_deform_pages_per_frame` par frame, le reste à la suivante ; leur contenu est celui reçu (A402, R-1240, T-912, T-913, idem)
@@ -6379,6 +6379,7 @@ T-1476 un NBT au schéma 9 se migre en 10 sans rien inventer (A404, T-433, T-434
 T-1477 l'état de départ d'une definition se lit, se juge et se borne (A404, CAP-129, `InitialStateTest`)
 T-1478 le schéma 19 ne connaît ni `initial_state` ni les renommages de parts (A404, idem)
 T-1479 le journal suit le monde ; une sauvegarde plus ancienne ne ressuscite rien et ne double rien (A404, R-1743, R-1748, `JournalWorldTest`)
+T-1590 un collider frère du mesh, sans pièce d'asset (`siege.gltf`, colliders `auto_box`), frappe la tôle de la part de la definition qui le porte : l'état de départ d'une épave laisse un champ (A404, A405, R-1701, ADR-241 D9, ADR-242, `impacts.rs`, `initial_state_abi.rs`)
 T-1591 une assembly rechargée puis sauvegardée avant que le natif ait reçu son état le garde (A404, R-1701, ADR-241 D13, `FieldSavesTest`)
 ```
 

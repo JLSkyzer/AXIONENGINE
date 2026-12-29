@@ -1,7 +1,7 @@
 //! T-1499 — un coup de Minecraft creuse la tôle, et ce qui est monté dessus la suit, par la vraie frontière (CAP-124, ADR-242) :
 //! le buggy d'exemple compilé par la chaîne d'assets ; des `ExternalImpact` d'`IMPACT_IN`, comme `DamageIntake` et l'API en
-//! envoient, l'un au-dessus du volant, l'autre au milieu de la boîte ; puis `axion_follow_read`, qui doit rendre un décalage au
-//! volant et une traînée qui monte.
+//! envoient, l'un au-dessus du toit, l'autre au milieu de la boîte ; puis `axion_follow_read`, qui doit rendre un décalage au
+//! toit et une traînée qui monte.
 //!
 //! Le chantier 9 n'avait essayé que `DEFORM_IN`, qui nomme sa région : il ne passait donc pas par le collider généré, dont le
 //! node ne porte aucune région, et un coup de Minecraft abîmait la santé de la pièce sans jamais creuser sa tôle. Les trois
@@ -51,7 +51,7 @@ fn raw(handle: Handle) -> u64 {
 fn buggy() -> Vec<u8> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../content/examples/axion/models/example/buggy.glb"
+        "/../../content/test/axion/models/test/buggy_tole.glb"
     );
     let source = std::fs::read(path).unwrap_or_else(|error| panic!("{path} : {error}"));
     let options = CompileOptions {
@@ -66,7 +66,7 @@ fn buggy() -> Vec<u8> {
         .bytes
 }
 
-/// Le `DEFN` : le châssis, la carrosserie et le capot sont des parts qui ont de la santé ; si `follow`, le volant, le siège et les quatre roues
+/// Le `DEFN` : le châssis, la carrosserie et le capot sont des parts qui ont de la santé ; si `follow`, le toit, le siège et les quatre roues
 /// suivent leur tôle, à traînée de gain 2 plafonnée à 1.
 fn defn(follow: bool) -> Vec<u8> {
     let mut model = Modele::seul(Vec::new(), BodyDesc::undeclared(1));
@@ -81,9 +81,9 @@ fn defn(follow: bool) -> Vec<u8> {
         })
         .collect();
     let mut definition = Definition::read_le(&model.defn()).expect("DEFN lisible");
-    // Comme `vehicule_tole` : le volant et le siège, que la tôle du châssis porte, et les quatre roues.
+    // Comme `vehicule_tole` : le repère du toit, que la tôle du châssis porte à fleur de peau, le siège et les quatre roues.
     let followers = [
-        "volant",
+        "toit",
         "siege_conducteur",
         "roue_avant_gauche",
         "roue_avant_droite",
@@ -290,7 +290,9 @@ fn follow(ctx: u64, handle: Handle, since: u32) -> Result<(u32, [f32; 3], f32, u
     // Un node par 16 octets après l'en-tête : son rang, puis son décalage.
     let mut offset = [0.0f32; 3];
     let mut longest = 0.0f32;
-    for node in 0..length.saturating_sub(16) / 16 {
+    // Le nombre de nodes est dans l'en-tête : ce qui suit leurs 16 octets chacun, ce sont les ruptures.
+    let nodes = usize::from(u16::from_le_bytes([bytes[4], bytes[5]]));
+    for node in 0..nodes {
         let at = 16 + 16 * node + 4;
         let read = [word(at), word(at + 4), word(at + 8)].map(f32::from_le_bytes);
         let norm = (read[0] * read[0] + read[1] * read[1] + read[2] * read[2]).sqrt();
@@ -312,14 +314,14 @@ fn t1499_un_coup_de_minecraft_creuse_la_tole_et_ce_qui_la_suit_bouge() {
     let code = unsafe { axion_init(std::ptr::null(), 0, AXION_SIDE_SERVER, &raw mut ctx) };
     assert_eq!(code, AXION_OK);
     inscrire(ctx);
-    let (volant, a) = create(1, FOLLOWING);
+    let (toit, a) = create(1, FOLLOWING);
     let (plain, b) = create(2, PLAIN);
     let (centre, c) = create(3, FOLLOWING);
     tick(ctx, &[materials(2.5e8), a, b, c], &[]);
     tick(ctx, &[], &[]);
 
     // Intactes : rien n'a bougé.
-    for handle in [volant, centre] {
+    for handle in [toit, centre] {
         assert_eq!(
             follow(ctx, handle, 0),
             Ok((0, [0.0; 3], 1.0, 0, 112)),
@@ -327,12 +329,12 @@ fn t1499_un_coup_de_minecraft_creuse_la_tole_et_ce_qui_la_suit_bouge() {
         );
     }
 
-    // Le premier est frappé au dessus du volant, le deuxième au milieu de sa boîte, le troisième n'a pas de section.
+    // Le premier est frappé au dessus du toit, le deuxième au milieu de sa boîte, le troisième n'a pas de section.
     tick(
         ctx,
         &[],
         &[
-            coup(volant, [0.0, 100.95, -0.32], COLLISION),
+            coup(toit, [0.0, 101.25, -0.53], COLLISION),
             coup(centre, [0.0, 100.8, 0.0], COLLISION),
             coup(plain, [0.0, 100.8, 0.0], COLLISION),
         ],
@@ -340,7 +342,7 @@ fn t1499_un_coup_de_minecraft_creuse_la_tole_et_ce_qui_la_suit_bouge() {
     tick(ctx, &[], &[]);
     tick(ctx, &[], &[]);
 
-    let (version, offset, drag, ruptures, _) = follow(ctx, volant, 0).expect("elle suit");
+    let (version, offset, drag, ruptures, _) = follow(ctx, toit, 0).expect("elle suit");
     assert_ne!(
         version, 0,
         "le coup a changé quelque chose : décalage {offset:?}, traînée {drag}, ruptures {ruptures}"
@@ -348,7 +350,7 @@ fn t1499_un_coup_de_minecraft_creuse_la_tole_et_ce_qui_la_suit_bouge() {
     let moved = (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
     assert!(
         moved > 1e-4,
-        "le volant suit la tôle enfoncée : décalage {offset:?}"
+        "le repère du toit suit la tôle enfoncée : décalage {offset:?}"
     );
     assert!(
         drag > 1.0 && drag <= 2.0,

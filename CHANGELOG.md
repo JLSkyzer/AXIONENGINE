@@ -265,9 +265,11 @@ Definition of Done (PARTIE 37.3).
 - Deux défauts de la sauvegarde, vus par la CI sur les GameTests du chantier 8 (ADR-241 D13, T-1591) : une assembly rechargée puis sauvegardée le tick où son corps naît
   écrivait l'état neuf du natif par-dessus son NBT (santé pleine, étape 0, aucun champ) avant que le natif ait reçu l'état gardé, et le lui rendait perdu : la sauvegarde ne lit plus le
   natif tant que le NBT attend d'être rendu. Rien n'est rejoué en jeu.
-- Un coup de Minecraft abîme la santé d'une pièce sans creuser sa tôle (M6, chantier 9, ADR-242, CAP-124, R-705, T-1499) : les colliders générés (`chassis_collider`, `capot_collider`) sont portés par des nodes sans région, la cible d'un impact n'avait
-  donc aucune région et le dommage ne remettait rien au champ (`no_region`) ; les trois GameTests de `SuitLaToleGameTests` rendaient « décalage 0 m, traînée 1,0 ». La région vient désormais de la pièce de l'asset du node. Les trois GameTests frappent
-  un coup de 300 kJ (l'ancien 20 kJ ne laisse aucun plastique) ; T-950 et T-961 le portent au-dessus du volant par l'API, car le coup de `hurt` tombe à plus de 30 cm de ce que la tôle emporte. Seuils inchangés ; rien rejoué en jeu.
+- Un coup de Minecraft abîme la santé d'une pièce sans creuser sa tôle, et les GameTests du chantier 9 sortaient rouges de la CI (M6, chantiers 8 et 9, ADR-242, ADR-241, CAP-124, CAP-129, R-705, T-1499, T-1590) : les colliders générés
+  (`chassis_collider`, `siege.gltf`) sont portés par des nodes sans région, la cible d'un impact n'avait donc aucune région et le dommage ne remettait rien au champ (`no_region`). La région vient désormais de la pièce de l'asset du node, ou,
+  quand le node n'est d'aucune pièce, de la tôle de la part qui le porte. Les trois GameTests frappaient pourtant un point trop loin de ce qui suit la tôle : le creux d'acier fait 4 mm sur 12 cm de rayon, le volant n'est pas un node suiveur et
+  un `hurt` tombe sous le véhicule, sur le bord ancré du champ. `vehicule_tole` suit maintenant un repère `toit` à fleur de tôle (`buggy_tole.glb`) et les trois GameTests le frappent par l'API ; T-1499 lit enfin le nombre de nodes à
+  l'en-tête. Seuils inchangés ; les cinq GameTests (avec les deux du chantier 8) joués sur le mini PC : tous passent.
 - Une explosion sans entité source abîme l'assembly qu'elle frappe (M6, chantier 3, ADR-236 D10, R-705, T-1376, T-1379) : sa `DamageSource` n'a pas de position,
   et le centre de la boîte de l'assembly, pris à la place, mettait la distance à zéro ; la portée retrouvée des dégâts tombait sous la taille de l'assembly et
   l'échantillonnage du natif n'atteignait aucune pièce. Le centre vient de `ExplosionEvent.Detonate`, la distance de la position de l'entité, et la portée tient
