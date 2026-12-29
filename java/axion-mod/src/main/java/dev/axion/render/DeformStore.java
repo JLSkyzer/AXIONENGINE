@@ -2,6 +2,7 @@ package dev.axion.render;
 
 import dev.axion.render.DeformPage.Layer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -290,7 +291,7 @@ public final class DeformStore {
             assembly.shown++;
             target = field.live;
             assembly.recordsVersion = ++version;
-        } else if (java.util.Arrays.equals(field.live.res, page.res())) {
+        } else if (Arrays.equals(field.live.res, page.res())) {
             target = field.live;
             // La vue est revenue à la résolution montrée : celle qu'on bâtissait à côté ne servira pas.
             if (field.next != null) {
@@ -298,7 +299,7 @@ public final class DeformStore {
                 field.next = null;
             }
         } else {
-            if (field.next == null || !java.util.Arrays.equals(field.next.res, page.res())) {
+            if (field.next == null || !Arrays.equals(field.next.res, page.res())) {
                 if (field.next != null) {
                     free(field.next);
                 }
@@ -336,15 +337,19 @@ public final class DeformStore {
         dirtyGens.add(gen);
     }
 
+    /** Le drapeau d'un résidu, à l'octet 7 de l'entrée : le sommet est dans une cellule déchirée (schéma 2, ADR-246). */
+    public static final int RESIDUAL_TORN = 1;
+
     /**
      * Les entrées de résidu d'une page qui comptent : le natif rend la page à zéro au-delà de ses entrées, et
-     * {@code count} peut inclure ces zéros quand un résidu vient de disparaître. Une entrée vraie n'a jamais un
-     * déplacement nul : la suite se lit jusqu'à la première qui l'est, et la recherche par dichotomie du shader
-     * ne voit ainsi qu'une suite triée.
+     * {@code count} peut inclure ces zéros quand un résidu vient de disparaître. Une entrée vraie a un déplacement
+     * non nul ou son drapeau de déchirure : la suite se lit jusqu'à la première qui n'a ni l'un ni l'autre, et la
+     * recherche par dichotomie du shader ne voit ainsi qu'une suite triée.
      */
     static int effectiveResiduals(byte[] data, int count) {
         for (int entry = 0; entry < count; entry++) {
-            if (data[entry * 8 + 4] == 0 && data[entry * 8 + 5] == 0 && data[entry * 8 + 6] == 0) {
+            if (data[entry * 8 + 4] == 0 && data[entry * 8 + 5] == 0 && data[entry * 8 + 6] == 0
+                    && (data[entry * 8 + 7] & RESIDUAL_TORN) == 0) {
                 return entry;
             }
         }
@@ -602,6 +607,38 @@ public final class DeformStore {
             }
         }
         return entries.toArray(new int[0][]);
+    }
+
+    /**
+     * {@return les rangs de sommet que le natif déclare déchirés, croissants ; vide sans} Le masque tient dans les
+     * résidus : un sommet déchiré a toujours une entrée, drapeau {@link #RESIDUAL_TORN} levé (ADR-246).
+     */
+    public int[] tornVertices(int index, int generation, int region) {
+        Assembly assembly = assemblies.get(index);
+        if (assembly == null || assembly.generation != generation || region >= DeformPage.MAX_REGIONS) {
+            return new int[0];
+        }
+        Field field = assembly.regions[region];
+        if (field == null || field.live == null) {
+            return new int[0];
+        }
+        Gen gen = field.live;
+        int[] found = new int[16];
+        int count = 0;
+        for (int page = 0; page < DeformPage.MAX_PAGES; page++) {
+            byte[] data = gen.mirror[2][page];
+            for (int at = 0; data != null && at < gen.counts[page]; at++) {
+                int o = at * 8;
+                if ((data[o + 7] & RESIDUAL_TORN) != 0) {
+                    if (count == found.length) {
+                        found = Arrays.copyOf(found, count * 2);
+                    }
+                    found[count++] = (data[o] & 0xFF) | (data[o + 1] & 0xFF) << 8 | (data[o + 2] & 0xFF) << 16
+                            | (data[o + 3] & 0xFF) << 24;
+                }
+            }
+        }
+        return Arrays.copyOf(found, count);
     }
 
     private static float[] vectors(Gen gen, int layer) {

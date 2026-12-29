@@ -1,5 +1,5 @@
 // Fichier généré par `cargo run -p axion-codegen --bin gen_definition_builder` depuis
-// docs/schema/definition-19.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
+// docs/schema/definition-22.json (ADR-162 D4) : ne pas le modifier à la main. Le test de parité
 // parite_builder échoue s'il diverge du schéma.
 package dev.axion.api.content;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 19, dont il est généré.
+ * Le builder d'une definition (ADR-162 D3, D4) : une méthode par champ du schéma 22, dont il est généré.
  *
  * <p>Il produit le même document qu'un fichier JSON : {@link #build()} rend un {@link DefinitionDocument}
  * que {@link ContentRegistrar#register} enregistre, que le même schéma valide au chargement et dont
@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 public final class DefinitionBuilder {
 
     /** La version du schéma que ce builder écrit dans le champ {@code schema}. */
-    public static final int SCHEMA = 19;
+    public static final int SCHEMA = 22;
 
     private final Map<String, Object> values = new LinkedHashMap<>();
 
@@ -2611,7 +2611,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code deformation.extras.morphs[].map}.
+         * {@code deformation.extras.morphs[].map} : au moins 2 éléments ; au plus 64 éléments.
          *
          * @param rows les lignes, une par élément
          * @return ce réglage, pour enchaîner
@@ -2657,16 +2657,31 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code deformation.extras.morphs}.
+         * {@code deformation.extras.morphs} : au plus 64 éléments.
          *
+         * @param target le champ obligatoire {@code target}
+         * @param drivenBy le champ obligatoire {@code driven_by}
          * @param config règle l'élément, ajouté à la suite des précédents
          * @return ce réglage, pour enchaîner
          */
-        public DeformationExtras morph(Consumer<DeformationExtrasMorph> config) {
+        public DeformationExtras morph(String target, String drivenBy, Consumer<DeformationExtrasMorph> config) {
             Map<String, Object> item = new LinkedHashMap<>();
+            item.put("target", Objects.requireNonNull(target, "target"));
+            item.put("driven_by", Objects.requireNonNull(drivenBy, "driven_by"));
             Objects.requireNonNull(config, "config").accept(new DeformationExtrasMorph(item));
             list(values, "morphs").add(item);
             return this;
+        }
+
+        /**
+         * {@code deformation.extras.morphs} : au plus 64 éléments.
+         *
+         * @param target le champ obligatoire {@code target}
+         * @param drivenBy le champ obligatoire {@code driven_by}
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationExtras morph(String target, String drivenBy) {
+            return morph(target, drivenBy, item -> { });
         }
     }
 

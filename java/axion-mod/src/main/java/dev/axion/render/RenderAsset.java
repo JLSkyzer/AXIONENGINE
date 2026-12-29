@@ -38,6 +38,8 @@ public final class RenderAsset {
     private final TextureRegion[] normalMaps;
     private final TextureRegion[] orms;
 
+    private final TornLook[] torns;
+
     /** Index et génération du handle natif de l'asset (DM-01) ; index négatif : aucun. */
     private final int nativeIndex;
     private final int nativeGeneration;
@@ -94,6 +96,8 @@ public final class RenderAsset {
         this.emitting = new boolean[this.looks.size()];
         this.normalMaps = new TextureRegion[this.looks.size()];
         this.orms = new TextureRegion[this.looks.size()];
+        this.torns = new TornLook[this.looks.size()];
+        List<MaterialTransfer.Material> table = materials.materials();
         for (int rank = 0; rank < albedos.length; rank++) {
             MeshLook look = this.looks.get(rank);
             albedos[rank] = texture(look.albedo());
@@ -102,7 +106,32 @@ public final class RenderAsset {
             emitting[rank] = look.emits() && (emission == null || emissions[rank] != null);
             normalMaps[rank] = texture(look.normalMap());
             orms[rank] = texture(look.orm());
+            int variant = TornMaterials.variantOf(table, mesh.meshes().get(rank).material());
+            if (variant >= 0) {
+                MaterialTransfer.Material torn = table.get(variant);
+                torns[rank] = new TornLook(torn, MeshLooks.look(mesh, mesh.meshes().get(rank), torn),
+                        texture(TexturePlan.albedo(torn)), texture(TexturePlan.normal(torn)),
+                        texture(TexturePlan.orm(torn)));
+            }
         }
+    }
+
+    /**
+     * Le matériau « bord déchiré » d'un mesh et ses textures (R-1281, ADR-246).
+     *
+     * @param material le matériau déclaré {@code <nom>_torn} par le modèle
+     * @param look l'apparence du mesh sous ce matériau : sa couleur, ses faces, son mode
+     * @param albedo sa couleur, ou {@code null}
+     * @param normal sa carte de normales, ou {@code null}
+     * @param orm son occlusion, rugosité et métal, ou {@code null}
+     */
+    public record TornLook(
+            MaterialTransfer.Material material, MeshLook look, TextureRegion albedo, TextureRegion normal,
+            TextureRegion orm) {}
+
+    /** {@return le matériau déchiré du mesh {@code rank}, ou {@code null} : le modèle n'en déclare pas, et rien ne change} */
+    public TornLook torn(int rank) {
+        return torns[rank];
     }
 
     /**

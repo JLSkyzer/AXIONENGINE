@@ -202,7 +202,8 @@ impl BufferKind {
     /// - `RENDER_DEBUG` = 2 (ADR-155, tranche 6b) : la charge de `DEBUG`, pour les overlays de
     ///   l'animation ;
     /// - `IMPACT_IN` = 1 (ADR-232) : [`ExternalImpact`](crate::dm::impact::ExternalImpact)`[n]`, 64 octets chacun ;
-    /// - `DEFORM_OUT` = 1 (ADR-232) : [`DeformPage`](crate::dm::deform::DeformPage)`[n]`, l'en-tête de 32 octets et la
+    /// - `DEFORM_OUT` = 2 (ADR-246 : l'octet 7 d'une entrée de résidu porte des drapeaux, dont celui des sommets déchirés ; 1
+    ///   depuis ADR-232) : [`DeformPage`](crate::dm::deform::DeformPage)`[n]`, l'en-tête de 32 octets et la
     ///   page entière de chacune ;
     /// - `DEFORM_NET` = 1 (ADR-232) : [`DeformBlock`](crate::dm::deform::DeformBlock)`[n]`, les impacts d'une assembly
     ///   tels que le réseau les porte ;
@@ -216,10 +217,8 @@ impl BufferKind {
             BufferKind::RenderIn => 4,
             BufferKind::RenderOut => 4,
             BufferKind::AssetOut => 1,
-            BufferKind::ImpactIn
-            | BufferKind::DeformOut
-            | BufferKind::DeformNet
-            | BufferKind::DeformIn => 1,
+            BufferKind::DeformOut => 2,
+            BufferKind::ImpactIn | BufferKind::DeformNet | BufferKind::DeformIn => 1,
             _ => 0,
         }
     }
@@ -582,11 +581,9 @@ mod tests {
                 BufferKind::Debug | BufferKind::RenderDebug => 2,
                 BufferKind::SimOut => 26,
                 BufferKind::AssetOut => 1,
-                // ADR-232 : le contrat commun de M6.
-                BufferKind::ImpactIn
-                | BufferKind::DeformOut
-                | BufferKind::DeformNet
-                | BufferKind::DeformIn => 1,
+                // ADR-232 : le contrat commun de M6 ; ADR-246 : le drapeau des sommets déchirés dans `DEFORM_OUT`.
+                BufferKind::DeformOut => 2,
+                BufferKind::ImpactIn | BufferKind::DeformNet | BufferKind::DeformIn => 1,
                 _ => 0,
             };
             assert_eq!(kind.schema_version(), attendue, "{kind}");

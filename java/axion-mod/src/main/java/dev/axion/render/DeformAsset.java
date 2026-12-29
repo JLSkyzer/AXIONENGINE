@@ -23,7 +23,9 @@ public final class DeformAsset {
         /** Plastique, et élastique si la région en a un. */
         DEFORMED,
         /** De plus, la recherche d'un résidu de sommet. */
-        DEFORMED_RESIDUAL;
+        DEFORMED_RESIDUAL,
+        /** De plus, le matériau du bord déchiré (R-1281, ADR-246) : le mesh en a un, et le résidu porte le drapeau. */
+        DEFORMED_TORN;
 
         /**
          * {@return la variante de shader qui porte cette déformation, sur {@code base}}
@@ -35,6 +37,9 @@ public final class DeformAsset {
                 case NONE -> base;
                 case DEFORMED -> base.with(ShaderVariant.Define.DEFORMED);
                 case DEFORMED_RESIDUAL -> base.with(ShaderVariant.Define.DEFORMED).with(ShaderVariant.Define.DEFORMED_RESIDUAL);
+                case DEFORMED_TORN -> base.with(ShaderVariant.Define.DEFORMED)
+                        .with(ShaderVariant.Define.DEFORMED_RESIDUAL)
+                        .with(ShaderVariant.Define.DEFORMED_TORN);
             };
         }
     }
@@ -140,9 +145,26 @@ public final class DeformAsset {
      * @return {@link Kind#NONE} sans champ montré sur ses régions
      */
     public static Kind kind(Draw draw, DeformRegionTable.Block block) {
+        return kind(draw, block, false);
+    }
+
+    /**
+     * La variante de déformation d'un mesh pour cette frame, le matériau du bord déchiré compris (R-1281, ADR-246).
+     *
+     * @param draw le dessin du mesh, ou {@code null}
+     * @param block les enregistrements de son assembly, ou {@code null} : elle n'a pas de champ
+     * @param tornMaterial vrai si le modèle déclare le matériau {@code <nom>_torn} du mesh
+     * @return {@link Kind#NONE} sans champ montré sur ses régions ; {@link Kind#DEFORMED_TORN} seulement si une région
+     *     montre des résidus (le drapeau de déchirure s'y trouve, niveaux {@code Q-3} et au-dessus) et que le mesh a de
+     *     quoi en changer
+     */
+    public static Kind kind(Draw draw, DeformRegionTable.Block block, boolean tornMaterial) {
         if (draw == null || block == null || !block.anyActive(draw.regions())) {
             return Kind.NONE;
         }
-        return block.anyHas(draw.regions(), DeformRegionTable.RESIDUAL) ? Kind.DEFORMED_RESIDUAL : Kind.DEFORMED;
+        if (!block.anyHas(draw.regions(), DeformRegionTable.RESIDUAL)) {
+            return Kind.DEFORMED;
+        }
+        return tornMaterial ? Kind.DEFORMED_TORN : Kind.DEFORMED_RESIDUAL;
     }
 }

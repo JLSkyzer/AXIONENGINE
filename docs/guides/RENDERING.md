@@ -124,9 +124,20 @@ la géométrie reste partagée entre les instances (R-1240), et seules les **pag
 - **Os et morphs** (R-1260 à R-1262) : des pistes procédurales lisent `region.<nom>.{mean_disp, max_disp, max_strain,
   version}` et `deform.<part>.{mean_disp, max_disp, max_strain}`, calculés sur le champ tenu, et pilotent les os d'un
   squelette existant. Aucun coût GPU de plus qu'un mesh déjà skinné. Les morph targets ne se chargent que s'ils sont
-  déclarés, sous `render.max_morph_targets_per_asset` (8) ; leur format de données reste à ouvrir.
+  déclarés, sous `render.max_morph_targets_per_asset` (8) ; leur format s'écrit dans la definition au **schéma 22**
+  (`deformation.extras.morphs[]`, voir « Déclarer des morph targets » dans
+  [le guide du compilateur de déformation](DEFORMATION_COMPILER.md) et [ADR-246](../decisions/ADR-246.md)). Le rendu des cibles elles-mêmes (le déplacement des sommets) reste à faire.
+- **La tôle déchirée change de peinture** ([ADR-246](../decisions/ADR-246.md)) : pour un matériau `tole`, le modèle qui
+  déclare `tole_torn` voit les triangles dont **les trois sommets** sont déchirés prendre ses textures, ses facteurs et sa
+  carte de normales, à `Q-3` et au-dessus. Côté natif, c'est la variante `DEFORMED_TORN` du shader (le noyau marque le sommet
+  déchiré d'un drapeau dans son résidu, `DEFORM_OUT` schéma 2 : aucune lecture de plus) ; côté vanilla, un second lot de
+  triangles. Limites : la couleur de sommet, le mode de fusion et l'émission du bord restent ceux du matériau d'origine ; au
+  vanilla, un bord translucide se dessine après les autres parties translucides. Sans `tole_torn`, rien ne change.
+- **Le rendu lit le champ** : une fois par tick, le client rejoue le natif sans impact et confie les pages au magasin du
+  rendu (solo et serveur intégré) ; il dit aussi au natif le niveau et la distance de chaque assembly. Un client distant, sans
+  assemblage natif, ne reçoit pas de pages avant le chantier 7.
 - **Ce qui n'est pas là** : le chemin compute des résidus (H-05, M12) ; le branchement du réseau, qui fait entrer les pages
-  dans le magasin du rendu (chantiers 4b et 7) ; les cellules retournées côté GPU, que seul le CPU compte
+  dans le magasin d'un client distant (chantier 7) ; les cellules retournées côté GPU, que seul le CPU compte
   (`axion.render.deform_cpu_inverted_cells`). Sans les tampons de texture que demande le champ (`GL_MAX_TEXTURE_BUFFER_SIZE`
   et `GL_MAX_UNIFORM_BLOCK_SIZE` de 64 Kio), le natif dessine les meshes déformables au repos et le dit au journal.
 - **Mesures** : `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,

@@ -84,7 +84,7 @@ public final class BufferKinds {
     public static final int IMPACT_IN_SCHEMA = 1;
 
     /** Version du schéma de la charge de {@code DEFORM_OUT}, lue à l'octet 12 de l'en-tête. */
-    public static final int DEFORM_OUT_SCHEMA = 1;
+    public static final int DEFORM_OUT_SCHEMA = 2;
 
     /** Version du schéma de la charge de {@code DEFORM_NET}, lue à l'octet 12 de l'en-tête. */
     public static final int DEFORM_NET_SCHEMA = 1;

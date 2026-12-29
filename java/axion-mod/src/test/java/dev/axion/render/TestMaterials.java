@@ -30,6 +30,13 @@ final class TestMaterials {
         private int cull = MaterialTransfer.CULL_BACK;
         private int shading = MaterialTransfer.SHADING_PBR;
         private int flags;
+        private long hash;
+
+        /** Le nom du matériau : son empreinte FNV-1a 64 (DM-05). */
+        Material named(String name) {
+            hash = TornMaterials.extend(0xcbf2_9ce4_8422_2325L, name);
+            return this;
+        }
 
         Material albedo(int slot) {
             albedo = slot;
@@ -106,7 +113,7 @@ final class TestMaterials {
         out.putInt(materials.size()).putInt(textures.length).putInt(pathBytes.length).putInt(0);
         for (Material material : materials) {
             // Empreinte, six slots, dix-sept flottants, énumérations, réserve, drapeaux, usure.
-            out.putLong(0L);
+            out.putLong(material.hash);
             // Slots : albedo, normal, ORM, émissive, hauteur, dommage.
             out.putShort((short) material.albedo);
             out.putShort((short) material.normal);

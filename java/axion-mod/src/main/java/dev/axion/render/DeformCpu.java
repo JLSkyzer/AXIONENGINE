@@ -1,6 +1,7 @@
 package dev.axion.render;
 
 import dev.axion.asset.GeometryTransfer;
+import java.util.Arrays;
 
 /**
  * La déformation sur le CPU d'un mesh (R-1243, C-68) : le repli du backend vanilla, qui l'applique à l'émission de
@@ -33,8 +34,9 @@ public final class DeformCpu {
             }
             float[] elastic = shown.elastic() ? store.elastic(index, generation, region) : null;
             int[][] residuals = shown.residualCount() > 0 ? store.residuals(index, generation, region) : null;
+            int[] torn = shown.residualCount() > 0 ? store.tornVertices(index, generation, region) : new int[0];
             out[region] = new DeformSurface.Lattice(shown.res(), geometry.regions().get(region).grid(shown.res()),
-                    store.plastic(index, generation, region), elastic, residuals, shown.quantStep());
+                    store.plastic(index, generation, region), elastic, residuals, shown.quantStep(), torn);
         }
         return out;
     }
@@ -80,5 +82,33 @@ public final class DeformCpu {
             moved = true;
         }
         return moved ? new float[][] {movedPositions, movedNormals} : null;
+    }
+
+    /**
+     * Les sommets d'un mesh qui sont dans une cellule déchirée (R-1281, ADR-246) : ceux dont le résidu porte le drapeau,
+     * lus comme le shader les lit, sommet par sommet.
+     *
+     * @param geometry la géométrie de l'asset
+     * @param meshRank rang du mesh
+     * @param lattices un champ par région
+     * @return un drapeau par sommet du mesh, à partir de son premier ; {@code null} si aucun n'est déchiré
+     */
+    public static boolean[] torn(GeometryTransfer geometry, int meshRank, DeformSurface.Lattice[] lattices) {
+        GeometryTransfer.Mesh mesh = geometry.meshes().get(meshRank);
+        int start = mesh.vertexOffset();
+        boolean[] torn = null;
+        for (int vertex = start; vertex < start + mesh.vertexCount(); vertex++) {
+            int region = geometry.region(vertex);
+            if (region == GeometryTransfer.NO_REGION || region >= lattices.length || lattices[region] == null) {
+                continue;
+            }
+            if (Arrays.binarySearch(lattices[region].torn(), vertex) >= 0) {
+                if (torn == null) {
+                    torn = new boolean[mesh.vertexCount()];
+                }
+                torn[vertex - start] = true;
+            }
+        }
+        return torn;
     }
 }

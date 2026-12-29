@@ -18,6 +18,7 @@ public record ShaderVariant(Set<Define> defines) {
         SKINNED,
         DEFORMED,
         DEFORMED_RESIDUAL,
+        DEFORMED_TORN,
         PARALLAX,
         CLEARCOAT,
         SHEEN,

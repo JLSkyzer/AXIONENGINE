@@ -168,6 +168,9 @@ final class DefinitionChecker {
         if (checker.version >= DefinitionRegistry.SCHEMA_NINETEEN && checker.issues.isEmpty()) {
             Damage.check(root, checker::invalid);
         }
+        if (checker.version >= DefinitionRegistry.SCHEMA_TWENTY_TWO && checker.issues.isEmpty()) {
+            DeformMorphTargets.check(root, checker::invalid);
+        }
         return List.copyOf(checker.issues);
     }
 
@@ -427,7 +430,8 @@ final class DefinitionChecker {
         if (root.get("schema") instanceof JsonPrimitive schema && schema.isNumber()) {
             double number = schema.getAsDouble();
             if (number == Math.rint(number) && number >= DefinitionRegistry.SCHEMA_TWO
-                    && number <= DefinitionRegistry.SCHEMA_NINETEEN) {
+                    && (number <= DefinitionRegistry.SCHEMA_NINETEEN
+                            || number == DefinitionRegistry.SCHEMA_TWENTY_TWO)) {
                 return (int) number;
             }
         }

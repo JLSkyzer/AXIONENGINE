@@ -331,7 +331,7 @@ impl RegionWork {
             let mut entry = ResidualEntry {
                 vertex_index: sample.vertex,
                 disp: [0; 3],
-                _pad: 0,
+                flags: 0,
             };
             if let Some(found) = old.next_if(|e| e.vertex_index == sample.vertex) {
                 entry = *found;
@@ -369,12 +369,13 @@ impl RegionWork {
     }
 }
 
-/// Ramène une liste de résidus à `cap` : les plus faibles partent, ce sont ceux qui se voient le moins.
+/// Ramène une liste de résidus à `cap` : les plus faibles partent, ce sont ceux qui se voient le moins. Un sommet déchiré
+/// part le dernier : sans son entrée, le bord déchiré perdrait son matériau (R-1281).
 pub(crate) fn keep_strongest(list: &mut Vec<ResidualEntry>, cap: usize) {
     if list.len() > cap {
         let strength =
             |e: &ResidualEntry| -> i32 { e.disp.iter().map(|c| i32::from(*c).pow(2)).sum() };
-        list.sort_unstable_by_key(|e| (-strength(e), e.vertex_index));
+        list.sort_unstable_by_key(|e| (!e.is_torn(), -strength(e), e.vertex_index));
         list.truncate(cap);
         list.sort_unstable_by_key(|e| e.vertex_index);
     }
@@ -458,7 +459,43 @@ mod tests {
     use super::*;
     use crate::region::DeformMaterial;
     use ax_det::DentMaterial;
+    use ax_model::dm::deform::residual_flags;
     use ax_model::dm::integrity::DeformRegionDesc;
+
+    /// T-1551 (ADR-246) — au plafond, un sommet déchiré part le dernier, quelle que soit la force de son déplacement : sans son
+    /// entrée, le bord déchiré perdrait son matériau ; les autres partent du plus faible au plus fort, puis la liste reprend
+    /// l'ordre des sommets.
+    #[test]
+    fn t1551_le_plafond_garde_les_sommets_dechires_d_abord() {
+        let entry = |vertex_index: u32, strength: i8, flags: u8| ResidualEntry {
+            vertex_index,
+            disp: [strength, 0, 0],
+            flags,
+        };
+        let mut list = vec![
+            entry(1, 100, 0),
+            entry(2, 0, residual_flags::TORN),
+            entry(3, 50, 0),
+            entry(4, 1, residual_flags::TORN),
+            entry(5, 90, 0),
+        ];
+        keep_strongest(&mut list, 3);
+        let kept: Vec<u32> = list.iter().map(|e| e.vertex_index).collect();
+        assert_eq!(kept, [1, 2, 4]);
+        // Sous le plafond, rien ne bouge.
+        let mut few = vec![entry(7, 3, 0), entry(8, 0, residual_flags::TORN)];
+        keep_strongest(&mut few, 2);
+        assert_eq!(few.len(), 2);
+        // Plus de sommets déchirés que de place : les plus forts d'entre eux restent, à égalité le plus petit rang.
+        let mut torn = vec![
+            entry(1, 5, residual_flags::TORN),
+            entry(2, 9, residual_flags::TORN),
+            entry(3, 9, residual_flags::TORN),
+        ];
+        keep_strongest(&mut torn, 2);
+        let kept: Vec<u32> = torn.iter().map(|e| e.vertex_index).collect();
+        assert_eq!(kept, [2, 3]);
+    }
 
     /// T-1398 — un déplacement d'ensemble oscille à 5 Hz, amorti : à une demi-période il est de l'autre côté, réduit des
     /// deux tiers environ.

@@ -1321,6 +1321,13 @@ public final class AxionRenderPass {
         } catch (RuntimeException failure) {
             disableOverlays(failure);
         }
+        // ADR-246 : le champ de déformation que le natif tient, rendu au rendu une fois par tick.
+        try {
+            DeformFeedTick.tick(RuntimeAccess.get(), Minecraft.getInstance());
+        } catch (RuntimeException failure) {
+            DeformFeedTick.reset();
+            LOGGER.error("AXION : le champ de déformation ne passe plus du natif au rendu", failure);
+        }
     }
 
     /** Après une erreur, les overlays s'éteignent : la passe continue, sans eux. */

@@ -131,7 +131,7 @@ final class NativeGlBackend implements RenderBackend {
     private int boundVao;
 
     /** La texture liée à chaque unité pendant une passe ; {@code null} : aucune encore. */
-    private final TextureBinding[] boundTextures = new TextureBinding[4];
+    private final TextureBinding[] boundTextures = new TextureBinding[NativeShaders.TORN_ORM_UNIT + 1];
 
     /** Le sens des faces avant pendant une passe. */
     private int frontFace = GL11.GL_CCW;
@@ -566,7 +566,8 @@ final class NativeGlBackend implements RenderBackend {
                         at.x() - camera.x, at.y() - camera.y, at.z() - camera.z,
                         q.x(), q.y(), q.z(), q.w(), carried ? SKINNED_REST : bodies.model(draw));
                 DeformPart deform = deformed == null ? null
-                        : deformPart(deformed, placed, draw, mesh, gpu, carried, streamed);
+                        : deformPart(deformed, placed, draw, mesh, gpu, carried, streamed,
+                                asset.torn(draw.mesh()) != null);
                 parts.add(new Part(asset, gpu, mesh, draw.mesh(), look, rows, at.light(),
                         skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed,
                         deform));
@@ -581,9 +582,9 @@ final class NativeGlBackend implements RenderBackend {
      */
     private static DeformPart deformPart(DeformClient.Prepared prepared, DeformRegionTable.Placement placed,
             GeometryTransfer.Draw draw, GeometryTransfer.Mesh mesh, NativeMeshes.GpuAsset gpu, boolean carried,
-            int streamed) {
+            int streamed, boolean tornMaterial) {
         DeformAsset.Draw drawn = prepared.asset().draw(draw.mesh(), draw.node(), draw.nodeFlags(), carried);
-        DeformAsset.Kind kind = DeformAsset.kind(drawn, prepared.block());
+        DeformAsset.Kind kind = DeformAsset.kind(drawn, prepared.block(), tornMaterial);
         if (kind == DeformAsset.Kind.NONE) {
             return null;
         }
@@ -695,6 +696,9 @@ final class NativeGlBackend implements RenderBackend {
                 regionUniform(program, "u_orm_region", orm);
                 GL20.glUniform1f(program.uniform("u_occlusion_strength"), material.occlusionStrength());
             }
+            if (part.deform() != null && part.deform().kind() == DeformAsset.Kind.DEFORMED_TORN) {
+                tornUniforms(program, part);
+            }
             if (indirect && run.instanced() && !part.streams()) {
                 // R-782 : les séries instanciées suivantes au même état partent du même appel.
                 int last = index;
@@ -708,6 +712,41 @@ final class NativeGlBackend implements RenderBackend {
             } else {
                 drawRun(part, run, region);
             }
+        }
+    }
+
+    /**
+     * Le matériau du bord déchiré d'un mesh (R-1281, ADR-246) : ses facteurs, ses trois textures, chacune sur son unité et
+     * sous sa tuile. La variante {@code DEFORMED_TORN} n'est choisie que pour un mesh dont le modèle déclare ce matériau.
+     */
+    private void tornUniforms(NativeShaders.Program program, Part part) {
+        RenderAsset.TornLook torn = part.asset().torn(part.rank());
+        MaterialTransfer.Material material = torn.material();
+        TextureRegion albedo = torn.albedo();
+        bindTexture(NativeShaders.TORN_ALBEDO_UNIT, albedo == null ? VanillaConsumerBackend.NEUTRAL : albedo.binding());
+        if (albedo == null) {
+            GL20.glUniform4f(program.uniform("u_torn_uv_region"), 0.0f, 0.0f, 1.0f, 1.0f);
+        } else {
+            regionUniform(program, "u_torn_uv_region", albedo);
+        }
+        float[] factor = material.albedoFactor();
+        GL20.glUniform4f(program.uniform("u_torn_albedo_factor"), factor[0], factor[1], factor[2], factor[3]);
+        GL20.glUniform1f(program.uniform("u_torn_metallic"), material.metallic());
+        GL20.glUniform1f(program.uniform("u_torn_roughness"), material.roughness());
+        GL20.glUniform1f(program.uniform("u_torn_alpha_cutoff"), material.alphaCutoff());
+        TextureRegion normal = torn.normal();
+        GL20.glUniform1i(program.uniform("u_torn_normal_mapped"), normal == null ? 0 : 1);
+        if (normal != null) {
+            bindTexture(NativeShaders.TORN_NORMAL_UNIT, normal.binding());
+            regionUniform(program, "u_torn_normal_region", normal);
+            GL20.glUniform1f(program.uniform("u_torn_normal_scale"), material.normalScale());
+        }
+        TextureRegion orm = torn.orm();
+        GL20.glUniform1i(program.uniform("u_torn_orm_mapped"), orm == null ? 0 : 1);
+        if (orm != null) {
+            bindTexture(NativeShaders.TORN_ORM_UNIT, orm.binding());
+            regionUniform(program, "u_torn_orm_region", orm);
+            GL20.glUniform1f(program.uniform("u_torn_occlusion_strength"), material.occlusionStrength());
         }
     }
 
@@ -912,7 +951,8 @@ final class NativeGlBackend implements RenderBackend {
         BufferUploader.invalidate();
         GlStateManager._glUseProgram(0);
         for (int unit : new int[] {
-            NativeShaders.ORM_UNIT, NativeShaders.LIGHTMAP_UNIT, NativeShaders.NORMAL_UNIT, NativeShaders.ALBEDO_UNIT
+            NativeShaders.ORM_UNIT, NativeShaders.LIGHTMAP_UNIT, NativeShaders.NORMAL_UNIT, NativeShaders.ALBEDO_UNIT,
+            NativeShaders.TORN_ALBEDO_UNIT, NativeShaders.TORN_NORMAL_UNIT, NativeShaders.TORN_ORM_UNIT
         }) {
             RenderSystem.activeTexture(GL13.GL_TEXTURE0 + unit);
             RenderSystem.bindTexture(0);

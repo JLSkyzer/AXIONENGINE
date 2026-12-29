@@ -96,7 +96,7 @@ public final class MeshLooks {
     }
 
     /** {@return l'apparence d'un mesh sous son matériau} */
-    private static MeshLook look(GeometryTransfer geometry, GeometryTransfer.Mesh mesh, MaterialTransfer.Material material) {
+    static MeshLook look(GeometryTransfer geometry, GeometryTransfer.Mesh mesh, MaterialTransfer.Material material) {
         float[] factor = material.albedoFactor();
         int color = argb(factor[0], factor[1], factor[2], factor[3]);
         float[] emissive = material.emissiveFactor();

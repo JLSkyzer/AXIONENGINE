@@ -4,7 +4,8 @@
 // l'intensité et la teinte (R-1511), et un hémisphère ciel-sol la répartition, en attendant la sonde
 // de C-81. Spéculaire analytique seulement, comme au niveau Q-1 de R-1512. Calcul linéaire, sortie
 // sRGB, brouillard de Minecraft. La variante CUTOUT rejette les texels sous le seuil du matériau
-// (R-762).
+// (R-762). La variante DEFORMED_TORN (R-1281, ADR-246) remplace le matériau des fragments dont les trois sommets sont
+// déchirés par celui que le modèle déclare « <nom>_torn » : ses textures, ses facteurs, sa tuile.
 
 in vec3 v_position;
 in vec3 v_normal;
@@ -14,6 +15,10 @@ in vec2 v_uv_raw;
 in vec4 v_color;
 in vec2 v_lightmap;
 in float v_sky;
+#ifdef DEFORMED_TORN
+// 1 sur un triangle dont les trois sommets sont déchirés ; entre un sommet déchiré et un intact, une valeur intermédiaire.
+in float v_torn;
+#endif
 
 uniform sampler2D u_albedo;
 uniform sampler2D u_lightmap;
@@ -39,6 +44,24 @@ uniform vec4 u_fog_color;
 uniform float u_fog_start;
 uniform float u_fog_end;
 uniform int u_fog_shape;
+#ifdef DEFORMED_TORN
+// Le matériau du bord déchiré : mêmes rôles que ceux du matériau d'origine, chacun sa tuile ; la tuile de l'albedo se
+// donne à part, ses coordonnées étant celles du mesh avant toute tuile.
+uniform sampler2D u_torn_albedo;
+uniform sampler2D u_torn_normal_map;
+uniform sampler2D u_torn_orm;
+uniform vec4 u_torn_uv_region;
+uniform vec4 u_torn_albedo_factor;
+uniform float u_torn_metallic;
+uniform float u_torn_roughness;
+uniform float u_torn_alpha_cutoff;
+uniform int u_torn_normal_mapped;
+uniform float u_torn_normal_scale;
+uniform vec4 u_torn_normal_region;
+uniform int u_torn_orm_mapped;
+uniform float u_torn_occlusion_strength;
+uniform vec4 u_torn_orm_region;
+#endif
 
 out vec4 o_color;
 
@@ -94,16 +117,47 @@ float fogDistance(vec3 position) {
 }
 
 void main() {
+    // Le matériau du fragment : celui du mesh, ou, sur un triangle déchiré, celui du bord déchiré (R-1281).
+    vec4 albedoFactor = u_albedo_factor;
+    float metallicFactor = u_metallic;
+    float baseRoughness = u_roughness;
+    float alphaCutoff = u_alpha_cutoff;
+    int normalMapped = u_normal_mapped;
+    float normalScale = u_normal_scale;
+    vec4 normalRegion = u_normal_region;
+    int ormMapped = u_orm_mapped;
+    float occlusionStrength = u_occlusion_strength;
+    vec4 ormRegion = u_orm_region;
     vec4 texel = texture(u_albedo, v_uv);
+#ifdef DEFORMED_TORN
+    bool torn = v_torn >= 0.999;
+    // Les dérivées se prennent avant toute branche : ce qui suit n'est pas en flot uniforme.
+    vec2 rawDx = dFdx(v_uv_raw);
+    vec2 rawDy = dFdy(v_uv_raw);
+    if (torn) {
+        albedoFactor = u_torn_albedo_factor;
+        metallicFactor = u_torn_metallic;
+        baseRoughness = u_torn_roughness;
+        alphaCutoff = u_torn_alpha_cutoff;
+        normalMapped = u_torn_normal_mapped;
+        normalScale = u_torn_normal_scale;
+        normalRegion = u_torn_normal_region;
+        ormMapped = u_torn_orm_mapped;
+        occlusionStrength = u_torn_occlusion_strength;
+        ormRegion = u_torn_orm_region;
+        texel = textureGrad(u_torn_albedo, u_torn_uv_region.xy + v_uv_raw * u_torn_uv_region.zw,
+                rawDx * u_torn_uv_region.zw, rawDy * u_torn_uv_region.zw);
+    }
+#endif
     // Couleur des sommets si le matériau la demande, et teinte de l'instance.
     vec4 vertex = v_color;
-    float alpha = texel.a * u_albedo_factor.a * vertex.a;
+    float alpha = texel.a * albedoFactor.a * vertex.a;
 #ifdef CUTOUT
-    if (alpha < u_alpha_cutoff) {
+    if (alpha < alphaCutoff) {
         discard;
     }
 #endif
-    vec3 albedo = toLinear(texel.rgb) * u_albedo_factor.rgb * vertex.rgb;
+    vec3 albedo = toLinear(texel.rgb) * albedoFactor.rgb * vertex.rgb;
     vec3 color;
     if (u_fullbright == 1) {
         color = albedo;
@@ -114,21 +168,35 @@ void main() {
         }
         // Normal map en espace tangent (glTF : bitangente = normale × tangente, signée par w). Une
         // tangente nulle — un mesh sans normal map dans la source — garde la normale des sommets.
-        if (u_normal_mapped == 1 && dot(v_tangent.xyz, v_tangent.xyz) > 1e-8) {
+        if (normalMapped == 1 && dot(v_tangent.xyz, v_tangent.xyz) > 1e-8) {
             vec3 t = normalize(v_tangent.xyz - n * dot(n, v_tangent.xyz));
             vec3 b = cross(n, t) * (v_tangent.w < 0.0 ? -1.0 : 1.0);
-            vec3 m = texture(u_normal_map, u_normal_region.xy + v_uv_raw * u_normal_region.zw).xyz * 2.0 - 1.0;
-            m.xy *= u_normal_scale;
+            vec2 normalUv = normalRegion.xy + v_uv_raw * normalRegion.zw;
+#ifdef DEFORMED_TORN
+            vec3 m = (torn
+                    ? textureGrad(u_torn_normal_map, normalUv, rawDx * normalRegion.zw, rawDy * normalRegion.zw)
+                    : textureGrad(u_normal_map, normalUv, rawDx * normalRegion.zw, rawDy * normalRegion.zw)).xyz * 2.0 - 1.0;
+#else
+            vec3 m = texture(u_normal_map, normalUv).xyz * 2.0 - 1.0;
+#endif
+            m.xy *= normalScale;
             n = normalize(mat3(t, b, n) * m);
         }
         // ORM : occlusion (R), rugosité (G), métal (B), qui multiplient les facteurs du matériau ;
         // l'occlusion n'assombrit que l'ambiante.
-        float metallic = u_metallic;
-        float roughnessFactor = u_roughness;
+        float metallic = metallicFactor;
+        float roughnessFactor = baseRoughness;
         float occlusion = 1.0;
-        if (u_orm_mapped == 1) {
-            vec3 orm = texture(u_orm, u_orm_region.xy + v_uv_raw * u_orm_region.zw).rgb;
-            occlusion = 1.0 + u_occlusion_strength * (orm.r - 1.0);
+        if (ormMapped == 1) {
+            vec2 ormUv = ormRegion.xy + v_uv_raw * ormRegion.zw;
+#ifdef DEFORMED_TORN
+            vec3 orm = (torn
+                    ? textureGrad(u_torn_orm, ormUv, rawDx * ormRegion.zw, rawDy * ormRegion.zw)
+                    : textureGrad(u_orm, ormUv, rawDx * ormRegion.zw, rawDy * ormRegion.zw)).rgb;
+#else
+            vec3 orm = texture(u_orm, ormUv).rgb;
+#endif
+            occlusion = 1.0 + occlusionStrength * (orm.r - 1.0);
             roughnessFactor *= orm.g;
             metallic *= orm.b;
         }

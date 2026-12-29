@@ -384,6 +384,77 @@ fn t1544_la_fente_se_montre_a_q3_et_au_dessus_seulement() {
     assert_eq!(count(&residual(&pages(&mut store)).expect("la fente")), 2);
 }
 
+/// Les résidus d'une page écrite : rang, déplacement, drapeaux, tels que le rendu les lit.
+fn entries(bytes: &[u8]) -> Vec<(u32, [i8; 3], u8)> {
+    bytes
+        .chunks_exact(8)
+        .map(|b| {
+            (
+                u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                [b[4] as i8, b[5] as i8, b[6] as i8],
+                b[7],
+            )
+        })
+        .collect()
+}
+
+/// T-1550 (ADR-246) — le drapeau `TORN` est levé sur chaque sommet d'une cellule déchirée, et sur eux seuls : l'ensemble est
+/// celui que dit `separation`, recalculé ici, et chaque entrée drapeau levé porte l'écart de la fente.
+#[test]
+fn t1550_le_drapeau_est_sur_les_sommets_des_cellules_dechirees() {
+    let mut store = store_with(settings(true), region(true, &[], around()));
+    store.set_level(DeformLevel::High);
+    strike(&mut store, 1, 4.0e5, 1.0e9);
+    let plastic = store.plastic(handle(0), 0).expect("région");
+    let torn = store.torn(handle(0), 0);
+    let def = region(true, &[], Vec::new());
+    let written = pages(&mut store);
+    let residual = &written
+        .iter()
+        .find(|p| p.0 == DeformLayer::Residual)
+        .expect("la fente")
+        .1;
+    let found = entries(residual);
+    let mut wanted = Vec::new();
+    for sample in around() {
+        if separation(&def, &plastic, &torn, sample.position).is_some() {
+            wanted.push(sample.vertex);
+        }
+    }
+    assert_eq!(wanted, [0, 1, 2], "le sommet au loin n'est pas déchiré");
+    let flagged: Vec<u32> = found.iter().filter(|e| e.2 & 1 != 0).map(|e| e.0).collect();
+    assert_eq!(flagged, wanted);
+    assert!(found.iter().all(|e| e.2 & !1 == 0), "aucun autre drapeau");
+    assert!(found.iter().all(|e| e.1 != [0; 3]), "l'écart est écrit");
+}
+
+/// T-1550 — le drapeau est une affaire de niveau : il n'existe pas sous `Q-3`, ni sans déchirure, et il revient avec le niveau.
+#[test]
+fn t1550_le_drapeau_n_existe_qu_a_q3_et_au_dessus() {
+    let flagged = |level: DeformLevel, tear: bool| {
+        let mut settings = settings(true);
+        settings.tear = tear;
+        let mut store = store_with(settings, region(true, &[], around()));
+        store.set_level(level);
+        strike(&mut store, 1, 4.0e5, 1.0e9);
+        let written = pages(&mut store);
+        written
+            .iter()
+            .filter(|p| p.0 == DeformLayer::Residual)
+            .flat_map(|p| entries(&p.1))
+            .filter(|e| e.2 != 0)
+            .count()
+    };
+    for level in DeformLevel::ALL {
+        assert_eq!(flagged(level, false), 0, "{level:?} sans déchirure");
+        assert_eq!(
+            flagged(level, true),
+            if level.residual() { 3 } else { 0 },
+            "{level:?}"
+        );
+    }
+}
+
 /// T-1542 — trop de cellules déchirées : la région est rompue, et le dit une fois par choc qui dépasse encore, avec tout ce
 /// que les chocs d'avant avaient en trop.
 #[test]

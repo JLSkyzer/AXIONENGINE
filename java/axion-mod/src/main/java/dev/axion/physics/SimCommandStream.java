@@ -3508,6 +3508,59 @@ public final class SimCommandStream {
         return all.array();
     }
 
+    /** Opcode {@code SET_DEFORM_LEVEL} : le niveau de qualité du champ de déformation d'une assembly (ADR-237, C-42). */
+    public static final int OP_SET_DEFORM_LEVEL = 154;
+
+    /** Taille de {@code SET_DEFORM_LEVEL}, en octets : le handle, le niveau. */
+    public static final int SET_DEFORM_LEVEL_BYTES = 12;
+
+    /** Le niveau de la session, celui d'{@code axion_set_quality} : l'assembly n'en a plus de propre. */
+    public static final int DEFORM_LEVEL_SESSION = -1;
+
+    /** Opcode {@code OBSERVE_DEFORM} : l'assembly est vue, à cette distance (ADR-237, R-481). */
+    public static final int OP_OBSERVE_DEFORM = 155;
+
+    /** Taille de {@code OBSERVE_DEFORM}, en octets : le handle, la distance. */
+    public static final int OBSERVE_DEFORM_BYTES = 12;
+
+    /**
+     * Ajoute une commande {@code SET_DEFORM_LEVEL} (ADR-246, C-68) : le niveau du champ d'une assembly, de 0 ({@code Q-0}) à 4
+     * ({@code Q-4}), que le rendu a calculé par la distance (R-1250). Le natif n'écrit alors que les couches de ce niveau
+     * (R-1230). Sans effet sur une assembly dont il ne tient pas de champ.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param level de 0 à 4, ou {@link #DEFORM_LEVEL_SESSION}
+     * @return {@code this}, pour chaîner
+     * @throws IllegalArgumentException si le niveau n'est ni de 0 à 4 ni celui de la session
+     */
+    public SimCommandStream setDeformLevel(int handleIndex, int handleGeneration, int level) {
+        if (level != DEFORM_LEVEL_SESSION && (level < 0 || level > 4)) {
+            throw new IllegalArgumentException("niveau de déformation de 0 à 4 ou celui de la session : " + level);
+        }
+        ByteBuffer command = beginCommand(OP_SET_DEFORM_LEVEL, SET_DEFORM_LEVEL_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putInt(level);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code OBSERVE_DEFORM} (ADR-246, C-68) : l'assembly est vue à cette distance de l'observateur le plus
+     * proche. Quand la mémoire des champs manque, le champ vu il y a le plus longtemps cède le premier, à égalité le plus
+     * lointain (R-481).
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param distance distance en mètres ; un nombre négatif ou non fini compte pour « infiniment loin »
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream observeDeform(int handleIndex, int handleGeneration, float distance) {
+        ByteBuffer command = beginCommand(OP_OBSERVE_DEFORM, OBSERVE_DEFORM_BYTES);
+        command.putInt(handleIndex).putInt(handleGeneration).putFloat(distance);
+        commands.add(command.array());
+        return this;
+    }
+
     /**
      * Ajoute à ce flux toutes les commandes d'un autre, dans l'ordre (composition de
      * plusieurs fournisseurs pour un même tick — tuiles du monde, assemblies…).

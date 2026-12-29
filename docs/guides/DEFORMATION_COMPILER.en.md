@@ -75,9 +75,25 @@ takes `deformation.tear_enabled = true`, and quality `Q-3` or higher to see it.
 
 - The slit moves existing vertices apart; no face is added. A panel with very few cuts therefore shows little: give it vertices.
 - **The torn edge is a material you name**: for a material `sheet`, add a material `sheet_torn` to the model. Without it, the sheet keeps its own.
-  Many exporters drop a material nothing uses: put it on a small hidden face. Showing that edge in game comes with the deformation renderer.
+  Many exporters drop a material nothing uses: put it on a small hidden face. In game, a triangle whose three vertices are torn takes that material (textures, factors, normals) at `Q-3` and above; its vertex colour, blend mode and emission stay those of `sheet` ([ADR-246](../decisions/ADR-246.md)).
 - When too many cells are torn (`tear_max_cells_per_region`, 8% by default), the region counts as broken. Detaching the part will come with structural damage.
 - To try it without recompiling: `axion-cli deform … --tear`.
+
+### Declaring morph targets (schema 22)
+
+A definition with `"schema": 22` declares the morph targets the field drives in `deformation.extras.morphs[]` (64 at most):
+
+```json
+"deformation": { "extras": { "morphs": [
+  { "target": "hood_crushed", "driven_by": "region.hood.max_strain", "map": [[0, 0], [0.02, 1]] }
+] } }
+```
+
+- `target`: the target's name, **unique**, 64 bytes at most.
+- `driven_by`: the field statistic that drives it, `region.<name>.<mean_disp|max_disp|max_strain|version>` or `deform.<part>.<mean_disp|max_disp|max_strain>`. `energy` is refused: the client does not compute it.
+- `map`: the weight curve, 2 to 64 points `[statistic value, weight]`, abscissas **strictly increasing**; the weight is held between 0 and 1.
+- The renderer loads only `render.max_morph_targets_per_asset` targets (8 by default), the first declared.
+- Before schema 22, `morphs` is read without being judged. This chantier only does the format: the declaration is checked, the vertex displacement a target carries is not rendered yet ([ADR-246](../decisions/ADR-246.md)).
 
 ### Links form a network, not a tree
 

@@ -72,8 +72,37 @@ pub struct ResidualEntry {
     pub vertex_index: u32,
     /// Déplacement, au pas du champ.
     pub disp: [i8; 3],
-    /// Réservé, à zéro.
-    pub _pad: u8,
+    /// Voir [`residual_flags`] ; à zéro tant qu'aucun drapeau ne s'applique (schéma 1 : réservé, à zéro).
+    pub flags: u8,
+}
+
+impl ResidualEntry {
+    /// L'entrée dit quelque chose du sommet : un déplacement, ou un drapeau. Une page de résidus s'arrête à la première
+    /// entrée qui ne dit rien (la page est à zéro au-delà de ses entrées).
+    #[must_use]
+    pub const fn is_real(&self) -> bool {
+        self.flags & residual_flags::KNOWN != 0
+            || self.disp[0] != 0
+            || self.disp[1] != 0
+            || self.disp[2] != 0
+    }
+
+    /// Le sommet est dans une cellule déchirée (R-1281).
+    #[must_use]
+    pub const fn is_torn(&self) -> bool {
+        self.flags & residual_flags::TORN != 0
+    }
+}
+
+/// Drapeaux d'un résidu, l'octet 7 de [`ResidualEntry`] dans `DEFORM_OUT` au schéma 2 (ADR-246).
+///
+/// Le masque de déchirure d'un sommet n'a pas de couche à lui : le sommet déchiré a un résidu (l'écart de la fente), et le
+/// drapeau le dit. Le rendu lit déjà l'entrée pour déplacer le sommet ; il lit le drapeau au même texel, sans lecture de plus.
+pub mod residual_flags {
+    /// Le sommet appartient à une cellule déchirée : il prend le matériau du bord déchiré (R-1281).
+    pub const TORN: u8 = 1 << 0;
+    /// Tous les drapeaux connus : les autres bits sont réservés, à zéro, et le rendu les ignore.
+    pub const KNOWN: u8 = TORN;
 }
 
 /// Ce que porte une page de `DEFORM_OUT`.
@@ -84,7 +113,7 @@ pub enum DeformLayer {
     Plastic = 0,
     /// Champ élastique : `f16 x 3` et deux octets nuls par nœud (`RGBA16F`).
     Elastic = 1,
-    /// Résidus : un [`ResidualEntry`] par sommet.
+    /// Résidus : un [`ResidualEntry`] par sommet, son drapeau [`residual_flags::TORN`] au schéma 2.
     Residual = 2,
 }
 
@@ -123,7 +152,8 @@ impl DeformLayer {
     }
 }
 
-/// Une page de champ, un élément de `DEFORM_OUT` au schéma 1 : un en-tête de 32 octets, puis la page entière.
+/// Une page de champ, un élément de `DEFORM_OUT` aux schémas 1 et 2 : un en-tête de 32 octets, puis la page entière. Le schéma 2
+/// (ADR-246) ne change que l'octet 7 d'une entrée de résidu, qui porte [`residual_flags`].
 ///
 /// ```text
 /// offset  taille  champ
@@ -302,10 +332,34 @@ mod tests {
 
         assert_eq!(size_of::<ResidualEntry>(), 8);
         assert_eq!(offset_of!(ResidualEntry, disp), 4);
+        assert_eq!(offset_of!(ResidualEntry, flags), 7);
         assert_eq!(
             size_of::<ResidualEntry>(),
             DeformLayer::Residual.element_bytes()
         );
+    }
+
+    /// T-1550 (ADR-246) — l'octet 7 d'un résidu porte les drapeaux ; une entrée dit quelque chose d'un sommet par son
+    /// déplacement ou par son drapeau, et `TORN` est le bit 0 seul.
+    #[test]
+    fn t1550_le_drapeau_d_un_residu_est_l_octet_sept() {
+        let entry = |disp: [i8; 3], flags: u8| ResidualEntry {
+            vertex_index: 9,
+            disp,
+            flags,
+        };
+        assert_eq!(residual_flags::TORN, 1);
+        assert_eq!(residual_flags::KNOWN, residual_flags::TORN);
+        assert!(!entry([0; 3], 0).is_real());
+        assert!(entry([0, 0, -1], 0).is_real());
+        assert!(entry([1, 0, 0], 0).is_real());
+        assert!(entry([0, 1, 0], 0).is_real());
+        assert!(entry([0; 3], residual_flags::TORN).is_real());
+        assert!(entry([0; 3], residual_flags::TORN).is_torn());
+        assert!(!entry([5; 3], 0).is_torn());
+        assert!(!entry([5; 3], 2).is_torn());
+        // Un bit réservé seul ne dit rien : l'entrée reste vide.
+        assert!(!entry([0; 3], 2).is_real());
     }
 
     #[test]

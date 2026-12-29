@@ -71,7 +71,10 @@ final class DeformTestPages {
         return out.toByteArray();
     }
 
-    /** Une page de résidus : {@code {sommet, qx, qy, qz}} par entrée, le reste à zéro. */
+    /**
+     * Une page de résidus : {@code {sommet, qx, qy, qz}} par entrée, le reste à zéro ; un cinquième entier, s'il y en a un,
+     * est l'octet de drapeaux de l'entrée (schéma 2).
+     */
     static byte[] residuals(int assembly, int generation, int region, int page, int[] res, float step, int version,
             int[][] entries, int count) {
         byte[] data = new byte[Layer.RESIDUAL.pageBytes()];
@@ -83,6 +86,9 @@ final class DeformTestPages {
             data[o + 4] = (byte) entries[at][1];
             data[o + 5] = (byte) entries[at][2];
             data[o + 6] = (byte) entries[at][3];
+            if (entries[at].length > 4) {
+                data[o + 7] = (byte) entries[at][4];
+            }
         }
         return page(assembly, generation, region, page, count, Layer.RESIDUAL, step, version, res, data);
     }

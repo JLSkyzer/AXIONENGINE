@@ -52,8 +52,16 @@ public final class DeformSurface {
      * @param elastic déplacements élastiques, en mètres, ou {@code null}
      * @param residuals résidus triés par rang de sommet, chacun {@code {sommet, qx, qy, qz}}, ou {@code null}
      * @param step pas de quantification des résidus, en mètres
+     * @param torn rangs des sommets que le natif déclare déchirés, croissants (ADR-246), jamais {@code null}
      */
-    public record Lattice(int[] res, float[] grid, float[] plastic, float[] elastic, int[][] residuals, float step) {}
+    public record Lattice(
+            int[] res, float[] grid, float[] plastic, float[] elastic, int[][] residuals, float step, int[] torn) {
+
+        /** Un champ sans sommet déchiré. */
+        public Lattice(int[] res, float[] grid, float[] plastic, float[] elastic, int[][] residuals, float step) {
+            this(res, grid, plastic, elastic, residuals, step, new int[0]);
+        }
+    }
 
     /**
      * Un sommet déplacé.

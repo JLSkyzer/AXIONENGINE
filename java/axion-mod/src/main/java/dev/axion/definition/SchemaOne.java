@@ -274,16 +274,23 @@ final class SchemaOne {
     /** Le schéma 19 : le dommage (ADR-236) — la santé, les seuils et les étapes d'une part, ce que le dommage fait aux entités. */
     static final SchemaNode ROOT_NINETEEN = root(19);
 
+    /**
+     * Le schéma 22 (ADR-246) : le 19, et le format des morph targets jugé : une cible nommée, une statistique du champ qui la
+     * pilote, une courbe de poids.
+     */
+    static final SchemaNode ROOT_TWENTY_TWO = root(22);
+
 
     private SchemaOne() {}
 
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 19
+     * @param version de 1 à 19, ou 22
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
+            case 22 -> ROOT_TWENTY_TWO;
             case 19 -> ROOT_NINETEEN;
             case 18 -> ROOT_EIGHTEEN;
             case 17 -> ROOT_SEVENTEEN;
@@ -326,7 +333,7 @@ final class SchemaOne {
                 .opt("parts", cap(part(version), 64))
                 .opt("structural_links", cap(link(), 256))
                 .opt("damage_zones", list(zone()))
-                .opt("deformation", deformation())
+                .opt("deformation", deformation(version))
                 .opt("wear", obj().opt("profile", id()).build())
                 .opt("particles", cap(particles(), 8))
                 .opt("seats", cap(seat(version), 16))
@@ -1265,7 +1272,7 @@ final class SchemaOne {
     }
 
     /** §14.8 et niveaux de qualité (PARTIE 24.2). */
-    private static SchemaNode deformation() {
+    private static SchemaNode deformation(int version) {
         return obj()
                 .opt("enabled", bool())
                 .opt("min_quality", oneOf("off", "low", "medium", "high", "ultra"))
@@ -1277,11 +1284,21 @@ final class SchemaOne {
                                 .opt("scale", number())
                                 .opt("max_angle", number())
                                 .build()))
-                        .opt("morphs", list(obj()
-                                .opt("target", text())
-                                .opt("driven_by", text())
-                                .opt("map", curve())
-                                .build()))
+                        .opt("morphs", version >= DefinitionRegistry.SCHEMA_TWENTY_TWO
+                                // ADR-246 : la cible, la statistique qui la pilote et la courbe de son poids sont dites ;
+                                // leur sens (famille de la source, abscisses croissantes, noms uniques) et la présence de
+                                // la courbe se jugent avec la definition (DeformMorphTargets.check) : le générateur du
+                                // builder n'accepte, en champ obligatoire, qu'un scalaire ou une liste de scalaires.
+                                ? cap(obj()
+                                        .req("target", new Text(new TextRule.Free()))
+                                        .req("driven_by", new Text(new TextRule.Source(version)))
+                                        .opt("map", new Arr(pair(), 2, DeformMorphTargets.MAX_POINTS, false))
+                                        .build(), DeformMorphTargets.MAX)
+                                : list(obj()
+                                        .opt("target", text())
+                                        .opt("driven_by", text())
+                                        .opt("map", curve())
+                                        .build()))
                         .build())
                 .build();
     }

@@ -122,9 +122,20 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
 - **Bones and morphs** (R-1260 to R-1262): procedural tracks read `region.<name>.{mean_disp, max_disp, max_strain,
   version}` and `deform.<part>.{mean_disp, max_disp, max_strain}`, computed on the held field, and drive the bones of an
   existing skeleton. No extra GPU cost over an already skinned mesh. Morph targets load only if declared, under
-  `render.max_morph_targets_per_asset` (8); their data format is still to be opened.
-- **What is not there**: the compute path for residuals (H-05, M12); the network wiring that feeds pages into the render
-  store (chantiers 4b and 7); inverted cells on the GPU, which only the CPU counts (`axion.render.deform_cpu_inverted_cells`).
+  `render.max_morph_targets_per_asset` (8); their format is written in the definition at **schema 22**
+  (`deformation.extras.morphs[]`, see "Declaring morph targets" in
+  [the deformation compiler guide](DEFORMATION_COMPILER.en.md) and [ADR-246](../decisions/ADR-246.md)). Rendering the targets themselves (moving the vertices) is still to do.
+- **The torn sheet changes paint** ([ADR-246](../decisions/ADR-246.md)): for a material `sheet`, a model that declares
+  `sheet_torn` sees the triangles whose **three vertices** are torn take its textures, factors and normal map, at `Q-3` and
+  above. On the native backend it is the shader's `DEFORMED_TORN` variant (the kernel marks a torn vertex with a flag in its
+  residual, `DEFORM_OUT` schema 2: no extra read); on vanilla, a second batch of triangles. Limits: the torn edge's vertex
+  colour, blend mode and emission stay those of the original material; on vanilla a translucent edge is drawn after the
+  other translucent parts. Without `sheet_torn`, nothing changes.
+- **The renderer reads the field**: once per tick the client replays the native side with no impact and hands the pages to the
+  render store (single player and integrated server); it also tells the native side each assembly's level and distance. A
+  remote client without native assembly gets no pages before chantier 7.
+- **What is not there**: the compute path for residuals (H-05, M12); the network wiring that feeds pages into a remote
+  client's render store (chantier 7); inverted cells on the GPU, which only the CPU counts (`axion.render.deform_cpu_inverted_cells`).
   Without the texture buffers the field needs (`GL_MAX_TEXTURE_BUFFER_SIZE` and a 64 KiB `GL_MAX_UNIFORM_BLOCK_SIZE`), the
   native backend draws deformable meshes at rest and says so in the log.
 - **Metrics**: `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,

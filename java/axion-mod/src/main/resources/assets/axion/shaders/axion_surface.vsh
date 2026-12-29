@@ -79,6 +79,12 @@ layout(std140) uniform AxionDeform {
     DeformRegion u_regions[682];
 };
 
+#ifdef DEFORMED_TORN
+// R-1281, ADR-246 : 1 si le résidu du sommet porte le drapeau de déchirure (bit 0 de l'octet 7 de l'entrée, bits 24 à 31 de
+// entry.y), sinon 0. Le fragment ne prend le matériau du bord déchiré que si ses trois sommets le sont.
+float g_torn = 0.0;
+#endif
+
 void deform(inout vec3 position, inout vec3 normal, inout vec3 tangent, float weight) {
     DeformRegion r = u_regions[i_offsets.y + a_region.x];
     if ((r.shape.w & 4u) != 0u) {
@@ -154,6 +160,9 @@ void deform(inout vec3 position, inout vec3 normal, inout vec3 tangent, float we
                 int bits = int(entry.y);
                 ivec3 q = ivec3((bits << 24) >> 24, (bits << 16) >> 24, (bits << 8) >> 24);
                 position += from_part * (vec3(q) * r.params.x);
+#ifdef DEFORMED_TORN
+                g_torn = float((bits >> 24) & 1);
+#endif
                 break;
             }
             if (entry.x < wanted) {
@@ -216,6 +225,9 @@ out vec2 v_uv_raw;
 out vec4 v_color;
 out vec2 v_lightmap;
 out float v_sky;
+#ifdef DEFORMED_TORN
+out float v_torn;
+#endif
 
 void main() {
     mat4 model = transpose(mat4(i_row0, i_row1, i_row2, vec4(0.0, 0.0, 0.0, 1.0)));
@@ -249,4 +261,7 @@ void main() {
     // Comme Minecraft : niveaux × 16, lus au centre des texels de la lightmap.
     v_lightmap = clamp(vec2(i_lightmap) / 256.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0));
     v_sky = clamp(float(i_lightmap.y) / 240.0, 0.0, 1.0);
+#ifdef DEFORMED_TORN
+    v_torn = g_torn;
+#endif
 }

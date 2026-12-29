@@ -19,6 +19,12 @@ Definition of Done (PARTIE 37.3).
   trop déchirée, elle est signalée rompue ; sans déchirure, le dépassement se signale aussi. Expérimental, éteint par défaut. Une assembly naît avec les régions
   de son asset, en mètres quelle que soit l'échelle du modèle, et un choc connaît la maille qu'il frappe. `axion-cli deform` joue ces régions et prend `--tear`.
   Aucun format ne change. Rien ne se voit encore en jeu, aucun GameTest joué. Un instantané ne porte pas encore la place des fentes.
+- La tôle déchirée change de peinture, le rendu lit le champ du natif et les cibles de morph se déclarent (M6, chantier 6b, C-68, ADR-246, amendement A409, R-272, R-762, R-1261,
+  R-1281, T-1550 à T-1563) : le noyau marque d'un drapeau, dans l'entrée de son résidu, chaque sommet d'une cellule déchirée (`DEFORM_OUT` schéma 2, ABI 85) ; un triangle dont les
+  trois sommets sont déchirés prend le matériau `<nom>_torn` que le modèle déclare, au shader par la variante `DEFORMED_TORN` (aucune lecture de plus) et au CPU du backend vanilla
+  par un second lot de triangles. Une fois par tick, le client rejoue le natif sans impact et confie les pages au rendu, et lui dit le niveau et la distance de chaque assembly
+  (`SET_DEFORM_LEVEL`, `OBSERVE_DEFORM`). Le schéma de definition 22 ouvre `deformation.extras.morphs[]` (cible, statistique, courbe ; `energy` refusée). Guides : déformation et
+  rendu. **Pas encore** : le rendu des morphs eux-mêmes, un client distant sans assemblage natif (chantier 7), le masque dans l'instantané ; rien n'est joué en jeu et le coût GPU n'est pas mesuré.
 - Le rendu montre le champ de déformation (M6, chantier 6, C-68, ADR-239, amendement A402, R-1240 à R-1243, R-1250, R-1251, R-1260, R-1261, T-1420 à T-1434) : une variante du shader déplace
   les sommets, leurs normales et leurs tangentes d'après les pages du champ, sans refaire de mesh ; seules les pages modifiées montent au GPU, `render.max_deform_pages_per_frame` par
   frame ; un mesh sans région garde le shader d'avant, sans une lecture de plus. Le niveau baisse avec la taille apparente de l'assembly, jamais sous `Q-1` : un véhicule cabossé le reste

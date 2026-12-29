@@ -141,6 +141,13 @@ public final class DefinitionRegistry {
      */
     public static final int SCHEMA_NINETEEN = 19;
 
+    /**
+     * Schéma 22 (ADR-246, chantier 6b de M6) : le format des morph targets, {@code deformation.extras.morphs[]}, que les
+     * schémas précédents lisent sans le juger. Le numéro est celui qu'ADR-232 a réservé ; le schéma 19 est celui du dommage
+     * (chantier 3), les 20 et 21 sont aux autres chantiers de M6. Le schéma est cumulatif : tout ce que le 19 juge, le 22 le juge.
+     */
+    public static final int SCHEMA_TWENTY_TWO = 22;
+
     /** Espace de noms d'une {@code ResourceLocation}. */
     static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
 
@@ -697,14 +704,15 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SIXTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVENTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHTEEN)) != 0
-                && number.compareTo(BigDecimal.valueOf(SCHEMA_NINETEEN)) != 0) {
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_NINETEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TWENTY_TWO)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
                             + SCHEMA + ", " + SCHEMA_TWO + ", " + SCHEMA_THREE + ", " + SCHEMA_FOUR + ", " + SCHEMA_FIVE
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
                             + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + ", " + SCHEMA_SIXTEEN
-                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + " et " + SCHEMA_NINETEEN
+                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + ", " + SCHEMA_NINETEEN + " et " + SCHEMA_TWENTY_TWO
                             + " sont lues");
         }
         return number.intValueExact();

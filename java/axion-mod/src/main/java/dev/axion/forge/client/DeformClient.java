@@ -5,6 +5,7 @@ import dev.axion.asset.GeometryTransfer;
 import dev.axion.forge.AssemblyRuntime;
 import dev.axion.diag.JavaMetrics;
 import dev.axion.forge.AxionEntity;
+import dev.axion.physics.DeformCommands;
 import dev.axion.render.DeformAsset;
 import dev.axion.render.DeformCpu;
 import dev.axion.render.DeformFallback;
@@ -102,9 +103,11 @@ final class DeformClient {
      * @param generation génération du handle
      * @param cpu les sommets déformés au CPU de chaque dessin, calculés à la demande (backend vanilla)
      * @param admitted vrai si le plafond du CPU laisse la déformer (backend vanilla)
+     * @param torn les sommets déchirés de chaque mesh, calculés à la demande (backend vanilla, R-1281) ; une entrée
+     *     {@code null} : aucun sommet du mesh n'est déchiré
      */
     record Prepared(DeformAsset asset, DeformRegionTable.Block block, int level, int index, int generation,
-            Map<Integer, float[][]> cpu, boolean[] admitted) {}
+            Map<Integer, float[][]> cpu, boolean[] admitted, Map<Integer, boolean[]> torn) {}
 
     /** L'{@code Uploader} du store : le GPU du backend natif s'il y en a un, rien sinon (le vanilla lit le miroir). */
     private static final class Uploader implements DeformStore.Uploader {
@@ -244,6 +247,8 @@ final class DeformClient {
             }
             REGION_COUNTS.put(index, asset.geometry().regionCount());
             int level = LOD.level(entity.getId(), globalLevel, pixels[rank]);
+            // ADR-246 : le natif écrit les couches de ce niveau seulement, et cède d'abord les champs que l'on voit le moins.
+            DeformCommands.shared().request(index, level, distances[rank]);
             if (level <= 0 || !field.hasField(index, AssemblyRuntime.GENERATION)) {
                 continue;
             }
@@ -253,13 +258,14 @@ final class DeformClient {
                 continue;
             }
             Prepared prepared = new Prepared(asset, block, level, index, AssemblyRuntime.GENERATION, new HashMap<>(),
-                    new boolean[] {true});
+                    new boolean[] {true}, new HashMap<>());
             PREPARED.put(entity, prepared);
             deformed.add(prepared);
             deformedDistances.add(distances[rank]);
         }
         LOD.endFrame();
         REGION_COUNTS.keySet().retainAll(live);
+        DeformCommands.shared().retainOnly(live);
         field.retainOnly(live);
         field.drain(pagesPerFrame);
         if (cpu) {
@@ -320,6 +326,27 @@ final class DeformClient {
         float[][] moved = DeformCpu.mesh(asset.mesh(), meshRank, positions, normals, first, draw, lattices, CPU_COUNTERS);
         prepared.cpu().put(key, moved);
         return moved;
+    }
+
+    /**
+     * Les sommets déchirés d'un mesh (R-1281, ADR-246) : ceux dont le résidu porte le drapeau, au niveau montré. Le calcul
+     * d'une assembly se fait une fois par frame, et ne coûte rien sans résidus montrés.
+     *
+     * @param prepared la déformation de l'assembly, ou {@code null}
+     * @param asset son asset dessiné
+     * @param meshRank rang du mesh
+     * @return un drapeau par sommet du mesh, à partir de son premier ; {@code null} si aucun n'est déchiré
+     */
+    static boolean[] cpuTorn(Prepared prepared, RenderAsset asset, int meshRank) {
+        if (prepared == null) {
+            return null;
+        }
+        if (prepared.torn().containsKey(meshRank)) {
+            return prepared.torn().get(meshRank);
+        }
+        boolean[] torn = DeformCpu.torn(asset.mesh(), meshRank, lattices(prepared));
+        prepared.torn().put(meshRank, torn);
+        return torn;
     }
 
     private static DeformSurface.Lattice[] lattices(Prepared prepared) {
@@ -387,6 +414,7 @@ final class DeformClient {
         PREPARED.clear();
         ASSETS.clear();
         REGION_COUNTS.clear();
+        DeformCommands.shared().clear();
         store = null;
         GPU.target = null;
     }

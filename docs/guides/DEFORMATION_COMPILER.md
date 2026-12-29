@@ -76,10 +76,26 @@ frappe. Il faut aussi `deformation.tear_enabled = true`, et une qualité `Q-3` o
 
 - La fente écarte les sommets qui existent ; aucune face n'est ajoutée. Un panneau très peu découpé montre donc peu de chose : donne-lui des sommets.
 - **Le bord déchiré est un matériau que tu nommes** : pour un matériau `tole`, ajoute au modèle un matériau `tole_torn`. Sans lui, la tôle garde le sien.
-  Beaucoup d'exporteurs retirent un matériau que rien n'utilise : pose-le sur une petite face cachée. L'affichage de ce bord en jeu vient avec le rendu de la déformation.
+  Beaucoup d'exporteurs retirent un matériau que rien n'utilise : pose-le sur une petite face cachée. En jeu, un triangle dont les trois sommets sont déchirés prend ce matériau (textures, facteurs, normales) à `Q-3` et au-dessus ; sa couleur de sommet, son mode de fusion et son émission restent ceux de `tole` ([ADR-246](../decisions/ADR-246.md)).
 - Quand trop de cellules sont déchirées (`tear_max_cells_per_region`, 8 % par défaut), la région est comptée comme rompue. Le détachement de la pièce viendra
   avec le dommage structurel.
 - Pour essayer sans recompiler : `axion-cli deform … --tear`.
+
+### Déclarer des morph targets (schéma 22)
+
+Une definition au `"schema": 22` déclare les cibles de morph que le champ pilote, dans `deformation.extras.morphs[]` (64 au plus) :
+
+```json
+"deformation": { "extras": { "morphs": [
+  { "target": "capot_creve", "driven_by": "region.capot.max_strain", "map": [[0, 0], [0.02, 1]] }
+] } }
+```
+
+- `target` : le nom de la cible, **unique**, 64 octets au plus.
+- `driven_by` : la statistique du champ qui la pilote, `region.<nom>.<mean_disp|max_disp|max_strain|version>` ou `deform.<part>.<mean_disp|max_disp|max_strain>`. `energy` est refusée : le client ne la calcule pas.
+- `map` : la courbe du poids, de 2 à 64 points `[valeur de la statistique, poids]`, abscisses **strictement croissantes** ; le poids est tenu entre 0 et 1.
+- Le rendu ne charge que `render.max_morph_targets_per_asset` cibles (8 par défaut), les premières déclarées.
+- Avant le schéma 22, `morphs` est lue sans être jugée. Ce chantier ne fait que le format : la déclaration est vérifiée, le déplacement de sommets que la cible porte n'est pas encore rendu ([ADR-246](../decisions/ADR-246.md)).
 
 ### Les liaisons forment un réseau, pas un arbre
 

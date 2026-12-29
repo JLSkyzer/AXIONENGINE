@@ -65,6 +65,9 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 85 depuis le drapeau des sommets déchirés (ADR-246, chantier 6b de M6) : `DEFORM_OUT` au schéma 2, dont l'octet 7 d'une entrée de
+/// résidu, à zéro jusque-là, porte `TORN` (bit 0) ; une entrée à déplacement nul mais drapeau levé existe. Ni opcode, ni `DEFN`,
+/// ni bloc d'état, ni `SIM_OUT` n'y changent. 83 et 84 sont réservés aux chantiers 3 et 10 (ADR-232), que ce chantier précède.
 /// 69 depuis les chenilles lisibles (ADR-217 D3, D6, CAP-61) : opcode `SET_TRACK_TORQUES` (79, en-tête de 12 octets puis un
 /// couple `f32` par chenille) et `SIM_OUT` schéma 20 (section `TrackReport`, 104 octets par chenille, après les enveloppes).
 /// 70 depuis la poussée vectorielle d'un propulseur (ADR-213 D5, A247) : opcode `SET_GIMBALS` (97, en-tête de 12 octets
@@ -214,7 +217,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 83;
+pub const AXION_ABI_VERSION: u32 = 85;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

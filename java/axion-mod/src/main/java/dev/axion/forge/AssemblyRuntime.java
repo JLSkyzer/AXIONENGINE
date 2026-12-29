@@ -754,6 +754,8 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         weather(stream, tick);
         tune(stream, tick);
         export(stream);
+        // ADR-246 : le niveau et la distance que le rendu a calculés pour le champ de déformation de chaque assembly.
+        dev.axion.physics.DeformCommands.shared().drain(tick, stream, GENERATION);
         // ADR-173 D1 : au pas suivant, les sources liront l'entrée de celui-ci, véhicule endormi compris.
         ledger.forEachBody((index, assembly) -> assembly.inputStepped());
         return stream;

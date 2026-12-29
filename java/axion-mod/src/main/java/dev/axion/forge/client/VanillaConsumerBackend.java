@@ -15,6 +15,7 @@ import dev.axion.render.RenderAsset;
 import dev.axion.render.SurfacePass;
 import dev.axion.render.TextureBinding;
 import dev.axion.render.TextureRegion;
+import dev.axion.render.TornMaterials;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -163,6 +164,7 @@ final class VanillaConsumerBackend implements RenderBackend {
         // vide le lot, et le tri des quads ne vaut qu'au sein d'un lot.
         RenderType current = null;
         VertexConsumer out = null;
+        List<Part> torn = new ArrayList<>();
         for (int rank : DepthOrder.farToNear(distances)) {
             Part part = parts.get(rank);
             boolean doubleSided = part.look().doubleSided();
@@ -177,9 +179,12 @@ final class VanillaConsumerBackend implements RenderBackend {
                 current = type;
                 out = frame.buffers().getBuffer(type);
             }
-            drawPart(frame, part, out, false);
+            drawPart(frame, part, out, false, Triangles.UNTORN);
+            addTorn(torn, part);
         }
         frame.buffers().endBatch(current);
+        // Les triangles déchirés viennent après : leur texture est une autre, donc un autre lot (ADR-246).
+        drawTorn(frame, torn);
     }
 
     /**
@@ -260,10 +265,64 @@ final class VanillaConsumerBackend implements RenderBackend {
      * @param emission vrai pour l'émission : couleur émissive, pleine lumière
      */
     private static void drawBatches(Frame frame, Map<RenderType, List<Part>> batches, boolean emission) {
+        List<Part> torn = new ArrayList<>();
         for (Map.Entry<RenderType, List<Part>> batch : batches.entrySet()) {
             VertexConsumer out = frame.buffers().getBuffer(batch.getKey());
             for (Part part : batch.getValue()) {
-                drawPart(frame, part, out, emission);
+                // R-1281 : un triangle dont les trois sommets sont déchirés passe au matériau du bord déchiré ; l'émission
+                // du matériau d'origine ne le couvre plus.
+                drawPart(frame, part, out, emission, Triangles.UNTORN);
+                if (!emission) {
+                    addTorn(torn, part);
+                }
+            }
+            frame.buffers().endBatch(batch.getKey());
+        }
+        drawTorn(frame, torn);
+    }
+
+    /**
+     * Quels triangles d'un mesh un dessin émet (R-1281, ADR-246).
+     */
+    private enum Triangles {
+        /** Tous : le mesh n'a pas de matériau déchiré à montrer. */
+        ALL,
+        /** Ceux dont un sommet au moins n'est pas déchiré : le matériau d'origine ; tous, sans matériau déchiré. */
+        UNTORN,
+        /** Ceux dont les trois sommets sont déchirés : le matériau du bord déchiré. */
+        TORN
+    }
+
+    /**
+     * Ajoute à {@code torn} le dessin du matériau déchiré de {@code part}, s'il y en a un à montrer : le modèle en déclare
+     * un et un sommet du mesh est déchiré.
+     */
+    private static void addTorn(List<Part> torn, Part part) {
+        RenderAsset asset = part.assembly().asset();
+        RenderAsset.TornLook look = asset.torn(part.draw().mesh());
+        if (look == null || DeformClient.cpuTorn(
+                DeformClient.preparedFor(part.assembly().entity()), asset, part.draw().mesh()) == null) {
+            return;
+        }
+        torn.add(Part.of(part.assembly(), part.draw(), part.rank(), look.look(), look.albedo()));
+    }
+
+    /** Dessine les triangles déchirés : un lot par type de rendu, la texture du bord déchiré. */
+    private static void drawTorn(Frame frame, List<Part> torn) {
+        if (torn.isEmpty()) {
+            return;
+        }
+        Map<RenderType, List<Part>> batches = new LinkedHashMap<>();
+        for (Part part : torn) {
+            boolean doubleSided = part.look().doubleSided();
+            RenderType type = AxionRenderTypes.entity(
+                    bound(part.region()), EntityShader.of(part.look().pass(), doubleSided), doubleSided);
+            batches.computeIfAbsent(type, unused -> new ArrayList<>()).add(part);
+        }
+        for (Map.Entry<RenderType, List<Part>> batch : batches.entrySet()) {
+            VertexConsumer out = frame.buffers().getBuffer(batch.getKey());
+            for (Part part : batch.getValue()) {
+                drawPart(frame, part, out, false, Triangles.TORN);
             }
             frame.buffers().endBatch(batch.getKey());
         }
@@ -277,8 +336,9 @@ final class VanillaConsumerBackend implements RenderBackend {
      * dégénéré {@code (a, b, c, c)}, dont le second triangle n'a pas d'aire.
      *
      * @param emission vrai pour son émission : couleur émissive, pleine lumière
+     * @param which les triangles à émettre : ceux du matériau d'origine ou ceux du bord déchiré (R-1281)
      */
-    private static void drawPart(Frame frame, Part part, VertexConsumer out, boolean emission) {
+    private static void drawPart(Frame frame, Part part, VertexConsumer out, boolean emission, Triangles which) {
         GeometryTransfer mesh = part.assembly().asset().mesh();
         GeometryTransfer.Mesh desc = mesh.meshes().get(part.draw().mesh());
         AssemblyPlacement at = part.at();
@@ -328,12 +388,24 @@ final class VanillaConsumerBackend implements RenderBackend {
             }
         }
         int end = desc.indexOffset() + desc.indexCount();
+        // R-1281 : les sommets déchirés ; sans matériau déchiré déclaré, rien ne change de matériau.
+        boolean[] torn = which == Triangles.ALL || part.assembly().asset().torn(part.draw().mesh()) == null
+                ? null
+                : DeformClient.cpuTorn(prepared, part.assembly().asset(), part.draw().mesh());
+        if (which == Triangles.TORN && torn == null) {
+            pose.popPose();
+            return;
+        }
         // ADR-217 D6 : la texture qui défile (une bande de chenille) décale les coordonnées avant la tuile.
         float[] scroll = NodeLooks.scroll(part.assembly().looks(), part.rank());
         for (int i = desc.indexOffset(); i < end; i += 3) {
             int a = indices[i];
             int b = indices[i + 1];
             int c = indices[i + 2];
+            // Trois sommets déchirés : le triangle est de bord déchiré ; un seul intact, et il garde son matériau.
+            if (TornMaterials.skips(torn, a, b, c, which == Triangles.TORN)) {
+                continue;
+            }
             if (mirrored) {
                 int swap = b;
                 b = c;
@@ -440,7 +512,7 @@ final class VanillaConsumerBackend implements RenderBackend {
                 if (out == null) {
                     out = frame.buffers().getBuffer(type);
                 }
-                drawPart(frame, Part.of(placed, draw, rank, asset.look(draw.mesh()), null), out, false);
+                drawPart(frame, Part.of(placed, draw, rank, asset.look(draw.mesh()), null), out, false, Triangles.ALL);
             }
         }
         if (out != null) {

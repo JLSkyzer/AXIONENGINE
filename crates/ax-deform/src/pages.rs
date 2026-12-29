@@ -149,14 +149,14 @@ impl WideLayer {
         let zero = ResidualEntry {
             vertex_index: 0,
             disp: [0; 3],
-            _pad: 0,
+            flags: 0,
         };
         out.clear();
         out.resize(count, zero);
         self.load(arena, zero, out, |b: [u8; 8]| ResidualEntry {
             vertex_index: u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
             disp: [b[4] as i8, b[5] as i8, b[6] as i8],
-            _pad: 0,
+            flags: b[7],
         });
     }
 
@@ -179,12 +179,19 @@ pub fn vector_bytes(v: [f32; 3]) -> [u8; 8] {
     raw
 }
 
-/// Un résidu, tel que le GPU le lit.
+/// Un résidu, tel que le GPU le lit : le rang du sommet, le déplacement, puis les drapeaux (schéma 2 de `DEFORM_OUT`).
 pub fn residual_bytes(entry: ResidualEntry) -> [u8; 8] {
     let v = entry.vertex_index.to_le_bytes();
     let d = entry.disp;
     [
-        v[0], v[1], v[2], v[3], d[0] as u8, d[1] as u8, d[2] as u8, 0,
+        v[0],
+        v[1],
+        v[2],
+        v[3],
+        d[0] as u8,
+        d[1] as u8,
+        d[2] as u8,
+        entry.flags,
     ]
 }
 
@@ -253,5 +260,36 @@ mod tests {
         assert_eq!((layer.held(), arena.live_pages()), (1, 1));
         layer.release(&mut arena);
         assert_eq!(arena.live_pages(), 0);
+    }
+
+    #[test]
+    fn t1550_le_drapeau_d_un_residu_se_relit_comme_il_s_ecrit() {
+        let mut arena = PageArena::new(ArenaClass::Deform, DEFORM_PAGE_BYTES, 1 << 20);
+        let mut layer = WideLayer::default();
+        let entries = [
+            ResidualEntry {
+                vertex_index: 3,
+                disp: [1, 0, 0],
+                flags: 0,
+            },
+            ResidualEntry {
+                vertex_index: 9,
+                disp: [0, 0, 0],
+                flags: ax_model::dm::deform::residual_flags::TORN,
+            },
+            ResidualEntry {
+                vertex_index: 12,
+                disp: [-4, 2, 7],
+                flags: ax_model::dm::deform::residual_flags::TORN,
+            },
+        ];
+        layer.store_residuals(&mut arena, &entries).expect("place");
+        let mut back = Vec::new();
+        layer.load_residuals(&arena, entries.len(), &mut back);
+        assert_eq!(back, entries);
+        // Au GPU, l'octet 7 de l'entrée est le drapeau : bit 24 du second mot.
+        assert_eq!(residual_bytes(entries[1])[7], 1);
+        assert_eq!(residual_bytes(entries[0])[7], 0);
+        layer.release(&mut arena);
     }
 }

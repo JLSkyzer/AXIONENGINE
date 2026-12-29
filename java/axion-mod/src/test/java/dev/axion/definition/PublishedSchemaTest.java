@@ -481,6 +481,45 @@ class PublishedSchemaTest {
         assertFalse(dixSept.has("moving_surfaces"), "le schéma 17 ne les connaît pas");
     }
 
+    @Test
+    @DisplayName("T-1560 : docs/schema/definition-22.json est le rendu exact du schéma 22 (ADR-246) ; les cibles de morph y"
+            + " sont dites")
+    void schemaVingtDeuxPublieAJour() throws IOException {
+        Path file = property("axion.schema22.file");
+        String rendu = SchemaExport.render(22);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 22 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        JsonObject morphs22 = morphs(rendu);
+        JsonObject morphs18 = morphs(SchemaExport.render(18));
+        assertTrue(morphs22.getAsJsonObject("items").getAsJsonArray("required").size() == 2,
+                "au schéma 22, la cible et sa statistique sont obligatoires (la courbe, par DeformMorphTargets)");
+        assertTrue(morphs22.getAsJsonObject("items").getAsJsonObject("properties").getAsJsonObject("map")
+                .get("minItems").getAsInt() == 2, "une courbe de deux points au moins");
+        assertTrue(morphs18.getAsJsonObject("items").getAsJsonArray("required") == null
+                || morphs18.getAsJsonObject("items").getAsJsonArray("required").isEmpty(),
+                "le schéma 18 lit les cibles sans les juger");
+        assertEquals(64, morphs22.get("maxItems").getAsInt(), "64 cibles au plus");
+        assertTrue(JsonParser.parseString(rendu).getAsJsonObject().getAsJsonObject("properties").has("damage"),
+                "le schéma 22 est cumulatif : il porte le dommage du schéma 19");
+        assertTrue(rendu.contains("\"stages\""), "et les seuils d'étape des parts du schéma 19");
+    }
+
+    private static JsonObject morphs(String schema) {
+        return JsonParser.parseString(schema).getAsJsonObject().getAsJsonObject("properties")
+                .getAsJsonObject("deformation").getAsJsonObject("properties").getAsJsonObject("extras")
+                .getAsJsonObject("properties").getAsJsonObject("morphs");
+    }
+
     private static JsonObject physique(String schema) {
         return JsonParser.parseString(schema).getAsJsonObject().getAsJsonObject("properties")
                 .getAsJsonObject("physics").getAsJsonObject("properties");

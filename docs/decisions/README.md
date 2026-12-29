@@ -113,6 +113,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-246](ADR-246.md) | La déchirure se voit, les cibles de morph se déclarent, le rendu lit le champ du natif | 2026-12-29 | accepté |
 | [ADR-239](ADR-239.md) | Montrer le champ : une variante de shader, des pages sales, un niveau par assembly | 2026-12-29 | accepté |
 | [ADR-164](ADR-164.md) | Le filtrage anisotrope des textures d'AXION | 2026-11-11 | accepté |
 | [ADR-157](ADR-157.md) | L'emprise exacte des assemblies articulées et animées au culling | 2026-11-05 | accepté |

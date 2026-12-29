@@ -21,7 +21,8 @@ use ax_det::dent::{cell_nodes, cell_state, settle};
 use ax_det::{dequantize_i8, digest_field, quantize_i8, QuantizedImpact, Step3};
 use ax_mem::{ArenaClass, ArenaCounter, PageArena, DEFORM_PAGE_BYTES};
 use ax_model::dm::deform::{
-    field_flags, DeformFieldHeader, DeformLayer, DeformPage, ResidualEntry, PAGE_NODES,
+    field_flags, residual_flags, DeformFieldHeader, DeformLayer, DeformPage, ResidualEntry,
+    PAGE_NODES,
 };
 use ax_model::dm::handle::Handle;
 use ax_net::digest::RegionDigest;
@@ -389,7 +390,7 @@ impl Scratch {
             let mut entry = ResidualEntry {
                 vertex_index: sample.vertex,
                 disp: [0; 3],
-                _pad: 0,
+                flags: 0,
             };
             if let Some(found) = old.next_if(|e| e.vertex_index == sample.vertex) {
                 entry = *found;
@@ -398,8 +399,10 @@ impl Scratch {
                 for (d, g) in entry.disp.iter_mut().zip(gap) {
                     *d = quantize_i8(dequantize_i8(*d, step) + g, step);
                 }
+                // Le sommet d'une cellule déchirée le dit, même quand l'écart arrondi s'annule : le bord garde son matériau.
+                entry.flags |= residual_flags::TORN;
             }
-            if entry.disp != [0; 3] {
+            if entry.is_real() {
                 self.merged.push(entry);
             }
         }
