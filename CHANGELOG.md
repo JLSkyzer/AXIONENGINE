@@ -232,6 +232,10 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Une explosion sans entité source abîme l'assembly qu'elle frappe (M6, chantier 3, ADR-236 D10, R-705, T-1376, T-1379) : sa `DamageSource` n'a pas de position,
+  et le centre de la boîte de l'assembly, pris à la place, mettait la distance à zéro ; la portée retrouvée des dégâts tombait sous la taille de l'assembly et
+  l'échantillonnage du natif n'atteignait aucune pièce. Le centre vient de `ExplosionEvent.Detonate`, la distance de la position de l'entité, et la portée tient
+  compte de l'exposition que Minecraft a mesurée (GameTest `uneExplosionAbimeLAssembly`, étape 0 sur la CI de master).
 - Le champ de déformation plastique se lit en `RGBA8I` : `RGBA8_SNORM` n'est pas un format de tampon de texels, `glTexBuffer` le refusait (GL_INVALID_ENUM, une erreur par choix de backend au banc de
   rendu natif, M6 chantier 6, ADR-239, T-1420). Le shader prend le plastique par un `isamplerBuffer` : les pas entiers sont lus exactement, sans le détour par ±1.
 - `Assembly.distanceScale()` retombe à 1 quand le réglage propre d'une assembly est retiré ou exempté (ADR-207 précision du 2026-12-28, CAP-117, amendement

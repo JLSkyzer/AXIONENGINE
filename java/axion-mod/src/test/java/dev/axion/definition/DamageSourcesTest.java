@@ -136,4 +136,32 @@ class DamageSourcesTest {
         assertNotEquals(DamageSources.explosionEnergy(4.0, 100.0), DamageSources.explosionEnergy(5.0, 100.0));
         assertFalse(DamageSources.explosionEnergy(0.0, 100.0) <= 0f, "7·0+1 point au moins");
     }
+
+    @Test
+    @DisplayName("T-1379 : l'exposition de l'entité se retrouve dans la portée, et la même portée vaut à toute exposition")
+    void explosionExposee() {
+        // Rayon 3 (portée 6) à 2,06 bloc : à exposition 1, 23 points ; à exposition 0,5, 10 points seulement.
+        double distance = 2.06;
+        for (double exposition : new double[] {1.0, 0.5, 0.25}) {
+            double v = (1.0 - distance / 6.0) * exposition;
+            double degats = Math.floor((v * v + v) / 2.0 * 7.0 * 6.0 + 1.0);
+            float diametre = DamageSources.explosionDiameter(distance, degats, exposition);
+            assertEquals(6.0f, diametre, 0.5f, "exposition " + exposition + " : " + degats + " points");
+            assertTrue(diametre <= 6.0f, "les dégâts sont arrondis à l'entier inférieur : une borne basse");
+            // Sans l'exposition, les mêmes dégâts font croire à une explosion plus petite : c'était la portée de 3,8 au lieu de 6.
+            if (exposition < 1.0) {
+                assertTrue(DamageSources.explosionDiameter(distance, degats) < diametre);
+            }
+        }
+        assertEquals(DamageSources.explosionDiameter(2.0, 10.0), DamageSources.explosionDiameter(2.0, 10.0, 1.0),
+                "l'exposition 1 est le cas sans exposition");
+        // Rien de visible : les dégâts sont le point de base, la portée est la distance.
+        assertEquals(2.0f, DamageSources.explosionDiameter(2.0, 10.0, 0.0), 1.0e-6f);
+        assertEquals(DamageSources.explosionDiameter(2.0, 10.0), DamageSources.explosionDiameter(2.0, 10.0, Double.NaN),
+                "une mesure absente vaut 1");
+        // L'énergie au centre suit les dégâts du jeu au centre : ((e² + e) / 2) × 7D + 1.
+        assertEquals(7f * 4f * 100f + 100f, DamageSources.explosionEnergy(4.0, 100.0, 1.0), 1.0e-3f);
+        assertEquals((0.375f * 7f * 4f + 1f) * 100f, DamageSources.explosionEnergy(4.0, 100.0, 0.5), 1.0e-3f);
+        assertEquals(100f, DamageSources.explosionEnergy(4.0, 100.0, 0.0), 1.0e-3f);
+    }
 }

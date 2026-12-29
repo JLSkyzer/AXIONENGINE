@@ -43,6 +43,7 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.joml.Quaternionf;
@@ -537,6 +538,22 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
      * assemblies sont dites déchargées aux mods (R-1777), puis ce pont les lâche (R-2411). À l'arrêt du serveur, elles
      * sont dites avant que ce pont ferme.
      */
+    @SubscribeEvent
+    public void onExplosion(ExplosionEvent.Detonate event) {
+        if (event.getLevel().isClientSide()) {
+            return;
+        }
+        // Les dégâts d'une explosion de Minecraft ne portent pas son centre (`DamageSource.getSourcePosition` est nul sans entité
+        // source) : l'événement part avant la boucle de dégâts, il le donne aux assemblies qu'elle va frapper (R-705, 13.2).
+        net.minecraft.world.phys.Vec3 center = event.getExplosion().getPosition();
+        long tick = event.getLevel().getGameTime();
+        for (net.minecraft.world.entity.Entity entity : event.getAffectedEntities()) {
+            if (entity instanceof AxionEntity assembly) {
+                assembly.noteExplosion(center, tick);
+            }
+        }
+    }
+
     @SubscribeEvent
     public void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {

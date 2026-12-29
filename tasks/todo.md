@@ -5094,7 +5094,7 @@ Chantiers :
         (chantiers 7 et 8) ; les impacts répartis vont au champ (une copie par tuile touchée) mais `take_ruptures` du champ n'est lu par personne (chantier 9, M7) ;
         D5 (contact au sol de tout `Assembly`) toujours dû au chantier 2 ; rupture, détachement et débris, refusés au schéma 19, attendent M7 ; réglage par part
         de CAP-21, service d'API et écouteur d'étape au chantier 10 ; valeurs de conception (5 000 J par point, 200 J par point par défaut, occlusion 0,5,
-        blocage 0,05, 28 sources) non mesurées ; trois GameTests compilés, **jamais joués** (recette, chantier 12) ; coût du plafond de 512 impacts :
+        blocage 0,05, 28 sources) non mesurées ; trois GameTests : deux verts à la CI de master (3ca8fbae), `uneExplosionAbimeLAssembly` rouge à l'étape 0 (centre d'explosion pris à la boîte de l'assembly, corrigé sur `fix/m6-c3-explosion`, **à rejouer par la CI**) ; la recette en jeu reste au chantier 12 ; coût du plafond de 512 impacts :
         voir « Mesures » d'ADR-236
   - [x] 4. **champ** C-42 et C-16 (Opus) : noyau, élastique, cinq niveaux, mémoire, `axion-cli deform` ; T-808 à T-822, T-852, T-854, B-19 — **codé le 2026-12-29** (ADR-237, A400, T-1380 à T-1399, ABI 80, noyau 2). Restent : rejouer `kernel-v2.txt` sur Linux et macOS par la CI puis relever leurs drapeaux (`MATRICE-DETERMINISTE.md`) ; la déchirure et la lecture des régions compilées sont au 4b
   - [x] 4b. **déchirure et régions compilées** C-42, C-28, C-41, C-74 (Opus) : **codé le 2026-12-29** (ADR-245, A408, T-1540 à T-1549 ; aucun format ne change) : masque des

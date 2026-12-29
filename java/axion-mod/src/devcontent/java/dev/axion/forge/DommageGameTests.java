@@ -76,8 +76,9 @@ public final class DommageGameTests {
     }
 
     /**
-     * 13.2 : une explosion à un bloc de la caisse lui fait des dégâts de Minecraft par {@code hurt} ; le natif les répartit
-     * sur les pièces qu'elle touche, comme un coup, et l'assembly sort d'intacte.
+     * 13.2 : une explosion de rayon 3 à deux blocs de la caisse lui fait des dégâts de Minecraft par {@code hurt} ; le natif
+     * les répartit sur les pièces qu'elle touche, comme un coup, et l'assembly sort d'intacte. La {@code DamageSource} d'une
+     * explosion sans entité source n'a pas de position : le centre vient de {@code ExplosionEvent.Detonate}.
      */
     @GameTest(template = "test/plancher", timeoutTicks = 200)
     public static void uneExplosionAbimeLAssembly(GameTestHelper helper) {

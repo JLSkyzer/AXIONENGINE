@@ -63,12 +63,17 @@ final class DamageIntake {
         Vec3 origin = source.getSourcePosition();
         int author = attacker != null ? attacker.getId() : direct != null ? direct.getId() : 0;
         if (conversion.sample() == DamageSources.SampleMode.EXPLOSION || conversion.origin() == 1) {
-            // R-1121 ne s'applique pas ici : un type sans profil n'est jamais une explosion pour le moteur.
-            Vec3 at = origin != null ? origin : center;
-            float diameter = DamageSources.explosionDiameter(at.distanceTo(center), amount);
+            // R-1121 ne s'applique pas ici : un type sans profil n'est jamais une explosion pour le moteur. Une explosion sans
+            // entité source n'a pas de position : l'événement de Minecraft l'a donnée à l'assembly avant ses dégâts. À défaut,
+            // et seulement alors, le coup vient du centre de la boîte.
+            Vec3 at = explosionCenter(origin, target.takeExplosionCenter(target.level().getGameTime()), center);
+            // Minecraft mesure la distance de l'entité (sa position) au centre, et la part de l'entité que le centre voit : la
+            // portée se retrouve des mêmes mesures, que le jeu vient de faire et que l'on refait, au même état du monde.
+            double exposure = net.minecraft.world.level.Explosion.getSeenPercent(at, target);
+            float diameter = DamageSources.explosionDiameter(at.distanceTo(target.position()), amount, exposure);
             double perPoint = amount > 0f ? conversion.energy() / amount : 0.0;
             return new Hit(true, new double[] {at.x, at.y, at.z}, new float[] {0f, 1f, 0f},
-                    DamageSources.explosionEnergy(diameter, perPoint), diameter, conversion.sourceId(),
+                    DamageSources.explosionEnergy(diameter, perPoint, exposure), diameter, conversion.sourceId(),
                     conversion.origin(), conversion.flags(), author);
         }
         Vec3 point = center;
@@ -104,6 +109,23 @@ final class DamageIntake {
         return new Hit(false, new double[] {point.x, point.y, point.z},
                 new float[] {(float) outward.x, (float) outward.y, (float) outward.z}, conversion.energy(), 0f,
                 conversion.sourceId(), conversion.origin(), conversion.flags(), author);
+    }
+
+    /**
+     * {@return le centre d'une explosion que {@code hurt} reçoit} La source le donne quand une entité l'a causée ; sinon
+     * l'événement de Minecraft, qui part avant les dégâts, l'a annoncé à l'assembly ; à défaut seulement, le centre de sa boîte.
+     * Un centre pris à la boîte met la distance à zéro, donc la portée retrouvée sous la taille de l'assembly : l'échantillonnage
+     * du natif n'atteint alors aucune pièce.
+     *
+     * @param source {@code DamageSource.getSourcePosition()}, {@code null} sans entité source
+     * @param announced le centre que {@code ExplosionEvent.Detonate} a annoncé ce tick, {@code null} sans
+     * @param boxCenter le centre de la boîte de l'assembly
+     */
+    static Vec3 explosionCenter(Vec3 source, Vec3 announced, Vec3 boxCenter) {
+        if (source != null) {
+            return source;
+        }
+        return announced != null ? announced : boxCenter;
     }
 
     private static Vec3 nearest(AABB box, Vec3 from) {

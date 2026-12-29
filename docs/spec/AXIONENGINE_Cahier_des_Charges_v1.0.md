@@ -6228,10 +6228,10 @@ T-1372 un impact abîme la santé de sa part et change son étape ; une part san
 T-1373 la propagation suit les parents et s'arrête à la profondeur maximale (A399, R-1150, T-843)
 T-1374 une santé rendue remonte l'étape avec hystérésis ; une part qui saute des étapes rapporte celle d'avant et celle d'après (A399, T-844)
 T-1375 le budget reporte sans rien perdre, la file pleine fond sans perdre d'énergie (A399, R-1190, T-848)
-T-1376 une explosion échantillonne l'enveloppe, un abri interne réduit l'énergie ; ni au client ni éteint (A399, T-836, INV-17)
+T-1376 une explosion échantillonne l'enveloppe, un abri interne réduit l'énergie, une explosion voisine d'une assembly longue atteint ses pièces avec la portée que Java retrouve ; ni au client ni éteint (A399, T-836, INV-17)
 T-1377 `IMPACT_IN` lu par l'ABI 83 : un impact abîme la part et `SIM_OUT` 26 le rapporte (A399)
 T-1378 le schéma 19 : santé, seuils, zones, règles d'entités et d'occupants, facteurs de paramètres, actions d'étape (A399, T-845)
-T-1379 les sources de dégâts, leur empreinte et l'acquittement du registre, `SET_PART_HEALTH`, `QUEUE_EXPLOSION`, `IMPACT_IN`, `AXION-41` (A399, T-849)
+T-1379 les sources de dégâts, leur empreinte et l'acquittement du registre, le centre et la portée retrouvés d'une explosion (position de la source, annonce de l'événement, exposition), `SET_PART_HEALTH`, `QUEUE_EXPLOSION`, `IMPACT_IN`, `AXION-41` (A399, T-849)
 T-1380 le même champ à tout niveau, sur un et quatre threads, budget de temps nul compris ; niveau changé en route
        (A400, R-1229, R-1233, R-1292, `ax-deform/tests/field.rs`)
 T-1381 mêmes impacts, mêmes empreintes, appliqués ou rejoués ; un impact déjà compté ne se rejoue pas (A400, R-290, R-1676, idem)

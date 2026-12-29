@@ -133,7 +133,7 @@ Anything that calls `hurt` on an assembly — sword, arrow, explosion, fire, lav
 ```
 
 `sample_mode` says where the point comes from: `center`, `direct_entity` (the position of the direct entity, a projectile), `attacker_aim` (the attacker's view),
-`explosion` (the engine samples the envelope from the explosion's centre). A damage type with no file gives a blunt impact of `damage.default_energy_per_point` joules
+`explosion` (the engine samples the envelope from the explosion's centre, which Minecraft announces through `ExplosionEvent`; the reach is recovered from the damage dealt, the distance and the assembly's exposure). A damage type with no file gives a blunt impact of `damage.default_energy_per_point` joules
 per point at the centre of mass, with one warning. Server and client must hold the same files: their fingerprint is in the handshake, and a client that differs is refused,
 with the reason.
 

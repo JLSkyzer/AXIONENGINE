@@ -609,3 +609,70 @@ fn t1376_le_dommage_ne_tourne_ni_au_client_ni_desactive() {
     assert_eq!(compte.processed, 0);
     assert_eq!(sante(&world, VOITURE, 0), 1.0);
 }
+
+/// Une assembly longue de trois pièces alignées sur x (1 m de côté, à -2, 0 et 2) : les deux premières sont la part 0, la
+/// dernière la part 1. C'est la caisse d'essai du GameTest d'explosion.
+fn rangee(world: &mut PhysicsWorld) {
+    let id = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            &[
+                boite([0.0, 0.0, 0.0], [0.5, 0.5, 0.5], 1000.0),
+                boite([-2.0, 0.0, 0.0], [0.5, 0.5, 0.5], 100.0),
+                boite([2.0, 0.0, 0.0], [0.5, 0.5, 0.5], 100.0),
+            ],
+        )
+        .expect("corps valide");
+    world.set_body_identity(id, VOITURE, 0);
+    let cibles = [0u16, 0, 1].map(|part| ImpactTarget {
+        part,
+        ..ImpactTarget::default()
+    });
+    assert!(world.set_impact_targets(id, &cibles));
+    assert!(world.set_damage_profile(
+        VOITURE,
+        DamageProfile {
+            zones: Vec::new(),
+            parts: vec![part(2.0, 0.5, NONE_U16), part(1.0, 0.5, NONE_U16)]
+        }
+    ));
+}
+
+#[test]
+fn t1376_une_explosion_voisine_abime_une_assembly_longue_et_sa_portee_doit_atteindre_ses_pieces() {
+    // Ce que Java envoie pour une explosion de rayon 3 qui a infligé 10 points à une assembly vue à moitié, à 2,06 bloc de sa
+    // position, dont le centre est celui que l'événement de Minecraft a annoncé : portée 5,93, 160 kJ au centre.
+    let mut world = monde();
+    rangee(&mut world);
+    let annoncee = QueueExplosion {
+        dimension: 0,
+        center: [0.0, 0.5, 2.0],
+        energy: 160_000.0,
+        diameter: 5.93,
+        author: 0,
+        source: u16::MAX,
+    };
+    assert!(world.explode(&annoncee) > 0);
+    let (rapports, _) = tick(&mut world);
+    let pire = rapports.iter().map(|r| r.to).max().unwrap_or(0);
+    assert!(
+        pire >= part_stage::SCRATCHED,
+        "l'explosion abîme une part : étape {pire}"
+    );
+
+    // Le centre de la boîte, distance nulle, et les mêmes 10 points sans leur exposition : portée 1,29, plus courte que la
+    // demi-longueur de l'assembly. Aucune pièce n'est atteinte, l'explosion ne produit pas un impact : c'est ce que Java
+    // envoyait quand la source n'avait pas de position, et ce que le GameTest d'explosion a vu à 0 étape.
+    let mut world = monde();
+    rangee(&mut world);
+    let au_centre = QueueExplosion {
+        center: [0.0, 0.0, 0.0],
+        energy: 50_000.0,
+        diameter: 1.286,
+        ..annoncee
+    };
+    assert_eq!(world.explode(&au_centre), 0);
+    assert!(tick(&mut world).0.is_empty());
+}

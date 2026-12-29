@@ -136,7 +136,7 @@ Tout ce qui appelle `hurt` sur une assembly — épée, flèche, explosion, feu,
 ```
 
 `sample_mode` dit d'où vient le point : `center` (le centre), `direct_entity` (la position de l'entité directe, un projectile), `attacker_aim` (le regard de
-l'attaquant), `explosion` (le moteur échantillonne l'enveloppe depuis le centre de l'explosion). Un type de dégâts sans fichier donne un impact contondant de
+l'attaquant), `explosion` (le moteur échantillonne l'enveloppe depuis le centre de l'explosion, que Minecraft annonce par `ExplosionEvent` ; la portée se retrouve des dégâts infligés, de la distance et de l'exposition de l'assembly). Un type de dégâts sans fichier donne un impact contondant de
 `damage.default_energy_per_point` joules par point, au centre de masse, et un avertissement une seule fois. Le serveur et le client doivent avoir les mêmes fichiers : leur
 empreinte est dans le handshake, et un client qui diffère est refusé en le disant.
 

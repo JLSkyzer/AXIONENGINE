@@ -253,19 +253,35 @@ public final class DamageSources {
      * @param damage les points de dégâts que le jeu a infligés
      */
     public static float explosionDiameter(double distance, double damage) {
+        return explosionDiameter(distance, damage, 1.0);
+    }
+
+    /**
+     * Comme {@link #explosionDiameter(double, double)}, avec l'exposition que Minecraft a mesurée pour l'entité (la part de
+     * ses points que le centre voit, {@code Explosion.getSeenPercent}) : le jeu inflige alors
+     * {@code ((v·e)² + v·e) / 2 × 7 × D + 1}, et c'est cette exposition qui fait « petits dégâts » d'une assembly derrière un coin
+     * de mur, non une explosion plus faible. Sans elle, la portée retrouvée serait une borne basse que l'échantillonnage du
+     * natif ne ferait pas atteindre aux pièces éloignées de la position de l'entité.
+     *
+     * @param distance la distance de la position de l'entité au centre, en blocs
+     * @param damage les points de dégâts que le jeu a infligés
+     * @param exposure l'exposition de l'entité, dans {@code [0, 1]} ; hors de cet intervalle, ramenée dedans
+     */
+    public static float explosionDiameter(double distance, double damage, double exposure) {
         double reach = Math.max(distance, 0.0);
-        if (!(damage > 1.0) || !Double.isFinite(damage) || !Double.isFinite(reach)) {
+        double seen = Double.isFinite(exposure) ? Math.max(0.0, Math.min(1.0, exposure)) : 1.0;
+        if (!(damage > 1.0) || !(seen > 0.0) || !Double.isFinite(damage) || !Double.isFinite(reach)) {
             return (float) Math.max(reach, 1.0e-3);
         }
         double low = reach;
         double high = Math.max(reach, 1.0) * 2.0 + 2.0;
-        while (points(reach, high) < damage && high < 4096.0) {
+        while (points(reach, high, seen) < damage && high < 4096.0) {
             low = high;
             high *= 2.0;
         }
         for (int step = 0; step < 48; step++) {
             double middle = 0.5 * (low + high);
-            if (points(reach, middle) < damage) {
+            if (points(reach, middle, seen) < damage) {
                 low = middle;
             } else {
                 high = middle;
@@ -274,9 +290,9 @@ public final class DamageSources {
         return (float) high;
     }
 
-    /** Les points de dégâts d'une explosion de portée {@code diameter} à {@code distance}, exposition 1. */
-    private static double points(double distance, double diameter) {
-        double v = Math.max(0.0, 1.0 - distance / diameter);
+    /** Les points de dégâts d'une explosion de portée {@code diameter} à {@code distance}, pour l'exposition {@code seen}. */
+    private static double points(double distance, double diameter, double seen) {
+        double v = Math.max(0.0, 1.0 - distance / diameter) * seen;
         return (v * v + v) / 2.0 * 7.0 * diameter + 1.0;
     }
 
@@ -288,7 +304,21 @@ public final class DamageSources {
      * @param energyPerPoint les joules d'un point de dégâts
      */
     public static float explosionEnergy(double diameter, double energyPerPoint) {
-        return (float) ((7.0 * diameter + 1.0) * energyPerPoint);
+        return explosionEnergy(diameter, energyPerPoint, 1.0);
+    }
+
+    /**
+     * {@return l'énergie, en joules, au centre d'une explosion de portée {@code diameter} que l'entité voit à
+     * {@code exposure}} Les dégâts de Minecraft au centre sont {@code ((e² + e) / 2) × 7 × D + 1} : l'exposition d'une assembly
+     * en partie derrière un mur retire à l'énergie ce que le mur arrête.
+     *
+     * @param diameter la portée
+     * @param energyPerPoint les joules d'un point de dégâts
+     * @param exposure l'exposition de l'entité, dans {@code [0, 1]}
+     */
+    public static float explosionEnergy(double diameter, double energyPerPoint, double exposure) {
+        double seen = Double.isFinite(exposure) ? Math.max(0.0, Math.min(1.0, exposure)) : 1.0;
+        return (float) (((seen * seen + seen) / 2.0 * 7.0 * diameter + 1.0) * energyPerPoint);
     }
 
     private record Parsed(String type, int origin, int flags, float energyPerPoint, SampleMode sample) {}

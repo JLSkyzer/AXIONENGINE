@@ -9168,6 +9168,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Les coups reçus, convertis en impacts : envoyés au natif au prochain tick, une fois chacun (R-705). */
     private final List<DamageIntake.Hit> pendingHits = new ArrayList<>();
+
+    /** Le centre de la dernière explosion dont cette assembly est dans la portée, et le tick où elle a éclaté. */
+    private Vec3 explosionCenter;
+    private long explosionTick = Long.MIN_VALUE;
+
+    /** Retient le centre d'une explosion qui va frapper l'assembly ce tick (serveur) : {@code hurt} le reprend. */
+    void noteExplosion(Vec3 center, long tick) {
+        explosionCenter = center;
+        explosionTick = tick;
+    }
+
+    /**
+     * {@return le centre de l'explosion qui éclate ce tick, ou {@code null}} Un centre vaut pour un seul coup : le suivant en
+     * attend un nouveau.
+     */
+    Vec3 takeExplosionCenter(long tick) {
+        Vec3 center = explosionTick == tick ? explosionCenter : null;
+        explosionCenter = null;
+        explosionTick = Long.MIN_VALUE;
+        return center;
+    }
     private static final int MAX_PENDING_HITS = 256;
 
     /**
