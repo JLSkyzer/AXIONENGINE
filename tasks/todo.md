@@ -24,13 +24,13 @@ voir la section M3. Ce qui en part est nommé, avec son jalon, dans la colonne 3
 voir la section M4.
 **Jalon M5 : terminé, Definition of Done prononcée par Killian le 2026-12-12** (ADR-160, « Prononcé de M5 ») —
 voir la section M5.
-**Jalon courant : M5b** (hors roues, avant M6) : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
+**Jalon M5b** (hors roues, avant M6) : **terminé, Definition of Done prononcée par Killian le 2026-12-29** (ADR-227, « Prononcé de M5b »). Historique : ouvert par son audit le 2026-12-12 (audit 8, amendement A87),
 séquencé par Killian (A88) ; chantiers 1, 2, 3, 5 et 8 clos, chantier 0 codé, son ADR accepté le 2026-12-24 (ADR-206) ; les
 chantiers 6 (eau), 7 (air), 10 (chenilles), 11 (rails), 12 (marcheurs) et les commandes (ADR-223) ont rendu leur lot,
 corrigés le 2026-12-25 par ADR-225 (chenille chargée, seuil de téléportation), ADR-212/R-649 (véhicule rapide qui garde son
 conducteur), ADR-226 (monde fermé ramassé) et ADR-224 (ménage des `target`) ; chantier 4 (assiette vue) clos (A275) ; dossier de décision de la clôture du jalon : ADR-227 (proposé),
 chantier 9 livré avec un reste nommé — voir la section M5b. La recette de M5b est jouée (A370, restes nommés en fin de
-section M5b). **Prochaine étape : la clôture, que Killian prononce** (rien sur M6 avant).
+section M5b). **Prochaine étape : M6, qui s'ouvre par son audit (D8) avant tout code.** Le vol à 350 m/s sur terrain neuf reste une limite mesurée de la machine (environ 40 chunks/s générés, 109 requis ; Killian, 2026-12-29), essai conservé tel quel ; la tenue de l'engin connue du client (ABI et protocole) attend sa décision.
 Valeurs du jour (2026-12-25, `1ecadc0e`) : ABI 76, protocole `AXION-39`, schéma de definition 18, `DEFN` 14, bloc d'état
 natif 15, schéma NBT 9, `SIM_OUT` 23.
 
@@ -5013,6 +5013,7 @@ les commits cités sont ceux de `master`.
     · [x] 3e série (2026-12-28, version du mod plafonnant ces tâches à 5 ms par tick) : couloir pré-généré, plafond 5 ms 3/5 verts, tick p99 60 ms (contre 184 ms sans plafond), réglage coupé 5/5 verts p99 46 ms, plafond 2 ms 5/5 verts ; terrain neuf : jeu égal, VITESSE et T-416 toujours rouges 0/5. Le plafond règle l'essentiel du défaut, pas la totalité ; le choix du défaut revient à l'auteur du mod
     · [ ] demandes génériques de la session de l'univers spatial (2026-12-28, sans urgence), à ouvrir avec M13 : D11 gravité centrée sur un astre (CAP-66, loi en 1/r², lue par `VehicleView.environment()`), D12 densité d'air par points (hauteur, densité) interpolés à la place d'une seule exponentielle (CAP-63/CAP-70 ; écart mesuré 10,7 % de la densité au sol à 437 blocs), D13 plus de 64 zones par dimension et une zone accrochée à une assembly qui ne s'applique pas à elle-même. Observation non instruite : un engin libre dans une zone à 1,6 m/s² tombe à 1,44 (−10 %), contre 92 à 95 % de l'attendu avec `applyForce` ; cause non établie, à isoler avant tout correctif
     · [ ] suite des demandes génériques de la même session (2026-12-28, à ouvrir avec M13) : D14 réveiller les corps endormis quand leur gravité change (`setEnvironment`, pose et retrait d'une zone d'environnement) : un engin au repos reste à 0 m/s après le changement ; D15 régler un champ d'environnement sans remplacer ceux que l'API ou un autre mod a posés (aujourd'hui `setEnvironment` remplace tout, et une valeur posée par l'API mais masquée par le fichier du serveur est perdue quand un autre appel redit l'environnement). Précision sur l'observation de D13 : l'écart « 1,44 au lieu de 1,6 » vient de l'amortissement linéaire voulu de l'exemple (`linear_damping` 0.05), rien à corriger côté moteur.
+    · [ ] demande de Killian pour l'audit d'ouverture de M6 (2026-12-29, « un petit bonus ») : une capacité où l'API dit **jusqu'où le terrain devant l'engin est prêt** (chunks complets et entités chargées, ce que R-649 teste déjà au serveur), en lecture, pour qu'un mod ralentisse un engin par `forceMaxSpeed` sur terrain neuf et le relâche sur terrain préchargé sans interroger Minecraft lui-même ; à chiffrer (thread, client) avant de la numéroter. Idée voisine, non décidée : un ralentissement progressif fait par le moteur avant un terrain absent, à la place de l'arrêt net de R-649
     · [ ] une session à deux joueurs réels, restée à Killian
     · bilan de la nuit du 27 au 28/12 (master `9d3bd062`, CI verte, snapshot Maven republié) : défauts anciens corrigés (T-415 citerne, `--luge --forces`, GEL, T-415 sous-marin),
       CAP-107 en partie (160 et 250 m/s tenus, 350 m/s sur terrain neuf 4/5), engin sans pilote perdu corrigé (A391, cause trouvée par mesure). **Restes avant que Killian

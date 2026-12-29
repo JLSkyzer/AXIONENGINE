@@ -1034,6 +1034,14 @@ d'un serveur règle la vitesse de tous les engins d'un type (`[vehicle_speeds]`,
 la forcer par `Assembly.forceMaxSpeed`, et le plafond de la dimension (680 m/s sans réglage) borne tout : voir
 `PHYSICS.md`, « La vitesse maximale ».
 
+**Voler très vite sur du terrain neuf.** Le terrain suit votre engin à la vitesse où Minecraft le génère, qui dépend de la machine :
+sur notre mini PC de test, environ 40 chunks par seconde, soit assez pour 120 à 130 m/s sur terrain jamais visité (109 chunks par seconde
+seraient nécessaires pour 350 m/s). Devant un chunk que le monde ne suit pas encore, le serveur retient l'engin (R-649, [ADR-212](../../decisions/ADR-212.md)) ; il repart
+dès que le chunk suit. Pour un engin qui doit aller à Mach 1 (environ 340 m/s) ou plus, deux choix : **précharger** la zone survolée
+(un couloir déjà généré tient : le moteur y a donné 3 à 5 passes vertes sur 5 à 350 m/s), ou **ralentir l'engin** : la definition n'a
+qu'une `max_speed`, mais un mod peut la baisser en vol par `assembly.forceMaxSpeed("monmod:terrain", 120.0)` et la relâcher par
+`releaseMaxSpeed("monmod:terrain")` (voir `PHYSICS.md`) ; c'est à lui de décider quand le terrain n'est pas prêt, AXION ne le fait pas à sa place. Un serveur plus puissant génère plus vite ; ce n'est pas mesuré.
+
 ## 8. Les sièges, les commandes, les variables
 
 | `seats[]` | Sans déclaration | Ce que c'est |

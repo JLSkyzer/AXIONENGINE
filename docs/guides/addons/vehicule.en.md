@@ -1025,6 +1025,14 @@ the speed of every craft of a type (`[vehicle_speeds]`, see `CONFIGURATION.en.md
 `Assembly.forceMaxSpeed`, and the dimension's cap (680 m/s when unset) bounds everything: see `PHYSICS.en.md`, "Top
 speed".
 
+**Flying very fast over new terrain.** The terrain keeps up with your craft at the rate Minecraft generates it, which depends on the machine:
+on our test mini PC, about 40 chunks per second, enough for 120 to 130 m/s over never-visited terrain (109 chunks per second
+would be needed for 350 m/s). In front of a chunk the world does not follow yet, the server holds the craft (R-649, [ADR-212](../../decisions/ADR-212.md)); it moves on again
+as soon as the chunk follows. For a craft that must reach Mach 1 (about 340 m/s) or more, two choices: **pre-generate** the area it flies over
+(an already generated corridor holds: the engine gave 3 to 5 green passes out of 5 at 350 m/s), or **slow the craft down**: the definition has
+a single `max_speed`, but a mod can lower it in flight with `assembly.forceMaxSpeed("mymod:terrain", 120.0)` and release it with
+`releaseMaxSpeed("mymod:terrain")` (see `PHYSICS.en.md`); it is up to that mod to decide when the terrain is not ready, AXION does not do it for you. A more powerful server generates faster; this is not measured.
+
 ## 8. Seats, commands, variables
 
 | `seats[]` | When absent | What it is |
