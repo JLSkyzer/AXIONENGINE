@@ -5106,6 +5106,21 @@ Chantiers :
         commandes ; T-895
   - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 vert ; T-1311 (GameTest) écrit, **à jouer à la recette de M6**
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
+- [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
+      `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :
+      **Retiré ou laissé au moddeur** : craft et obtention en survie, reprise d'un véhicule posé (API seulement), propriété et clés, atelier, geste de réparation (API et
+      commande seulement), casse de blocs par un véhicule, créatures, modération des noms, assistant de premier lancement, sons de base, copie automatique avant conversion
+      d'un monde, réglage à chaud autre que `reload`, régler en conduisant, accroupi en vol, deuxième jeu de touches fourni par le moteur (le moddeur définit les touches).
+      **Dates** : reprise et casse d'un véhicule posé à M10 ; stabilité de l'API tout à la 1.0 ; sons et étincelles des accidents attendent M8 et M9b ; autre version de Minecraft
+      après la 1.0 ; essai de longue durée une seule fois avant la 1.0.
+      **Permissions des commandes** : un adaptateur facultatif vers un mod de rangs, repli sur les permissions de Forge, jamais de dépendance obligatoire.
+      **Chantier 10 (API)** : un écouteur de dégâts qui peut refuser ou réduire ; coût de réparation et pièce par pièce déclarés par le contenu.
+      **Objectifs chiffrés (profils)** : petit serveur 50 joueurs et 50 mods (mini PC), gros serveur dédié 350 mods et 100 à 300 joueurs ou plus, solo d'environ 310 mods ;
+      vue lointaine légère et distance de vue réglable au-delà de 96 blocs.
+      **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (dont la grande roue) ; instruire l'objet anguleux rapide qui traverse un
+      sol d'un bloc ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
+      mesurées ; débit réseau d'une scène à dix véhicules ; prédiction mesurée au calme avant celle du chantier 7 ; lot d'essais avion et remorque ; braquage du buggy et de ses
+      variantes ; pages publiques dépassées ; plafond de la taille sauvegardée (chantier 8) ; régime de l'hélice affiché (natif de M6).
 - [ ] **Rouge intermittent à instruire à la recette de M6** : GameTest `t975_laGrandeRoueDemarreEtSArrete` (batch `adr216_exemples`), CI du
       2026-12-29 sur `77abd709` (commit de documentation seule) : « à l'arrêt, la roue ne tourne pas », vitesse lue 0,0218 rad/s pour un seuil
       de 0,02, 40 ticks après la pose ; rejoué dans la foulée sur le même commit, vert (GameTests et job macOS). Cause non établie (réglage
