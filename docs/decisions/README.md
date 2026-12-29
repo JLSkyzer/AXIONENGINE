@@ -36,6 +36,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
 | [ADR-243](ADR-243.md) | L'API du dommage, les outils et les attaches : écouteurs, tickets, multiplicateurs, journal, commandes, transfert, aucune touche dans le moteur (M6, chantier 10) | 2026-12-29 | accepté |
+| [ADR-242](ADR-242.md) | Ce qui suit la tôle : sockets, sièges, roues, propulseurs, surfaces, traînée, et les joints qu'une animation mène | 2026-12-29 | accepté |
 | [ADR-236](ADR-236.md) | Le dommage : répartition, zones, santé, étapes, actions, sources de Minecraft, entités et occupants (M6, chantier 3) | 2026-12-29 | accepté |
 | [ADR-235](ADR-235.md) | Les impacts : énergie du tick, partage, indentation, charge lente, auteur (M6, chantier 2) | 2026-12-29 | accepté |
 | [ADR-233](ADR-233.md) | Le terrain prêt devant l'engin (M6, chantier 11, CAP-130) | 2026-12-29 | accepté |

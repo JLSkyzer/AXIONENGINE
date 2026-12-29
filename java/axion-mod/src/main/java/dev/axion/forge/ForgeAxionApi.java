@@ -827,9 +827,9 @@ public final class ForgeAxionApi implements AxionApi {
         }
     }
 
-    /** Un socket tel qu'il était à l'appel (ADR-191 D6) ; seule sa validité se relit. */
-    private record SocketView(AxionEntity entity, String name, dev.axion.seat.SeatPlacement.Pose pose)
-            implements dev.axion.api.assembly.Socket {
+    /** Un socket tel qu'il était à l'appel (ADR-191 D6, R-941) ; seule sa validité se relit. */
+    private record SocketView(AxionEntity entity, String name, int node, dev.axion.seat.SeatPlacement.Pose pose,
+            float misalignment) implements dev.axion.api.assembly.Socket {
 
         @Override
         public org.joml.Matrix4f worldTransform() {
@@ -846,12 +846,8 @@ public final class ForgeAxionApi implements AxionApi {
 
         @Override
         public boolean isValid() {
-            return !entity.isRemoved();
-        }
-
-        @Override
-        public float misalignment() {
-            return 0f;
+            // R-940 : la pièce qui porte le socket détruite, ou sa tôle rompue, il n'est plus.
+            return !entity.isRemoved() && !entity.carrierLost(node);
         }
     }
 
@@ -1074,7 +1070,8 @@ public final class ForgeAxionApi implements AxionApi {
                         ? entity.nodePoseAt(spec.node(), entity.renderPose(AxionEntities.clientPartialTick()))
                         : entity.nodePose(spec.node());
                 return java.util.Optional.ofNullable(pose)
-                        .map(found -> new SocketView(entity, spec.name(), found));
+                        .map(found -> new SocketView(entity, spec.name(), spec.node(), found,
+                                entity.socketMisalignment(spec.node())));
             });
         }
 

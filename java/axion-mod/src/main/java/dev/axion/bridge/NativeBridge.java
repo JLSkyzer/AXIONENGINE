@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 85 depuis le drapeau des sommets déchirés (ADR-246, C-68) : {@code DEFORM_OUT} au schéma 2, l'octet 7 d'une entrée
+     * {@code E-1002}. 86 depuis ce qui suit la tôle (CAP-124, ADR-242) : {@link #readFollow}, {@code DEFN} 16 et le drapeau {@code JAMMED}
+     * d'une roue. 85 depuis le drapeau des sommets déchirés (ADR-246, C-68) : {@code DEFORM_OUT} au schéma 2, l'octet 7 d'une entrée
      * de résidu porte {@code TORN}. 82 depuis la collision déformée (C-45, ADR-238) : {@link #collideBox(long, int, int, long, int, double[],
      * int, double[], double[])}, l'opcode {@code REFIT_COLLIDERS} (161) et {@code refit_count}, qui se remplit. 80 depuis le champ de déformation (C-42, ADR-237) : IF-04, {@code DEFORM_IN} et les opcodes
      * {@code SET_DEFORM_REGIONS} (153), {@code SET_DEFORM_LEVEL} (154) et {@code OBSERVE_DEFORM} (155). 79 depuis les roues escamotables (CAP-100, ADR-228) : les opcodes {@code SET_WHEEL_RETRACTS} (134) et
@@ -111,7 +112,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 85;
+    public static final int EXPECTED_ABI_VERSION = 86;
 
     /** Succès. */
     public static final int OK = 0;
@@ -247,6 +248,8 @@ public final class NativeBridge {
     static native int deformReplay(long ctx, int impactCount, long[] out);
 
     static native int deformDigest(long ctx, long assembly, byte[] out);
+
+    static native int followRead(long ctx, long assembly, int since, byte[] out);
 
     static native int deformSnapshotWrite(long ctx, long assembly, long[] out);
 
@@ -670,6 +673,21 @@ public final class NativeBridge {
     public static int digestDeformation(long ctx, long assembly, byte[] out) {
         CROSSINGS.increment();
         return deformDigest(ctx, assembly, out);
+    }
+
+    /**
+     * Copie ce que la tôle d'une assembly emporte (CAP-124, ADR-242 D3) : le décalage de chaque node qui la suit, les régions
+     * rompues et la traînée ajoutée. Le bloc est little-endian, décrit par {@code axion_follow_read}.
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param since la version lue en dernier, ou 0 : si elle est la courante, le bloc se réduit à son en-tête
+     * @param out reçoit le bloc s'il y tient
+     * @return la longueur complète du bloc, ou un code négatif : {@link #E_INVALID_HANDLE} si rien ne suit la tôle
+     */
+    public static int readFollow(long ctx, long assembly, int since, byte[] out) {
+        CROSSINGS.increment();
+        return followRead(ctx, assembly, since, out);
     }
 
     /**

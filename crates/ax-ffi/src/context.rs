@@ -104,6 +104,7 @@ struct SessionMetrics {
     sim_bounds_unavailable: MetricId,
     deform: DeformMetrics,
     refit: crate::refit::RefitMetrics,
+    follow: crate::refit::FollowMetrics,
     /// Octets vivants de chaque arène, dans l'ordre d'[`ArenaClass::ALL`] (§31.1, INV-08).
     memory: [MetricId; ArenaClass::ALL.len()],
     /// La chaîne d'assets, par étape (§31.1, R-500).
@@ -208,6 +209,8 @@ pub struct Session {
     deform: Deformation,
     /// Les colliders qui suivent ces champs (C-45, ADR-238).
     refit: ax_refit::RefitStore,
+    /// Ce qui est monté sur la tôle et la suit, et les ruptures que les champs signalent (CAP-124, ADR-242).
+    follow: ax_refit::FollowStore,
     /// Détenu pour la durée de la session : c'est lui qui garantit l'unicité du
     /// contexte dans le processus (R-450).
     _guard: ContextGuard,
@@ -247,6 +250,8 @@ pub struct DeformLimits {
     pub max_pages: usize,
     /// Le refit des colliders (C-45).
     pub refit: ax_refit::RefitLimits,
+    /// Ce qui suit la tôle (CAP-124) : `vehicle.max_suspension_misalignment`.
+    pub follow: ax_refit::FollowLimits,
 }
 
 /// Ce que rend le travail d'une compilation (ADR-139).
@@ -328,6 +333,11 @@ impl Session {
         &mut self.refit
     }
 
+    /// Ce qui suit les champs de déformation : nodes emportés par la tôle, et ruptures (CAP-124).
+    pub(crate) fn follow(&mut self) -> &mut ax_refit::FollowStore {
+        &mut self.follow
+    }
+
     /// Les formes qu'une assembly balaie : les siennes si son champ les a refaites, sinon celles de sa definition (ADR-238 D6).
     /// `None` pour une definition inconnue.
     pub(crate) fn collision_shapes(
@@ -354,6 +364,17 @@ impl Session {
             .refit
             .record(&metrics.registry, &report, self.refit.deformed(), nanos);
         self.cycle_stages.record(Stage::ColliderRefit, nanos);
+        // CAP-124 : ce qui est monté sur la tôle la suit, avec les mêmes champs, une fois le refit fait.
+        let started = Instant::now();
+        let followed = self.follow.step(
+            &mut self.deform.store,
+            self.refit.moved(),
+            &mut self.physics,
+        );
+        let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        metrics
+            .follow
+            .record(&metrics.registry, &followed, self.follow.len(), nanos);
         report.applied + report.restored
     }
 
@@ -443,15 +464,35 @@ impl Session {
         }
         let tick = self.sim_tick as f64;
         let mut poses = Vec::new();
+        let mut targets = Vec::new();
         for (handle, animation) in &mut self.animations {
             poses.clear();
-            if !animation.sample(tick, &mut poses) {
+            targets.clear();
+            if !animation.sample(tick, &mut poses, &mut targets) {
                 continue;
             }
             self.animation_stats.samples += 1;
             for &(body, index, translation, rotation) in &poses {
                 self.physics
                     .set_assembly_collider(*handle, body, index, translation, rotation);
+            }
+            // R-932 : l'animation mène le moteur des joints qu'elle nomme ; la force du servo borne ce qu'elle impose.
+            if !targets.is_empty() {
+                let orders: Vec<(u16, ax_physics::JointOrder)> = targets
+                    .iter()
+                    .map(|&(joint, target, max_force)| {
+                        (
+                            joint,
+                            ax_physics::JointOrder {
+                                target,
+                                speed: 0.0,
+                                max_force,
+                                position: Some(target),
+                            },
+                        )
+                    })
+                    .collect();
+                self.physics.apply_set_joint_motors(*handle, &orders);
             }
         }
     }
@@ -1187,6 +1228,7 @@ pub fn open(
         definitions: HashMap::new(),
         deform: Deformation::new(deform.settings, deform.max_pages),
         refit: ax_refit::RefitStore::new(deform.refit),
+        follow: ax_refit::FollowStore::new(deform.follow),
         _guard: guard,
     });
     Ok(token)
@@ -1272,6 +1314,7 @@ fn build_metrics() -> SessionMetrics {
     let sim_bounds_unavailable = counter("axion.sim.bounds_unavailable");
     let deform = DeformMetrics::register(&mut builder);
     let refit = crate::refit::RefitMetrics::register(&mut builder);
+    let follow = crate::refit::FollowMetrics::register(&mut builder);
     // ADR-192 D5 : les assemblies que le palier `SAFE` tient figées.
     let sim_safe_held = builder
         .gauge("axion.sim.safe_held", "count")
@@ -1355,6 +1398,7 @@ fn build_metrics() -> SessionMetrics {
         sim_bounds_unavailable,
         deform,
         refit,
+        follow,
         memory,
         assets,
     }
@@ -1455,6 +1499,7 @@ pub fn close(token: u64) -> Result<AllocationBalance, i32> {
             // Une assembly encore déclarée n'est pas une fuite : la fermeture rend son champ, et le compte doit tomber juste.
             session.deform.store.clear();
             session.refit.clear();
+            session.follow.clear();
             let balance = AllocationBalance {
                 live_buffers: session.buffers.live_buffers() + render_buffers,
                 live_bytes: session.buffers.total_bytes() + render_bytes,
@@ -1553,6 +1598,7 @@ mod tests {
                 },
                 max_pages: 16,
                 refit: ax_refit::RefitLimits::default(),
+                follow: ax_refit::FollowLimits::default(),
             },
         )
     }

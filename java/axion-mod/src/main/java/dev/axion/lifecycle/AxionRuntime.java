@@ -742,6 +742,10 @@ public final class AxionRuntime {
             if (!simulation.deformNet().isEmpty()) {
                 stateSink.applyDeformNet(tick, simulation.deformNet());
             }
+            // CAP-124, ADR-242 D3 : ce que la tôle emporte, relu avant les états, que les poses composent.
+            if (simulation != null) {
+                stateSink.applyFollow(tick, simulation::followOf);
+            }
             stateSink.applyStates(
                     tick, result.bodies(), result.bounds(), result.joints(), result.wheels(), result.vehicles());
             if (!result.states().isEmpty()) {

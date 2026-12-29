@@ -8,7 +8,9 @@
 //! - [`rest`] : la collision au repos d'une definition, partagée par ses assemblies ;
 //! - `binding` : un collider dans le repère de ses régions ;
 //! - `carve` : la découpe ;
-//! - [`store`] : qui se refait, dans quel ordre, dans quel budget (R-1273), et les formes de chaque instance (CAP-123).
+//! - [`store`] : qui se refait, dans quel ordre, dans quel budget (R-1273), et les formes de chaque instance (CAP-123) ;
+//! - [`follow`] : ce qui est monté sur la tôle la suit — sockets, sièges, vues, roues, propulseurs, surfaces —, et les
+//!   ruptures que le champ signale (CAP-124, ADR-242).
 //!
 //! Une assembly intacte n'a ni forme propre ni calcul : elle partage celles de sa definition (INV-16). Une assembly redevenue
 //! droite les reprend.
@@ -17,8 +19,13 @@
 
 mod binding;
 mod carve;
+pub mod follow;
 pub mod rest;
 pub mod store;
 
+pub use follow::{
+    FollowEffects, FollowLimits, FollowNode, FollowReading, FollowReport, FollowRest, FollowSink,
+    FollowStore, RuptureNote,
+};
 pub use rest::{RestAssembly, RestCollider, RestPart};
 pub use store::{RefitLimits, RefitReport, RefitStore};

@@ -1585,6 +1585,8 @@ tasks.named('test', Test).configure {
     systemProperty 'axion.schema18.file', rootProject.file('docs/schema/definition-18.json').absolutePath
     // Le schema 19 (ADR-236) : le dommage (etapes des parts, entites, occupants, parametres).
     systemProperty 'axion.schema19.file', rootProject.file('docs/schema/definition-19.json').absolutePath
+    // Le schema 21 (ADR-242, chantier 9 de M6) : ce que la tole emporte, deformation.follow.
+    systemProperty 'axion.schema21.file', rootProject.file('docs/schema/definition-21.json').absolutePath
     // Le schema 22 (ADR-246, chantier 6b de M6) : le format des morph targets, deformation.extras.morphs[].
     systemProperty 'axion.schema22.file', rootProject.file('docs/schema/definition-22.json').absolutePath
     systemProperty 'axion.repo.dir', rootProject.projectDir.absolutePath

@@ -3156,6 +3156,17 @@ impl SimDriver {
             .set_vehicle_input(handle, input, driver)
     }
 
+    /// CAP-124 : pose ce que la déformation a fait de ce qui est monté sur la tôle d'un véhicule (R-1053, R-1100) ; voir
+    /// [`PhysicsWorld::set_vehicle_follow`]. `None` si l'assembly n'est pas un véhicule, vrai si quelque chose a changé.
+    pub fn apply_vehicle_follow(
+        &mut self,
+        handle: Handle,
+        shift: &crate::FollowShift,
+    ) -> Option<bool> {
+        self.assembly_world(handle)?
+            .set_vehicle_follow(handle, shift)
+    }
+
     /// Applique `SET_PARAMETERS` (ADR-167 D6) : la masse effective de l'assembly — chaque corps mis à l'échelle de sa
     /// masse d'origine, dans le rapport de la masse déclarée — puis, pour un véhicule, ses paramètres natifs. NaN garde
     /// la base ; une masse sans masse déclarée n'a pas de base, et ne change rien. Faux pour une assembly inconnue.

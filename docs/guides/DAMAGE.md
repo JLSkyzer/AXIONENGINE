@@ -227,6 +227,42 @@ celui de la configuration) et `status`. Rien d'autre ne s'arrête : le serveur, 
 Par défaut, les opérateurs (niveau 2 de Forge). Un mod de rangs ou de permissions se branche par `ContentRegistrar#registerCommandAuthorizer(CommandAuthorizer)` : le premier avis
 (`Optional<Boolean>`) l'emporte, sans avis Forge décide. AXION ne dépend d'aucun mod de rangs.
 
+## Ce qui est monté sur la tôle la suit
+
+Une tôle enfoncée emporte ce qu'on y a monté : un siège, une vue, un feu, un capteur, un socket, une roue, un propulseur, une surface portante. Le moteur n'a
+qu'un seul mécanisme, que la definition règle ([ADR-242](../decisions/ADR-242.md), CAP-124).
+
+- **Le décalage** d'un node est le déplacement **plastique** que sa tôle a gardé à son point de repos, en position seule : le rebond élastique n'emporte rien, et la
+  rotation du node reste la sienne. Le siège d'un conducteur dont le tableau de bord est enfoncé est donc plus près du volant, et sa vue avec lui. Une part qui n'est
+  pas déformable ne bouge pas ; elle ne coûte rien.
+- **Ce qui change la conduite se déclare**, au schéma 21, sous `deformation.follow` :
+
+```json
+"deformation": { "follow": {
+  "enabled": true,
+  "nodes": ["antenne"],
+  "wheels": true, "thrusters": true, "surfaces": true,
+  "drag": { "gain": 1.5, "max": 1.0 }
+} }
+```
+
+  `enabled` (défaut vrai) coupe tout s'il est faux. Les sockets, sièges, vues, capteurs, roues, propulseurs, surfaces portantes et enveloppes suivent sans être
+  nommés ; `nodes` en ajoute (256 au plus). `wheels`, `thrusters` et `surfaces` (défaut vrai) disent si le décalage change la conduite : l'ancrage d'une roue et son rayon,
+  le point de poussée d'un propulseur, le point d'une surface portante. `drag` fait monter `Cd·A` de `gain` (au plus 5) par mètre de déplacement plastique moyen,
+  la hausse étant bornée par `max` (défaut 1, au plus 4) ; sans `gain` positif, la traînée ne change pas. **Ces gains sont des valeurs de conception, non mesurées.**
+- **Une roue se grippe** (`JAMMED`, bit 1 des drapeaux de son rapport) quand son ancrage a bougé de plus de `vehicle.max_suspension_misalignment` (0,15 m) ou quand
+  sa région est rompue : elle ne tourne plus. Elle ne se détache pas : détacher, rompre une liaison et semer des débris sont des actions d'étape que le schéma 19 refuse
+  encore (M7).
+- **La tôle creuse.** L'acier plein ne se laisse pas marquer par une roue (pression d'indentation 7,5e8 Pa contre 2,5e5 Pa sous une roue de 5 kN sur 0,02 m²). Pour une carrosserie,
+  déclarez la part en `axion:sheet_metal` (voir [Matériaux](MATERIALS.md)) : sa pression d'indentation est de 3,0e5 Pa, **valeur de conception que rien de mesuré ne fonde**.
+- **Un socket dont la part porteuse est perdue** (détruite, ou une de ses régions rompue) est invalide, et ses attaches sont libérées avec la cause `carrier_lost`
+  ([Attaches](addons/attaches.fr.md)). Son `misalignment()` dit de combien la tôle l'a déplacé ; une attache dont l'écart dépasse la tolérance de sa liaison se libère « misaligned ».
+- **Une porte qui suit son animation** : au schéma 21, `drives_joint` fait de la pose animée la cible du moteur du joint (un servo de position, avec un `max_force`). La
+  physique reprend la main quand l'animation finit ; une porte dont la charnière est enfoncée n'atteint pas sa cible, et on le voit.
+
+Limites : le véhicule d'**un autre joueur** ne reçoit pas encore de décalage chez un client (chantier 7) ; le repère physique d'une attache ne suit pas la bosse, seul son
+test d'écart la voit ; rien de tout cela n'est encore joué en jeu. `/axion metrics` donne `axion.follow.*` : nodes changés, ruptures, roues grippées, assemblies, durée.
+
 ## Hypothèses et limites
 
 Le modèle est une approximation temps réel (R-1155), ni un contact de Hertz, ni un calcul par éléments finis : la matière s'écoule à

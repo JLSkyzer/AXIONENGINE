@@ -65,6 +65,9 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 86 depuis ce qui suit la tôle (CAP-124, ADR-242, chantier 9 de M6) : la lecture `axion_follow_read` — le décalage de chaque
+/// node que la tôle emporte, les régions rompues et la traînée —, `DEFN` 16 (sections `FOLLOW` et `JOINT_DRIVES`) et le drapeau
+/// `JAMMED` (bit 1) d'une roue de `SIM_OUT`. Ni opcode, ni bloc d'état n'y changent ; 84 reste réservé au chantier 10 (ADR-232).
 /// 85 depuis le drapeau des sommets déchirés (ADR-246, chantier 6b de M6) : `DEFORM_OUT` au schéma 2, dont l'octet 7 d'une entrée de
 /// résidu, à zéro jusque-là, porte `TORN` (bit 0) ; une entrée à déplacement nul mais drapeau levé existe. Ni opcode, ni `DEFN`,
 /// ni bloc d'état, ni `SIM_OUT` n'y changent. 83 et 84 sont réservés aux chantiers 3 et 10 (ADR-232), que ce chantier précède.
@@ -221,7 +224,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 85;
+pub const AXION_ABI_VERSION: u32 = 86;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -1368,6 +1371,102 @@ pub unsafe extern "C" fn axion_deform_digest(
             if !digests.is_empty() {
                 ax_net::digest::write_block(&digests, &mut bytes)
                     .map_err(|_| AXION_E_INVALID_BUFFER)?;
+            }
+            Ok(bytes)
+        });
+        match outcome {
+            Ok(Ok(bytes)) => {
+                // SAFETY: `out_len` non nul, écarté ci-dessus ; accessible en écriture, contrat de l'appel.
+                unsafe { out_len.write(bytes.len()) };
+                if bytes.len() <= capacity {
+                    // SAFETY: `out` couvre `capacity` octets, contrat de l'appel ; les deux zones sont disjointes.
+                    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+                }
+                AXION_OK
+            }
+            Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Taille de l'en-tête du bloc de `axion_follow_read`, en octets.
+pub const AXION_FOLLOW_HEADER_BYTES: usize = 16;
+
+/// Taille d'une rupture du bloc de `axion_follow_read`, en octets.
+pub const AXION_FOLLOW_RUPTURE_BYTES: usize = 16;
+
+/// Taille d'un node du bloc de `axion_follow_read`, en octets.
+pub const AXION_FOLLOW_NODE_BYTES: usize = 16;
+
+/// Le bit de l'en-tête de `axion_follow_read` qui dit : rien n'a changé depuis `since`, le bloc se borne à l'en-tête.
+pub const AXION_FOLLOW_UNCHANGED: u32 = 1;
+
+/// Écrit ce que la tôle d'une assembly emporte (CAP-124, ADR-242 D3) : où elle a déplacé chaque node qui la suit, les régions
+/// qu'elle a perdues, la traînée qu'elle ajoute. Le bloc est little-endian :
+///
+/// ```text
+/// en-tête 16 o : version u32 ; nodes u16 ; ruptures u16 ; facteur de traînée f32 ; drapeaux u32 (bit 0 : inchangé)
+/// node    16 o : le node de l'asset u32 ; son décalage f32 × 3, en mètres, dans le repère du corps du node ; dans l'ordre de
+///                la section FOLLOW
+/// rupture 16 o : région u16 ; part u16 ; cause u8 (0 déchirée, 1 surchargée) ; 3 octets à zéro ; cellules déchirées u32 ;
+///                énergie au-delà de la rupture f32
+/// ```
+///
+/// `since` est la version que l'appelant a lue en dernier : si elle est la courante, le bloc se réduit à l'en-tête, drapeau
+/// « inchangé » levé. `out_len` reçoit toujours la longueur complète du bloc écrit ; rien n'est écrit si `capacity` ne suffit pas.
+/// Rend `E-2001` si rien ne suit la tôle de cette assembly.
+///
+/// # Safety
+///
+/// `out` doit pointer sur `capacity` octets accessibles en écriture, `out_len` sur un `usize` accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_follow_read(
+    ctx: u64,
+    assembly: u64,
+    since: u32,
+    out: *mut u8,
+    capacity: usize,
+    out_len: *mut usize,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_len.is_null() || (out.is_null() && capacity != 0) {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let outcome = context::with(ctx, false, |session| {
+            let reading = session
+                .follow()
+                .reading(assembly_of(assembly))
+                .ok_or(AXION_E_INVALID_HANDLE)?;
+            let mut bytes = Vec::new();
+            let unchanged = since != 0 && since == reading.version;
+            bytes.extend_from_slice(&reading.version.to_le_bytes());
+            let (nodes, ruptures) = if unchanged {
+                (0, 0)
+            } else {
+                (reading.offsets.len(), reading.ruptures.len())
+            };
+            bytes.extend_from_slice(&u16::try_from(nodes).unwrap_or(u16::MAX).to_le_bytes());
+            bytes.extend_from_slice(&u16::try_from(ruptures).unwrap_or(u16::MAX).to_le_bytes());
+            bytes.extend_from_slice(&reading.drag_scale.to_le_bytes());
+            bytes.extend_from_slice(&u32::from(unchanged).to_le_bytes());
+            if !unchanged {
+                for (follower, offset) in reading.nodes.iter().zip(reading.offsets) {
+                    bytes.extend_from_slice(&follower.node.to_le_bytes());
+                    for axis in offset.to_array() {
+                        bytes.extend_from_slice(&axis.to_le_bytes());
+                    }
+                }
+                for note in reading.ruptures {
+                    bytes.extend_from_slice(&note.region.to_le_bytes());
+                    bytes.extend_from_slice(&note.part.to_le_bytes());
+                    bytes.push(match note.cause {
+                        ax_deform::RuptureCause::Torn => 0,
+                        ax_deform::RuptureCause::Overload => 1,
+                    });
+                    bytes.extend_from_slice(&[0u8; 3]);
+                    bytes.extend_from_slice(&note.torn.to_le_bytes());
+                    bytes.extend_from_slice(&note.energy.to_le_bytes());
+                }
             }
             Ok(bytes)
         });
@@ -2633,6 +2732,7 @@ fn submit_commands(session: &mut context::Session, command_count: u32, impact_co
             if session.deform().forget(handle) {
                 session.refit().detach(handle);
             }
+            session.follow().detach(handle);
         }
     }
     for (op, payload) in &deformation {
@@ -2849,6 +2949,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     let impact_targets = compiled.impact_targets.clone();
     let regions = compiled.regions.clone();
     let rest = compiled.rest.clone();
+    let follow = compiled.follow.clone();
     let damage_profile = compiled.damage.clone();
     let physics = session.physics();
     let Some(created) = physics.create_assembly_bodies_coupled(
@@ -2981,6 +3082,11 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     match rest.filter(|_| !kinematic) {
         Some(rest) => session.refit().attach(header.handle, rest),
         None => session.refit().detach(header.handle),
+    }
+    // CAP-124 : ce qui est monté sur sa tôle la suit, là où son champ vit.
+    match follow.filter(|_| !kinematic) {
+        Some(follow) => session.follow().attach(header.handle, follow),
+        None => session.follow().detach(header.handle),
     }
 }
 
@@ -3639,10 +3745,12 @@ struct DeformOptions {
     refit_threshold: f32,
     mass_threshold: f32,
     max_refits: u64,
+    /// `vehicle.max_suspension_misalignment`, en mètres (R-1053, CAP-124).
+    max_misalignment: f32,
 }
 
 /// Chemins des options de la déformation retenues par la frontière (ADR-237). Son budget de temps est un des budgets de durée.
-const DEFORM_PATHS: [&str; 12] = [
+const DEFORM_PATHS: [&str; 13] = [
     "deformation.enabled",
     "budgets.deform_mem_bytes",
     "deformation.max_field_bytes_per_assembly",
@@ -3655,6 +3763,7 @@ const DEFORM_PATHS: [&str; 12] = [
     "deformation.collider_refit_threshold",
     "deformation.mass_update_threshold",
     "budgets.max_collider_refits_per_tick",
+    "vehicle.max_suspension_misalignment",
 ];
 
 /// Chemins des options du monde physique retenues par la frontière (ADR-123 §1).
@@ -3819,6 +3928,9 @@ impl AppliedConfig {
                 mass_threshold: options.mass_threshold,
                 per_tick: size(options.max_refits),
             },
+            follow: ax_refit::FollowLimits {
+                max_misalignment: options.max_misalignment,
+            },
         }
     }
 
@@ -3839,6 +3951,9 @@ impl AppliedConfig {
             }
             ParsedValue::Float(value) if path == "deformation.mass_update_threshold" => {
                 options.mass_threshold = *value as f32;
+            }
+            ParsedValue::Float(value) if path == "vehicle.max_suspension_misalignment" => {
+                options.max_misalignment = *value as f32;
             }
             ParsedValue::Int(value) => {
                 let slot = match path {
@@ -4137,6 +4252,16 @@ mod tests {
         let settings = applied.deform_limits(Side::Server).settings;
         assert!(settings.tear);
         assert_eq!(settings.tear_max_share.to_bits(), 0.25f32.to_bits());
+        // T-1488 (ADR-242 D6) : le désalignement toléré d'une roue se règle, et le défaut est celui de R-1053.
+        assert_eq!(limits.follow, ax_refit::FollowLimits::default());
+        assert_eq!(limits.follow.max_misalignment.to_bits(), 0.15f32.to_bits());
+        let mut tuned = AppliedConfig::from_defaults();
+        assert!(tuned.accept_deform(
+            "vehicle.max_suspension_misalignment",
+            &ParsedValue::Float(0.4)
+        ));
+        let follow = tuned.deform_limits(Side::Server).follow;
+        assert_eq!(follow.max_misalignment.to_bits(), 0.4f32.to_bits());
     }
 
     /// La troncature tombe toujours sur une frontière de caractère : un message

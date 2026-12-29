@@ -24,6 +24,13 @@ Definition of Done (PARTIE 37.3).
   son conducteur (`hud.terrain_hold_message`), à l'API (`Assembly.heldByTerrain()`) et au tableau de bord (`vehicle.held`), et son monde prédit le tient au lieu de sauter.
   L'effet d'une étape de dommage suit la plus haute étape atteinte, quel que soit l'ordre des facteurs déclarés.
   Protocole `AXION-42`, descripteur 26 : client et serveur se mettent à jour ensemble. Rien n'a été joué en jeu ; le coût de la prédiction n'est pas mesuré au calme.
+- Ce qui est monté sur la tôle la suit (M6, chantier 9, CAP-124, ADR-242, amendement A405, R-932, R-940, R-941, R-1053, R-1100, T-950, T-1480 à T-1498) : un siège, une vue, un feu,
+  un capteur, un socket, une roue, un propulseur et une surface portante prennent le déplacement plastique que leur tôle a gardé, en position seule ; la definition règle ce que
+  ça change à la conduite (`deformation.follow`, schéma de definition 21) : l'ancrage d'une roue, le point de poussée, la portance, la traînée. Une roue dont l'ancrage a trop bougé
+  (`vehicle.max_suspension_misalignment`) ou dont la région est rompue se grippe (`JAMMED`). Un socket dont la part porteuse est perdue devient invalide et libère ses attaches
+  (`carrier_lost`). `drives_joint` est exécuté : la pose animée devient la cible du servo du joint. `DEFN` 16, ABI 86 (`axion_follow_read`), matériau d'exemple `axion:sheet_metal`
+  (indentation 3,0e5 Pa, **de conception, non mesurée**). **Pas encore** : le véhicule d'un autre joueur chez un client (chantier 7), le détachement, la rupture de liaison et les
+  débris (M7) ; rien n'est joué en jeu, les trois GameTests sont écrits et compilés.
 - La collision suit la tôle (M6, chantier 5, C-45, ADR-238, amendement A401, CAP-123 côté serveur, CAP-127, R-1274, T-855 à T-858, T-1400 à T-1419) : un collider
   dont le champ a bougé de plus de 4 cm est retaillé en convexes, 64 au plus, qui descendent dans le creux ; joueurs, mobs, rayons et solveur lisent au
   serveur la forme de cet engin, une assembly intacte ou réparée partage celle de sa definition. Corps fixes et menés compris. Rien ne se

@@ -188,7 +188,7 @@ registrar.registerAttachmentListener(new AttachmentListener() {
 
     @Override
     public void detached(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String cause) {
-        // cause : detached, broken, misaligned, magnet_off ou removed
+        // cause : detached, broken, misaligned, magnet_off, carrier_lost ou removed
     }
 });
 ```

@@ -44,17 +44,21 @@ import java.util.function.ToIntFunction;
  * dommage           : si {@link #FLAG_DAMAGE} (ADR-236 D6) : zones u16, parts u16, puis les zones, 32 o chacune (node u32, part u16,
  *                     parent u16, multiplicateur f32, multiplicateur de déformation f32, empreinte de la région u64, 8 o à zéro),
  *                     puis une entrée de 20 o par part du DEFN (santé f32, propagation f32, trois seuils f32)
+ * suivi             : si {@link #FLAG_FOLLOW} (ADR-242 D3), voir {@link Follow} : nodes u16, drapeaux u16, gain de traînée f32,
+ *                     plafond f32, 4 o à zéro, puis le rang de la référence de chaque node (u32)
+ * joints menés      : si {@link #FLAG_JOINT_DRIVES} (ADR-242 D8) : entrées u16, 2 o à zéro, puis le rang du joint (u16) et 2 o à zéro
  * </pre>
  */
 public final class DefinitionEncoder {
 
     /**
-     * Version du format : 15 depuis la section de dommage, à la fin (ADR-236 D6), 14 depuis les parts de véhicule, 12 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6), 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
+     * Version du format : 16 depuis les sections de ce que la tôle emporte et des joints qu'une animation mène, à la fin
+     * (ADR-242 D3, D8), 15 depuis la section de dommage, à la fin (ADR-236 D6), 14 depuis les parts de véhicule, 12 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6), 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
      * section véhicule (ADR-218, ADR-219), 9 depuis l'équilibre d'un deux-roues (ADR-215), 8 depuis le véhicule
      * sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
      * (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3).
      */
-    public static final int VERSION = 15;
+    public static final int VERSION = 16;
 
     /** Taille de l'en-tête, en octets. */
     public static final int HEADER_BYTES = 36 + 2 * BodyDescription.WIRE_BYTES;
@@ -85,6 +89,12 @@ public final class DefinitionEncoder {
 
     /** Une section de dommage termine le DEFN (ADR-236 D6) : les zones, la santé et les seuils des parts. */
     static final int FLAG_DAMAGE = 16;
+
+    /** Une section {@code FOLLOW} suit celle du dommage (ADR-242 D3) : les nodes que la tôle emporte. */
+    static final int FLAG_FOLLOW = 32;
+
+    /** Une section {@code JOINT_DRIVES} suit {@code FOLLOW} (ADR-242 D8) : les joints qu'une animation mène (R-932). */
+    static final int FLAG_JOINT_DRIVES = 64;
 
     /** Taille d'une zone de dommage, en octets. */
     public static final int DAMAGE_ZONE_BYTES = 32;
@@ -291,6 +301,10 @@ public final class DefinitionEncoder {
         boolean vehicle = VehicleSpec.declared(root);
         boolean tracked = vehicle && Tracks.declared(root);
         boolean surfaces = MovingSurfaces.declared(root);
+        // ADR-242 : ce que la tôle emporte, et les joints qu'une animation mène ; le suivi demande une part déformable.
+        boolean deformable = parts.stream().anyMatch(part -> (part[2] & PART_DEFORMABLE) != 0);
+        List<Integer> followed = Follow.declared(root, deformable) ? Follow.nodes(references) : List.of();
+        List<Integer> driven = joints.isEmpty() ? List.of() : Follow.drives(root);
         int size = HEADER_BYTES
                 + references.size() * REFERENCE_BYTES
                 + bodies.size() * BODY_BYTES
@@ -301,12 +315,15 @@ public final class DefinitionEncoder {
                 + (vehicle ? VehicleSpec.size(root) : 0)
                 + (tracked ? Tracks.size(root) : 0)
                 + (surfaces ? MovingSurfaces.size(root) : 0)
-                + (damage ? 4 + zones.size() * DAMAGE_ZONE_BYTES + parts.size() * DAMAGE_PART_BYTES : 0);
+                + (damage ? 4 + zones.size() * DAMAGE_ZONE_BYTES + parts.size() * DAMAGE_PART_BYTES : 0)
+                + (followed.isEmpty() ? 0 : Follow.size(followed.size()))
+                + (driven.isEmpty() ? 0 : Follow.drivesSize(driven.size()));
         ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         out.put("DEFN".getBytes(StandardCharsets.US_ASCII));
         out.putShort((short) VERSION);
         out.putShort((short) ((selfCollision ? FLAG_SELF_COLLISION : 0) | (vehicle ? FLAG_VEHICLE : 0)
-                | (tracked ? FLAG_TRACKS : 0) | (surfaces ? FLAG_MOVING_SURFACES : 0) | (damage ? FLAG_DAMAGE : 0)));
+                | (tracked ? FLAG_TRACKS : 0) | (surfaces ? FLAG_MOVING_SURFACES : 0) | (damage ? FLAG_DAMAGE : 0)
+                | (followed.isEmpty() ? 0 : FLAG_FOLLOW) | (driven.isEmpty() ? 0 : FLAG_JOINT_DRIVES)));
         out.putInt(groups.membership(root));
         out.putInt(groups.filter(root));
         out.putFloat(physics.mass());
@@ -366,6 +383,12 @@ public final class DefinitionEncoder {
         }
         if (damage) {
             writeDamage(zones, partDeclarations, partRanks, byPath, out);
+        }
+        if (!followed.isEmpty()) {
+            Follow.write(root, followed, out);
+        }
+        if (!driven.isEmpty()) {
+            Follow.writeDrives(driven, out);
         }
         return new Encoded(out.array(), references);
     }

@@ -2,6 +2,7 @@ package dev.axion.physics;
 
 import dev.axion.bridge.BufferKinds;
 import dev.axion.bridge.NativeBridge;
+import dev.axion.entity.FollowBlock;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -648,6 +649,24 @@ public final class NativeSimulation {
         long tracks = Integer.toUnsignedLong(buffer.getInt((int) tracksAt));
         long at = tracksAt + TrackReport.SECTION_HEADER_BYTES + tracks * TrackReport.BYTES;
         return at > Integer.MAX_VALUE ? -1 : at;
+    }
+
+    /** Réutilisé à chaque lecture de la tôle : le plus grand bloc que le natif écrive. */
+    private final byte[] followScratch = new byte[FollowBlock.MAX_BYTES];
+
+    /**
+     * Relit ce que la tôle d'une assembly emporte (CAP-124, ADR-242 D3) : une traversée de la frontière, qui ne rend que
+     * l'en-tête quand rien n'a changé depuis {@code since}.
+     *
+     * @param index index du handle de l'assembly
+     * @param generation génération du handle
+     * @param since la version lue en dernier, ou 0
+     * @return le bloc, ou {@code null} si rien ne suit la tôle de cette assembly, ou si le natif a rendu un bloc illisible
+     */
+    public FollowBlock followOf(int index, int generation, int since) {
+        int length = NativeBridge.readFollow(
+                context, NativeBridge.deformAssembly(index, generation), since, followScratch);
+        return length < 0 || length > followScratch.length ? null : FollowBlock.decode(followScratch, length);
     }
 
     /** Lit les {@code event_count} événements d'{@code EVENTS}, puis relâche (R-322). */

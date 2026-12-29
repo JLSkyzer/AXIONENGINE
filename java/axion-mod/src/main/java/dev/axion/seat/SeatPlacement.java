@@ -47,12 +47,32 @@ public final class SeatPlacement {
      *     corps dont la pose n'est pas connue
      */
     public static Pose place(Anatomy anatomy, int node, List<BodyPose> bodies) {
+        return place(anatomy, node, bodies, NO_SHIFT);
+    }
+
+    /** Aucun décalage : le node est là où l'asset l'a posé. */
+    private static final float[] NO_SHIFT = new float[3];
+
+    /**
+     * {@return la pose monde d'un node que la tôle a déplacé (CAP-124, R-941) : celle de son corps, composée avec sa pose de
+     * repos dans ce corps, et le décalage que la déformation de sa pièce lui a donné, dans le repère de ce corps ;
+     * {@code null} s'il n'a pas de pose, ou si son corps n'en a pas} La rotation du node ne suit pas : la tôle l'emporte,
+     * elle ne le fait pas tourner (ADR-242).
+     *
+     * @param anatomy les nodes de l'asset
+     * @param node index du node
+     * @param bodies la pose monde de chaque corps, dans l'ordre de l'assembly ; {@code null} pour un
+     *     corps dont la pose n'est pas connue
+     * @param shift le décalage du node, trois valeurs en blocs, dans le repère de son corps
+     */
+    public static Pose place(Anatomy anatomy, int node, List<BodyPose> bodies, float[] shift) {
         int body = anatomy.body(node);
         if (body < 0 || body >= bodies.size() || bodies.get(body) == null) {
             return null;
         }
         BodyPose frame = bodies.get(body);
-        float[] t = anatomy.translation(node);
+        float[] rest = anatomy.translation(node);
+        float[] t = {rest[0] + shift[0], rest[1] + shift[1], rest[2] + shift[2]};
         float[] moved = rotate(frame.rotation(), t);
         return new Pose(frame.x() + moved[0], frame.y() + moved[1], frame.z() + moved[2],
                 multiply(frame.rotation(), anatomy.rotation(node)));

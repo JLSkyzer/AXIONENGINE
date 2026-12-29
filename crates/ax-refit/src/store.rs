@@ -221,6 +221,13 @@ impl RefitStore {
             .count()
     }
 
+    /// Les assemblies dont le champ a bougé depuis le pas précédent, telles que le dernier [`RefitStore::step`] les a prises : ce
+    /// que `ce qui suit la tôle` regarde ensuite (CAP-124), le champ ne les rendant qu'une fois.
+    #[must_use]
+    pub fn moved(&self) -> &[Handle] {
+        &self.moved
+    }
+
     /// Vrai si le prochain pas peut avoir à faire ; un champ qui bouge en donne aussi.
     #[must_use]
     pub fn busy(&self) -> bool {

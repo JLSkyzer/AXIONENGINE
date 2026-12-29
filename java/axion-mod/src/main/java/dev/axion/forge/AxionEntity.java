@@ -190,6 +190,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /** Contact au sol de chaque roue (serveur, ADR-159 D9). */
     private boolean[] wheelGround = new boolean[0];
+    /** Les roues que la tôle a grippées, au dernier rapport (CAP-124). */
+    private boolean[] wheelJammed = new boolean[0];
 
     /** Glissement longitudinal, puis latéral en radians, de chaque roue (serveur, ADR-167 D9) : ses contrôleurs le lisent. */
     private float[] wheelSlipLong = new float[0];
@@ -3105,6 +3107,11 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private final dev.axion.entity.PartStates partStates = new dev.axion.entity.PartStates();
     /** La santé exacte de chaque part, en fraction, par rang du {@code DEFN} (serveur, ADR-243 D6) ; 1 tant qu'aucun rapport ne dit mieux. */
     private float[] partHealth = new float[0];
+    /** Ce que la tôle emporte, tel que le natif l'a publié au dernier collect (CAP-124, ADR-242) ; rien tant qu'il n'a rien dit. */
+    private volatile dev.axion.entity.FollowBlock follow = dev.axion.entity.FollowBlock.NONE;
+    /** Les nodes d'asset des parts du {@code DEFN}, au rang des parts, et le résumé dont ils viennent (R-940). */
+    private int[] partNodes = new int[0];
+    private DefinitionCompiler.Summary partNodesOf;
     /** La definition dont on a lu les règles de dommage, et ces règles. */
     private Definition damageRulesOf;
     private dev.axion.definition.Damage.EntityRule entityRule;
@@ -3200,6 +3207,70 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
         }
         return List.copyOf(views);
+    }
+
+    /**
+     * Relit ce que la tôle emporte (CAP-124, ADR-242 D3) : une traversée de la frontière par tick, qui ne rend que l'en-tête
+     * tant que rien n'a changé. Sans effet pour une definition qui ne suit pas sa tôle.
+     *
+     * @param index index du handle de l'assembly
+     * @param source d'où relire
+     */
+    void pollFollow(int index, dev.axion.physics.FollowSource source) {
+        AuthoritativeThread.require();
+        Definition definition = document();
+        if (definition == null || !dev.axion.definition.Follow.requested(definition.root())) {
+            if (follow != dev.axion.entity.FollowBlock.NONE) {
+                follow = dev.axion.entity.FollowBlock.NONE;
+            }
+            return;
+        }
+        dev.axion.entity.FollowBlock block = source.read(index, AssemblyRuntime.GENERATION, follow.version());
+        if (block == null || block.unchanged()) {
+            return;
+        }
+        follow = block;
+    }
+
+    /** {@return ce que la tôle emporte, au dernier collect (CAP-124) ; {@link dev.axion.entity.FollowBlock#NONE} sans} */
+    public dev.axion.entity.FollowBlock follow() {
+        return follow;
+    }
+
+    /**
+     * {@return l'écart que la déformation donne à un socket, en blocs (R-941) : la norme du décalage que sa tôle lui a
+     * donné ; 0 s'il ne suit pas la tôle}
+     *
+     * @param node le node du socket
+     */
+    public float socketMisalignment(int node) {
+        return follow.misalignment(node);
+    }
+
+    /**
+     * {@return vrai si la pièce qui porte ce node est détruite, ou si sa tôle est rompue (R-940)} Un socket que rien ne tient
+     * n'est plus valide, et ses attaches sont libérées avec un événement ; la pièce détachée (M7, C-43) suivra le même chemin.
+     *
+     * @param node le node du socket
+     */
+    public boolean carrierLost(int node) {
+        DefinitionCompiler.Summary summary = summaryHeld();
+        Definition definition = document();
+        if (summary == null || definition == null) {
+            return false;
+        }
+        if (partNodesOf != summary) {
+            partNodes = dev.axion.definition.Follow.partNodes(definition.root(), summary.nodes());
+            partNodesOf = summary;
+        }
+        for (int at = node; at >= 0; at = summary.anatomy().parent(at)) {
+            for (int part = 0; part < partNodes.length; part++) {
+                if (partNodes[part] == at) {
+                    return partStage(part) >= dev.axion.definition.Damage.DESTROYED || follow.ruptured(part);
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -5521,7 +5592,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (seating == null || summary == null || seat < 0 || seat >= seating.seats().size()) {
             return null;
         }
-        return SeatPlacement.place(summary.anatomy(), seating.seats().get(seat).node(), bodyPoses(summary));
+        int node = seating.seats().get(seat).node();
+        return SeatPlacement.place(summary.anatomy(), node, bodyPoses(summary), follow.offset(node));
     }
 
     /** {@return les attaches qu'elle a posées, vivantes ou suspendues (ADR-171 D7) : la table que le serveur tient} */
@@ -5649,7 +5721,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (summary == null || node < 0 || node >= summary.anatomy().size()) {
             return null;
         }
-        return SeatPlacement.place(summary.anatomy(), node, bodyPoses(summary));
+        return SeatPlacement.place(summary.anatomy(), node, bodyPoses(summary), follow.offset(node));
     }
 
     /**
@@ -5682,7 +5754,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             return null;
         }
         return SeatPlacement.place(summary.anatomy(), node,
-                relativePoses(summary, shown.x(), shown.y(), shown.z(), shown.rotation(), shown.bodies()));
+                relativePoses(summary, shown.x(), shown.y(), shown.z(), shown.rotation(), shown.bodies()),
+                follow.offset(node));
     }
 
     /**
@@ -6473,6 +6546,33 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     public String wheelSurface(int wheel) {
         return wheel >= 0 && wheel < wheelMaterial.length && wheelGround[wheel]
                 ? RuntimeAccess.get().physicsMaterialId(wheelMaterial[wheel]) : null;
+    }
+
+    /**
+     * Retient qu'une roue est grippée ou non (CAP-124, R-1053), serveur, thread autoritatif.
+     *
+     * @param wheel le rang de la roue dans la definition
+     * @param jammed la tôle qui la porte l'a grippée
+     */
+    void setWheelJammed(int wheel, boolean jammed) {
+        AuthoritativeThread.require();
+        if (wheel < 0 || wheel >= AssemblyState.Wheels.MAX_WHEELS) {
+            return;
+        }
+        if (wheel >= wheelJammed.length) {
+            wheelJammed = Arrays.copyOf(wheelJammed, wheel + 1);
+        }
+        wheelJammed[wheel] = jammed;
+    }
+
+    /**
+     * {@return vrai si le natif a rapporté la roue grippée par la tôle qui la porte (CAP-124, R-1053) ; faux sans rapport}
+     * Serveur seulement.
+     *
+     * @param wheel le rang de la roue dans la definition
+     */
+    public boolean wheelJammed(int wheel) {
+        return wheel >= 0 && wheel < wheelJammed.length && wheelJammed[wheel];
     }
 
     /** {@return vrai si le natif a rapporté une roue au sol} */

@@ -18,9 +18,9 @@ use ax_model::dm::vehicle::{
 };
 use ax_physics::{
     apply_command_stream, BodyCollider, BodyId, BodyKind, BodyLoad, CellMaterials, CollisionGroups,
-    CombineRule, ContactMaterial, DegradationLevel, DegradationTransition, Handle, PhysicsConfig,
-    PhysicsWorld, Retraction, Shape, SimDriver, SimSettings, ThrusterMount, WheelMount,
-    NO_MATERIAL, WINDOW_TICKS,
+    CombineRule, ContactMaterial, DegradationLevel, DegradationTransition, FollowShift, Handle,
+    PhysicsConfig, PhysicsWorld, Retraction, Shape, SimDriver, SimSettings, ThrusterMount,
+    WheelMount, NO_MATERIAL, WINDOW_TICKS,
 };
 use ax_vehicle::retract::Retract;
 
@@ -6992,4 +6992,254 @@ fn t1357_une_reception_au_dela_de_la_charge_admise_marque_aussi_l_engin() {
     let (pose, _) = ecrasements(&mut world, 5.0);
     assert!(pose.iter().any(|(sur, ..)| *sur == EPAVE));
     assert!(pose.iter().all(|(sur, ..)| *sur == EPAVE));
+}
+
+// --- Ce qui suit la tôle : l'ancrage des roues, leur grippage, les propulseurs, la traînée (CAP-124, ADR-242). ---
+
+/// T-1490 (T-961) — l'ancrage d'une roue que la tôle a déplacé déplace son rayon : la caisse se pose autrement, le véhicule le dit,
+/// et un décalage identique ne refait rien (R-1053).
+#[test]
+fn t1490_l_ancrage_d_une_roue_suit_la_tole() {
+    // Le même véhicule, à plat, sans décalage et l'ancrage de sa roue avant gauche monté de 15 cm ; l'inclinaison de la caisse
+    // dit où chaque coin s'est posé.
+    let inclinaison = |decalage: Option<Vec3>| {
+        let mut world = monde();
+        dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+        let v = vehicule(
+            &mut world,
+            Vec3::new(0.0, hauteur_equilibre(), 0.0),
+            Quat::IDENTITY,
+        );
+        if let Some(shift) = decalage {
+            let enfoncee = FollowShift {
+                wheels: vec![shift],
+                ..FollowShift::default()
+            };
+            assert_eq!(world.set_vehicle_follow(ASSEMBLY, &enfoncee), Some(true));
+            assert_eq!(
+                world.set_vehicle_follow(ASSEMBLY, &enfoncee),
+                Some(false),
+                "le même décalage ne change rien"
+            );
+            assert_eq!(world.vehicle_follow(ASSEMBLY), Some(&enfoncee));
+        } else {
+            assert_eq!(
+                world.vehicle_follow(ASSEMBLY),
+                Some(&FollowShift::default()),
+                "rien n'a bougé"
+            );
+        }
+        avancer(&mut world, 2.0);
+        let haut = world.pose(v).expect("pose").rotation * Vec3::Y;
+        (haut.x + haut.z, world.pose(v).expect("pose").translation.y)
+    };
+    // La roue avant gauche est en (−0,8 ; −1,4) : son ancrage monté, elle porte moins, et ce coin s'enfonce — la normale de la
+    // caisse penche vers lui, vers −x et −z ; son ancrage descendu, elle porte plus, et le coin se lève.
+    let (droite, hauteur) = inclinaison(None);
+    let (monte, _) = inclinaison(Some(Vec3::new(0.0, 0.15, 0.0)));
+    let (descendu, _) = inclinaison(Some(Vec3::new(0.0, -0.15, 0.0)));
+    assert!(
+        droite.abs() < 0.005,
+        "sans décalage, la caisse est à plat : {droite}"
+    );
+    assert!(
+        monte < droite - 0.01,
+        "l'ancrage monté de 15 cm enfonce le coin de la roue : {droite} -> {monte}"
+    );
+    assert!(
+        descendu > droite + 0.01,
+        "l'ancrage descendu de 15 cm le lève : {droite} -> {descendu}"
+    );
+    assert!((hauteur - hauteur_equilibre()).abs() < 0.03, "{hauteur}");
+    // Une assembly qui n'est pas un véhicule ne suit rien.
+    let mut world = monde();
+    let inconnue = Handle {
+        index: 9,
+        generation: 9,
+    };
+    assert_eq!(
+        world.set_vehicle_follow(inconnue, &FollowShift::default()),
+        None
+    );
+    assert_eq!(world.vehicle_follow(inconnue), None);
+}
+
+/// T-1490 (T-961) — une roue grippée ne tourne plus : le véhicule roule, la roue grippée se tait, le rapport le dit et les
+/// autres roues roulent (R-1053).
+#[test]
+fn t1490_une_roue_grippee_ne_tourne_plus() {
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [40.0, 200.0], 0.8);
+    let v = vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur_equilibre(), 100.0),
+        Quat::IDENTITY,
+    );
+    avancer(&mut world, 1.0);
+    world.apply_impulse(v, Vec3::NEG_Z * MASSE * 8.0, Vec3::ZERO, false);
+    let grippee = FollowShift {
+        jammed: vec![true, false, false, false],
+        ..FollowShift::default()
+    };
+    assert_eq!(world.set_vehicle_follow(ASSEMBLY, &grippee), Some(true));
+    avancer(&mut world, 1.5);
+    let roues = world.vehicle_wheels(ASSEMBLY).expect("véhicule");
+    let vitesse = world.velocity(v).expect("vitesse").z.abs();
+    assert!(vitesse > 2.0, "il roule encore : {vitesse}");
+    assert!(
+        roues[0].spin_speed.abs() * RAYON < 0.25 * vitesse,
+        "la roue grippée se traîne : {} contre {vitesse}",
+        roues[0].spin_speed * RAYON
+    );
+    assert!(
+        roues[1].spin_speed.abs() * RAYON > 0.7 * vitesse,
+        "les autres roulent : {roues:?}"
+    );
+    let rapports = world.wheel_reports();
+    let signalees: Vec<bool> = rapports
+        .iter()
+        .map(|r| r.flags & wheel_report_flags::JAMMED != 0)
+        .collect();
+    assert_eq!(
+        signalees,
+        vec![true, false, false, false],
+        "le rapport dit quelle roue est grippée"
+    );
+
+    // Dégrippée, elle reprend la vitesse du sol.
+    assert_eq!(
+        world.set_vehicle_follow(ASSEMBLY, &FollowShift::default()),
+        Some(true)
+    );
+    avancer(&mut world, 2.0);
+    let vitesse = world.velocity(v).expect("vitesse").z.abs();
+    let roue = world.vehicle_wheels(ASSEMBLY).expect("véhicule")[0];
+    assert!(
+        (roue.spin_speed.abs() * RAYON - vitesse).abs() < 0.3 * vitesse.max(1.0),
+        "{roue:?} / {vitesse}"
+    );
+}
+
+/// T-1491 — le point de poussée d'un propulseur que la tôle a déplacé fait tourner le véhicule : la même poussée, hors de son
+/// axe (R-941).
+#[test]
+fn t1491_le_propulseur_pousse_d_ou_la_tole_l_a_mis() {
+    let cap = |decalage: f32| {
+        let mut world = monde();
+        let v = poser_sans_roue(&mut world, sans_roue(vec![tuyere(NO_STORE)]), 0.02);
+        if decalage != 0.0 {
+            let shift = FollowShift {
+                thrusters: vec![Vec3::new(decalage, 0.0, 0.0)],
+                ..FollowShift::default()
+            };
+            assert_eq!(world.set_vehicle_follow(ASSEMBLY, &shift), Some(true));
+        }
+        conduire(&mut world, entree(1.0, 0.0, 0.0));
+        avancer(&mut world, 2.0);
+        let rotation = world.pose(v).expect("pose").rotation;
+        (rotation * Vec3::NEG_Z).x
+    };
+    assert!(
+        cap(0.0).abs() < 0.01,
+        "sur son axe, tout droit : {}",
+        cap(0.0)
+    );
+    // La poussée vers l'avant (−Z), appliquée à droite de l'axe (+X), fait tourner le nez vers la gauche (−X) ; à gauche, l'inverse.
+    assert!(
+        cap(0.6) < -0.1,
+        "à droite de son axe, il vire à gauche : {}",
+        cap(0.6)
+    );
+    assert!(
+        cap(-0.6) > 0.1,
+        "à gauche de son axe, il vire à droite : {}",
+        cap(-0.6)
+    );
+}
+
+/// T-963 — la traînée du véhicule monte avec le facteur que la déformation lui donne : à vitesse égale, il ralentit plus ;
+/// un facteur sous 1 ou non fini se borne à 1 (R-1100).
+#[test]
+fn t1491_la_trainee_suit_le_facteur_de_la_tole() {
+    let vitesse_apres = |facteur: f32| {
+        let mut desc = description(4);
+        desc.aero.drag_coefficient = 1.0;
+        desc.aero.frontal_area = 4.0;
+        let mut world = monde();
+        dalle(&mut world, 0.0, 0.0, 0.0, [40.0, 400.0], 0.8);
+        let v = poser(
+            &mut world,
+            Vec3::new(0.0, hauteur_equilibre(), 300.0),
+            Quat::IDENTITY,
+            desc,
+            &QUATRE,
+        );
+        avancer(&mut world, 1.0);
+        let shift = FollowShift {
+            drag_scale: facteur,
+            ..FollowShift::default()
+        };
+        world.set_vehicle_follow(ASSEMBLY, &shift);
+        world.apply_impulse(v, Vec3::NEG_Z * MASSE * 25.0, Vec3::ZERO, false);
+        avancer(&mut world, 2.0);
+        world.velocity(v).expect("vitesse").z.abs()
+    };
+    let nominale = vitesse_apres(1.0);
+    let triple = vitesse_apres(3.0);
+    assert!(nominale > 15.0, "{nominale}");
+    assert!(
+        triple < nominale - 2.0,
+        "la traînée triple freine : {triple} contre {nominale}"
+    );
+    assert_eq!(
+        vitesse_apres(0.2).to_bits(),
+        nominale.to_bits(),
+        "sous 1, le facteur vaut 1"
+    );
+    assert_eq!(
+        vitesse_apres(f32::NAN).to_bits(),
+        nominale.to_bits(),
+        "non fini, il vaut 1"
+    );
+    assert_eq!(
+        vitesse_apres(f32::INFINITY).to_bits(),
+        nominale.to_bits(),
+        "infini, il vaut 1"
+    );
+}
+
+/// T-1490 — un véhicule endormi qu'une tuile réveille à portée de sa roue : l'ancrage que la tôle a éloigné de son centre étend
+/// d'autant la portée où il se réveille (R-1053).
+#[test]
+fn t1490_la_portee_de_reveil_suit_la_roue_decalee() {
+    let endormi = |decalage: f32| {
+        let mut world = monde();
+        dalle(&mut world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+        let v = vehicule(
+            &mut world,
+            Vec3::new(0.0, hauteur_equilibre(), 0.0),
+            Quat::IDENTITY,
+        );
+        avancer(&mut world, 6.0);
+        assert_eq!(world.is_sleeping(v), Some(true));
+        let shift = FollowShift {
+            wheels: vec![Vec3::new(0.0, 0.0, decalage)],
+            ..FollowShift::default()
+        };
+        world.set_vehicle_follow(ASSEMBLY, &shift);
+        assert_eq!(
+            world.is_sleeping(v),
+            Some(true),
+            "le décalage ne réveille rien"
+        );
+        // Une tuile à 30 m : hors de portée d'un véhicule de cette taille.
+        world.wake_vehicles_near(Vec3::new(30.0, -1.0, -8.0), Vec3::new(46.0, 15.0, 8.0));
+        world.is_sleeping(v)
+    };
+    assert_eq!(endormi(0.0), Some(true), "loin, il dort");
+    assert_eq!(
+        endormi(40.0),
+        Some(false),
+        "sa roue décalée de 40 m l'atteint"
+    );
 }

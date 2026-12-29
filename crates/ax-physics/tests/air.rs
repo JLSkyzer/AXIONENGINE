@@ -9,8 +9,8 @@ use ax_model::dm::vehicle::{
     VehicleDesc, VehicleInput,
 };
 use ax_physics::{
-    BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle, PhysicsConfig,
-    PhysicsWorld, Shape, SurfaceMount,
+    BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, FollowShift, Handle,
+    PhysicsConfig, PhysicsWorld, Shape, SurfaceMount,
 };
 
 const TICK: f32 = 1.0 / 60.0;
@@ -271,6 +271,38 @@ fn adr214_la_trainee_d_une_surface_decentree_fait_un_moment() {
     // La traînée tire vers l'arrière, à droite (+X) : le planeur tourne vers la droite, autour de −Y.
     let w = world.angular_velocity(corps).expect("corps");
     assert!(w.y < 0.0, "{w:?}");
+}
+
+/// T-1491 (CAP-124) — une surface que la tôle a décalée applique sa traînée d'où elle est : sur l'axe, aucun moment ; décalée de
+/// 3 m à droite, le planeur tourne comme pour une surface montée là.
+#[test]
+fn t1491_une_surface_decalee_par_la_tole_pousse_d_ou_elle_est() {
+    let moment = |decalage: Option<Vec3>| {
+        let mut world = monde();
+        let corps = poser(
+            &mut world,
+            planeur(vec![profil(foil_control::NONE, 0.0)]),
+            &[Vec3::ZERO],
+        );
+        if let Some(point) = decalage {
+            let shift = FollowShift {
+                surfaces: vec![point],
+                ..FollowShift::default()
+            };
+            assert_eq!(world.set_vehicle_follow(PLANEUR, &shift), Some(true));
+        }
+        lancer(&mut world, corps, Vec3::new(0.0, 0.0, -30.0));
+        world.advance(TICK);
+        world.angular_velocity(corps).expect("corps")
+    };
+    assert_eq!(moment(None), Vec3::ZERO, "sur l'axe, aucun moment");
+    let w = moment(Some(Vec3::new(3.0, 0.0, 0.0)));
+    assert!(
+        w.y < 0.0,
+        "décalée à droite, elle fait tourner vers la droite : {w:?}"
+    );
+    let gauche = moment(Some(Vec3::new(-3.0, 0.0, 0.0)));
+    assert!(gauche.y > 0.0, "à gauche, de l'autre côté : {gauche:?}");
 }
 
 #[test]

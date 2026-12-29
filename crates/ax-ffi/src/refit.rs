@@ -5,7 +5,7 @@ use crate::assembly::Prepared;
 use ax_asset::deform::world_transforms;
 use ax_deform::CompiledRegions;
 use ax_model::dm::physics::{collider_flags, ColliderDesc, ColliderShape};
-use ax_model::dm::scene::NodeDesc;
+use ax_model::dm::scene::{NodeDesc, NONE_U16, NONE_U32};
 use ax_physics::ImpactTarget;
 use ax_refit::{RefitReport, RestAssembly, RestCollider, RestPart};
 use ax_telemetry::{MetricId, Telemetry, TelemetryBuilder};
@@ -111,6 +111,95 @@ fn followed(
     (!ranks.is_empty()).then_some(ranks)
 }
 
+/// Ce qui suit la tôle dans une definition (CAP-124, ADR-242 D1, D2) : pour chaque node de la section `FOLLOW`, la pièce qui le
+/// porte — celle que son node nomme, sinon toutes les régions rigides de l'asset —, le repère de cette pièce dans le corps du
+/// node, et sa pose de repos. Un node qu'une échelle non uniforme sépare de son corps, ou qu'aucune région ne porte, reste là où
+/// il est.
+///
+/// `None` si la definition ne déclare rien qui suive ; sans régions d'asset, les nodes déclarés ne portent rien (la section
+/// reste lue, et dit son manque par un avertissement de la compilation).
+pub(crate) fn follow_rest(
+    follow: &ax_model::dm::follow::FollowDesc,
+    vehicle: Option<&ax_model::dm::vehicle::VehicleDesc>,
+    resolved: &[Option<u32>],
+    nodes: &[NodeDesc],
+    anatomy: &[ax_model::dm::definition::SummaryNode],
+    roots: &[u32],
+    regions: Option<&CompiledRegions>,
+) -> Arc<ax_refit::FollowRest> {
+    let world = regions.map_or_else(Vec::new, |_| world_transforms(nodes));
+    let followers: Vec<ax_refit::FollowNode> = follow
+        .nodes
+        .iter()
+        .map(|reference| {
+            let node = resolved[*reference as usize].expect("référence NODE résolue");
+            let place = anatomy.get(node as usize);
+            let rest = place.map_or(ax_math::Vec3::ZERO, |n| {
+                ax_math::Vec3::from_array(n.translation)
+            });
+            let mut out = ax_refit::FollowNode {
+                node,
+                rest,
+                part_translation: ax_math::Vec3::ZERO,
+                part_rotation: ax_math::Quat::IDENTITY,
+                regions: Vec::new(),
+            };
+            let (Some(place), Some(regions)) = (place.filter(|n| n.body != NONE_U32), regions)
+            else {
+                return out;
+            };
+            let part = nodes.get(node as usize).map(|n| n.part);
+            let ranks: Vec<u16> = (0u16..)
+                .zip(regions.descs())
+                .zip(regions.placements())
+                .filter(|((_, desc), placement)| {
+                    placement.rigid && part.is_none_or(|part| part == NONE_U16 || desc.part == part)
+                })
+                .map(|((rank, _), _)| rank)
+                .collect();
+            let Some(first) = ranks.first() else {
+                return out;
+            };
+            let (translation, rotation) = crate::impacts::region_pose(
+                anatomy,
+                &world,
+                roots,
+                place.body as usize,
+                &regions.placements()[usize::from(*first)],
+            );
+            out.part_translation = translation;
+            out.part_rotation = rotation;
+            out.regions = ranks;
+            out
+        })
+        .collect();
+    let position = |node: u32| {
+        let target = resolved[node as usize];
+        follow
+            .nodes
+            .iter()
+            .position(|reference| resolved[*reference as usize] == target)
+    };
+    let effects = ax_refit::FollowEffects {
+        flags: follow.flags,
+        drag_gain: follow.drag_gain,
+        drag_max: follow.drag_max,
+        wheels: vehicle.map_or_else(Vec::new, |v| {
+            v.wheels.iter().map(|w| position(w.node)).collect()
+        }),
+        thrusters: vehicle.map_or_else(Vec::new, |v| {
+            v.thrusters.iter().map(|t| position(t.node)).collect()
+        }),
+        surfaces: vehicle.map_or_else(Vec::new, |v| {
+            v.surfaces.iter().map(|s| position(s.node)).collect()
+        }),
+    };
+    Arc::new(ax_refit::FollowRest {
+        nodes: followers,
+        effects,
+    })
+}
+
 fn kept_children(desc: &ColliderDesc, children: &[ColliderDesc]) -> Vec<usize> {
     let ColliderShape::Compound {
         children_offset,
@@ -182,6 +271,56 @@ impl RefitMetrics {
         registry.set(self.pending, u64::from(report.pending));
         registry.set(self.assemblies, deformed as u64);
         registry.set(self.lag, (f64::from(report.lag) * 1.0e6) as u64);
+        registry.record(self.step, nanos);
+    }
+}
+
+/// Ce que ce qui suit la tôle publie (CAP-124, 31.1).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FollowMetrics {
+    changed: MetricId,
+    ruptures: MetricId,
+    jammed: MetricId,
+    assemblies: MetricId,
+    step: MetricId,
+}
+
+impl FollowMetrics {
+    pub(crate) fn register(builder: &mut TelemetryBuilder) -> Self {
+        let mut counter = |name: &str| {
+            builder
+                .counter(&format!("axion.follow.{name}"), "count")
+                .expect("métrique de ce qui suit la tôle")
+        };
+        let [changed, ruptures] = ["changed", "ruptures"].map(&mut counter);
+        let mut gauge = |name: &str| {
+            builder
+                .gauge(&format!("axion.follow.{name}"), "count")
+                .expect("jauge de ce qui suit la tôle")
+        };
+        let [jammed, assemblies] = ["jammed_wheels", "assemblies"].map(&mut gauge);
+        Self {
+            changed,
+            ruptures,
+            jammed,
+            assemblies,
+            step: builder
+                .duration("axion.follow.step_ns")
+                .expect("métrique du pas de ce qui suit la tôle"),
+        }
+    }
+
+    pub(crate) fn record(
+        &self,
+        registry: &Telemetry,
+        report: &ax_refit::FollowReport,
+        assemblies: usize,
+        nanos: u64,
+    ) {
+        registry.add(self.changed, u64::from(report.changed));
+        registry.add(self.ruptures, u64::from(report.ruptures));
+        registry.set(self.jammed, u64::from(report.jammed));
+        registry.set(self.assemblies, assemblies as u64);
         registry.record(self.step, nanos);
     }
 }

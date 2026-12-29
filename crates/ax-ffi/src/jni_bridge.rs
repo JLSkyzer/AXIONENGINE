@@ -44,13 +44,13 @@ use crate::abi::{
     axion_collide_box_assembly, axion_collide_box_definition, axion_debug_fill,
     axion_definition_compile, axion_definition_remove, axion_deform_apply, axion_deform_digest,
     axion_deform_repair, axion_deform_replay, axion_deform_snapshot_apply,
-    axion_deform_snapshot_write, axion_det_profile, axion_init, axion_last_error,
-    axion_metrics_export, axion_net_compress, axion_net_decompress, axion_render_debug,
-    axion_render_prepare, axion_render_release, axion_set_quality, axion_shutdown,
-    axion_sim_cancel, axion_sim_clusters, axion_sim_collect, axion_sim_submit, AxionBufferInfo,
-    AxionCollectResult, AxionDetProfile, AxionRenderResult, ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT,
-    AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER,
-    AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
+    axion_deform_snapshot_write, axion_det_profile, axion_follow_read, axion_init,
+    axion_last_error, axion_metrics_export, axion_net_compress, axion_net_decompress,
+    axion_render_debug, axion_render_prepare, axion_render_release, axion_set_quality,
+    axion_shutdown, axion_sim_cancel, axion_sim_clusters, axion_sim_collect, axion_sim_submit,
+    AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult, ASSEMBLY_MASS_VALUES,
+    AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE,
+    AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::quality::QualityProfile;
@@ -186,6 +186,11 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "deformDigest".into(),
             sig: "(JJ[B)I".into(),
             fn_ptr: jni_deform_digest as *mut c_void,
+        },
+        NativeMethod {
+            name: "followRead".into(),
+            sig: "(JJI[B)I".into(),
+            fn_ptr: jni_follow_read as *mut c_void,
         },
         NativeMethod {
             name: "deformSnapshotWrite".into(),
@@ -1050,6 +1055,49 @@ extern "system" fn jni_deform_digest(
         axion_deform_digest(
             ctx as u64,
             assembly as u64,
+            scratch.as_mut_ptr(),
+            capacity,
+            &raw mut length,
+        )
+    };
+    if code != AXION_OK {
+        return code;
+    }
+    if length <= capacity
+        && env
+            .set_byte_array_region(&out, 0, bytemuck_cast(&scratch[..length]))
+            .is_err()
+    {
+        return AXION_E_INVALID_BUFFER;
+    }
+    jint::try_from(length).unwrap_or(jint::MAX)
+}
+
+/// `NativeBridge.followRead(long, long, int, byte[])` (CAP-124) : la longueur complète du bloc de ce que la tôle emporte, écrit si le
+/// tableau suffit, ou un code négatif.
+extern "system" fn jni_follow_read(
+    env: JNIEnv,
+    _class: JClass,
+    ctx: jlong,
+    assembly: jlong,
+    since: jint,
+    out: JByteArray,
+) -> jint {
+    if out.is_null() {
+        return AXION_E_INVALID_BUFFER;
+    }
+    let capacity = match env.get_array_length(&out) {
+        Ok(length) => length.max(0) as usize,
+        Err(_) => return AXION_E_INVALID_BUFFER,
+    };
+    let mut scratch = vec![0u8; capacity];
+    let mut length: usize = 0;
+    // SAFETY: `scratch` fait `capacity` octets, et `length` est local.
+    let code = unsafe {
+        axion_follow_read(
+            ctx as u64,
+            assembly as u64,
+            since as u32,
             scratch.as_mut_ptr(),
             capacity,
             &raw mut length,

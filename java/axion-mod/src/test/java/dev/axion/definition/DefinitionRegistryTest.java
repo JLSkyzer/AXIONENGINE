@@ -274,8 +274,8 @@ class DefinitionRegistryTest {
     }
 
     @Test
-    @DisplayName("ADR-216, Q2 : animations.drives_joint est accepté, et averti tant que rien ne l'exécute (R-932)")
-    void drivesJointNEstPasEncoreExecute() {
+    @DisplayName("ADR-216, Q2 : avant le schéma 21, animations.drives_joint est accepté et averti : rien ne l'exécute (R-932)")
+    void drivesJointNEstPasExecuteAvantLeSchemaVingtEtUn() {
         FakeSource source = new FakeSource().put("mymod:axion/definitions/porte.json",
                 "{\"schema\": 1, \"asset\": \"mymod:models/pickup.glb\", \"kind\": \"articulated\","
                         + " \"joints\": [{\"name\": \"gond\", \"type\": \"revolute\", \"a\": \"c\","
@@ -288,7 +288,7 @@ class DefinitionRegistryTest {
 
         assertEquals(1, registry.size(), registry.refusals().toString());
         assertEquals(List.of("mymod:axion/definitions/porte.json — $.animations.ouvrir.drives_joint : « gond » :"
-                + " pas encore exécuté (R-932), l'animation ne mène pas le joint"), registry.warnings());
+                + " le schéma 21 l'exécute (R-932) ; à ce schéma, l'animation ne mène pas le joint"), registry.warnings());
     }
 
     @Test

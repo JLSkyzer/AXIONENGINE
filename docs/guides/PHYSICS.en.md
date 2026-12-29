@@ -1118,7 +1118,7 @@ native side: no Java API or boundary function exposes them yet.
 ## What does not exist yet
 
 A fixed root for a predicted vehicle (a crane on a base), an
-animation driving a motor (`drives_joint`, R-932, reported at load), joints between assemblies (C-48, M5), sources of
+animation driving a motor (`drives_joint`, R-932: executed at schema 21, see [Impacts](DAMAGE.en.md)), joints between assemblies (C-48, M5), sources of
 jamming (C-42 in M6, `jam_joint` action in M7),
 the damage chain and the rendering of deformation (M6, under way: see [Impacts](DAMAGE.en.md)), vehicle driving
 (M5).

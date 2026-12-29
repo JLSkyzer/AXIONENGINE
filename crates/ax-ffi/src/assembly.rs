@@ -72,6 +72,7 @@ pub(crate) struct Prepared {
 /// `ANIM` illisible ou refusée n'en est pas : l'assembly n'est simplement pas animée côté serveur,
 /// comme le rendu garde un asset au repos.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn prepare(
     entries: &[AssemblyBodyEntry],
     descs: &[JointDesc],
@@ -81,6 +82,37 @@ pub(crate) fn prepare(
     points: &[[f32; 3]],
     children: &[ColliderDesc],
     anim: Option<&[u8]>,
+) -> Result<Prepared, &'static str> {
+    prepare_driven(
+        entries,
+        descs,
+        jam_points,
+        nodes,
+        colliders,
+        points,
+        children,
+        anim,
+        &[],
+    )
+}
+
+/// [`prepare`], et les joints dont une animation mène le moteur (R-932, ADR-242 D8) : le serveur joue alors l'animation même
+/// si aucun collider ne dépend d'un node animé, et un node de ces joints peut être animé sans que la physique perde la main.
+///
+/// # Errors
+///
+/// Voir [`prepare`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_driven(
+    entries: &[AssemblyBodyEntry],
+    descs: &[JointDesc],
+    jam_points: &[[f32; 2]],
+    nodes: &[NodeDesc],
+    colliders: &[ColliderDesc],
+    points: &[[f32; 3]],
+    children: &[ColliderDesc],
+    anim: Option<&[u8]>,
+    drives: &[JointDrive],
 ) -> Result<Prepared, &'static str> {
     if entries.is_empty() || entries.len() > MAX_ASSEMBLY_BODIES {
         return Err("de 1 à 64 corps (R-190)");
@@ -98,7 +130,9 @@ pub(crate) fn prepare(
              échelle non uniforme sur la chaîne d'un collider",
         )?;
     let animation = anim.map_or(AnimationVerdict::Still, |bytes| {
-        ServerAnimation::judge(bytes, nodes, &skeleton, entries, colliders, &placement)
+        ServerAnimation::judge(
+            bytes, nodes, &skeleton, entries, colliders, &placement, drives,
+        )
     });
     let joints = descs
         .iter()
@@ -405,6 +439,44 @@ struct Dependent {
     rotation: Quat,
 }
 
+/// Un joint dont une animation mène le moteur (R-932) : le node du second corps, dont la pose animée donne la cible du servo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct JointDrive {
+    /// Le rang du joint dans la definition.
+    pub joint: u16,
+    /// Le node racine du corps que le joint mène.
+    pub node: usize,
+    /// Le joint est prismatique : sa coordonnée est un glissement, en blocs ; sinon un angle, en radians.
+    pub prismatic: bool,
+    /// Son axe, dans le repère du node.
+    pub axis: Vec3,
+    /// La force maximale du servo, que la definition déclare.
+    pub max_force: f32,
+}
+
+impl JointDrive {
+    /// La coordonnée du joint que la pose animée du node demande, par rapport à sa pose de repos : l'angle de torsion autour de
+    /// l'axe, ramené à ]−π, π], ou le glissement le long de l'axe.
+    pub(crate) fn target(&self, rest: &Transform, pose: &Transform) -> f32 {
+        let turn = Quat::from_array(rest.rotation).normalize();
+        if self.prismatic {
+            let slide = Vec3::from_array(pose.translation) - Vec3::from_array(rest.translation);
+            return slide.dot(turn * self.axis);
+        }
+        let relative = (turn.inverse() * Quat::from_array(pose.rotation).normalize()).normalize();
+        let about = Vec3::new(relative.x, relative.y, relative.z).dot(self.axis);
+        let angle = 2.0 * about.atan2(relative.w);
+        let tau = std::f32::consts::TAU;
+        if angle > std::f32::consts::PI {
+            angle - tau
+        } else if angle <= -std::f32::consts::PI {
+            angle + tau
+        } else {
+            angle
+        }
+    }
+}
+
 /// L'animation qu'un serveur joue pour une assembly (R-1430, ADR-155) : seulement quand un collider
 /// dépend d'un node animé. Elle tient ses couches, la pose de repos de ses nodes et ses colliders
 /// dépendants ; à chaque échantillonnage (étape 2), elle rend la pose de chacun dans son corps.
@@ -424,6 +496,8 @@ pub(crate) struct ServerAnimation {
     /// Les colliders sont à la pose que l'animateur au repos leur donne : rien à refaire tant
     /// qu'il le reste.
     settled: bool,
+    /// Les joints dont l'animation mène le moteur (R-932).
+    drives: Vec<JointDrive>,
 }
 
 impl ServerAnimation {
@@ -439,6 +513,7 @@ impl ServerAnimation {
         entries: &[AssemblyBodyEntry],
         colliders: &[ColliderDesc],
         placement: &[Placement],
+        drives: &[JointDrive],
     ) -> AnimationVerdict {
         let Ok(table) = decode_animations(bytes) else {
             return AnimationVerdict::Still;
@@ -472,7 +547,9 @@ impl ServerAnimation {
                 }
                 node = parents[index];
             }
-            if animated[root] && root_animated.is_none() {
+            // R-932 : la racine qu'un joint mène est animée pour de bon ; son moteur, et non sa transform, suit le clip.
+            let driven = drives.iter().any(|drive| drive.node == root);
+            if animated[root] && root_animated.is_none() && !driven {
                 root_animated = Some(rank);
             }
         }
@@ -507,7 +584,7 @@ impl ServerAnimation {
                 });
             }
         }
-        if dependents.is_empty() {
+        if dependents.is_empty() && drives.is_empty() {
             return AnimationVerdict::Still;
         }
         let rest: Vec<Transform> = nodes.iter().map(|node| node.local).collect();
@@ -521,6 +598,7 @@ impl ServerAnimation {
             dependents,
             frames: skeleton.frames.clone(),
             settled: true,
+            drives: drives.to_vec(),
         }))
     }
 
@@ -532,7 +610,12 @@ impl ServerAnimation {
     /// Échantillonne au tick `tick` et ajoute à `out` la pose de chaque collider dépendant dans
     /// son corps : `(corps, rang, translation, rotation)`. Faux, sans rien ajouter, si l'animateur
     /// est au repos et que les colliders y sont déjà.
-    pub(crate) fn sample(&mut self, tick: f64, out: &mut Vec<(usize, usize, Vec3, Quat)>) -> bool {
+    pub(crate) fn sample(
+        &mut self,
+        tick: f64,
+        out: &mut Vec<(usize, usize, Vec3, Quat)>,
+        targets: &mut Vec<(u16, f32, f32)>,
+    ) -> bool {
         let idle = self.animator.is_idle();
         if idle && self.settled {
             return false;
@@ -550,6 +633,17 @@ impl ServerAnimation {
                 Some(parent) => self.poses[parent],
             };
             self.poses[index] = parent.and_then(|pose| pose.then(&self.pose[index]));
+        }
+        // R-932 : tant qu'une animation joue, le moteur de chaque joint mené vise sa pose. Elle finie, il garde la dernière : la
+        // physique reprend la main (18.5).
+        if !idle {
+            for drive in &self.drives {
+                targets.push((
+                    drive.joint,
+                    drive.target(&self.rest[drive.node], &self.pose[drive.node]),
+                    drive.max_force,
+                ));
+            }
         }
         for dependent in &self.dependents {
             let Some(pose) = self.poses[dependent.node] else {
@@ -1309,5 +1403,77 @@ mod tests {
         // Le drapeau sans la section : rien à lire.
         let seul = create_assembly_payload(&en_tete(), None);
         assert!(read_restored(&seul, 2, 1).is_none(), "drapeau sans section");
+    }
+
+    /// T-1492 — la cible qu'une animation donne au servo d'un joint est la coordonnée du joint : l'angle de torsion de son node
+    /// autour de l'axe, ramené à ]−π, π], ou le glissement le long de l'axe, l'un et l'autre dans le repère de repos (R-932).
+    #[test]
+    fn t1492_la_cible_du_servo_est_la_coordonnee_du_joint() {
+        let drive = |prismatic, axis: Vec3| JointDrive {
+            joint: 3,
+            node: 1,
+            prismatic,
+            axis,
+            max_force: 50.0,
+        };
+        let rest = Transform::identity();
+        let turned = |q: Quat| Transform {
+            rotation: q.to_array(),
+            ..Transform::identity()
+        };
+        let hinge = drive(false, Vec3::Y);
+        assert!((hinge.target(&rest, &turned(Quat::from_rotation_y(0.7))) - 0.7).abs() < 1e-5);
+        assert!((hinge.target(&rest, &turned(Quat::from_rotation_y(-1.2))) + 1.2).abs() < 1e-5);
+        let wrapped = hinge.target(&rest, &turned(Quat::from_rotation_y(3.5)));
+        assert!(
+            (wrapped - (3.5 - std::f32::consts::TAU)).abs() < 1e-4,
+            "{wrapped}"
+        );
+        let below = hinge.target(&rest, &turned(Quat::from_rotation_y(-3.5)));
+        assert!(
+            (below - (std::f32::consts::TAU - 3.5)).abs() < 1e-4,
+            "{below}"
+        );
+        assert!(
+            hinge
+                .target(&rest, &turned(Quat::from_rotation_x(0.9)))
+                .abs()
+                < 1e-5,
+            "une torsion autour d'un autre axe n'est pas celle du joint"
+        );
+        assert_eq!(
+            hinge.target(&rest, &rest),
+            0.0,
+            "au repos, la cible est zéro"
+        );
+        // Un repos tourné : la coordonnée se compte depuis lui.
+        let tilted = turned(Quat::from_rotation_z(0.5));
+        let pose = turned(Quat::from_rotation_z(0.5) * Quat::from_rotation_y(0.7));
+        assert!((hinge.target(&tilted, &pose) - 0.7).abs() < 1e-5);
+        // Un repos tourné autour de l'axe même : la coordonnée est l'écart au repos, non l'angle de la pose.
+        let spun = turned(Quat::from_rotation_y(0.5));
+        let after = turned(Quat::from_rotation_y(1.2));
+        assert!((hinge.target(&spun, &after) - 0.7).abs() < 1e-5);
+
+        let slide = drive(true, Vec3::Z);
+        let moved = |t: [f32; 3]| Transform {
+            translation: t,
+            ..Transform::identity()
+        };
+        let base = moved([0.0, 1.0, 0.0]);
+        assert!((slide.target(&base, &moved([0.0, 1.0, 0.8])) - 0.8).abs() < 1e-6);
+        assert!(
+            slide.target(&base, &moved([0.5, 1.5, 0.0])).abs() < 1e-6,
+            "hors de l'axe, rien"
+        );
+        let sideways = Transform {
+            rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2).to_array(),
+            translation: [0.0, 1.0, 0.0],
+            ..Transform::identity()
+        };
+        assert!(
+            (slide.target(&sideways, &moved([0.8, 1.0, 0.0])) - 0.8).abs() < 1e-5,
+            "l'axe est celui du repère de repos"
+        );
     }
 }

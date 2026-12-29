@@ -53,6 +53,9 @@ public final class Damage {
      */
     public static final List<String> STAGES = List.of("INTACT", "SCRATCHED", "DAMAGED", "HEAVY", "DESTROYED", "DETACHED");
 
+    /** L'étape d'une part détruite, au rang de {@link #STAGES} : ce qu'elle porte ne tient plus (R-940). */
+    public static final int DESTROYED = 4;
+
     /**
      * Les actions d'étape qui arrivent avec C-43, C-44 et C-46 (M7) : refusées au schéma 19, nommées, plutôt qu'acceptées
      * sans rien faire (ADR-231, choix 13).

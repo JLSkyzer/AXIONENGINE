@@ -1814,6 +1814,13 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     }
 
     @Override
+    public void applyFollow(long tick, dev.axion.physics.FollowSource source) {
+        AuthoritativeThread.require();
+        // CAP-124, ADR-242 D3 : ce que la tôle emporte, relu une fois par assembly qui la suit.
+        ledger.forEachBody((index, assembly) -> assembly.pollFollow(index, source));
+    }
+
+    @Override
     public void applyDamage(long tick, dev.axion.physics.PartDamageReport.Section damage,
             dev.axion.physics.ImpactReport.Section impacts) {
         AuthoritativeThread.require();
@@ -1905,6 +1912,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 entity.setWheelState(wheel.index(), wheel.onGround(), wheel.spinSpeed(), wheel.compression(),
                         wheel.steerAngle(), wheel.slipLong(), wheel.slipLat(), wheel.wear(), wheel.material(),
                         wheel.retraction());
+                entity.setWheelJammed(wheel.index(), wheel.jammed());
             }
         }
         // ADR-163 D1 : le motopropulseur de chaque véhicule éveillé ; un véhicule endormi garde le sien.

@@ -17,7 +17,7 @@ import java.util.List;
  * @param handleIndex index du handle d'assembly (DM-01)
  * @param handleGeneration génération du handle d'assembly
  * @param index rang de la roue dans la definition
- * @param flags drapeau {@link #ON_GROUND}
+ * @param flags drapeaux {@link #ON_GROUND} et {@link #JAMMED}
  * @param spinSpeed vitesse de rotation, en rad/s, positive en marche avant
  * @param compression compression relative à la pose du modèle, en fraction du débattement : 0 à sa
  *     position dans le modèle posé, positive quand la roue monte
@@ -91,6 +91,17 @@ public record WheelReport(
 
     /** Drapeau : le rayon de la roue touche le sol ({@code wheel_report_flags::ON_GROUND}). */
     public static final int ON_GROUND = 1;
+
+    /**
+     * Drapeau : la roue est grippée, la tôle qui porte son ancrage s'étant enfoncée au-delà de
+     * {@code vehicle.max_suspension_misalignment} ou sa région rompue ({@code wheel_report_flags::JAMMED}, CAP-124, R-1053).
+     */
+    public static final int JAMMED = 1 << 1;
+
+    /** {@return vrai si la roue est grippée} */
+    public boolean jammed() {
+        return (flags & JAMMED) != 0;
+    }
 
     /** {@return vrai si le rayon de la roue touche le sol} */
     public boolean onGround() {

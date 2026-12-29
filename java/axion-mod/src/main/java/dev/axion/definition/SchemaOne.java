@@ -277,6 +277,13 @@ final class SchemaOne {
     static final SchemaNode ROOT_NINETEEN = root(19);
 
     /**
+     * Le schéma 21 (ADR-242) : le 19, et ce que la tôle emporte — {@code deformation.follow} : les nodes qui suivent la
+     * déformation de leur pièce, ce que leur déplacement change à la conduite, la traînée ; {@code drives_joint} y est
+     * exécuté (R-932).
+     */
+    static final SchemaNode ROOT_TWENTY_ONE = root(21);
+
+    /**
      * Le schéma 22 (ADR-246) : le 19, et le format des morph targets jugé : une cible nommée, une statistique du champ qui la
      * pilote, une courbe de poids.
      */
@@ -288,11 +295,12 @@ final class SchemaOne {
     /**
      * {@return la racine du schéma {@code version}}
      *
-     * @param version de 1 à 19, ou 22
+     * @param version de 1 à 19, 21 ou 22
      */
     static SchemaNode rootOf(int version) {
         return switch (version) {
             case 22 -> ROOT_TWENTY_TWO;
+            case 21 -> ROOT_TWENTY_ONE;
             case 19 -> ROOT_NINETEEN;
             case 18 -> ROOT_EIGHTEEN;
             case 17 -> ROOT_SEVENTEEN;
@@ -1275,9 +1283,25 @@ final class SchemaOne {
 
     /** §14.8 et niveaux de qualité (PARTIE 24.2). */
     private static SchemaNode deformation(int version) {
-        return obj()
+        ObjBuilder deformation = obj()
                 .opt("enabled", bool())
-                .opt("min_quality", oneOf("off", "low", "medium", "high", "ultra"))
+                .opt("min_quality", oneOf("off", "low", "medium", "high", "ultra"));
+        if (version >= DefinitionRegistry.SCHEMA_TWENTY_ONE) {
+            // ADR-242 : ce que la tôle emporte. Les nodes des sockets, sièges, vues, capteurs, roues, propulseurs, surfaces
+            // portantes et enveloppes suivent d'eux-mêmes ; « nodes » en ajoute, « enabled: false » les laisse en place.
+            deformation.opt("follow", obj()
+                    .opt("enabled", bool())
+                    .opt("nodes", cap(refers(NameCategory.NODE), Follow.MAX_NODES))
+                    .opt("wheels", bool())
+                    .opt("thrusters", bool())
+                    .opt("surfaces", bool())
+                    .opt("drag", obj()
+                            .opt("gain", new Num(0, Follow.MAX_DRAG_GAIN, false, false))
+                            .opt("max", new Num(0, Follow.MAX_DRAG_RISE, false, false))
+                            .build())
+                    .build());
+        }
+        return deformation
                 .opt("extras", obj()
                         .opt("bones", list(obj()
                                 .opt("bone", refers(NameCategory.BONE))

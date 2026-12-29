@@ -2685,6 +2685,117 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code deformation.follow.drag}. */
+    @Experimental
+    public static final class DeformationFollowDrag {
+
+        private final Map<String, Object> values;
+
+        private DeformationFollowDrag(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code deformation.follow.drag.gain} : au moins 0 ; au plus 5.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollowDrag gain(double value) {
+            values.put("gain", value);
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow.drag.max} : au moins 0 ; au plus 4.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollowDrag max(double value) {
+            values.put("max", value);
+            return this;
+        }
+    }
+
+    /** {@code deformation.follow}. */
+    @Experimental
+    public static final class DeformationFollow {
+
+        private final Map<String, Object> values;
+
+        private DeformationFollow(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code deformation.follow.drag}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollow drag(Consumer<DeformationFollowDrag> config) {
+            Map<String, Object> nested = object(values, "drag");
+            Objects.requireNonNull(config, "config").accept(new DeformationFollowDrag(nested));
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow.enabled}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollow enabled(boolean value) {
+            values.put("enabled", value);
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow.nodes} : au plus 256 éléments ; nom (node) dans le modèle.
+         *
+         * @param items les valeurs, dans l'ordre
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollow nodes(String... items) {
+            values.put("nodes", texts(items));
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow.surfaces}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollow surfaces(boolean value) {
+            values.put("surfaces", value);
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow.thrusters}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollow thrusters(boolean value) {
+            values.put("thrusters", value);
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow.wheels}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationFollow wheels(boolean value) {
+            values.put("wheels", value);
+            return this;
+        }
+    }
+
     /** {@code deformation}. */
     @Experimental
     public static final class Deformation {
@@ -2715,6 +2826,18 @@ public final class DefinitionBuilder {
         public Deformation extras(Consumer<DeformationExtras> config) {
             Map<String, Object> nested = object(values, "extras");
             Objects.requireNonNull(config, "config").accept(new DeformationExtras(nested));
+            return this;
+        }
+
+        /**
+         * {@code deformation.follow}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Deformation follow(Consumer<DeformationFollow> config) {
+            Map<String, Object> nested = object(values, "follow");
+            Objects.requireNonNull(config, "config").accept(new DeformationFollow(nested));
             return this;
         }
 

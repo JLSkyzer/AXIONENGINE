@@ -74,6 +74,9 @@ pub const MAX_THRUSTERS: usize = 16;
 pub mod wheel_report_flags {
     /// Le rayon de la roue touche le sol.
     pub const ON_GROUND: u16 = 1 << 0;
+    /// La roue est grippée : la tôle qui porte son ancrage s'est enfoncée au-delà de `vehicle.max_suspension_misalignment`
+    /// (R-1053, CAP-124) ; elle ne tourne plus.
+    pub const JAMMED: u16 = 1 << 1;
 }
 
 /// L'état d'une roue pour Java, à la fin d'un tick (ADR-159 D9), dans la section des roues de

@@ -29,6 +29,7 @@ pub mod damage;
 pub mod debug;
 pub mod definition;
 pub mod deform;
+pub mod follow;
 pub mod geometry;
 pub mod handle;
 pub mod impact;

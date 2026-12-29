@@ -109,8 +109,8 @@ In game, `/axion registry materials [identifier]` shows the materials as the eng
 
 ## AXION's library
 
-Eighteen materials, in `content/examples/axion/physics_materials/` (under `axion/` at the root of the JAR): the
-eleven of R-1030 and seven reference ones for Minecraft blocks. Their values are of three kinds:
+The materials in `content/examples/axion/physics_materials/` (under `axion/` at the root of the JAR): the eleven of R-1030,
+seven reference ones for Minecraft blocks, and the hollow sheet (ADR-242). Their values are of three kinds:
 
 - **sourced** — measured and published, reference below;
 - **derived** — calculated by AXION from sourced values, the formula is given;
@@ -146,6 +146,13 @@ polypropylene) is brought back to it.
 | `slime` | inherits from `rubber` (game block) | | | | | | |
 | `honey` | game block, contact only | | | | | | |
 | `ski` | skids of the example plane: inherits `aluminium`, friction 0.1 combined by `min` (by design) | | | | | | |
+| `sheet_metal` | hollow body sheet: inherits `steel`, changes only `hardness_pressure` = 3.0e5 Pa (**design value, not measured**) | | | | | | |
+
+**The hollow sheet** (`sheet_metal`, ADR-242 D6). Solid steel has an indentation pressure of 7.5e8 Pa (`3 × yield_strength`): a
+5 kN wheel on 0.02 m², i.e. 2.5e5 Pa, never marks it. A body panel is a hollow sheet, which buckles far earlier. `sheet_metal`
+takes steel and brings the indentation pressure down to 3.0e5 Pa, the order of what a wheel applies. **That value is a design
+value: no measurement of a real sheet backs it, and none was made.** Calibrate it on the vehicle that uses it; declare a part as
+`axion:sheet_metal` so a wheel or an elbow marks its body panel without tearing it.
 
 Derived fracture energies come from fracture toughness, `Gc = K_IC² / E` (plane stress);
 derived strains at fracture, from `σ_fracture / E`. Block contact (friction,

@@ -28,14 +28,16 @@ public interface Socket {
     Vector3d worldPosition();
 
     /**
-     * {@return faux si l'assembly n'existe plus} Un socket dont la pièce porteuse sera détruite ou détachée le sera aussi
-     * (R-940), quand la destruction existera (M6).
+     * {@return faux si l'assembly n'existe plus, ou si la pièce qui porte le socket est détruite ou sa tôle rompue (R-940)}
+     * Les attaches du socket sont alors libérées avec l'événement {@code carrier_lost}. Une pièce détachée (M7) suivra le
+     * même chemin.
      */
     boolean isValid();
 
     /**
-     * {@return l'écart que la déformation donne à sa position nominale, en mètres (R-941)} 0 tant qu'AXION ne déforme
-     * pas (M6).
+     * {@return l'écart que la déformation donne à sa position nominale, en mètres (R-941)} La norme du décalage que la tôle
+     * de sa pièce lui a donné, au dernier tick ; 0 s'il n'est pas déformé, ou si sa definition ne suit pas sa tôle (schéma
+     * 21, {@code deformation.follow}).
      */
     float misalignment();
 }

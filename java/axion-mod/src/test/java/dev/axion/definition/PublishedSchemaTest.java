@@ -482,6 +482,38 @@ class PublishedSchemaTest {
     }
 
     @Test
+    @DisplayName("T-1486 : docs/schema/definition-21.json est le rendu exact du schéma 21 (ADR-242) ; deformation.follow y est dit")
+    void schemaVingtEtUnPublieAJour() throws IOException {
+        Path file = property("axion.schema21.file");
+        String rendu = SchemaExport.render(21);
+
+        if (Boolean.getBoolean("axion.schema.update")) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, rendu, StandardCharsets.UTF_8);
+        }
+
+        assertTrue(Files.isReadable(file), () -> "schéma publié absent : " + file);
+        String publie = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        assertEquals(rendu, publie,
+                "le schéma 21 publié a divergé du validateur ; le régénérer avec :\n"
+                        + "  ./gradlew :axion-mod:test --tests dev.axion.definition.PublishedSchemaTest"
+                        + " -Daxion.schema.update=true");
+        JsonObject follow = JsonParser.parseString(rendu).getAsJsonObject().getAsJsonObject("properties")
+                .getAsJsonObject("deformation").getAsJsonObject("properties").getAsJsonObject("follow");
+        assertTrue(follow != null, "le schéma 21 dit ce que la tôle emporte");
+        assertTrue(follow.getAsJsonObject("properties").has("drag"), "et la traînée");
+        assertEquals(256, follow.getAsJsonObject("properties").getAsJsonObject("nodes").get("maxItems").getAsInt());
+        assertFalse(deformationProperties(19).has("follow"), "le schéma 19 ne la connaît pas");
+        assertTrue(deformationProperties(22).has("follow"), "le schéma 22 est cumulatif : il la porte aussi");
+    }
+
+    /** {@return les propriétés de {@code deformation} au schéma {@code version}} */
+    private static JsonObject deformationProperties(int version) {
+        return JsonParser.parseString(SchemaExport.render(version)).getAsJsonObject().getAsJsonObject("properties")
+                .getAsJsonObject("deformation").getAsJsonObject("properties");
+    }
+
+    @Test
     @DisplayName("T-1560 : docs/schema/definition-22.json est le rendu exact du schéma 22 (ADR-246) ; les cibles de morph y"
             + " sont dites")
     void schemaVingtDeuxPublieAJour() throws IOException {

@@ -839,9 +839,18 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
                 drop(report.id(), "broken", false);
                 continue;
             }
-            // Le désalignement ne vaut que pour ce qui tient deux sockets ensemble : une corde les écarte par nature.
+            // R-940 : la pièce qui porte l'une des extrémités détruite, ou sa tôle rompue, l'attache est libérée avec un
+            // événement ; la corde aussi, qui ne tient plus à rien.
+            if (carrierLost(attached)) {
+                LOGGER.warn("AXION : attache {} libérée — {} « {} » de {} : la pièce qui porte un socket est détruite",
+                        report.id(), attached.kind, attached.aSocket.name(), attached.a.definitionId());
+                drop(report.id(), "carrier_lost", true);
+                continue;
+            }
+            // Le désalignement ne vaut que pour ce qui tient deux sockets ensemble : une corde les écarte par nature. Il
+            // vient de l'écart des deux sockets au natif, et de ce que la déformation a déplacé chacun (R-941).
             boolean held = !"rope".equals(attached.kind) && !"winch".equals(attached.kind);
-            if (held && report.distance() > attached.misalignment) {
+            if (held && Math.max(report.distance(), sheetShift(attached)) > attached.misalignment) {
                 if (++attached.misalignedTicks >= MISALIGNED_TICKS) {
                     LOGGER.warn("AXION : attache {} désalignée — {} « {} » de {} : écart {} bloc(s) au-delà de {}"
                             + " pendant {} ticks", report.id(), attached.kind, attached.aSocket.name(),
@@ -853,6 +862,21 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
                 attached.misalignedTicks = 0;
             }
         }
+    }
+
+    /** R-941 : le plus grand écart que la déformation a donné à l'un des deux sockets de l'attache, en blocs. */
+    private static float sheetShift(Live attached) {
+        float shift = attached.a.socketMisalignment(attached.aSocket.node());
+        if (attached.b != null && attached.bSocket != null) {
+            shift = Math.max(shift, attached.b.socketMisalignment(attached.bSocket.node()));
+        }
+        return shift;
+    }
+
+    /** R-940 : la pièce qui porte l'un des deux sockets est perdue. */
+    private static boolean carrierLost(Live attached) {
+        return attached.a.carrierLost(attached.aSocket.node())
+                || attached.b != null && attached.bSocket != null && attached.b.carrierLost(attached.bSocket.node());
     }
 
     // L'interaction (ADR-171 D4).

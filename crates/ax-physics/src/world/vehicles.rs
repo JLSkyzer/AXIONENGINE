@@ -72,6 +72,58 @@ pub struct SurfaceMount {
     pub chord: Vec3,
 }
 
+/// Où est chaque surface portante : son corps, son rang parmi les surfaces de ce corps, son point au repos.
+type SurfaceSlots = Vec<(RigidBodyHandle, usize, Vec3)>;
+
+/// Le couple qui tient une roue grippée (CAP-124, R-1053) : celui d'un frein qui ne cède jamais, le même que les essais de
+/// la chaîne de transmission posent pour une roue bloquée.
+const JAM_HOLD_TORQUE: f32 = 1.0e5;
+
+/// Ce que la déformation fait à ce qui est monté sur la tôle (CAP-124, ADR-242 D5) : de combien chaque point de montage a
+/// bougé dans le repère de son corps, quelles roues sont grippées, et de combien la traînée a crû. Chaque liste est au rang
+/// des roues, des propulseurs ou des surfaces de la definition ; une liste plus courte laisse le reste à sa place de repos.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FollowShift {
+    /// L'ancrage de chaque roue, en blocs (R-1053).
+    pub wheels: Vec<Vec3>,
+    /// Les roues grippées : elles ne tournent plus (R-1053).
+    pub jammed: Vec<bool>,
+    /// Le point de poussée de chaque propulseur.
+    pub thrusters: Vec<Vec3>,
+    /// Le point de chaque surface portante.
+    pub surfaces: Vec<Vec3>,
+    /// Le facteur de `Cd · A`, au moins 1 (R-1100).
+    pub drag_scale: f32,
+}
+
+impl Default for FollowShift {
+    fn default() -> Self {
+        Self {
+            wheels: Vec::new(),
+            jammed: Vec::new(),
+            thrusters: Vec::new(),
+            surfaces: Vec::new(),
+            drag_scale: 1.0,
+        }
+    }
+}
+
+impl FollowShift {
+    /// Le déplacement du point `index` d'une liste ; nul au-delà de la liste.
+    fn at(list: &[Vec3], index: usize) -> Vec3 {
+        list.get(index).copied().unwrap_or(Vec3::ZERO)
+    }
+
+    /// Le plus grand écart d'une roue à sa place de repos, en blocs.
+    #[must_use]
+    pub fn wheel_reach(&self) -> f32 {
+        self.wheels
+            .iter()
+            .map(|shift| shift.length())
+            .fold(0.0, f32::max)
+    }
+}
+
 /// Où une enveloppe plus légère que l'air porte (ADR-214 D7), dans l'ordre des `envelopes` de la definition.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnvelopeMount {
@@ -202,6 +254,10 @@ pub(super) struct Vehicle {
     carriers: Vec<RigidBodyHandle>,
     /// Le centre au repos de chaque roue, dans le repère de son corps.
     centers: Vec<Vec3>,
+    /// Ce que la tôle a déplacé de ce qui est monté dessus (CAP-124) ; rien de déplacé, tant qu'elle n'a pas bougé.
+    follow: FollowShift,
+    /// Le corps, le rang parmi ses surfaces portantes et le point au repos de chaque surface de la definition (CAP-124).
+    surface_slots: SurfaceSlots,
     /// La hauteur de l'ancrage de chaque roue au-dessus de son centre au repos : le modèle montre
     /// le véhicule **posé** (§6.5), ressort déjà comprimé de `g / raideur`.
     anchor_heights: Vec<f32>,
@@ -447,6 +503,17 @@ struct Roll {
 }
 
 impl Vehicle {
+    /// Le corps, le point et l'axe du propulseur `rank`, là où la tôle l'a mis (CAP-124) : son point de repos, plus le décalage que
+    /// la déformation lui a donné (R-941). Les trois endroits qui lisent un propulseur passent par ici.
+    fn thruster_mount(&self, rank: usize) -> (RigidBodyHandle, Vec3, Vec3) {
+        let (carrier, point, axis) = self.thruster_mounts[rank];
+        (
+            carrier,
+            point + FollowShift::at(&self.follow.thrusters, rank),
+            axis,
+        )
+    }
+
     /// Translate ce que le véhicule garde en coordonnées locales du monde d'un tick à l'autre (rebasage de l'origine
     /// flottante, ADR-207 D2) : l'ancrage et le bout du rayon de chaque roue, que rapportent `vehicle_wheels` et
     /// l'overlay. Ses contacts et ses impulsions se refont à chaque sous-pas ; le reste est relatif à ses corps.
@@ -649,13 +716,15 @@ impl PhysicsWorld {
         let fronts = front.iter().filter(|f| **f).count() as f32;
         let engine = EngineState::new(desc.engine.starter_time);
         let engine_speed = starting_speed(&desc, &engine);
-        let surface_mounts = self.attach_aero(assembly, bodies, &desc, surfaces);
+        let (surface_mounts, surface_slots) = self.attach_aero(assembly, bodies, &desc, surfaces);
         let wheels = vec![WheelState::default(); count];
         self.vehicles.push(Vehicle {
             assembly,
             bodies: bodies.iter().map(|id| id.handle()).collect(),
             carriers,
             centers: mounts.iter().map(|mount| mount.center).collect(),
+            follow: FollowShift::default(),
+            surface_slots,
             anchor_heights,
             settled,
             sharing,
@@ -1303,13 +1372,64 @@ impl PhysicsWorld {
         if let Some(tracks) = &mut vehicle.tracks {
             tracks.retune(&vehicle.desc);
         }
-        let drag = vehicle_drag(&vehicle.desc);
+        let drag = vehicle_drag(&vehicle.desc) * vehicle.follow.drag_scale;
         let bodies = vehicle.bodies.clone();
         if let Some(&root) = bodies.first() {
             self.set_drag(BodyId::from_handle(root), drag, 1.0);
         }
         self.wake_vehicle_bodies(&bodies);
         Some(())
+    }
+
+    /// CAP-124 : pose ce que la déformation a fait de ce qui est monté sur la tôle d'un véhicule : l'ancrage de ses roues, le
+    /// point de ses propulseurs et de ses surfaces portantes, ses roues grippées et sa traînée (R-1053, R-1100). Le réglage
+    /// agit au sous-pas suivant ; il ne réveille rien : c'est l'impact qui a réveillé le véhicule. Rend `None` si
+    /// l'assembly n'est pas un véhicule, vrai si quelque chose a changé.
+    pub fn set_vehicle_follow(&mut self, assembly: Handle, shift: &FollowShift) -> Option<bool> {
+        let vehicle = self
+            .vehicles
+            .iter_mut()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))?;
+        let mut shift = shift.clone();
+        if !(shift.drag_scale.is_finite() && shift.drag_scale >= 1.0) {
+            shift.drag_scale = 1.0;
+        }
+        if vehicle.follow == shift {
+            return Some(false);
+        }
+        let base_drag = vehicle_drag(&vehicle.desc);
+        let drag_changed = vehicle.follow.drag_scale != shift.drag_scale;
+        let slots = vehicle.surface_slots.clone();
+        let root = vehicle.bodies.first().copied();
+        let scale = shift.drag_scale;
+        let surfaces = shift.surfaces.clone();
+        vehicle.follow = shift;
+        for (rank, (body, index, rest)) in slots.iter().enumerate() {
+            let moved = *rest + FollowShift::at(&surfaces, rank);
+            if let Some(surface) = self
+                .aero
+                .get_mut(&BodyId::from_handle(*body))
+                .and_then(|profile| profile.lift_surfaces.get_mut(*index))
+            {
+                surface.local_point = moved;
+            }
+        }
+        if drag_changed && base_drag > 0.0 {
+            if let Some(root) = root {
+                self.set_drag(BodyId::from_handle(root), base_drag * scale, 1.0);
+            }
+        }
+        Some(true)
+    }
+
+    /// Le déplacement que la tôle a imposé à l'ancrage de chaque roue d'un véhicule, et les roues grippées ; ce que Java lit
+    /// pour montrer la roue où elle est (CAP-124). `None` si l'assembly n'est pas un véhicule.
+    #[must_use]
+    pub fn vehicle_follow(&self, assembly: Handle) -> Option<&FollowShift> {
+        self.vehicles
+            .iter()
+            .find(|vehicle| handle_key(vehicle.assembly) == handle_key(assembly))
+            .map(|vehicle| &vehicle.follow)
     }
 
     /// 12.7 : la traînée du véhicule sur son corps racine, ses surfaces portantes sur leurs corps ; aux schémas 1 à 17,
@@ -1321,7 +1441,7 @@ impl PhysicsWorld {
         bodies: &[BodyId],
         desc: &VehicleDesc,
         surfaces: &[SurfaceMount],
-    ) -> Vec<(RigidBodyHandle, usize)> {
+    ) -> (Vec<(RigidBodyHandle, usize)>, SurfaceSlots) {
         let drag = vehicle_drag(desc);
         if let Some(&root) = bodies.first() {
             if drag > 0.0 {
@@ -1342,6 +1462,7 @@ impl PhysicsWorld {
             }
         }
         let mut foil_mounts = vec![(RigidBodyHandle::invalid(), 0); desc.foils.len()];
+        let mut slots = vec![(RigidBodyHandle::invalid(), 0, Vec3::ZERO); surfaces.len()];
         for (rank, body) in bodies.iter().enumerate() {
             let mut lifts = Vec::new();
             for (index, (mount, surface)) in surfaces.iter().zip(&desc.surfaces).enumerate() {
@@ -1362,6 +1483,7 @@ impl PhysicsWorld {
                         rank: u16::try_from(index).unwrap_or(u16::MAX),
                     }
                 });
+                slots[index] = (body.handle(), lifts.len(), mount.point);
                 lifts.push(LiftSurface {
                     local_point: mount.point,
                     local_normal: mount.normal,
@@ -1379,7 +1501,7 @@ impl PhysicsWorld {
                 profile.group = Some(handle_key(assembly));
             }
         }
-        foil_mounts
+        (foil_mounts, slots)
     }
 
     /// L'entrée que le conducteur donne à un véhicule, et si le siège `driver` est occupé (ADR-218 D6, la traction des
@@ -1542,6 +1664,10 @@ impl PhysicsWorld {
                     index: u16::try_from(index).unwrap_or(u16::MAX),
                     flags: if state.on_ground {
                         wheel_report_flags::ON_GROUND
+                    } else {
+                        0
+                    } | if vehicle.follow.jammed.get(index) == Some(&true) {
+                        wheel_report_flags::JAMMED
                     } else {
                         0
                     },
@@ -2013,7 +2139,7 @@ impl PhysicsWorld {
                 continue;
             };
             let gap = (min - center).max(center - max).max(Vec3::ZERO);
-            if gap.length() <= vehicle.reach {
+            if gap.length() <= vehicle.reach + vehicle.follow.wheel_reach() {
                 woken.extend_from_slice(&vehicle.bodies);
             }
         }
@@ -2469,7 +2595,7 @@ impl PhysicsWorld {
             if propeller.medium == thruster::propeller_medium::ANY {
                 continue;
             }
-            let (carrier, point, _) = vehicle.thruster_mounts[rank];
+            let (carrier, point, _) = vehicle.thruster_mount(rank);
             let Some(body) = self.inner.bodies.get(carrier) else {
                 continue;
             };
@@ -2496,7 +2622,7 @@ impl PhysicsWorld {
             if rotor.autorotation <= 0.0 || desc.thrusters[rank].drive != thruster_drive::SHAFT {
                 continue;
             }
-            let (carrier, point, axis) = vehicle.thruster_mounts[rank];
+            let (carrier, point, axis) = vehicle.thruster_mount(rank);
             let Some(body) = self.inner.bodies.get(carrier) else {
                 continue;
             };
@@ -2590,7 +2716,7 @@ impl PhysicsWorld {
                     dt,
                 )
             };
-            let (carrier, point, mut axis) = vehicle.thruster_mounts[rank];
+            let (carrier, point, mut axis) = vehicle.thruster_mount(rank);
             // ADR-213 D5 : la poussée vectorielle, lue sur l'entrée du véhicule ; l'axe tourne autour de celui du braquage.
             let gimbal = vehicle.gimbals[rank];
             let deflection = gimbal.angle(&vehicle.input);
@@ -2985,6 +3111,10 @@ impl PhysicsWorld {
             } else {
                 0.0
             };
+            // R-1053 : une roue que la tôle enfoncée a grippée ne tourne plus.
+            if vehicle.follow.jammed.get(index) == Some(&true) {
+                drive.hold += JAM_HOLD_TORQUE;
+            }
             vehicle.grounded[index] = false;
             let Some(body) = self.inner.bodies.get(vehicle.carriers[index]) else {
                 continue;
@@ -2997,7 +3127,8 @@ impl PhysicsWorld {
                 Vec3::new(inverse.m12, inverse.m22, inverse.m23),
                 Vec3::new(inverse.m13, inverse.m23, inverse.m33),
             );
-            let center_local = vehicle.centers[index];
+            let center_local =
+                vehicle.centers[index] + FollowShift::at(&vehicle.follow.wheels, index);
             let steer = if wheel.flags & wheel_flags::STEERED != 0 {
                 vehicle.geometry.wheel_angle(
                     desc.steering.ackermann,

@@ -163,6 +163,8 @@ fn definition(bodies: Vec<AssemblyBodyEntry>, noms: &[&str]) -> Vec<u8> {
         tracks: None,
         moving_surfaces: None,
         damage: None,
+        follow: None,
+        joint_drives: None,
     }
     .write_le(&mut bytes);
     bytes

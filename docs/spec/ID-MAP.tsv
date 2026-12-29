@@ -1,72 +1,72 @@
 id	famille	ligne_def	ligne_1re	occurrences	section
-AC-01	AC	8949	8949	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-02	AC	8950	8950	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-03	AC	8951	8951	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-04	AC	8952	8952	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-05	AC	8953	8953	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-06	AC	8954	8954	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-07	AC	8955	8955	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-08	AC	8956	8956	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-09	AC	8957	8957	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-10	AC	8958	8958	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-11	AC	8959	8959	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-12	AC	8960	8960	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-13	AC	8962	8962	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-14	AC	8963	8963	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-15	AC	8965	8965	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-16	AC	8966	8966	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-AC-17	AC	8967	8967	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
-ADR-001	ADR	8307	2730	3	ADR-001 — glTF 2.0 / GLB comme format d'échange principal
-ADR-002	ADR	8310	2053	2	ADR-002 — Rapier3D comme moteur physique
-ADR-003	ADR	8313	3427	2	ADR-003 — Modèle de véhicule par raycast
+AC-01	AC	8969	8969	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-02	AC	8970	8970	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-03	AC	8971	8971	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-04	AC	8972	8972	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-05	AC	8973	8973	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-06	AC	8974	8974	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-07	AC	8975	8975	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-08	AC	8976	8976	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-09	AC	8977	8977	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-10	AC	8978	8978	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-11	AC	8979	8979	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-12	AC	8980	8980	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-13	AC	8982	8982	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-14	AC	8983	8983	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-15	AC	8985	8985	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-16	AC	8986	8986	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+AC-17	AC	8987	8987	1	38.2 Critères de correction (bloquants) — identifiants `AC-xx`
+ADR-001	ADR	8327	2730	3	ADR-001 — glTF 2.0 / GLB comme format d'échange principal
+ADR-002	ADR	8330	2053	2	ADR-002 — Rapier3D comme moteur physique
+ADR-003	ADR	8333	3427	2	ADR-003 — Modèle de véhicule par raycast
 ADR-004	ADR	1296	159	3	4.2 ADR-004 : mécanisme d'interopérabilité
-ADR-005	ADR	8319	3244	3	ADR-005 — Autorité serveur, sans déterminisme physique inter-plateformes
-ADR-006	ADR	8322	1278	4	ADR-006 — Rendu piloté depuis Java sur le contexte GL de Minecraft
-ADR-007	ADR	8325	8325	3	ADR-007 — Deux backends de rendu maintenus, équivalence fonctionnelle et non pixellaire
-ADR-008	ADR	8337	168	7	ADR-008 — PBR avec environnement synthétisé *(révisé en révision 2)*
+ADR-005	ADR	8339	3244	3	ADR-005 — Autorité serveur, sans déterminisme physique inter-plateformes
+ADR-006	ADR	8342	1278	4	ADR-006 — Rendu piloté depuis Java sur le contexte GL de Minecraft
+ADR-007	ADR	8345	8345	3	ADR-007 — Deux backends de rendu maintenus, équivalence fonctionnelle et non pixellaire
+ADR-008	ADR	8357	168	7	ADR-008 — PBR avec environnement synthétisé *(révisé en révision 2)*
 ADR-009	ADR		1927	3	5.20 C-27 : Definitions data-driven
 ADR-010	ADR		2357	2	5.41 C-50 : Axion Entity
-ADR-011	ADR	8342	4363	4	ADR-011 — Déformation continue par champ de lattice *(révisé en révision 2)*
-ADR-012	ADR	8347	5126	5	ADR-012 — Solveur de particules unifié à trois modes d'autorité *(révisé)*
-ADR-013	ADR	8351	7992	2	ADR-013 — Pas d'ECS tiers, structures SoA propres
-ADR-014	ADR	8354	8354	1	ADR-014 — Job system dédié au-dessus de rayon, jamais le pool global
-ADR-015	ADR	8357	8357	2	ADR-015 — Indépendance vis-à-vis de RUSTFORGE-X, compatibilité par conception
-ADR-016	ADR	8360	8360	1	ADR-016 — Empreinte Mixin fermée et minimale
-ADR-017	ADR	8363	8363	1	ADR-017 — Persistance du seul état non dérivable
-ADR-018	ADR	8366	3245	8	ADR-018 — Réplication de la déformation par événements et reconstruction déterministe
-ADR-019	ADR	8378	8378	2	ADR-019 — Refit de collider par déformation des points d'enveloppe
-ADR-020	ADR	8383	8383	1	ADR-020 — Graphe structurel pour la rupture et le détachement
-ADR-021	ADR	8388	5573	4	ADR-021 — Carte d'ombre dédiée aux objets AXION
-ADR-022	ADR	8393	5550	3	ADR-022 — Occlusion culling logiciel plutôt que requêtes GPU
-ADR-023	ADR	8398	8398	1	ADR-023 — Niveaux de qualité et gouverneur
-ADR-024	ADR	8403	8403	1	ADR-024 — Décalques en espace objet, suivant la déformation
-ADR-025	ADR	8407	8407	2	ADR-025 — Système d'attache entre assemblies
-ADR-026	ADR	8411	8046	4	ADR-026 — Chemins accélérés GL 4.x optionnels sur une base GL 3.3
+ADR-011	ADR	8362	4363	4	ADR-011 — Déformation continue par champ de lattice *(révisé en révision 2)*
+ADR-012	ADR	8367	5126	5	ADR-012 — Solveur de particules unifié à trois modes d'autorité *(révisé)*
+ADR-013	ADR	8371	8012	2	ADR-013 — Pas d'ECS tiers, structures SoA propres
+ADR-014	ADR	8374	8374	1	ADR-014 — Job system dédié au-dessus de rayon, jamais le pool global
+ADR-015	ADR	8377	8377	2	ADR-015 — Indépendance vis-à-vis de RUSTFORGE-X, compatibilité par conception
+ADR-016	ADR	8380	8380	1	ADR-016 — Empreinte Mixin fermée et minimale
+ADR-017	ADR	8383	8383	1	ADR-017 — Persistance du seul état non dérivable
+ADR-018	ADR	8386	3245	8	ADR-018 — Réplication de la déformation par événements et reconstruction déterministe
+ADR-019	ADR	8398	8398	2	ADR-019 — Refit de collider par déformation des points d'enveloppe
+ADR-020	ADR	8403	8403	1	ADR-020 — Graphe structurel pour la rupture et le détachement
+ADR-021	ADR	8408	5573	4	ADR-021 — Carte d'ombre dédiée aux objets AXION
+ADR-022	ADR	8413	5550	3	ADR-022 — Occlusion culling logiciel plutôt que requêtes GPU
+ADR-023	ADR	8418	8418	1	ADR-023 — Niveaux de qualité et gouverneur
+ADR-024	ADR	8423	8423	1	ADR-024 — Décalques en espace objet, suivant la déformation
+ADR-025	ADR	8427	8427	2	ADR-025 — Système d'attache entre assemblies
+ADR-026	ADR	8431	8066	4	ADR-026 — Chemins accélérés GL 4.x optionnels sur une base GL 3.3
 ADR-120	ADR		2361	2	5.41 C-50 : Axion Entity
 ADR-123	ADR		2072	3	5.23 C-31 : Physics World
-ADR-134	ADR		9246	1	38.9 Registre des amendements postérieurs au gel
-ADR-137	ADR		10118	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-ADR-143	ADR		10118	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+ADR-134	ADR		9266	1	38.9 Registre des amendements postérieurs au gel
+ADR-137	ADR		10139	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+ADR-143	ADR		10139	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 ADR-150	ADR		5808	3	21.3 Handshake
 ADR-152	ADR		3413	5	12.1 Positionnement
 ADR-153	ADR		918	3	3.8 DM-08 : BodyDesc et BodyState
-ADR-154	ADR		9492	1	38.9 Registre des amendements postérieurs au gel
-ADR-156	ADR		10107	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+ADR-154	ADR		9513	1	38.9 Registre des amendements postérieurs au gel
+ADR-156	ADR		10128	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 ADR-158	ADR		2406	4	5.44 C-53 : Interaction & Sièges
 ADR-159	ADR		785	6	3.4 DM-04 : Mesh et vertex
 ADR-160	ADR		146	30	0.4 Identifiants normatifs
-ADR-161	ADR		9251	1	38.9 Registre des amendements postérieurs au gel
+ADR-161	ADR		9271	1	38.9 Registre des amendements postérieurs au gel
 ADR-162	ADR		899	14	3.7 DM-07 : PhysicsMaterial — modèle de matière étendu
 ADR-163	ADR		3651	8	12.8 Entrées
 ADR-164	ADR		1899	3	5.19 C-26 : Textures & Matériaux (client)
 ADR-165	ADR		5809	6	21.3 Handshake
-ADR-166	ADR		6605	4	23.1 Principes
+ADR-166	ADR		6625	4	23.1 Principes
 ADR-167	ADR		2406	22	5.44 C-53 : Interaction & Sièges
 ADR-168	ADR		2101	31	5.26 C-34 : Joints & Constraints
-ADR-169	ADR		9261	1	38.9 Registre des amendements postérieurs au gel
+ADR-169	ADR		9281	1	38.9 Registre des amendements postérieurs au gel
 ADR-170	ADR		2089	11	5.25 C-33 : Vehicle System
 ADR-171	ADR		1165	25	3.17 DM-17 : Attache entre assemblies
-ADR-172	ADR		8763	19	M12 — Optimisation client et serveur (amendement A22)
+ADR-172	ADR		8783	19	M12 — Optimisation client et serveur (amendement A22)
 ADR-173	ADR		3422	7	12.1 Positionnement
 ADR-174	ADR		5256	22	18.2 Échantillonnage et blending
 ADR-175	ADR		2103	15	5.26 C-34 : Joints & Constraints
@@ -81,7 +81,7 @@ ADR-183	ADR		2149	29	5.30 C-38 : World Collision Provider
 ADR-184	ADR		5910	3	21.5 Snapshots, quantification, delta
 ADR-185	ADR		5840	5	21.4 Paquets
 ADR-186	ADR		5989	2	21.9 Sécurité réseau
-ADR-187	ADR		6800	4	23.2 Surface de l'API
+ADR-187	ADR		6820	4	23.2 Surface de l'API
 ADR-188	ADR		2101	10	5.26 C-34 : Joints & Constraints
 ADR-189	ADR		2103	8	5.26 C-34 : Joints & Constraints
 ADR-190	ADR		2557	28	5.58 C-71 : Commandes
@@ -90,15 +90,15 @@ ADR-192	ADR		1386	33	4.5 IF-03 : cycle de simulation
 ADR-193	ADR		2562	10	5.58 C-71 : Commandes
 ADR-194	ADR		2570	4	5.58 C-71 : Commandes
 ADR-195	ADR		5985	3	21.8 Prédiction et réconciliation
-ADR-196	ADR		9294	1	38.9 Registre des amendements postérieurs au gel
+ADR-196	ADR		9314	1	38.9 Registre des amendements postérieurs au gel
 ADR-197	ADR		2147	2	5.30 C-38 : World Collision Provider
 ADR-198	ADR		3598	4	12.5 Groupe motopropulseur
-ADR-199	ADR		6696	5	23.2 Surface de l'API
+ADR-199	ADR		6716	5	23.2 Surface de l'API
 ADR-201	ADR		2101	10	5.26 C-34 : Joints & Constraints
 ADR-202	ADR		2069	7	5.23 C-31 : Physics World
 ADR-203	ADR		2101	4	5.26 C-34 : Joints & Constraints
 ADR-204	ADR		3408	35	12.1 Positionnement
-ADR-205	ADR		8733	6	M9b — Effets spéciaux (amendement A91)
+ADR-205	ADR		8753	6	M9b — Effets spéciaux (amendement A91)
 ADR-206	ADR		2365	11	5.41 C-50 : Axion Entity
 ADR-207	ADR		687	18	PARTIE 3 : MODÈLE DE DONNÉES CANONIQUE
 ADR-208	ADR		2406	19	5.44 C-53 : Interaction & Sièges
@@ -114,17 +114,17 @@ ADR-217	ADR		2108	32	5.26 C-34 : Joints & Constraints
 ADR-218	ADR		2408	40	5.44 C-53 : Interaction & Sièges
 ADR-219	ADR		3415	28	12.1 Positionnement
 ADR-220	ADR		3196	12	10.6 Forces environnementales
-ADR-221	ADR		8776	3	M13 — Espace (amendements A22, A117)
+ADR-221	ADR		8796	3	M13 — Espace (amendements A22, A117)
 ADR-222	ADR		2407	4	5.44 C-53 : Interaction & Sièges
 ADR-223	ADR		2406	16	5.44 C-53 : Interaction & Sièges
-ADR-224	ADR		9440	1	38.9 Registre des amendements postérieurs au gel
+ADR-224	ADR		9460	1	38.9 Registre des amendements postérieurs au gel
 ADR-225	ADR		3510	5	12.3 Suspension
-ADR-226	ADR		6807	2	23.2 Surface de l'API
-ADR-227	ADR		9435	2	38.9 Registre des amendements postérieurs au gel
+ADR-226	ADR		6827	2	23.2 Surface de l'API
+ADR-227	ADR		9455	2	38.9 Registre des amendements postérieurs au gel
 ADR-228	ADR		3451	5	12.2 Modèle de roue
 ADR-229	ADR		1180	8	3.17 DM-17 : Attache entre assemblies
 ADR-230	ADR		3666	4	12.8 Entrées
-ADR-231	ADR		9460	10	38.9 Registre des amendements postérieurs au gel
+ADR-231	ADR		9480	10	38.9 Registre des amendements postérieurs au gel
 ADR-232	ADR		1084	7	3.13 DM-13 : Impact
 ADR-233	ADR		2152	3	5.30 C-38 : World Collision Provider
 ADR-234	ADR		2892	5	7.3 Sections normatives
@@ -134,39 +134,40 @@ ADR-237	ADR		1184	11	3.17 DM-17 : Attache entre assemblies
 ADR-238	ADR		1185	9	3.17 DM-17 : Attache entre assemblies
 ADR-239	ADR		2539	9	5.55 C-68 : Déformation GPU
 ADR-240	ADR		2151	11	5.30 C-38 : World Collision Provider
+ADR-242	ADR		3093	9	9.2 États de node (SM-03)
 ADR-243	ADR		2577	19	5.58 C-71 : Commandes
 ADR-245	ADR		2268	5	5.34 C-42 : Deformation Engine
 ADR-246	ADR		1360	6	4.4 IF-02 : mémoire partagée et anneaux de transfert
-B-01	B	7829	7194	9	30.2 Ce qui est mesuré
-B-02	B	7830	7830	3	30.2 Ce qui est mesuré
-B-03	B	7831	7831	1	30.2 Ce qui est mesuré
-B-04	B	7832	7832	3	30.2 Ce qui est mesuré
-B-05	B	7833	7833	1	30.2 Ce qui est mesuré
-B-06	B	7834	7834	2	30.2 Ce qui est mesuré
-B-07	B	7835	7835	3	30.2 Ce qui est mesuré
-B-08	B	7836	1654	4	30.2 Ce qui est mesuré
-B-09	B	7837	4650	4	30.2 Ce qui est mesuré
-B-10	B	7838	4650	3	30.2 Ce qui est mesuré
-B-11	B	7839	7839	3	30.2 Ce qui est mesuré
-B-12	B	7840	7840	1	30.2 Ce qui est mesuré
-B-13	B	7841	7841	3	30.2 Ce qui est mesuré
-B-14	B	7842	7842	1	30.2 Ce qui est mesuré
-B-15	B	7843	7843	1	30.2 Ce qui est mesuré
-B-16	B	7844	7844	3	30.2 Ce qui est mesuré
-B-17	B	7845	7845	1	30.2 Ce qui est mesuré
-B-18	B	7846	7194	8	30.2 Ce qui est mesuré
-B-19	B	7847	4556	9	30.2 Ce qui est mesuré
-B-20	B	7848	7848	1	30.2 Ce qui est mesuré
-B-21	B	7849	4611	5	30.2 Ce qui est mesuré
-B-22	B	7850	7850	2	30.2 Ce qui est mesuré
-B-23	B	7851	1734	4	30.2 Ce qui est mesuré
-B-24	B	7852	6489	5	30.2 Ce qui est mesuré
-B-25	B	7853	4651	11	30.2 Ce qui est mesuré
-B-26	B	7854	7854	1	30.2 Ce qui est mesuré
-B-27	B	7855	7855	1	30.2 Ce qui est mesuré
-B-28	B	7856	7856	1	30.2 Ce qui est mesuré
-B-29	B	7857	7857	2	30.2 Ce qui est mesuré
-B-30	B	7858	7858	7	30.2 Ce qui est mesuré
+B-01	B	7849	7214	9	30.2 Ce qui est mesuré
+B-02	B	7850	7850	3	30.2 Ce qui est mesuré
+B-03	B	7851	7851	1	30.2 Ce qui est mesuré
+B-04	B	7852	7852	3	30.2 Ce qui est mesuré
+B-05	B	7853	7853	1	30.2 Ce qui est mesuré
+B-06	B	7854	7854	2	30.2 Ce qui est mesuré
+B-07	B	7855	7855	3	30.2 Ce qui est mesuré
+B-08	B	7856	1654	4	30.2 Ce qui est mesuré
+B-09	B	7857	4650	4	30.2 Ce qui est mesuré
+B-10	B	7858	4650	3	30.2 Ce qui est mesuré
+B-11	B	7859	7859	3	30.2 Ce qui est mesuré
+B-12	B	7860	7860	1	30.2 Ce qui est mesuré
+B-13	B	7861	7861	3	30.2 Ce qui est mesuré
+B-14	B	7862	7862	1	30.2 Ce qui est mesuré
+B-15	B	7863	7863	1	30.2 Ce qui est mesuré
+B-16	B	7864	7864	3	30.2 Ce qui est mesuré
+B-17	B	7865	7865	1	30.2 Ce qui est mesuré
+B-18	B	7866	7214	8	30.2 Ce qui est mesuré
+B-19	B	7867	4556	9	30.2 Ce qui est mesuré
+B-20	B	7868	7868	1	30.2 Ce qui est mesuré
+B-21	B	7869	4611	5	30.2 Ce qui est mesuré
+B-22	B	7870	7870	2	30.2 Ce qui est mesuré
+B-23	B	7871	1734	4	30.2 Ce qui est mesuré
+B-24	B	7872	6509	5	30.2 Ce qui est mesuré
+B-25	B	7873	4651	11	30.2 Ce qui est mesuré
+B-26	B	7874	7874	1	30.2 Ce qui est mesuré
+B-27	B	7875	7875	1	30.2 Ce qui est mesuré
+B-28	B	7876	7876	1	30.2 Ce qui est mesuré
+B-29	B	7877	7877	2	30.2 Ce qui est mesuré
+B-30	B	7878	7878	7	30.2 Ce qui est mesuré
 C-01	C	1492	404	12	5.1 C-01 : Forge Integration
 C-02	C	1531	404	5	5.2 C-02 : Bootstrap
 C-03	C	1550	404	6	5.3 C-03 : Native Loader
@@ -235,137 +236,137 @@ C-80	C	2689	375	10	5.65 C-80 : Ombres AXION
 C-81	C	2695	375	10	5.66 C-81 : Sonde d'environnement & IBL synthétique
 C-82	C	2701	376	12	5.67 C-82 : Occlusion culling logiciel
 C-83	C	2707	376	10	5.68 C-83 : Effets intégrés (tone mapping, SSR)
-CAP-01	CAP	10075	9254	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-02	CAP	10076	9254	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-03	CAP	10077	9259	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-04	CAP	10078	9267	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-05	CAP	10079	9269	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-06	CAP	10080	10080	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-07	CAP	10081	8712	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-08	CAP	10082	8738	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-09	CAP	10083	10083	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-10	CAP	10084	4032	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-11	CAP	10085	3411	27	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-12	CAP	10086	9271	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-13	CAP	10087	9272	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-14	CAP	10088	2109	27	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-15	CAP	10089	9265	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-16	CAP	10090	9269	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-17	CAP	10091	3197	16	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-18	CAP	10092	9329	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-19	CAP	10093	3412	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-20	CAP	10094	9271	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-21	CAP	10095	4287	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-22	CAP	10096	10096	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-23	CAP	10097	8738	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-24	CAP	10098	10098	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-25	CAP	10099	10099	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-26	CAP	10100	10100	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-27	CAP	10101	9340	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-28	CAP	10102	10102	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-29	CAP	10103	10103	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-30	CAP	10104	10104	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-31	CAP	10105	10105	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-32	CAP	10106	9250	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-33	CAP	10107	9270	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-34	CAP	10108	3478	21	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-35	CAP	10109	2143	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-36	CAP	10110	9266	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-37	CAP	10111	2068	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-38	CAP	10112	3409	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-39	CAP	10113	2561	13	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-40	CAP	10114	4165	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-41	CAP	10115	9358	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-42	CAP	10116	3408	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-43	CAP	10117	9253	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-44	CAP	10118	9267	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-45	CAP	10119	9268	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-46	CAP	10120	9256	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-47	CAP	10121	10121	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-48	CAP	10122	9258	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-49	CAP	10123	9258	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-50	CAP	10124	9257	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-51	CAP	10125	9256	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-52	CAP	10126	9328	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-53	CAP	10127	5985	17	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-54	CAP	10128	10128	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-55	CAP	10129	10129	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-56	CAP	10130	2629	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-57	CAP	10131	10131	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-58	CAP	10132	10132	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-59	CAP	10133	10133	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-60	CAP	10134	2406	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-61	CAP	10135	3501	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-62	CAP	10136	10136	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-63	CAP	10137	3198	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-64	CAP	10138	3415	12	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-65	CAP	10139	8783	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-66	CAP	10140	3194	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-67	CAP	10141	9340	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-68	CAP	10142	10142	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-69	CAP	10143	10143	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-70	CAP	10144	10144	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-71	CAP	10145	8783	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-72	CAP	10146	943	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-73	CAP	10147	10147	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-74	CAP	10148	10148	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-75	CAP	10149	8768	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-76	CAP	10150	9277	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-77	CAP	10151	2106	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-78	CAP	10152	2108	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-79	CAP	10153	3410	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-80	CAP	10154	4055	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-81	CAP	10155	3653	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-82	CAP	10156	9352	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-83	CAP	10157	3194	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-84	CAP	10158	6800	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-85	CAP	10159	10159	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-86	CAP	10160	10160	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-87	CAP	10161	8739	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-88	CAP	10162	9334	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-89	CAP	10163	3195	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-90	CAP	10164	3201	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-91	CAP	10165	3199	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-92	CAP	10166	3200	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-93	CAP	10167	3200	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-94	CAP	10168	3200	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-95	CAP	10169	3196	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-96	CAP	10170	3197	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-97	CAP	10171	2067	12	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-98	CAP	10172	3202	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-99	CAP	10173	9338	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-100	CAP	10174	3451	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-101	CAP	10175	4092	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-102	CAP	10176	3604	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-103	CAP	10177	9338	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-104	CAP	10178	10178	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-105	CAP	10179	9338	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-106	CAP	10180	9338	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-107	CAP	10181	922	24	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-108	CAP	10182	9339	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-109	CAP	10183	8713	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-110	CAP	10184	8713	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-111	CAP	10185	9340	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-112	CAP	10186	2150	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-113	CAP	10187	687	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-114	CAP	10188	6638	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-115	CAP	10189	8783	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-116	CAP	10190	9366	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-117	CAP	10191	687	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-118	CAP	10192	2407	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-119	CAP	10193	3409	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-120	CAP	10194	2408	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-121	CAP	10195	9440	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-122	CAP	10196	3666	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-123	CAP	10197	4612	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-124	CAP	10198	2247	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-125	CAP	10199	2247	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-126	CAP	10200	4291	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-127	CAP	10201	4610	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-128	CAP	10202	1951	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-129	CAP	10203	10203	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-130	CAP	10204	2152	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
-CAP-131	CAP	10205	9460	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-01	CAP	10096	9274	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-02	CAP	10097	9274	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-03	CAP	10098	9279	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-04	CAP	10099	9287	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-05	CAP	10100	9289	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-06	CAP	10101	10101	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-07	CAP	10102	8732	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-08	CAP	10103	8758	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-09	CAP	10104	10104	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-10	CAP	10105	4032	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-11	CAP	10106	3411	27	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-12	CAP	10107	9291	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-13	CAP	10108	9292	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-14	CAP	10109	2109	27	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-15	CAP	10110	9285	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-16	CAP	10111	9289	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-17	CAP	10112	3197	16	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-18	CAP	10113	9349	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-19	CAP	10114	3412	10	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-20	CAP	10115	9291	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-21	CAP	10116	4287	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-22	CAP	10117	10117	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-23	CAP	10118	8758	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-24	CAP	10119	10119	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-25	CAP	10120	10120	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-26	CAP	10121	10121	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-27	CAP	10122	9360	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-28	CAP	10123	10123	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-29	CAP	10124	10124	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-30	CAP	10125	10125	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-31	CAP	10126	10126	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-32	CAP	10127	9270	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-33	CAP	10128	9290	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-34	CAP	10129	3478	21	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-35	CAP	10130	2143	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-36	CAP	10131	9286	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-37	CAP	10132	2068	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-38	CAP	10133	3409	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-39	CAP	10134	2561	13	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-40	CAP	10135	4165	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-41	CAP	10136	9378	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-42	CAP	10137	3408	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-43	CAP	10138	9273	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-44	CAP	10139	9287	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-45	CAP	10140	9288	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-46	CAP	10141	9276	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-47	CAP	10142	10142	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-48	CAP	10143	9278	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-49	CAP	10144	9278	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-50	CAP	10145	9277	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-51	CAP	10146	9276	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-52	CAP	10147	9348	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-53	CAP	10148	5985	17	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-54	CAP	10149	10149	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-55	CAP	10150	10150	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-56	CAP	10151	2629	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-57	CAP	10152	10152	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-58	CAP	10153	10153	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-59	CAP	10154	10154	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-60	CAP	10155	2406	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-61	CAP	10156	3501	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-62	CAP	10157	10157	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-63	CAP	10158	3198	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-64	CAP	10159	3415	12	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-65	CAP	10160	8803	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-66	CAP	10161	3194	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-67	CAP	10162	9360	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-68	CAP	10163	10163	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-69	CAP	10164	10164	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-70	CAP	10165	10165	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-71	CAP	10166	8803	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-72	CAP	10167	943	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-73	CAP	10168	10168	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-74	CAP	10169	10169	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-75	CAP	10170	8788	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-76	CAP	10171	9297	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-77	CAP	10172	2106	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-78	CAP	10173	2108	11	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-79	CAP	10174	3410	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-80	CAP	10175	4055	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-81	CAP	10176	3653	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-82	CAP	10177	9372	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-83	CAP	10178	3194	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-84	CAP	10179	6820	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-85	CAP	10180	10180	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-86	CAP	10181	10181	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-87	CAP	10182	8759	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-88	CAP	10183	9354	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-89	CAP	10184	3195	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-90	CAP	10185	3201	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-91	CAP	10186	3199	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-92	CAP	10187	3200	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-93	CAP	10188	3200	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-94	CAP	10189	3200	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-95	CAP	10190	3196	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-96	CAP	10191	3197	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-97	CAP	10192	2067	12	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-98	CAP	10193	3202	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-99	CAP	10194	9358	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-100	CAP	10195	3451	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-101	CAP	10196	4092	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-102	CAP	10197	3604	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-103	CAP	10198	9358	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-104	CAP	10199	10199	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-105	CAP	10200	9358	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-106	CAP	10201	9358	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-107	CAP	10202	922	24	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-108	CAP	10203	9359	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-109	CAP	10204	8733	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-110	CAP	10205	8733	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-111	CAP	10206	9360	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-112	CAP	10207	2150	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-113	CAP	10208	687	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-114	CAP	10209	6658	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-115	CAP	10210	8803	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-116	CAP	10211	9386	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-117	CAP	10212	687	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-118	CAP	10213	2407	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-119	CAP	10214	3409	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-120	CAP	10215	2408	3	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-121	CAP	10216	9460	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-122	CAP	10217	3666	4	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-123	CAP	10218	4612	9	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-124	CAP	10219	2247	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-125	CAP	10220	2247	7	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-126	CAP	10221	4291	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-127	CAP	10222	4610	5	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-128	CAP	10223	1951	8	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-129	CAP	10224	10224	1	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-130	CAP	10225	2152	6	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
+CAP-131	CAP	10226	9480	2	ANNEXE A.7 — Capacités exigées hors du texte gelé (ADR-160)
 DM-01	DM	690	690	1	3.1 DM-01 : identifiants
 DM-02	DM	709	709	1	3.2 DM-02 : Transform
 DM-03	DM	719	719	1	3.3 DM-03 : Node
@@ -397,7 +398,7 @@ E-2000	E		1464	3	4.9 IF-07 : erreurs et panics
 E-2001	E		705	2	3.1 DM-01 : identifiants
 E-2002	E		1358	4	4.4 IF-02 : mémoire partagée et anneaux de transfert
 E-2003	E		1480	2	4.10 Propriété et durée de vie
-E-2004	E		9521	1	ANNEXE A.1 — Codes d'erreur
+E-2004	E		9542	1	ANNEXE A.1 — Codes d'erreur
 E-2010	E		717	2	3.2 DM-02 : Transform
 E-2020	E		850	2	3.6 DM-06 : Collider
 E-2030	E		923	3	3.8 DM-08 : BodyDesc et BodyState
@@ -421,14 +422,14 @@ E-3040	E		851	1	3.6 DM-06 : Collider
 E-3050	E		943	1	3.9 DM-09 : Assembly
 E-3060	E		957	2	3.10 DM-10 : Skeleton et Animation
 E-4001	E		2472	2	5.50 C-63 : Matériaux & Shaders
-E-4002	E		9537	1	ANNEXE A.1 — Codes d'erreur
+E-4002	E		9558	1	ANNEXE A.1 — Codes d'erreur
 E-5001	E		5845	2	21.4 Paquets
-E-5002	E		9539	1	ANNEXE A.1 — Codes d'erreur
-E-6001	E		9540	1	ANNEXE A.1 — Codes d'erreur
-E-6002	E		9541	1	ANNEXE A.1 — Codes d'erreur
+E-5002	E		9560	1	ANNEXE A.1 — Codes d'erreur
+E-6001	E		9561	1	ANNEXE A.1 — Codes d'erreur
+E-6002	E		9562	1	ANNEXE A.1 — Codes d'erreur
 E-7001	E		1926	2	5.20 C-27 : Definitions data-driven
 E-7002	E		3092	2	9.2 États de node (SM-03)
-E-7003	E		6948	2	23.4 Schéma de Definition (normatif)
+E-7003	E		6968	2	23.4 Schéma de Definition (normatif)
 E-7010	E		3605	3	12.5 Groupe motopropulseur
 E-7011	E		3597	5	12.5 Groupe motopropulseur
 E-7012	E		3423	7	12.1 Positionnement
@@ -437,13 +438,13 @@ E-8010	E		2021	3	5.21 C-28 : Compilateur de déformation et de structure
 E-8011	E		2021	3	5.21 C-28 : Compilateur de déformation et de structure
 E-8020	E		1416	6	4.6 IF-04 : déformation
 E-8030	E		2347	2	5.40 C-48 : Attachment System
-EX-01	EX	8990	8990	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
-EX-02	EX	8991	8991	2	38.4 Critères d'extensibilité — identifiants `EX-xx`
-EX-03	EX	8993	8993	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
-EX-04	EX	8995	8995	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
-EX-05	EX	8998	8998	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
-EX-06	EX	8999	8999	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
-EX-07	EX	9000	9000	2	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-01	EX	9010	9010	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-02	EX	9011	9011	2	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-03	EX	9013	9013	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-04	EX	9015	9015	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-05	EX	9018	9018	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-06	EX	9019	9019	1	38.4 Critères d'extensibilité — identifiants `EX-xx`
+EX-07	EX	9020	9020	2	38.4 Critères d'extensibilité — identifiants `EX-xx`
 FM-01	FM		1525	1	5.1 C-01 : Forge Integration
 FM-02	FM		1525	1	5.1 C-01 : Forge Integration
 FM-03	FM		1525	1	5.1 C-01 : Forge Integration
@@ -478,25 +479,25 @@ IF-05	IF	1421	1421	1	4.7 IF-05 : cycle de rendu
 IF-06	IF	1443	1443	1	4.8 IF-06 : assets, particules, structure
 IF-07	IF	1462	1462	2	4.9 IF-07 : erreurs et panics
 IF-10	IF		1503	1	5.1 C-01 : Forge Integration
-INV-01	INV	9557	316	7	ANNEXE A.2 — Index des invariants
-INV-02	INV	9558	318	9	ANNEXE A.2 — Index des invariants
-INV-03	INV	9559	319	6	ANNEXE A.2 — Index des invariants
-INV-04	INV	9560	320	7	ANNEXE A.2 — Index des invariants
-INV-05	INV	9561	324	4	ANNEXE A.2 — Index des invariants
-INV-06	INV	9562	326	6	ANNEXE A.2 — Index des invariants
-INV-07	INV	9563	548	6	ANNEXE A.2 — Index des invariants
-INV-08	INV	9564	1252	4	ANNEXE A.2 — Index des invariants
-INV-09	INV	9565	1253	3	ANNEXE A.2 — Index des invariants
-INV-10	INV	9566	1254	9	ANNEXE A.2 — Index des invariants
-INV-11	INV	9567	1255	3	ANNEXE A.2 — Index des invariants
-INV-12	INV	9568	539	6	ANNEXE A.2 — Index des invariants
-INV-13	INV	9569	329	11	ANNEXE A.2 — Index des invariants
-INV-14	INV	9187	1258	11	Invariants modifiés
-INV-15	INV	9572	330	8	ANNEXE A.2 — Index des invariants
-INV-16	INV	9188	1260	11	Invariants modifiés
-INV-17	INV	9575	1261	9	ANNEXE A.2 — Index des invariants
-INV-18	INV	9576	1262	7	ANNEXE A.2 — Index des invariants
-INV-19	INV	9577	1263	9	ANNEXE A.2 — Index des invariants
+INV-01	INV	9578	316	7	ANNEXE A.2 — Index des invariants
+INV-02	INV	9579	318	9	ANNEXE A.2 — Index des invariants
+INV-03	INV	9580	319	6	ANNEXE A.2 — Index des invariants
+INV-04	INV	9581	320	7	ANNEXE A.2 — Index des invariants
+INV-05	INV	9582	324	4	ANNEXE A.2 — Index des invariants
+INV-06	INV	9583	326	6	ANNEXE A.2 — Index des invariants
+INV-07	INV	9584	548	6	ANNEXE A.2 — Index des invariants
+INV-08	INV	9585	1252	4	ANNEXE A.2 — Index des invariants
+INV-09	INV	9586	1253	3	ANNEXE A.2 — Index des invariants
+INV-10	INV	9587	1254	9	ANNEXE A.2 — Index des invariants
+INV-11	INV	9588	1255	3	ANNEXE A.2 — Index des invariants
+INV-12	INV	9589	539	6	ANNEXE A.2 — Index des invariants
+INV-13	INV	9590	329	11	ANNEXE A.2 — Index des invariants
+INV-14	INV	9207	1258	11	Invariants modifiés
+INV-15	INV	9593	330	8	ANNEXE A.2 — Index des invariants
+INV-16	INV	9208	1260	11	Invariants modifiés
+INV-17	INV	9596	1261	9	ANNEXE A.2 — Index des invariants
+INV-18	INV	9597	1262	7	ANNEXE A.2 — Index des invariants
+INV-19	INV	9598	1263	9	ANNEXE A.2 — Index des invariants
 P-01	P	316	316	5	1.4 Principes directeurs
 P-02	P	317	317	4	1.4 Principes directeurs
 P-03	P	318	318	1	1.4 Principes directeurs
@@ -512,17 +513,17 @@ P-12	P	327	327	2	1.4 Principes directeurs
 P-13	P	328	328	1	1.4 Principes directeurs
 P-14	P	329	329	3	1.4 Principes directeurs
 P-15	P	330	330	3	1.4 Principes directeurs
-PF-01	PF	8973	8973	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-02	PF	8974	8974	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-03	PF	8975	8975	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-04	PF	8977	8977	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-05	PF	8978	8978	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-06	PF	8979	8979	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-07	PF	8980	8980	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-08	PF	8981	8981	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-09	PF	8982	8982	1	38.3 Critères de performance — identifiants `PF-xx`
-PF-10	PF	8984	8984	1	38.3 Critères de performance — identifiants `PF-xx`
-Q-0	Q	8689	196	29	M6 — Impacts et déformation continue *(jalon central)*
+PF-01	PF	8993	8993	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-02	PF	8994	8994	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-03	PF	8995	8995	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-04	PF	8997	8997	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-05	PF	8998	8998	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-06	PF	8999	8999	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-07	PF	9000	9000	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-08	PF	9001	9001	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-09	PF	9002	9002	1	38.3 Critères de performance — identifiants `PF-xx`
+PF-10	PF	9004	9004	1	38.3 Critères de performance — identifiants `PF-xx`
+Q-0	Q	8709	196	29	M6 — Impacts et déformation continue *(jalon central)*
 Q-1	Q		2675	19	5.64 C-77 : Gouverneur de qualité
 Q-2	Q		2677	8	5.64 C-77 : Gouverneur de qualité
 Q-3	Q		1052	15	3.12 DM-12 : Régions de déformation et champ
@@ -824,10 +825,10 @@ R-922	R	3024	3024	1	8.3 Addon Blender (C-75)
 R-923	R	3025	3025	1	8.3 Addon Blender (C-75)
 R-930	R	3091	3091	1	9.2 États de node (SM-03)
 R-931	R	3092	3092	1	9.2 États de node (SM-03)
-R-932	R	3093	2106	5	9.2 États de node (SM-03)
+R-932	R	3093	2106	11	9.2 États de node (SM-03)
 R-933	R	3094	3094	1	9.2 États de node (SM-03)
-R-940	R	3108	3108	3	9.3 Sockets
-R-941	R	3109	3109	7	9.3 Sockets
+R-940	R	3108	3108	8	9.3 Sockets
+R-941	R	3109	3109	13	9.3 Sockets
 R-950	R	3115	3115	2	9.4 Visibilité, LOD et révélation
 R-951	R	3116	3116	1	9.4 Visibilité, LOD et révélation
 R-952	R	3117	3117	1	9.4 Visibilité, LOD et révélation
@@ -863,9 +864,9 @@ R-1038	R	3396	3396	2	11.5 Cohérence dimensionnelle (référence normative)
 R-1040	R	3342	3342	3	11.4 Mappage bloc → matériau
 R-1041	R	3343	3343	1	11.4 Mappage bloc → matériau
 R-1050	R	3446	3446	1	12.2 Modèle de roue
-R-1051	R	3447	3447	1	12.2 Modèle de roue
+R-1051	R	3447	3447	2	12.2 Modèle de roue
 R-1052	R	3448	3448	2	12.2 Modèle de roue
-R-1053	R	3449	2247	3	12.2 Modèle de roue
+R-1053	R	3449	2247	13	12.2 Modèle de roue
 R-1060	R	3473	2145	6	12.3 Suspension
 R-1061	R	3477	3477	1	12.3 Suspension
 R-1070	R	3568	3568	1	12.4 Modèle de pneu
@@ -897,7 +898,7 @@ R-1096	R	3408	3408	5	12.1 Positionnement
 R-1097	R	3409	3199	11	12.1 Positionnement
 R-1098	R	3410	3410	4	12.1 Positionnement
 R-1099	R	3411	3411	2	12.1 Positionnement
-R-1100	R	3638	3638	1	12.7 Aérodynamique
+R-1100	R	3638	3638	9	12.7 Aérodynamique
 R-1101	R	3620	3417	6	12.6 Direction et freinage
 R-1102	R	3478	2145	7	12.3 Suspension
 R-1103	R	3501	2108	14	12.3 Suspension
@@ -932,7 +933,7 @@ R-1131	R	3423	3422	6	12.1 Positionnement
 R-1132	R	3666	3666	5	12.8 Entrées
 R-1140	R	4201	4201	2	13.3 Distribution de l'énergie (C-35)
 R-1150	R	4202	4202	2	13.3 Distribution de l'énergie (C-35)
-R-1155	R	4253	4253	2	13.3bis Modèle d'indentation plastique (référence normative)
+R-1155	R	4253	3449	5	13.3bis Modèle d'indentation plastique (référence normative)
 R-1156	R	4256	4256	1	13.3bis Modèle d'indentation plastique (référence normative)
 R-1157	R	4260	4260	2	13.3bis Modèle d'indentation plastique (référence normative)
 R-1158	R	4262	4262	2	13.3bis Modèle d'indentation plastique (référence normative)
@@ -972,7 +973,7 @@ R-1273	R	4611	4611	1	14.9 Déformation et collision (C-45)
 R-1274	R	4612	2399	8	14.9 Déformation et collision (C-45)
 R-1280	R	4616	4616	4	14.10 Déchirure
 R-1281	R	4617	1360	8	14.10 Déchirure
-R-1282	R	4618	4618	2	14.10 Déchirure
+R-1282	R	4618	3108	4	14.10 Déchirure
 R-1283	R	4619	4619	3	14.10 Déchirure
 R-1290	R	4634	4634	2	14.11 Budgets, mémoire et performance
 R-1291	R	4635	4635	2	14.11 Budgets, mémoire et performance
@@ -1110,207 +1111,207 @@ R-1690	R	5989	5989	4	21.9 Sécurité réseau
 R-1691	R	5990	5990	2	21.9 Sécurité réseau
 R-1692	R	5991	5991	1	21.9 Sécurité réseau
 R-1693	R	5992	1419	7	21.9 Sécurité réseau
-R-1700	R	6394	6394	1	22.1 Ce qui est persisté
-R-1701	R	6395	6395	1	22.1 Ce qui est persisté
-R-1710	R	6471	6471	5	22.2 Format NBT
-R-1711	R	6472	6472	5	22.2 Format NBT
-R-1720	R	6487	6487	1	22.3 Sérialisation du champ de déformation
-R-1721	R	6488	6259	3	22.3 Sérialisation du champ de déformation
-R-1722	R	6489	6489	1	22.3 Sérialisation du champ de déformation
-R-1730	R	6501	1386	4	22.4 Chargement et déchargement de chunk
-R-1740	R	6546	6546	2	22.5.3 Matrice de comportement (normative)
-R-1741	R	6548	6548	1	22.5.3 Matrice de comportement (normative)
-R-1742	R	6552	6552	2	22.5.3 Matrice de comportement (normative)
-R-1743	R	6516	6516	2	22.5.2 Journal latéral (side-car)
-R-1744	R	6522	6522	2	22.5.2 Journal latéral (side-car)
-R-1745	R	6526	6526	1	22.5.2 Journal latéral (side-car)
-R-1746	R	6530	6530	1	22.5.2 Journal latéral (side-car)
-R-1747	R	6555	6555	1	22.5.3 Matrice de comportement (normative)
-R-1748	R	6558	6558	1	22.5.3 Matrice de comportement (normative)
-R-1749	R	6561	6561	2	22.5.3 Matrice de comportement (normative)
-R-1750	R	6599	6599	1	23.1 Principes
-R-1751	R	6600	6600	1	23.1 Principes
-R-1752	R	6601	6601	1	23.1 Principes
-R-1753	R	6602	6602	1	23.1 Principes
-R-1754	R	6603	6603	1	23.1 Principes
-R-1755	R	6604	2107	3	23.1 Principes
-R-1756	R	6605	6605	2	23.1 Principes
-R-1757	R	6606	6606	8	23.1 Principes
-R-1760	R	6804	6804	2	23.2 Surface de l'API
-R-1761	R	6805	6805	2	23.2 Surface de l'API
-R-1762	R	6808	6808	1	23.2 Surface de l'API
-R-1763	R	6809	6621	3	23.2 Surface de l'API
-R-1764	R	6810	6631	3	23.2 Surface de l'API
-R-1765	R	6811	6626	3	23.2 Surface de l'API
-R-1766	R	6812	2597	4	23.2 Surface de l'API
-R-1767	R	6813	6705	4	23.2 Surface de l'API
-R-1768	R	6816	3111	3	23.2 Surface de l'API
-R-1769	R	6817	6623	5	23.2 Surface de l'API
-R-1770	R	6848	3200	9	23.3 Points d'extension
-R-1771	R	6849	6849	1	23.3 Points d'extension
-R-1772	R	6850	6850	1	23.3 Points d'extension
+R-1700	R	6414	6414	1	22.1 Ce qui est persisté
+R-1701	R	6415	6415	1	22.1 Ce qui est persisté
+R-1710	R	6491	6491	5	22.2 Format NBT
+R-1711	R	6492	6492	5	22.2 Format NBT
+R-1720	R	6507	6507	1	22.3 Sérialisation du champ de déformation
+R-1721	R	6508	6259	3	22.3 Sérialisation du champ de déformation
+R-1722	R	6509	6509	1	22.3 Sérialisation du champ de déformation
+R-1730	R	6521	1386	4	22.4 Chargement et déchargement de chunk
+R-1740	R	6566	6566	2	22.5.3 Matrice de comportement (normative)
+R-1741	R	6568	6568	1	22.5.3 Matrice de comportement (normative)
+R-1742	R	6572	6572	2	22.5.3 Matrice de comportement (normative)
+R-1743	R	6536	6536	2	22.5.2 Journal latéral (side-car)
+R-1744	R	6542	6542	2	22.5.2 Journal latéral (side-car)
+R-1745	R	6546	6546	1	22.5.2 Journal latéral (side-car)
+R-1746	R	6550	6550	1	22.5.2 Journal latéral (side-car)
+R-1747	R	6575	6575	1	22.5.3 Matrice de comportement (normative)
+R-1748	R	6578	6578	1	22.5.3 Matrice de comportement (normative)
+R-1749	R	6581	6581	2	22.5.3 Matrice de comportement (normative)
+R-1750	R	6619	6619	1	23.1 Principes
+R-1751	R	6620	6620	1	23.1 Principes
+R-1752	R	6621	6621	1	23.1 Principes
+R-1753	R	6622	6622	1	23.1 Principes
+R-1754	R	6623	6623	1	23.1 Principes
+R-1755	R	6624	2107	3	23.1 Principes
+R-1756	R	6625	6625	2	23.1 Principes
+R-1757	R	6626	6626	8	23.1 Principes
+R-1760	R	6824	6824	2	23.2 Surface de l'API
+R-1761	R	6825	6825	2	23.2 Surface de l'API
+R-1762	R	6828	6828	1	23.2 Surface de l'API
+R-1763	R	6829	6641	3	23.2 Surface de l'API
+R-1764	R	6830	6651	3	23.2 Surface de l'API
+R-1765	R	6831	6646	3	23.2 Surface de l'API
+R-1766	R	6832	2597	4	23.2 Surface de l'API
+R-1767	R	6833	6725	4	23.2 Surface de l'API
+R-1768	R	6836	3111	3	23.2 Surface de l'API
+R-1769	R	6837	6643	5	23.2 Surface de l'API
+R-1770	R	6868	3200	9	23.3 Points d'extension
+R-1771	R	6869	6869	1	23.3 Points d'extension
+R-1772	R	6870	6870	1	23.3 Points d'extension
 R-1773	R	2597	2555	7	5.58 C-71 : Commandes
-R-1774	R	6814	6709	3	23.2 Surface de l'API
-R-1775	R	6815	6719	5	23.2 Surface de l'API
+R-1774	R	6834	6729	3	23.2 Surface de l'API
+R-1775	R	6835	6739	5	23.2 Surface de l'API
 R-1776	R	2612	2612	2	5.60 C-73 : Overlay diagnostics
-R-1777	R	6806	6806	2	23.2 Surface de l'API
-R-1780	R	6948	6948	1	23.4 Schéma de Definition (normatif)
-R-1781	R	6949	6949	1	23.4 Schéma de Definition (normatif)
-R-1782	R	6950	6838	6	23.4 Schéma de Definition (normatif)
-R-1783	R	6951	6169	42	23.4 Schéma de Definition (normatif)
-R-1784	R	6952	6606	5	23.4 Schéma de Definition (normatif)
-R-1785	R	6953	6953	4	23.4 Schéma de Definition (normatif)
-R-1786	R	6954	2570	6	23.4 Schéma de Definition (normatif)
-R-1790	R	6958	6958	18	23.5 Contenu de démonstration
-R-1800	R	7017	7017	1	24.1 Modules
-R-1801	R	7018	7018	1	24.1 Modules
-R-1802	R	7019	7019	1	24.1 Modules
-R-1810	R	7036	2675	2	24.2 Niveaux de qualité
-R-1811	R	7037	7037	1	24.2 Niveaux de qualité
-R-1812	R	7038	7038	1	24.2 Niveaux de qualité
-R-1820	R	7042	7042	1	24.3 Chargement à la demande
-R-1821	R	7043	7043	1	24.3 Chargement à la demande
-R-1822	R	7044	7044	1	24.3 Chargement à la demande
-R-1830	R	7056	7056	2	24.4 Fichiers de configuration
-R-1840	R	7065	7065	1	25.1 Position de principe
-R-1850	R	7096	6815	2	25.2 Budgets par défaut
-R-1860	R	7127	7127	1	25.4 Double tampon et interpolation
-R-1861	R	7128	7128	1	25.4 Double tampon et interpolation
-R-1870	R	7137	1523	4	25.5 Détection de dépassement
-R-1880	R	7163	7163	1	25.6 Machine de dégradation (SM-02)
-R-1890	R	7164	7164	2	25.6 Machine de dégradation (SM-02)
-R-1891	R	7165	7165	2	25.6 Machine de dégradation (SM-02)
-R-1892	R	7166	7166	1	25.6 Machine de dégradation (SM-02)
-R-1893	R	7167	918	4	25.6 Machine de dégradation (SM-02)
-R-1894	R	7169	3702	4	25.6 Machine de dégradation (SM-02)
-R-1900	R	7184	7184	1	25.8 Watchdog
-R-1901	R	7185	7185	1	25.8 Watchdog
-R-1910	R	7207	3653	3	26.1 Principe
-R-1911	R	7208	7208	1	26.1 Principe
-R-1912	R	7209	2399	3	26.1 Principe
-R-1920	R	7222	4049	2	26.2 Empreinte Mixin (liste fermée)
-R-1921	R	7223	2399	4	26.2 Empreinte Mixin (liste fermée)
-R-1930	R	7243	7243	2	26.4 Limites documentées
-R-1940	R	7257	7257	1	26.5 Mods tiers
-R-1941	R	7258	7258	1	26.5 Mods tiers
-R-1950	R	7292	7292	1	27.0 Position fondamentale
-R-1960	R	7315	7315	1	27.1 Détection
-R-1961	R	7316	7316	1	27.1 Détection
-R-1962	R	7317	7317	1	27.1 Détection
-R-1970	R	7332	3408	2	27.2 Ce que la détection change (et ne change pas)
-R-1980	R	7345	7345	2	27.3.1 Classloading
-R-1990	R	7355	7353	3	27.3.2 Instrumentation et bytecode
-R-2000	R	7367	7367	1	27.3.3 Threads et scheduler
-R-2010	R	7371	7371	1	27.3.4 Tick et événements Forge
-R-2020	R	7384	7384	2	27.3.5 Mémoire native et bibliothèques
-R-2030	R	7388	7388	1	27.3.6 Rendu
-R-2040	R	7392	7392	1	27.3.7 Réseau, monde, sauvegarde
-R-2050	R	7396	7396	1	27.3.8 Cycle de vie et arrêt
-R-2051	R	7397	7397	1	27.3.8 Cycle de vie et arrêt
-R-2060	R	7408	7408	1	27.4 Partage du budget CPU
-R-2061	R	7409	7409	1	27.4 Partage du budget CPU
-R-2062	R	7410	7410	2	27.4 Partage du budget CPU
-R-2070	R	7436	7436	1	27.5 Bridge d'interopérabilité optionnel (C-76)
-R-2071	R	7437	7437	1	27.5 Bridge d'interopérabilité optionnel (C-76)
-R-2072	R	7438	7438	1	27.5 Bridge d'interopérabilité optionnel (C-76)
-R-2073	R	7439	7439	1	27.5 Bridge d'interopérabilité optionnel (C-76)
-R-2074	R	7442	7442	1	27.5 Bridge d'interopérabilité optionnel (C-76)
-R-2075	R	7443	7443	1	27.5 Bridge d'interopérabilité optionnel (C-76)
-R-2080	R	7447	7447	1	27.6 Indication de non-transformation
-R-2081	R	7448	7448	1	27.6 Indication de non-transformation
-R-2082	R	7449	7449	1	27.6 Indication de non-transformation
-R-2090	R	7515	7515	1	27.10.1 Mod de simulation (obligatoire, toujours exécuté)
-R-2100	R	7519	7519	1	27.10.2 Test avec l'artefact réel (obligatoire quand disponible)
-R-2110	R	7560	7560	1	28.1 Surface d'attaque
-R-2120	R	7564	7564	1	28.2 Code `unsafe` en Rust
-R-2121	R	7565	7565	1	28.2 Code `unsafe` en Rust
-R-2122	R	7566	7566	1	28.2 Code `unsafe` en Rust
-R-2130	R	7593	7593	1	28.3 Limites dures
-R-2131	R	7594	7594	1	28.3 Limites dures
-R-2132	R	7595	2370	4	28.3 Limites dures
-R-2140	R	7611	7611	1	28.4 Confinement des pannes
-R-2150	R	7615	7615	1	28.5 Vie privée
-R-2160	R	7619	7619	1	28.6 Reproduction d'incident
-R-2170	R	7643	7643	1	29.1 Principes
-R-2171	R	7644	7644	1	29.1 Principes
-R-2172	R	7645	7645	1	29.1 Principes
-R-2173	R	7646	7646	1	29.1 Principes
-R-2174	R	7647	7647	1	29.1 Principes
-R-2180	R	7702	7702	1	29.3 Tests unitaires
-R-2190	R	7744	7744	1	29.5 Tests de gameplay et scénarios déclaratifs
-R-2200	R	7777	7777	1	29.6 Test de bout en bout obligatoire (T-970)
-R-2201	R	7778	7778	1	29.6 Test de bout en bout obligatoire (T-970)
-R-2210	R	7802	7802	1	29.7 Tests de stress et d'endurance
-R-2220	R	7814	7814	1	29.8 Infrastructure
-R-2230	R	7822	7822	1	30.1 Position de principe
-R-2231	R	7823	7823	1	30.1 Position de principe
-R-2240	R	7873	7873	1	30.3 Méthodologie normative
-R-2241	R	7874	7874	1	30.3 Méthodologie normative
-R-2242	R	7875	7875	1	30.3 Méthodologie normative
-R-2243	R	7876	7876	1	30.3 Méthodologie normative
-R-2250	R	7891	7891	1	30.5 Non-régression
-R-2251	R	7892	7892	1	30.5 Non-régression
-R-2252	R	7893	7893	2	30.5 Non-régression
-R-2260	R	7914	7914	1	31.2 Outils
-R-2261	R	7915	7915	1	31.2 Outils
-R-2262	R	7916	7916	1	31.2 Outils
-R-2263	R	7917	7917	1	31.2 Outils
-R-2270	R	7923	7923	1	31.3 Mode développeur
-R-2280	R	7945	7945	1	31.4 Overlays de debug
-R-2290	R	7961	7961	1	32.1 Licence du projet
-R-2291	R	7962	7962	1	32.1 Licence du projet
-R-2292	R	7963	7963	1	32.1 Licence du projet
-R-2300	R	7999	7999	1	32.2 Dépendances Rust
-R-2301	R	8000	8000	1	32.2 Dépendances Rust
-R-2302	R	8001	8001	1	32.2 Dépendances Rust
-R-2310	R	8013	8013	1	32.3 Dépendances Java
-R-2320	R	8024	8024	1	32.4 Outillage et SBOM
-R-2330	R	8136	8136	2	PARTIE 33 : ARBORESCENCE DU DÉPÔT
-R-2331	R	8137	8137	1	PARTIE 33 : ARBORESCENCE DU DÉPÔT
-R-2340	R	8194	8194	1	34.1 Chaîne de build
-R-2341	R	8195	8195	2	34.1 Chaîne de build
-R-2342	R	8196	8196	1	34.1 Chaîne de build
-R-2350	R	8249	8249	1	34.3 CI/CD
-R-2351	R	8250	8250	1	34.3 CI/CD
-R-2352	R	8251	8251	1	34.3 CI/CD
-R-2360	R	8273	8273	1	34.4 Versionnement et release
-R-2361	R	8274	8274	1	34.4 Versionnement et release
-R-2370	R	8547	8547	1	36.3 Hors périmètre — exclu de la V1
-R-2380	R	8582	8582	1	36.4 Audit des limitations de la révision 1
-R-2390	R	8590	8590	1	37.1 Règles
-R-2391	R	8591	8591	1	37.1 Règles
-R-2392	R	8592	8592	1	37.1 Règles
-R-2393	R	8593	8593	1	37.1 Règles
-R-2394	R	8594	8594	11	37.1 Règles
-R-2400	R	9895	9895	1	ANNEXE A.3 — Configuration complète (référence normative)
-R-2410	R	9970	9253	3	ANNEXE A.4 — Sources procédurales (liste fermée V1.1, amendement A9)
-R-2411	R	6807	6056	4	23.2 Surface de l'API
+R-1777	R	6826	6826	2	23.2 Surface de l'API
+R-1780	R	6968	6968	1	23.4 Schéma de Definition (normatif)
+R-1781	R	6969	6969	1	23.4 Schéma de Definition (normatif)
+R-1782	R	6970	6858	6	23.4 Schéma de Definition (normatif)
+R-1783	R	6971	6169	44	23.4 Schéma de Definition (normatif)
+R-1784	R	6972	6626	5	23.4 Schéma de Definition (normatif)
+R-1785	R	6973	6973	4	23.4 Schéma de Definition (normatif)
+R-1786	R	6974	2570	6	23.4 Schéma de Definition (normatif)
+R-1790	R	6978	6978	18	23.5 Contenu de démonstration
+R-1800	R	7037	7037	1	24.1 Modules
+R-1801	R	7038	7038	1	24.1 Modules
+R-1802	R	7039	7039	1	24.1 Modules
+R-1810	R	7056	2675	2	24.2 Niveaux de qualité
+R-1811	R	7057	7057	1	24.2 Niveaux de qualité
+R-1812	R	7058	7058	1	24.2 Niveaux de qualité
+R-1820	R	7062	7062	1	24.3 Chargement à la demande
+R-1821	R	7063	7063	1	24.3 Chargement à la demande
+R-1822	R	7064	7064	1	24.3 Chargement à la demande
+R-1830	R	7076	7076	2	24.4 Fichiers de configuration
+R-1840	R	7085	7085	1	25.1 Position de principe
+R-1850	R	7116	6835	2	25.2 Budgets par défaut
+R-1860	R	7147	7147	1	25.4 Double tampon et interpolation
+R-1861	R	7148	7148	1	25.4 Double tampon et interpolation
+R-1870	R	7157	1523	4	25.5 Détection de dépassement
+R-1880	R	7183	7183	1	25.6 Machine de dégradation (SM-02)
+R-1890	R	7184	7184	2	25.6 Machine de dégradation (SM-02)
+R-1891	R	7185	7185	2	25.6 Machine de dégradation (SM-02)
+R-1892	R	7186	7186	1	25.6 Machine de dégradation (SM-02)
+R-1893	R	7187	918	4	25.6 Machine de dégradation (SM-02)
+R-1894	R	7189	3702	4	25.6 Machine de dégradation (SM-02)
+R-1900	R	7204	7204	1	25.8 Watchdog
+R-1901	R	7205	7205	1	25.8 Watchdog
+R-1910	R	7227	3653	3	26.1 Principe
+R-1911	R	7228	7228	1	26.1 Principe
+R-1912	R	7229	2399	3	26.1 Principe
+R-1920	R	7242	4049	2	26.2 Empreinte Mixin (liste fermée)
+R-1921	R	7243	2399	4	26.2 Empreinte Mixin (liste fermée)
+R-1930	R	7263	7263	2	26.4 Limites documentées
+R-1940	R	7277	7277	1	26.5 Mods tiers
+R-1941	R	7278	7278	1	26.5 Mods tiers
+R-1950	R	7312	7312	1	27.0 Position fondamentale
+R-1960	R	7335	7335	1	27.1 Détection
+R-1961	R	7336	7336	1	27.1 Détection
+R-1962	R	7337	7337	1	27.1 Détection
+R-1970	R	7352	3408	2	27.2 Ce que la détection change (et ne change pas)
+R-1980	R	7365	7365	2	27.3.1 Classloading
+R-1990	R	7375	7373	3	27.3.2 Instrumentation et bytecode
+R-2000	R	7387	7387	1	27.3.3 Threads et scheduler
+R-2010	R	7391	7391	1	27.3.4 Tick et événements Forge
+R-2020	R	7404	7404	2	27.3.5 Mémoire native et bibliothèques
+R-2030	R	7408	7408	1	27.3.6 Rendu
+R-2040	R	7412	7412	1	27.3.7 Réseau, monde, sauvegarde
+R-2050	R	7416	7416	1	27.3.8 Cycle de vie et arrêt
+R-2051	R	7417	7417	1	27.3.8 Cycle de vie et arrêt
+R-2060	R	7428	7428	1	27.4 Partage du budget CPU
+R-2061	R	7429	7429	1	27.4 Partage du budget CPU
+R-2062	R	7430	7430	2	27.4 Partage du budget CPU
+R-2070	R	7456	7456	1	27.5 Bridge d'interopérabilité optionnel (C-76)
+R-2071	R	7457	7457	1	27.5 Bridge d'interopérabilité optionnel (C-76)
+R-2072	R	7458	7458	1	27.5 Bridge d'interopérabilité optionnel (C-76)
+R-2073	R	7459	7459	1	27.5 Bridge d'interopérabilité optionnel (C-76)
+R-2074	R	7462	7462	1	27.5 Bridge d'interopérabilité optionnel (C-76)
+R-2075	R	7463	7463	1	27.5 Bridge d'interopérabilité optionnel (C-76)
+R-2080	R	7467	7467	1	27.6 Indication de non-transformation
+R-2081	R	7468	7468	1	27.6 Indication de non-transformation
+R-2082	R	7469	7469	1	27.6 Indication de non-transformation
+R-2090	R	7535	7535	1	27.10.1 Mod de simulation (obligatoire, toujours exécuté)
+R-2100	R	7539	7539	1	27.10.2 Test avec l'artefact réel (obligatoire quand disponible)
+R-2110	R	7580	7580	1	28.1 Surface d'attaque
+R-2120	R	7584	7584	1	28.2 Code `unsafe` en Rust
+R-2121	R	7585	7585	1	28.2 Code `unsafe` en Rust
+R-2122	R	7586	7586	1	28.2 Code `unsafe` en Rust
+R-2130	R	7613	7613	1	28.3 Limites dures
+R-2131	R	7614	7614	1	28.3 Limites dures
+R-2132	R	7615	2370	4	28.3 Limites dures
+R-2140	R	7631	7631	1	28.4 Confinement des pannes
+R-2150	R	7635	7635	1	28.5 Vie privée
+R-2160	R	7639	7639	1	28.6 Reproduction d'incident
+R-2170	R	7663	7663	1	29.1 Principes
+R-2171	R	7664	7664	1	29.1 Principes
+R-2172	R	7665	7665	1	29.1 Principes
+R-2173	R	7666	7666	1	29.1 Principes
+R-2174	R	7667	7667	1	29.1 Principes
+R-2180	R	7722	7722	1	29.3 Tests unitaires
+R-2190	R	7764	7764	1	29.5 Tests de gameplay et scénarios déclaratifs
+R-2200	R	7797	7797	1	29.6 Test de bout en bout obligatoire (T-970)
+R-2201	R	7798	7798	1	29.6 Test de bout en bout obligatoire (T-970)
+R-2210	R	7822	7822	1	29.7 Tests de stress et d'endurance
+R-2220	R	7834	7834	1	29.8 Infrastructure
+R-2230	R	7842	7842	1	30.1 Position de principe
+R-2231	R	7843	7843	1	30.1 Position de principe
+R-2240	R	7893	7893	1	30.3 Méthodologie normative
+R-2241	R	7894	7894	1	30.3 Méthodologie normative
+R-2242	R	7895	7895	1	30.3 Méthodologie normative
+R-2243	R	7896	7896	1	30.3 Méthodologie normative
+R-2250	R	7911	7911	1	30.5 Non-régression
+R-2251	R	7912	7912	1	30.5 Non-régression
+R-2252	R	7913	7913	2	30.5 Non-régression
+R-2260	R	7934	7934	1	31.2 Outils
+R-2261	R	7935	7935	1	31.2 Outils
+R-2262	R	7936	7936	1	31.2 Outils
+R-2263	R	7937	7937	1	31.2 Outils
+R-2270	R	7943	7943	1	31.3 Mode développeur
+R-2280	R	7965	7965	1	31.4 Overlays de debug
+R-2290	R	7981	7981	1	32.1 Licence du projet
+R-2291	R	7982	7982	1	32.1 Licence du projet
+R-2292	R	7983	7983	1	32.1 Licence du projet
+R-2300	R	8019	8019	1	32.2 Dépendances Rust
+R-2301	R	8020	8020	1	32.2 Dépendances Rust
+R-2302	R	8021	8021	1	32.2 Dépendances Rust
+R-2310	R	8033	8033	1	32.3 Dépendances Java
+R-2320	R	8044	8044	1	32.4 Outillage et SBOM
+R-2330	R	8156	8156	2	PARTIE 33 : ARBORESCENCE DU DÉPÔT
+R-2331	R	8157	8157	1	PARTIE 33 : ARBORESCENCE DU DÉPÔT
+R-2340	R	8214	8214	1	34.1 Chaîne de build
+R-2341	R	8215	8215	2	34.1 Chaîne de build
+R-2342	R	8216	8216	1	34.1 Chaîne de build
+R-2350	R	8269	8269	1	34.3 CI/CD
+R-2351	R	8270	8270	1	34.3 CI/CD
+R-2352	R	8271	8271	1	34.3 CI/CD
+R-2360	R	8293	8293	1	34.4 Versionnement et release
+R-2361	R	8294	8294	1	34.4 Versionnement et release
+R-2370	R	8567	8567	1	36.3 Hors périmètre — exclu de la V1
+R-2380	R	8602	8602	1	36.4 Audit des limitations de la révision 1
+R-2390	R	8610	8610	1	37.1 Règles
+R-2391	R	8611	8611	1	37.1 Règles
+R-2392	R	8612	8612	1	37.1 Règles
+R-2393	R	8613	8613	1	37.1 Règles
+R-2394	R	8614	8614	11	37.1 Règles
+R-2400	R	9916	9916	1	ANNEXE A.3 — Configuration complète (référence normative)
+R-2410	R	9991	9273	3	ANNEXE A.4 — Sources procédurales (liste fermée V1.1, amendement A9)
+R-2411	R	6827	6056	4	23.2 Surface de l'API
 R-2412	R	2153	2153	7	5.30 C-38 : World Collision Provider
 R-2413	R	5984	5984	4	21.8 Prédiction et réconciliation
-S-01	S	7783	7783	1	29.7 Tests de stress et d'endurance
-S-02	S	7784	7784	1	29.7 Tests de stress et d'endurance
-S-03	S	7785	7785	1	29.7 Tests de stress et d'endurance
-S-04	S	7786	7786	1	29.7 Tests de stress et d'endurance
-S-05	S	7787	7787	1	29.7 Tests de stress et d'endurance
-S-06	S	7788	7788	1	29.7 Tests de stress et d'endurance
-S-07	S	7789	7789	1	29.7 Tests de stress et d'endurance
-S-08	S	7790	7790	1	29.7 Tests de stress et d'endurance
-S-09	S	7791	7791	1	29.7 Tests de stress et d'endurance
-S-10	S	7792	7792	1	29.7 Tests de stress et d'endurance
-S-11	S	7793	7793	1	29.7 Tests de stress et d'endurance
-S-12	S	7794	7794	1	29.7 Tests de stress et d'endurance
-S-13	S	7795	7795	2	29.7 Tests de stress et d'endurance
-S-14	S	7796	7796	1	29.7 Tests de stress et d'endurance
-S-15	S	7797	7797	1	29.7 Tests de stress et d'endurance
-S-16	S	7798	7798	1	29.7 Tests de stress et d'endurance
-S-17	S	7799	7799	2	29.7 Tests de stress et d'endurance
+S-01	S	7803	7803	1	29.7 Tests de stress et d'endurance
+S-02	S	7804	7804	1	29.7 Tests de stress et d'endurance
+S-03	S	7805	7805	1	29.7 Tests de stress et d'endurance
+S-04	S	7806	7806	1	29.7 Tests de stress et d'endurance
+S-05	S	7807	7807	1	29.7 Tests de stress et d'endurance
+S-06	S	7808	7808	1	29.7 Tests de stress et d'endurance
+S-07	S	7809	7809	1	29.7 Tests de stress et d'endurance
+S-08	S	7810	7810	1	29.7 Tests de stress et d'endurance
+S-09	S	7811	7811	1	29.7 Tests de stress et d'endurance
+S-10	S	7812	7812	1	29.7 Tests de stress et d'endurance
+S-11	S	7813	7813	1	29.7 Tests de stress et d'endurance
+S-12	S	7814	7814	1	29.7 Tests de stress et d'endurance
+S-13	S	7815	7815	2	29.7 Tests de stress et d'endurance
+S-14	S	7816	7816	1	29.7 Tests de stress et d'endurance
+S-15	S	7817	7817	1	29.7 Tests de stress et d'endurance
+S-16	S	7818	7818	1	29.7 Tests de stress et d'endurance
+S-17	S	7819	7819	2	29.7 Tests de stress et d'endurance
 SM-01	SM		1763	2	5.13 C-20 : Asset Orchestrator
-SM-02	SM		7139	2	25.6 Machine de dégradation (SM-02)
+SM-02	SM		7159	2	25.6 Machine de dégradation (SM-02)
 SM-03	SM		3078	2	9.2 États de node (SM-03)
 T-004	T		529	1	2.3 Graphe de dépendances
 T-005	T		681	3	PARTIE 3 : MODÈLE DE DONNÉES CANONIQUE
 T-006	T		1245	2	3.20 Invariants globaux
-T-007	T	7197	1263	7	25.9 Tests
+T-007	T	7217	1263	7	25.9 Tests
 T-010	T		630	1	2.7 Séparation client / serveur
 T-011	T		1247	2	3.20 Invariants globaux
 T-012	T		1248	3	3.20 Invariants globaux
@@ -1325,7 +1326,7 @@ T-020	T		1518	2	5.1 C-01 : Forge Integration
 T-021	T		1574	2	5.4 C-04 : Configuration
 T-022	T		1582	2	5.5 C-05 : Diagnostics & Logging
 T-023	T		1585	2	5.5 C-05 : Diagnostics & Logging
-T-024	T	7269	7222	2	26.6 Tests
+T-024	T	7289	7242	2	26.6 Tests
 T-100	T		1527	2	5.1 C-01 : Forge Integration
 T-103	T		1527	2	5.1 C-01 : Forge Integration
 T-110	T		1548	2	5.2 C-02 : Bootstrap
@@ -1391,7 +1392,7 @@ T-336	T	3705	3705	1	12.9 Tests véhicules
 T-337	T	3707	3707	1	12.9 Tests véhicules
 T-338	T	3709	3709	1	12.9 Tests véhicules
 T-339	T	3711	3711	2	12.9 Tests véhicules
-T-340	T		9460	1	38.9 Registre des amendements postérieurs au gel
+T-340	T		9480	1	38.9 Registre des amendements postérieurs au gel
 T-341	T	3720	3720	2	12.9 Tests véhicules
 T-342	T	3724	3724	2	12.9 Tests véhicules
 T-343	T	3727	3727	3	12.9 Tests véhicules
@@ -1399,7 +1400,7 @@ T-344	T	3729	3729	3	12.9 Tests véhicules
 T-345	T	3731	3731	2	12.9 Tests véhicules
 T-346	T	3734	3734	2	12.9 Tests véhicules
 T-347	T	3735	3735	2	12.9 Tests véhicules
-T-349	T		9460	1	38.9 Registre des amendements postérieurs au gel
+T-349	T		9480	1	38.9 Registre des amendements postérieurs au gel
 T-350	T	5198	2123	3	17.8 Tests
 T-351	T	5199	5199	1	17.8 Tests
 T-352	T	5200	5200	1	17.8 Tests
@@ -1422,7 +1423,7 @@ T-371	T	3774	3774	2	12.9 Tests véhicules
 T-372	T	3777	3777	2	12.9 Tests véhicules
 T-373	T	3779	3779	2	12.9 Tests véhicules
 T-374	T	3782	3782	2	12.9 Tests véhicules
-T-375	T		8635	1	M3 — Physique et premier rendu
+T-375	T		8655	1	M3 — Physique et premier rendu
 T-376	T		2155	2	5.30 C-38 : World Collision Provider
 T-378	T		2155	3	5.30 C-38 : World Collision Provider
 T-379	T		2155	2	5.30 C-38 : World Collision Provider
@@ -1434,7 +1435,7 @@ T-384	T		2165	2	5.31 C-39 : Spatial Queries
 T-385	T		2155	3	5.30 C-38 : World Collision Provider
 T-386	T	3791	3572	5	12.9 Tests véhicules
 T-387	T		2155	2	5.30 C-38 : World Collision Provider
-T-388	T		6966	3	23.5 Contenu de démonstration
+T-388	T		6986	3	23.5 Contenu de démonstration
 T-389	T	3795	3795	2	12.9 Tests véhicules
 T-390	T		2195	1	5.32 C-40 : Simulation Scheduler
 T-391	T	3797	3797	2	12.9 Tests véhicules
@@ -1471,14 +1472,14 @@ T-422	T	6019	6019	2	21.11 Tests
 T-423	T	6020	6020	1	21.11 Tests
 T-424	T	6021	6021	3	21.11 Tests
 T-425	T	6022	2376	3	21.11 Tests
-T-430	T	6568	2382	3	22.6 Tests
-T-431	T	6569	6569	3	22.6 Tests
-T-432	T	6570	6570	1	22.6 Tests
-T-433	T	6571	6571	1	22.6 Tests
-T-434	T	6572	6572	1	22.6 Tests
-T-435	T	6573	1255	4	22.6 Tests
-T-436	T	6574	6574	1	22.6 Tests
-T-437	T	6575	2382	3	22.6 Tests
+T-430	T	6588	2382	3	22.6 Tests
+T-431	T	6589	6589	3	22.6 Tests
+T-432	T	6590	6590	1	22.6 Tests
+T-433	T	6591	6591	1	22.6 Tests
+T-434	T	6592	6592	1	22.6 Tests
+T-435	T	6593	1255	4	22.6 Tests
+T-436	T	6594	6594	1	22.6 Tests
+T-437	T	6595	2382	3	22.6 Tests
 T-440	T		2410	2	5.44 C-53 : Interaction & Sièges
 T-442	T		1246	2	3.20 Invariants globaux
 T-444	T		2410	2	5.44 C-53 : Interaction & Sièges
@@ -1556,8 +1557,8 @@ T-517	T	3883	3883	1	12.9 Tests véhicules
 T-518	T	3885	3885	1	12.9 Tests véhicules
 T-519	T	3887	3887	2	12.9 Tests véhicules
 T-520	T		2494	2	5.51 C-64 : Culling & LOD
-T-521	T		6977	5	23.5 Contenu de démonstration
-T-522	T		6980	3	23.5 Contenu de démonstration
+T-521	T		6997	5	23.5 Contenu de démonstration
+T-522	T		7000	3	23.5 Contenu de démonstration
 T-524	T		2494	2	5.51 C-64 : Culling & LOD
 T-530	T		2511	2	5.52 C-65 : Instancing & Batching
 T-533	T		2511	2	5.52 C-65 : Instancing & Batching
@@ -1578,60 +1579,60 @@ T-612	T		2049	1	5.22 C-30 : Scene Graph
 T-613	T		3125	1	9.5 Instanciation et partage
 T-620	T		3248	1	10.9 Déterminisme
 T-622	T		3248	1	10.9 Déterminisme
-T-630	T		6988	2	23.5 Contenu de démonstration
-T-634	T		8626	1	M2 — Scene graph, cache, optimizer, entité, API
-T-635	T		9311	1	38.9 Registre des amendements postérieurs au gel
-T-636	T		9332	1	38.9 Registre des amendements postérieurs au gel
+T-630	T		7008	2	23.5 Contenu de démonstration
+T-634	T		8646	1	M2 — Scene graph, cache, optimizer, entité, API
+T-635	T		9331	1	38.9 Registre des amendements postérieurs au gel
+T-636	T		9352	1	38.9 Registre des amendements postérieurs au gel
 T-637	T		2406	3	5.44 C-53 : Interaction & Sièges
-T-640	T	7190	7190	1	25.9 Tests
-T-641	T	7191	7191	1	25.9 Tests
-T-642	T	7192	7167	2	25.9 Tests
-T-643	T	7193	7193	1	25.9 Tests
-T-644	T	7194	7194	1	25.9 Tests
-T-645	T	7195	7195	1	25.9 Tests
-T-646	T	7196	7196	1	25.9 Tests
-T-650	T	7263	7263	2	26.6 Tests
-T-651	T	7264	7264	1	26.6 Tests
-T-652	T	7265	7265	1	26.6 Tests
-T-653	T	7266	7266	1	26.6 Tests
-T-654	T	7267	7267	1	26.6 Tests
-T-655	T	7268	7268	1	26.6 Tests
-T-656	T	7270	7270	2	26.6 Tests
-T-660	T	7525	7525	4	27.10.3 Matrice
-T-661	T	7526	7384	2	27.10.3 Matrice
-T-662	T	7527	7527	1	27.10.3 Matrice
-T-663	T	7528	7332	3	27.10.3 Matrice
-T-664	T	7529	7529	1	27.10.3 Matrice
-T-665	T	7530	7530	1	27.10.3 Matrice
-T-666	T	7531	7531	1	27.10.3 Matrice
-T-667	T	7532	7532	1	27.10.3 Matrice
-T-668	T	7533	7371	2	27.10.3 Matrice
-T-669	T	7534	7534	1	27.10.3 Matrice
-T-670	T	7535	7535	1	27.10.3 Matrice
-T-671	T	7536	7536	4	27.10.3 Matrice
-T-672	T	7538	7538	6	27.10.3 Matrice
-T-673	T	7539	7539	1	27.10.3 Matrice
-T-674	T	7540	7540	1	27.10.3 Matrice
-T-675	T	7541	7541	4	27.10.3 Matrice
-T-676	T	7537	7537	5	27.10.3 Matrice
-T-680	T	7624	7624	2	28.7 Tests
-T-681	T	7625	7625	1	28.7 Tests
-T-682	T	7626	7626	1	28.7 Tests
-T-683	T	7627	7627	1	28.7 Tests
-T-684	T	7628	7628	1	28.7 Tests
-T-685	T	7629	7629	1	28.7 Tests
-T-686	T	7630	7630	1	28.7 Tests
-T-687	T	7631	7631	1	28.7 Tests
-T-688	T	7632	7632	1	28.7 Tests
-T-689	T	7633	7633	1	28.7 Tests
-T-690	T	7634	7634	1	28.7 Tests
-T-691	T	7635	7635	2	28.7 Tests
-T-700	T		7951	1	31.5 Reproduction
-T-702	T		7923	1	31.3 Mode développeur
-T-703	T		7951	1	31.5 Reproduction
-T-710	T		8196	2	34.1 Chaîne de build
+T-640	T	7210	7210	1	25.9 Tests
+T-641	T	7211	7211	1	25.9 Tests
+T-642	T	7212	7187	2	25.9 Tests
+T-643	T	7213	7213	1	25.9 Tests
+T-644	T	7214	7214	1	25.9 Tests
+T-645	T	7215	7215	1	25.9 Tests
+T-646	T	7216	7216	1	25.9 Tests
+T-650	T	7283	7283	2	26.6 Tests
+T-651	T	7284	7284	1	26.6 Tests
+T-652	T	7285	7285	1	26.6 Tests
+T-653	T	7286	7286	1	26.6 Tests
+T-654	T	7287	7287	1	26.6 Tests
+T-655	T	7288	7288	1	26.6 Tests
+T-656	T	7290	7290	2	26.6 Tests
+T-660	T	7545	7545	4	27.10.3 Matrice
+T-661	T	7546	7404	2	27.10.3 Matrice
+T-662	T	7547	7547	1	27.10.3 Matrice
+T-663	T	7548	7352	3	27.10.3 Matrice
+T-664	T	7549	7549	1	27.10.3 Matrice
+T-665	T	7550	7550	1	27.10.3 Matrice
+T-666	T	7551	7551	1	27.10.3 Matrice
+T-667	T	7552	7552	1	27.10.3 Matrice
+T-668	T	7553	7391	2	27.10.3 Matrice
+T-669	T	7554	7554	1	27.10.3 Matrice
+T-670	T	7555	7555	1	27.10.3 Matrice
+T-671	T	7556	7556	4	27.10.3 Matrice
+T-672	T	7558	7558	6	27.10.3 Matrice
+T-673	T	7559	7559	1	27.10.3 Matrice
+T-674	T	7560	7560	1	27.10.3 Matrice
+T-675	T	7561	7561	4	27.10.3 Matrice
+T-676	T	7557	7557	5	27.10.3 Matrice
+T-680	T	7644	7644	2	28.7 Tests
+T-681	T	7645	7645	1	28.7 Tests
+T-682	T	7646	7646	1	28.7 Tests
+T-683	T	7647	7647	1	28.7 Tests
+T-684	T	7648	7648	1	28.7 Tests
+T-685	T	7649	7649	1	28.7 Tests
+T-686	T	7650	7650	1	28.7 Tests
+T-687	T	7651	7651	1	28.7 Tests
+T-688	T	7652	7652	1	28.7 Tests
+T-689	T	7653	7653	1	28.7 Tests
+T-690	T	7654	7654	1	28.7 Tests
+T-691	T	7655	7655	2	28.7 Tests
+T-700	T		7971	1	31.5 Reproduction
+T-702	T		7943	1	31.3 Mode développeur
+T-703	T		7971	1	31.5 Reproduction
+T-710	T		8216	2	34.1 Chaîne de build
 T-713	T		1255	4	3.20 Invariants globaux
-T-714	T		8300	1	34.6 Test d'installation propre (obligatoire avant release)
+T-714	T		8320	1	34.6 Test d'installation propre (obligatoire avant release)
 T-800	T		1840	5	5.15 C-22 : Asset Validator
 T-801	T		1864	3	5.16 C-23 : Asset Optimizer
 T-802	T		152	3	0.4 Identifiants normatifs
@@ -1770,7 +1771,7 @@ T-938	T	5214	5214	1	17.8 Tests
 T-940	T		3027	2	8.3 Addon Blender (C-75)
 T-941	T		3027	2	8.3 Addon Blender (C-75)
 T-945	T	5226	2123	3	17.8 Tests
-T-950	T	5350	2111	6	18.7 Tests
+T-950	T	5350	2111	9	18.7 Tests
 T-951	T	5351	5351	3	18.7 Tests
 T-952	T	5352	5352	1	18.7 Tests
 T-953	T	5353	2111	5	18.7 Tests
@@ -1781,21 +1782,21 @@ T-957	T	5357	2410	2	18.7 Tests
 T-958	T	5358	5358	1	18.7 Tests
 T-959	T	5359	2129	2	18.7 Tests
 T-960	T	4024	4024	1	12.9 Tests véhicules
-T-961	T	4025	4025	1	12.9 Tests véhicules
+T-961	T	4025	3449	4	12.9 Tests véhicules
 T-962	T	4026	4026	1	12.9 Tests véhicules
-T-963	T	4027	4027	3	12.9 Tests véhicules
+T-963	T	4027	3638	6	12.9 Tests véhicules
 T-964	T		2111	2	5.26 C-34 : Joints & Constraints
 T-965	T		2111	1	5.26 C-34 : Joints & Constraints
 T-966	T		2111	2	5.26 C-34 : Joints & Constraints
 T-967	T		2111	2	5.26 C-34 : Joints & Constraints
 T-968	T		2111	2	5.26 C-34 : Joints & Constraints
 T-969	T		2111	2	5.26 C-34 : Joints & Constraints
-T-970	T		6988	9	23.5 Contenu de démonstration
-T-971	T		7778	7	29.6 Test de bout en bout obligatoire (T-970)
+T-970	T		7008	9	23.5 Contenu de démonstration
+T-971	T		7798	7	29.6 Test de bout en bout obligatoire (T-970)
 T-972	T		2111	2	5.26 C-34 : Joints & Constraints
 T-973	T		2111	2	5.26 C-34 : Joints & Constraints
 T-974	T		2111	2	5.26 C-34 : Joints & Constraints
-T-975	T		6974	7	23.5 Contenu de démonstration
+T-975	T		6994	7	23.5 Contenu de démonstration
 T-980	T		2614	3	5.60 C-73 : Overlay diagnostics
 T-981	T		2685	1	5.64 C-77 : Gouverneur de qualité
 T-982	T		2685	1	5.64 C-77 : Gouverneur de qualité

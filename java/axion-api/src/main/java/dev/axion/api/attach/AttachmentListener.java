@@ -49,7 +49,9 @@ public interface AttachmentListener {
      * @param other l'autre assembly, vide pour un ancrage ou si elle a disparu
      * @param otherSocket son socket, {@code null} pour un ancrage
      * @param cause {@code detached} (un geste ou l'API), {@code broken} (au-delà de sa force), {@code misaligned}
-     *     (désalignée trop longtemps), {@code magnet_off} (aimant éteint), {@code removed} (une extrémité a disparu)
+     *     (désalignée trop longtemps, ou socket déplacé par la déformation au-delà de son seuil, R-941), {@code magnet_off}
+     *     (aimant éteint), {@code removed} (une extrémité a disparu), {@code carrier_lost} (la pièce qui porte un socket est
+     *     détruite ou sa tôle rompue, R-940)
      */
     default void detached(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket,
             String cause) {}

@@ -5,7 +5,7 @@
 //! puis ceux que créent les `b_node` des joints (ADR-151 D2) —, marque les colliders de l'asset —
 //! groupes de collision (R-980), matériau de leur part (ADR-149 D2), `REFITTABLE` (R-623) —, puis
 //! les range en corps et pose les joints par le pipeline de `CREATE_ASSEMBLY`
-//! ([`crate::assembly::prepare`]). Le résultat se calcule une fois, pas à chaque apparition.
+//! ([`crate::assembly::prepare_driven`]). Le résultat se calcule une fois, pas à chaque apparition.
 //!
 //! Une definition qui ne se compile pas est refusée seule (R-580) : `E-7001` pour un nom
 //! introuvable ou une assembly qui ne se forme pas, `E-3050` au-delà de 64 corps (R-190), `E-7002`
@@ -20,7 +20,7 @@ use ax_model::dm::definition::{
     definition_flags, part_flags, reference_category, Definition, DefinitionRef, SummaryClip,
     SummaryNode,
 };
-use ax_model::dm::joints::JointDesc;
+use ax_model::dm::joints::{joint_flags, joint_kind, JointDesc};
 use ax_model::dm::physics::{collider_flags, ColliderDesc, ColliderShape};
 use ax_model::dm::scene::{node_flags, NodeDesc, NONE_U16, NONE_U32, NO_PARENT};
 use ax_model::dm::vehicle::VehicleDesc;
@@ -29,7 +29,7 @@ use ax_physics::{
     WheelMount,
 };
 
-use crate::assembly::{prepare, AnimationVerdict, ServerAnimation};
+use crate::assembly::{prepare_driven, AnimationVerdict, ServerAnimation};
 
 /// `E-7001` : definition invalide (R-580).
 pub(crate) const E_DEFINITION_INVALID: i32 = -7001;
@@ -114,6 +114,8 @@ pub(crate) struct CompiledDefinition {
     pub rest: Option<std::sync::Arc<ax_refit::RestAssembly>>,
     /// Le dommage que la definition déclare : zones, santé et seuils de chaque part (ADR-236 D6) ; `None` sans lui.
     pub damage: Option<ax_physics::DamageProfile>,
+    /// Ce que la tôle emporte, et ce que son déplacement change à la conduite (CAP-124, ADR-242) ; `None` sans la section.
+    pub follow: Option<std::sync::Arc<ax_refit::FollowRest>>,
     /// Les colliders de chaque corps, formes construites, pour le balayage d'une boîte (ADR-178 D1) :
     /// bâtis au premier appel, puis gardés avec la definition.
     pub prepared: std::sync::OnceLock<Vec<ax_physics::PreparedBody>>,
@@ -228,7 +230,8 @@ pub(crate) fn compile(
             (clips, nodes),
         )
         .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed))
-        .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved));
+        .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved))
+        .map(|compiled| with_follow(definition, compiled, &resolved, asset));
     }
     let mut roots: Vec<u32> = Vec::with_capacity(definition.bodies.len());
     // La référence qui nomme le node racine de chaque corps, pour désigner un refus.
@@ -315,6 +318,79 @@ pub(crate) fn compile(
     )
     .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed))
     .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved))
+    .map(|compiled| with_follow(definition, compiled, &resolved, asset))
+}
+
+/// CAP-124, ADR-242 D2 : ce que la tôle emporte. Sans régions dans l'asset, rien ne porte les nodes déclarés : la definition se
+/// charge, et la compilation le dit.
+fn with_follow(
+    definition: &Definition,
+    mut compiled: CompiledDefinition,
+    resolved: &[Option<u32>],
+    asset: &AssetView<'_>,
+) -> CompiledDefinition {
+    let Some(follow) = &definition.follow else {
+        return compiled;
+    };
+    if follow.nodes.is_empty() {
+        return compiled;
+    }
+    let regions = asset.regions.map(|regions| &**regions);
+    if regions.is_none() {
+        compiled.warnings.push(
+            "deformation.follow : l'asset ne porte aucune région de déformation, rien ne suit la tôle (CAP-124)".to_string(),
+        );
+    }
+    compiled.follow = Some(crate::refit::follow_rest(
+        follow,
+        definition.vehicle.as_ref(),
+        resolved,
+        asset.nodes,
+        &compiled.anatomy,
+        &compiled.roots,
+        regions,
+    ));
+    compiled
+}
+
+/// R-932 : les joints dont une animation mène le moteur. Ils sont revolute ou prismatiques, et le moteur est un servo en
+/// position : c'est lui que la cible de l'animation commande.
+fn joint_drives(
+    definition: &Definition,
+    joints: &[JointDesc],
+) -> Result<Vec<crate::assembly::JointDrive>, Refusal> {
+    let Some(declared) = &definition.joint_drives else {
+        return Ok(Vec::new());
+    };
+    let mut drives = Vec::with_capacity(declared.joints.len());
+    for rank in &declared.joints {
+        let joint = joints.get(usize::from(*rank)).ok_or_else(|| {
+            Refusal::invalid(
+                None,
+                "un joint mené par une animation n'est pas déclaré (R-932)",
+            )
+        })?;
+        let free = matches!(joint.kind, joint_kind::REVOLUTE | joint_kind::PRISMATIC);
+        if !free || joint.flags & joint_flags::MOTOR_POSITION == 0 {
+            return Err(Refusal::invalid(
+                Some(joint.b_node),
+                "un joint mené par une animation est revolute ou prismatique, à moteur servo en position (R-932)",
+            ));
+        }
+        let axis = Vec3::from_array(joint.axis);
+        drives.push(crate::assembly::JointDrive {
+            joint: *rank,
+            node: joint.b_node as usize,
+            prismatic: joint.kind == joint_kind::PRISMATIC,
+            axis: if axis.length_squared() > f32::EPSILON {
+                axis.normalize()
+            } else {
+                Vec3::X
+            },
+            max_force: joint.motor_max_force,
+        });
+    }
+    Ok(drives)
 }
 
 /// ADR-216 D5 : chaque surface mobile montée sur le corps qui porte son node. Elle entraîne les colliders que ce node
@@ -832,7 +908,8 @@ fn finish(
     (clips, nodes): (Vec<SummaryClip>, Vec<u32>),
 ) -> Result<CompiledDefinition, Refusal> {
     let header = &definition.header;
-    let mut prepared = prepare(
+    let drives = joint_drives(definition, joints)?;
+    let mut prepared = prepare_driven(
         &entries,
         joints,
         &definition.jam_points,
@@ -841,6 +918,7 @@ fn finish(
         asset.points,
         &children,
         asset.anim,
+        &drives,
     )
     .map_err(|message| Refusal::invalid(None, message))?;
     let verdict = std::mem::replace(&mut prepared.animation, AnimationVerdict::Still);
@@ -920,6 +998,7 @@ fn finish(
         regions,
         rest,
         damage,
+        follow: None,
         self_collision: header.flags & definition_flags::SELF_COLLISION != 0,
         assembly_mass,
         roots,
@@ -958,7 +1037,7 @@ fn finish(
 
 /// Les clips de la section `ANIM`, dans son ordre : l'empreinte de leur nom, qui résout les
 /// références `CLIP`, puis leur nom et leur nombre de pistes. Une section absente ou illisible n'en
-/// a aucun ; la valider est l'affaire de l'animation serveur ([`crate::assembly::prepare`]).
+/// a aucun ; la valider est l'affaire de l'animation serveur ([`crate::assembly::prepare_driven`]).
 fn clip_table(anim: Option<&[u8]>) -> Vec<(u64, SummaryClip)> {
     anim.and_then(|bytes| decode_animations(bytes).ok())
         .map(|table| {
@@ -1261,6 +1340,8 @@ mod tests {
             tracks: None,
             moving_surfaces: None,
             damage: None,
+            follow: None,
+            joint_drives: None,
         }
     }
 

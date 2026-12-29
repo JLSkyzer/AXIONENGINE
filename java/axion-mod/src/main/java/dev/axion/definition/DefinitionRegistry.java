@@ -142,6 +142,14 @@ public final class DefinitionRegistry {
     public static final int SCHEMA_NINETEEN = 19;
 
     /**
+     * Schéma 21 (ADR-242, chantier 9 de M6) : ce que la tôle emporte. {@code deformation.follow} — les nodes qui suivent la
+     * déformation de leur pièce, ce que le déplacement change à la conduite (roues, propulseurs, surfaces portantes) et la
+     * traînée (CAP-124, R-941, R-1053, R-1100) — et {@code animations.<nom>.drives_joint}, que le natif exécute (R-932). Le
+     * numéro est celui qu'ADR-232 a réservé ; le schéma est cumulatif : tout ce que le 19 juge, le 21 le juge.
+     */
+    public static final int SCHEMA_TWENTY_ONE = 21;
+
+    /**
      * Schéma 22 (ADR-246, chantier 6b de M6) : le format des morph targets, {@code deformation.extras.morphs[]}, que les
      * schémas précédents lisent sans le juger. Le numéro est celui qu'ADR-232 a réservé ; le schéma 19 est celui du dommage
      * (chantier 3), les 20 et 21 sont aux autres chantiers de M6. Le schéma est cumulatif : tout ce que le 19 juge, le 22 le juge.
@@ -353,18 +361,21 @@ public final class DefinitionRegistry {
     }
 
     /**
-     * ADR-216, Q2 : {@code animations.<nom>.drives_joint} est accepté et pas encore exécuté (R-932) ; la definition le
-     * dit plutôt que de laisser attendre une porte menée par son animation.
+     * ADR-216, Q2 : {@code animations.<nom>.drives_joint} est accepté ; avant le schéma 21 il n'est pas exécuté (R-932) et la
+     * definition le dit plutôt que de laisser attendre une porte menée par son animation. Le schéma 21 l'exécute (ADR-242).
      */
     private static void animationWarnings(Definition definition, List<String> warnings) {
-        if (!(definition.root().get("animations") instanceof JsonObject animations)) {
+        if (!(definition.root().get("animations") instanceof JsonObject animations)
+                || definition.root().get("schema") instanceof JsonPrimitive schema
+                        && schema.isNumber() && schema.getAsInt() >= SCHEMA_TWENTY_ONE) {
             return;
         }
         for (Map.Entry<String, JsonElement> entry : animations.entrySet()) {
             if (entry.getValue() instanceof JsonObject animation
                     && animation.get("drives_joint") instanceof JsonPrimitive joint) {
                 warnings.add(definition.location() + " — $.animations." + entry.getKey() + ".drives_joint : « "
-                        + joint.getAsString() + " » : pas encore exécuté (R-932), l'animation ne mène pas le joint");
+                        + joint.getAsString() + " » : le schéma " + SCHEMA_TWENTY_ONE + " l'exécute (R-932) ; à ce schéma,"
+                        + " l'animation ne mène pas le joint");
             }
         }
     }
@@ -705,6 +716,7 @@ public final class DefinitionRegistry {
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_SEVENTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_EIGHTEEN)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_NINETEEN)) != 0
+                && number.compareTo(BigDecimal.valueOf(SCHEMA_TWENTY_ONE)) != 0
                 && number.compareTo(BigDecimal.valueOf(SCHEMA_TWENTY_TWO)) != 0) {
             throw DefinitionException.unknownSchema(
                     "$.schema", "version " + number.toPlainString() + " inconnue, seules "
@@ -712,7 +724,7 @@ public final class DefinitionRegistry {
                             + ", " + SCHEMA_SIX + ", " + SCHEMA_SEVEN + ", " + SCHEMA_EIGHT + ", " + SCHEMA_NINE
                             + ", " + SCHEMA_TEN + ", " + SCHEMA_ELEVEN + ", " + SCHEMA_TWELVE + ", "
                             + SCHEMA_THIRTEEN + ", " + SCHEMA_FOURTEEN + ", " + SCHEMA_FIFTEEN + ", " + SCHEMA_SIXTEEN
-                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + ", " + SCHEMA_NINETEEN + " et " + SCHEMA_TWENTY_TWO
+                            + ", " + SCHEMA_SEVENTEEN + ", " + SCHEMA_EIGHTEEN + ", " + SCHEMA_NINETEEN + ", " + SCHEMA_TWENTY_ONE + " et " + SCHEMA_TWENTY_TWO
                             + " sont lues");
         }
         return number.intValueExact();

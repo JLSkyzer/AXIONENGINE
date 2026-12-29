@@ -34,6 +34,7 @@
 
 use super::commands::{AssemblyBodyEntry, MAX_ASSEMBLY_BODIES};
 use super::damage::{DamageDesc, DamageError};
+use super::follow::{FollowDesc, JointDrivesDesc};
 use super::joints::{CouplingDesc, JointDesc, MAX_COUPLINGS};
 use super::physics::BodyDesc;
 use super::scene::{NONE_U16, NONE_U32};
@@ -44,11 +45,11 @@ use super::vehicle::VehicleDesc;
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 15 depuis la section de dommage, à la fin (ADR-236 D6, drapeau `DAMAGE`) ; 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 16 depuis les sections « ce qui suit la tôle » et « joints menés », à la fin (ADR-242 D3, D8) ; 15 depuis la section de dommage, après les surfaces mobiles (ADR-236 D6, drapeau `DAMAGE`) ; 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 15;
+pub const DEFN_VERSION: u16 = 16;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -62,8 +63,14 @@ pub mod definition_flags {
     pub const MOVING_SURFACES: u16 = 1 << 3;
     /// Une section de dommage termine le `DEFN`, après les surfaces mobiles (ADR-236 D6) : les zones, la santé et les seuils de chaque part.
     pub const DAMAGE: u16 = 1 << 4;
+    /// Une section « ce qui suit la tôle » suit celle du dommage (ADR-242 D3) : les nodes que la déformation emporte, et ce
+    /// qu'elle change à la conduite.
+    pub const FOLLOW: u16 = 1 << 5;
+    /// Une section des joints menés par une animation termine le `DEFN`, après `FOLLOW` (R-932, ADR-242 D8).
+    pub const JOINT_DRIVES: u16 = 1 << 6;
     /// Tous les drapeaux connus.
-    pub const ALL: u16 = SELF_COLLISION | VEHICLE | TRACKS | MOVING_SURFACES | DAMAGE;
+    pub const ALL: u16 =
+        SELF_COLLISION | VEHICLE | TRACKS | MOVING_SURFACES | DAMAGE | FOLLOW | JOINT_DRIVES;
 }
 
 /// Catégorie d'une [`DefinitionRef`] : la table de l'asset où son nom se résout.
@@ -288,6 +295,10 @@ pub struct Definition {
     pub moving_surfaces: Option<MovingSurfacesDesc>,
     /// Son dommage, s'il en déclare (ADR-236 D6) : une entrée par part, au rang des `parts`.
     pub damage: Option<DamageDesc>,
+    /// Ce que la tôle emporte, s'il le déclare (CAP-124, ADR-242 D3).
+    pub follow: Option<FollowDesc>,
+    /// Les joints dont une animation mène le moteur, s'il en déclare (R-932, ADR-242 D8).
+    pub joint_drives: Option<JointDrivesDesc>,
 }
 
 impl Definition {
@@ -310,7 +321,9 @@ impl Definition {
                     & !(definition_flags::VEHICLE
                         | definition_flags::TRACKS
                         | definition_flags::MOVING_SURFACES
-                        | definition_flags::DAMAGE);
+                        | definition_flags::DAMAGE
+                        | definition_flags::FOLLOW
+                        | definition_flags::JOINT_DRIVES);
                 if self.vehicle.is_some() {
                     flags |= definition_flags::VEHICLE;
                 }
@@ -322,6 +335,12 @@ impl Definition {
                 }
                 if self.damage.is_some() {
                     flags |= definition_flags::DAMAGE;
+                }
+                if self.follow.is_some() {
+                    flags |= definition_flags::FOLLOW;
+                }
+                if self.joint_drives.is_some() {
+                    flags |= definition_flags::JOINT_DRIVES;
                 }
                 flags
             },
@@ -358,6 +377,12 @@ impl Definition {
         }
         if let Some(damage) = &self.damage {
             damage.write_le(out);
+        }
+        if let Some(follow) = &self.follow {
+            follow.write_le(out);
+        }
+        if let Some(drives) = &self.joint_drives {
+            drives.write_le(out);
         }
     }
 
@@ -517,6 +542,30 @@ impl Definition {
             } else {
                 None
             };
+        // ADR-242 D3 : ce que la tôle emporte ; un node, ou un socket, par rang.
+        let follow = if header.flags & definition_flags::FOLLOW != 0 {
+            let is_node = |index: u32| {
+                refs.get(index as usize).is_some_and(|reference| {
+                    matches!(
+                        reference.category,
+                        reference_category::NODE | reference_category::SOCKET
+                    )
+                })
+            };
+            let (follow, size) = FollowDesc::read_le(&bytes[at..], is_node)?;
+            at += size;
+            Some(follow)
+        } else {
+            None
+        };
+        // R-932 : les joints qu'une animation mène ; ils sont ceux de la definition.
+        let joint_drives = if header.flags & definition_flags::JOINT_DRIVES != 0 {
+            let (drives, size) = JointDrivesDesc::read_le(&bytes[at..], joints.len())?;
+            at += size;
+            Some(drives)
+        } else {
+            None
+        };
 
         if at != bytes.len() {
             return Err(DefnError::Trailing);
@@ -533,6 +582,8 @@ impl Definition {
             tracks,
             moving_surfaces,
             damage,
+            follow,
+            joint_drives,
         })
     }
 }
@@ -898,6 +949,8 @@ mod tests {
             tracks: None,
             moving_surfaces: None,
             damage: None,
+            follow: None,
+            joint_drives: None,
         }
     }
 
@@ -935,6 +988,113 @@ mod tests {
         assert_eq!(relu.header.group, 0b10);
         assert_eq!(relu.header.body_count, 2);
         assert_eq!(relu.header.flags, definition_flags::SELF_COLLISION);
+    }
+
+    /// T-1484 — ce que la tôle emporte et les joints qu'une animation mène s'écrivent après les dégâts, dans cet ordre, et se
+    /// relisent ; sans section, le drapeau reste levé nulle part et rien ne traîne (ADR-242 D3).
+    #[test]
+    fn t1484_les_sections_follow_et_joint_drives_se_relisent() {
+        let nue = octets(&porte());
+        let mut definition = porte();
+        definition.follow = Some(FollowDesc {
+            flags: crate::dm::follow::follow_flags::WHEELS | crate::dm::follow::follow_flags::DRAG,
+            drag_gain: 1.5,
+            drag_max: 2.0,
+            nodes: vec![0],
+        });
+        definition.joint_drives = Some(JointDrivesDesc { joints: vec![0] });
+        let bytes = octets(&definition);
+        let suivi = definition.follow.as_ref().expect("section").wire_bytes();
+        let menes = definition
+            .joint_drives
+            .as_ref()
+            .expect("section")
+            .wire_bytes();
+        assert_eq!(
+            bytes.len(),
+            nue.len() + suivi + menes,
+            "deux sections, rien d'autre"
+        );
+        assert_eq!(
+            Definition::read_le(&bytes).expect("lisible").follow,
+            definition.follow
+        );
+        let relue = Definition::read_le(&bytes).expect("lisible");
+        assert_eq!(relue.joint_drives, definition.joint_drives);
+        assert_eq!(
+            relue.header.flags,
+            definition_flags::SELF_COLLISION
+                | definition_flags::FOLLOW
+                | definition_flags::JOINT_DRIVES
+        );
+        assert_eq!(
+            octets(&relue),
+            bytes,
+            "l'aller-retour se juge sur les octets"
+        );
+        // Sans section, la definition n'en porte pas : la relecture rend `None`, et l'en-tête n'en parle pas.
+        let sans = Definition::read_le(&nue).expect("lisible");
+        assert!(sans.follow.is_none() && sans.joint_drives.is_none());
+        assert_eq!(sans.header.flags, definition_flags::SELF_COLLISION);
+        // Une seule des deux : l'autre ne s'invente pas.
+        definition.joint_drives = None;
+        let seule = Definition::read_le(&octets(&definition)).expect("lisible");
+        assert!(seule.follow.is_some() && seule.joint_drives.is_none());
+        assert_eq!(
+            seule.header.flags,
+            definition_flags::SELF_COLLISION | definition_flags::FOLLOW
+        );
+    }
+
+    /// T-1484 — Java ne remet que des sections justes ; un défaut de la sienne se nomme au lieu de se taire.
+    #[test]
+    fn t1484_une_section_follow_ou_joint_drives_fautive_est_refusee() {
+        let avec = |follow: Option<FollowDesc>, drives: Option<JointDrivesDesc>| {
+            let mut definition = porte();
+            definition.follow = follow;
+            definition.joint_drives = drives;
+            octets(&definition)
+        };
+        let suit = |nodes: Vec<u32>| FollowDesc {
+            flags: 0,
+            drag_gain: 0.0,
+            drag_max: 1.0,
+            nodes,
+        };
+        // La référence 0 est un node ; la 1, un clip ; la 2 n'existe pas.
+        assert!(Definition::read_le(&avec(Some(suit(vec![0])), None)).is_ok());
+        assert_eq!(
+            Definition::read_le(&avec(Some(suit(vec![1])), None)),
+            Err(DefnError::Field("follow.nodes")),
+            "un clip n'est pas un node"
+        );
+        assert_eq!(
+            Definition::read_le(&avec(Some(suit(vec![2])), None)),
+            Err(DefnError::Field("follow.nodes")),
+            "une référence absente"
+        );
+        assert_eq!(
+            Definition::read_le(&avec(Some(suit(vec![0, 0])), None)),
+            Err(DefnError::Field("follow.nodes")),
+            "deux fois le même node"
+        );
+        // Un joint, le 0 : le rang 1 n'est pas dans la definition.
+        let mene = |joints: Vec<u16>| JointDrivesDesc { joints };
+        assert!(Definition::read_le(&avec(None, Some(mene(vec![0])))).is_ok());
+        assert_eq!(
+            Definition::read_le(&avec(None, Some(mene(vec![1])))),
+            Err(DefnError::Field("joint_drives.joint"))
+        );
+        assert_eq!(
+            Definition::read_le(&avec(None, Some(mene(Vec::new())))),
+            Err(DefnError::Field("joint_drives"))
+        );
+        // Des octets de trop, ou en moins, après les sections.
+        let mut long = avec(Some(suit(vec![0])), Some(mene(vec![0])));
+        long.push(0);
+        assert_eq!(Definition::read_le(&long), Err(DefnError::Trailing));
+        let court = avec(Some(suit(vec![0])), Some(mene(vec![0])));
+        assert!(Definition::read_le(&court[..court.len() - 1]).is_err());
     }
 
     /// Une definition à deux charnières et un prismatique, couplées (ADR-188).
@@ -1046,8 +1206,8 @@ mod tests {
         magic[0] = b'X';
         assert_eq!(Definition::read_le(&magic), Err(DefnError::Magic));
         let mut version = bytes;
-        version[4] = 16;
-        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(16)));
+        version[4] = 17;
+        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(17)));
     }
 
     #[test]

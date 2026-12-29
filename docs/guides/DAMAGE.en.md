@@ -222,6 +222,41 @@ the one in the configuration) and `status`. Nothing else stops: the server, enti
 By default, operators (Forge level 2). A ranks or permissions mod plugs in with `ContentRegistrar#registerCommandAuthorizer(CommandAuthorizer)`: the first opinion
 (`Optional<Boolean>`) wins; without one, Forge decides. AXION depends on no ranks mod.
 
+## What is mounted on the metal follows it
+
+A dented panel carries what is mounted on it: a seat, a view, a light, a sensor, a socket, a wheel, a thruster, a lifting surface. The engine has a single mechanism,
+which the definition tunes ([ADR-242](../decisions/ADR-242.md), CAP-124).
+
+- **A node's shift** is the **plastic** displacement its panel has kept at the node's rest point, position only: elastic rebound carries nothing, and the node keeps its own
+  rotation. The driver's seat in a vehicle whose dashboard is dented is therefore closer to the wheel, and the view with it. A part that cannot deform does not move
+  and costs nothing.
+- **What changes the driving is declared**, at schema 21, under `deformation.follow`:
+
+```json
+"deformation": { "follow": {
+  "enabled": true,
+  "nodes": ["antenna"],
+  "wheels": true, "thrusters": true, "surfaces": true,
+  "drag": { "gain": 1.5, "max": 1.0 }
+} }
+```
+
+  `enabled` (default true) turns everything off when false. Sockets, seats, views, sensors, wheels, thrusters, lifting surfaces and envelopes follow without being named;
+  `nodes` adds more (256 at most). `wheels`, `thrusters` and `surfaces` (default true) say whether the shift changes the driving: a wheel's anchor and ray, a thruster's
+  thrust point, a lifting surface's point. `drag` raises `Cd·A` by `gain` (5 at most) per metre of mean plastic displacement, the rise being capped by `max` (default 1,
+  4 at most); without a positive `gain`, drag does not change. **These gains are design values, not measured.**
+- **A wheel jams** (`JAMMED`, bit 1 of its report flags) when its anchor has moved by more than `vehicle.max_suspension_misalignment` (0.15 m) or when its region is
+  ruptured: it no longer turns. It does not detach: detaching, breaking a joint and spawning debris are stage actions that schema 19 still refuses (M7).
+- **Hollow sheet metal.** Solid steel is not marked by a wheel (indentation pressure 7.5e8 Pa against 2.5e5 Pa under a 5 kN wheel on 0.02 m²). For a body panel, declare the
+  part as `axion:sheet_metal` (see [Materials](MATERIALS.en.md)): its indentation pressure is 3.0e5 Pa, **a design value that nothing measured backs**.
+- **A socket whose carrying part is lost** (destroyed, or one of its regions ruptured) is invalid, and its attachments are released with the cause `carrier_lost`
+  ([Attachments](addons/attaches.en.md)). Its `misalignment()` says how far the panel moved it; an attachment whose gap exceeds its link's tolerance is released as "misaligned".
+- **A door that follows its animation**: at schema 21, `drives_joint` makes the animated pose the target of the joint's motor (a position servo, with a `max_force`). Physics
+  takes over when the animation ends; a door whose hinge is dented does not reach its target, and it shows.
+
+Limits: **another player's** vehicle gets no shift on a client yet (chantier 7); an attachment's physical frame does not follow the dent, only its gap test sees it; none of this
+has been played in game yet. `/axion metrics` gives `axion.follow.*`: nodes changed, ruptures, jammed wheels, assemblies, duration.
+
 ## Assumptions and limits
 
 The model is a real-time approximation (R-1155), neither a Hertz contact nor a finite element computation: the material flows at constant

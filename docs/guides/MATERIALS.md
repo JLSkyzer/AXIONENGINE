@@ -110,8 +110,8 @@ En jeu, `/axion registry materials [identifiant]` dit les matériaux tels que le
 
 ## La bibliothèque d'AXION
 
-Dix-huit matériaux, dans `content/examples/axion/physics_materials/` (sous `axion/` à la racine du JAR) : les onze de R-1030 et sept de
-référence pour les blocs de Minecraft. Les valeurs y sont de trois natures :
+Les matériaux de `content/examples/axion/physics_materials/` (sous `axion/` à la racine du JAR) : les onze de R-1030, sept de
+référence pour les blocs de Minecraft, et la tôle creuse (ADR-242). Les valeurs y sont de trois natures :
 
 - **sourcées** — mesurées et publiées, référence ci-dessous ;
 - **dérivées** — calculées par AXION depuis des valeurs sourcées, la formule est dite ;
@@ -147,6 +147,13 @@ plastifier ; `max_strain` est borné à 1 par DM-07, et une matière qui s'allon
 | `slime` | hérite de `rubber` (bloc de jeu) | | | | | | |
 | `honey` | bloc de jeu, contact seul | | | | | | |
 | `ski` | patins de l'avion d'exemple : hérite de `aluminium`, frottement 0,1 combiné par `min` (de conception) | | | | | | |
+| `sheet_metal` | tôle creuse de carrosserie : hérite de `steel`, ne change que `hardness_pressure` = 3,0e5 Pa (**de conception, non mesurée**) | | | | | | |
+
+**La tôle creuse** (`sheet_metal`, ADR-242 D6). L'acier plein a une pression d'indentation de 7,5e8 Pa (`3 × yield_strength`) : une roue
+de 5 kN sur 0,02 m², soit 2,5e5 Pa, ne le marque jamais. Une carrosserie est une tôle creuse, qui flambe bien avant. `sheet_metal`
+reprend l'acier et ramène la pression d'indentation à 3,0e5 Pa, l'ordre de ce que fait une roue. **Cette valeur est une valeur de
+conception : aucune mesure d'une tôle réelle ne la fonde, et aucune n'a été faite.** À calibrer sur le véhicule qui l'emploie ; une
+part se déclare en `axion:sheet_metal` pour qu'une roue ou un coup de coude marque sa carrosserie sans la déchirer.
 
 Les énergies de rupture dérivées le sont de la ténacité, `Gc = K_IC² / E` (contraintes planes) ;
 les déformations à la rupture dérivées, de `σ_rupture / E`. Le contact des blocs (frottement,

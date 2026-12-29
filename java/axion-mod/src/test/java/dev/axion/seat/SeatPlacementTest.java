@@ -54,6 +54,28 @@ class SeatPlacementTest {
     }
 
     @Test
+    @DisplayName("T-950 : un node que la tôle a déplacé se pose à son repos plus le décalage, dans le repère de son corps ;"
+            + " sa rotation reste")
+    void suitLaTole() {
+        // Le corps tourné d'un quart de tour autour de y : le siège de repos (1, 0,5, 0) enfoncé de 0,2 en x est à
+        // (0,8, 0,5, 0) dans le corps, soit (0, 0,5, −0,8) dans le monde.
+        SeatPlacement.BodyPose corps = new SeatPlacement.BodyPose(10, 64, -3, new float[] {0, DEMI, 0, DEMI});
+        SeatPlacement.Pose enfonce = SeatPlacement.place(anatomie(), 1, List.of(corps, corps), new float[] {-0.2f, 0f, 0f});
+        proche(10.0, enfonce.x(), "x");
+        proche(64.5, enfonce.y(), "y");
+        proche(-3.8, enfonce.z(), "z");
+        SeatPlacement.Pose repos = SeatPlacement.place(anatomie(), 1, List.of(corps, corps));
+        proche(-4.0, repos.z(), "sans décalage, comme avant");
+        for (int i = 0; i < 4; i++) {
+            assertEquals(repos.rotation()[i], enfonce.rotation()[i], 1e-6, "la rotation du node ne suit pas la tôle");
+        }
+        SeatPlacement.Pose nul = SeatPlacement.place(anatomie(), 1, List.of(corps, corps), new float[3]);
+        proche(repos.x(), nul.x(), "un décalage nul est le repos");
+        assertNull(SeatPlacement.place(anatomie(), 3, List.of(corps, corps), new float[] {1f, 1f, 1f}),
+                "un node sans corps n'a pas de pose, décalé ou non");
+    }
+
+    @Test
     @DisplayName("T-440 : le siège suit la position et l'orientation de son corps")
     void suitLeCorps() {
         // Le corps tourné d'un quart de tour autour de y : (1, 0,5, 0) devient (0, 0,5, −1).

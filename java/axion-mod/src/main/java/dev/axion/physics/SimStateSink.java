@@ -154,4 +154,14 @@ public interface SimStateSink {
     default boolean hasPendingDamage() {
         return false;
     }
+
+    /**
+     * Relit ce que la tôle emporte (CAP-124, ADR-242 D3), <strong>avant</strong> {@link #applyStates} : les décalages des
+     * nodes que la déformation a déplacés, que les poses de sièges, de vues et de sockets composent ensuite. Par défaut,
+     * rien.
+     *
+     * @param tick tick serveur du collect
+     * @param source d'où relire, assembly par assembly
+     */
+    default void applyFollow(long tick, FollowSource source) {}
 }
