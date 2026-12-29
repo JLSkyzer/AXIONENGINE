@@ -5089,12 +5089,12 @@ Chantiers :
   - [ ] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
 - [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7.
-- [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons proposés, à confirmer à l'audit de chaque jalon :
+- [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons choisis par AXION selon sa propre logique, jamais avancés ni déplacés pour une demande (Killian, 2026-12-29), à confirmer à l'audit de chaque jalon :
       - D5 : lecture du contact au sol sur toute `Assembly` (pas seulement le genre `vehicle`) → M6, chantier 2 (impacts), avec les contacts refaits.
       - D6 : `AttachmentListener` (@Experimental) : signal « rétablie » au rechargement, joueur auteur passé à `allow`/`attached`/`detached`,
         `allow` à la détache → M6, chantier 10 ; le signal « rétablie » se fait avec la persistance (chantier 8).
-      - D14 : réveiller les assemblies quand leur gravité change (`setEnvironment`, pose et retrait de zone) — défaut plus que demande :
-        correctif à faire avant M13, sans attendre le jalon.
+      - D14 : réveiller les assemblies quand leur gravité change (`setEnvironment`, pose et retrait de zone) → M13, avec le reste de
+        l'environnement ; jamais avancé sur demande (règle de Killian, 2026-12-29).
       - D11 (gravité centrée en 1/r², lue par `VehicleView.environment()`), D12 (air par points hauteur/densité, probablement ABI), D13 (plafond de
         zones réglable ; zone accrochée à un assembly « sauf lui »), D15 (poser un champ sans remplacer ceux des autres mods : règle de composition par
         champ à trancher, modèle « par cause » de `forceMaxSpeed`) → M13, avec CAP-63, 66, 70 ; à trancher à l'audit d'ouverture de M13.
