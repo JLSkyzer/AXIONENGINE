@@ -136,8 +136,8 @@ final class DeformClient {
     /**
      * Règle le client sur la configuration.
      *
-     * @param enabled {@code deformation.enabled}
-     * @param quality {@code deformation.quality} : {@code auto} laisse la distance décider, au plus {@code Q-4}
+     * @param enabled faux quand {@code quality.deformation} vaut {@code off}
+     * @param quality {@code quality.deformation} : {@code auto} laisse la distance décider, au plus {@code Q-4}
      * @param pages {@code render.max_deform_pages_per_frame}
      * @param vanillaVertices {@code render.vanilla_max_deformed_vertices}
      */

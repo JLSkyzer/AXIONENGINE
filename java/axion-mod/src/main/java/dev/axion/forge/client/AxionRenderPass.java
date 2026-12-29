@@ -1709,7 +1709,10 @@ public final class AxionRenderPass {
         TextureAnisotropy.configure(config.getInt("render.anisotropy"));
         vanillaMaxSkinnedVertices = config.getInt("render.vanilla_max_skinned_vertices");
         configureQuality(config);
-        DeformClient.configure(config.getBoolean("deformation.enabled"), config.getString("deformation.quality"),
+        // Le client ne lit que sa propre configuration : le niveau demandé est `quality.deformation` ; que le serveur
+        // déforme ou non, c'est lui qui envoie ou n'envoie pas de pages (`deformation.enabled` est une option commune).
+        String deformQuality = config.getString("quality.deformation");
+        DeformClient.configure(!"off".equals(deformQuality), deformQuality,
                 config.getInt("render.max_deform_pages_per_frame"), config.getInt("render.vanilla_max_deformed_vertices"));
         lightingAtSelection = QUALITY.requestedNative();
         boolean vanillaLighting = lightingAtSelection.equals(Optional.of(false)) && !"native".equals(requested);
