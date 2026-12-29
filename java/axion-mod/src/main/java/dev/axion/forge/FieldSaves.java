@@ -86,9 +86,32 @@ final class FieldSaves {
         if (natives == null) {
             return;
         }
-        byte[] written = natives.write(AssemblyRuntime.handleIndexOf(entity), AssemblyRuntime.GENERATION);
+        if (save(() -> natives.write(AssemblyRuntime.handleIndexOf(entity), AssemblyRuntime.GENERATION),
+                entity.fieldRestoreWaiting(), entity.damagePartNames(), stored)) {
+            measure(entity, stored);
+        }
+    }
+
+    /**
+     * Écrit dans le NBT ce que le natif sait du champ et des parts, sauf tant que le NBT attend d'être rendu au natif : un corps
+     * né depuis un tick, dont le natif n'a pas encore reçu l'état sauvegardé, rapporte un état neuf (santé pleine, aucun champ),
+     * et l'écrire par-dessus ferait perdre à l'assembly ce que sa sauvegarde gardait, puis le rendrait au natif perdu (ADR-241
+     * D4). Un chargement suivi d'une sauvegarde dans le tick (arrêt du serveur, déchargement d'un tronçon, sauvegarde
+     * automatique) y passe.
+     *
+     * @param read lit l'instantané du natif ; n'est pas appelé quand la restauration attend
+     * @param restoreWaiting vrai si le NBT garde un état que le natif n'a pas encore reçu
+     * @param names les parts de la definition, dans l'ordre du {@code DEFN}
+     * @param stored les clés {@code axion:*}, modifiées en place
+     * @return vrai si le NBT a été réécrit depuis le natif
+     */
+    static boolean save(Supplier<byte[]> read, boolean restoreWaiting, List<String> names, CompoundTag stored) {
+        if (restoreWaiting) {
+            return false;
+        }
+        byte[] written = read.get();
         if (written == null) {
-            return;
+            return false;
         }
         FieldBlob.Split split = FieldBlob.split(written);
         if (FieldBlob.regionCount(split.snapshot()) > 0) {
@@ -96,8 +119,8 @@ final class FieldSaves {
         } else {
             stored.remove(AssemblyTags.DEFORM);
         }
-        AssemblyTags.putParts(stored, entity.damagePartNames(), split.parts());
-        measure(entity, stored);
+        AssemblyTags.putParts(stored, names, split.parts());
+        return true;
     }
 
     /**

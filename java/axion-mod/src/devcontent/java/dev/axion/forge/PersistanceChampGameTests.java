@@ -86,6 +86,11 @@ public final class PersistanceChampGameTests {
         helper.succeedWhen(() -> {
             helper.assertTrue(etape[0] == 1, "étape " + etape[0]);
             helper.assertTrue(relue[0].hasPhysicalBounds(), "l'assembly rechargée est simulée");
+            // Tant que le natif n'a pas reçu l'état gardé, la sauvegarde relit le NBT : elle ne prouverait rien. On attend donc la
+            // restauration, puis on relit le natif (ADR-241 D4, T-1591).
+            helper.assertTrue(!relue[0].fieldRestoreWaiting(), "le natif a reçu l'état gardé");
+            helper.assertTrue(relue[0].partStage(0) == avant[0].getCompound(AssemblyTags.PARTS).getCompound("caisse").getByte("stage"),
+                    "le natif a rapporté l'étape rendue : " + relue[0].partStage(0));
             helper.assertTrue(relue[0].takeInitialState().isEmpty(), "l'état de départ n'est donné qu'à la naissance");
             CompoundTag apres = AssemblyTags.extract(relue[0].saveWithoutId(new CompoundTag()));
             CompoundTag partsAvant = avant[0].getCompound(AssemblyTags.PARTS).getCompound("caisse");

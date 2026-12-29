@@ -262,6 +262,9 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Deux défauts de la sauvegarde, vus par la CI sur les GameTests du chantier 8 (ADR-241 D13, T-1591) : une assembly rechargée puis sauvegardée le tick où son corps naît
+  écrivait l'état neuf du natif par-dessus son NBT (santé pleine, étape 0, aucun champ) avant que le natif ait reçu l'état gardé, et le lui rendait perdu : la sauvegarde ne lit plus le
+  natif tant que le NBT attend d'être rendu. Rien n'est rejoué en jeu.
 - Un coup de Minecraft abîme la santé d'une pièce sans creuser sa tôle (M6, chantier 9, ADR-242, CAP-124, R-705, T-1499) : les colliders générés (`chassis_collider`, `capot_collider`) sont portés par des nodes sans région, la cible d'un impact n'avait
   donc aucune région et le dommage ne remettait rien au champ (`no_region`) ; les trois GameTests de `SuitLaToleGameTests` rendaient « décalage 0 m, traînée 1,0 ». La région vient désormais de la pièce de l'asset du node. Les trois GameTests frappent
   un coup de 300 kJ (l'ancien 20 kJ ne laisse aucun plastique) ; T-950 et T-961 le portent au-dessus du volant par l'API, car le coup de `hurt` tombe à plus de 30 cm de ce que la tôle emporte. Seuils inchangés ; rien rejoué en jeu.

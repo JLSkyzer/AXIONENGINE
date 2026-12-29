@@ -3205,6 +3205,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return fieldRestorePending && !inert && simulated;
     }
 
+    /**
+     * {@return vrai tant que le NBT garde un état que le natif n'a pas reçu, que le corps soit né ou non} La sauvegarde ne lit
+     * pas le natif alors : il rapporterait un état neuf et l'écraserait (ADR-241 D4).
+     */
+    boolean fieldRestoreWaiting() {
+        return fieldRestorePending;
+    }
+
     /** Rend au natif le champ et l'état de dommage gardés si le corps est né et qu'ils attendent (serveur, ADR-241 D4). */
     void restoreFieldIfDue() {
         if (fieldRestorePending()) {
