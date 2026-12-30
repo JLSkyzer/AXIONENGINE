@@ -91,12 +91,24 @@ class DefinitionBuilderTest {
                         .map(new double[] {0, 1}, new double[] {0.25, 1}, new double[] {0.27, 0},
                                 new double[] {0.77, 0}, new double[] {0.79, 1}, new double[] {1, 1})
                         .smoothing(0.5))
+                .procedural("translation", "wheel.roue_avant_gauche.compression",
+                        p -> p.node("roue_avant_gauche").axis("y").scale(0.18))
+                .procedural("rotation", "wheel.roue_avant_gauche.steer_angle",
+                        p -> p.node("roue_avant_gauche").axis("y").scale(-1.0))
                 .procedural("rotation", "wheel.roue_avant_gauche.spin_angle",
                         p -> p.node("roue_avant_gauche").axis("x").scale(-1.0))
+                .procedural("translation", "wheel.roue_avant_droite.compression",
+                        p -> p.node("roue_avant_droite").axis("y").scale(0.18))
+                .procedural("rotation", "wheel.roue_avant_droite.steer_angle",
+                        p -> p.node("roue_avant_droite").axis("y").scale(-1.0))
                 .procedural("rotation", "wheel.roue_avant_droite.spin_angle",
                         p -> p.node("roue_avant_droite").axis("x").scale(-1.0))
+                .procedural("translation", "wheel.roue_arriere_gauche.compression",
+                        p -> p.node("roue_arriere_gauche").axis("y").scale(0.18))
                 .procedural("rotation", "wheel.roue_arriere_gauche.spin_angle",
                         p -> p.node("roue_arriere_gauche").axis("x").scale(-1.0))
+                .procedural("translation", "wheel.roue_arriere_droite.compression",
+                        p -> p.node("roue_arriere_droite").axis("y").scale(0.18))
                 .procedural("rotation", "wheel.roue_arriere_droite.spin_angle",
                         p -> p.node("roue_arriere_droite").axis("x").scale(-1.0))
                 .interaction("sit", i -> i.node("chassis").seat("conducteur"))
