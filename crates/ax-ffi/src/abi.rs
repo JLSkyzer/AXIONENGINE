@@ -451,7 +451,7 @@ pub unsafe extern "C" fn axion_init(
 
         let assets = context::AssetLimits {
             container: A3dLimits::new(applied.max_compiled_bytes),
-            source: ImportLimits::new(applied.max_source_bytes),
+            source: applied.import_limits(),
             persistent_bytes: usize::try_from(applied.native_mem_bytes).unwrap_or(usize::MAX),
         };
         let token = match context::open(
@@ -3699,6 +3699,8 @@ struct AppliedConfig {
     max_compiled_bytes: u64,
     /// `assets.max_source_bytes` : plafond d'une source à compiler (R-533).
     max_source_bytes: u64,
+    /// `assets.max_deform_bytes` : plafond des données de déformation compilées d'un asset (R-190, ADR-234 D8).
+    max_deform_bytes: u64,
     /// `budgets.native_mem_bytes` : plafond de l'arène `PERSISTENT` (R-480).
     native_mem_bytes: u64,
     /// `render.max_skinned_instances` : retenus skinnés par frame (R-791).
@@ -3799,6 +3801,9 @@ const MAX_COMPILED_BYTES_PATH: &str = "assets.max_compiled_bytes";
 /// Chemin de l'option qui plafonne une source à compiler (R-533, R-830).
 const MAX_SOURCE_BYTES_PATH: &str = "assets.max_source_bytes";
 
+/// Chemin de l'option qui plafonne les données de déformation compilées d'un asset (R-190, ADR-234 D8).
+const MAX_DEFORM_BYTES_PATH: &str = "assets.max_deform_bytes";
+
 /// Chemin de l'option qui plafonne la mémoire native (ADR-119).
 const NATIVE_MEM_BYTES_PATH: &str = "budgets.native_mem_bytes";
 
@@ -3819,6 +3824,7 @@ impl AppliedConfig {
             budgets: JobBudgets::new(),
             max_compiled_bytes: 0,
             max_source_bytes: 0,
+            max_deform_bytes: 0,
             native_mem_bytes: 0,
             max_skinned_instances: 0,
             // Écrasés ci-dessous par les défauts du registre, source unique (R-430).
@@ -3856,6 +3862,7 @@ impl AppliedConfig {
             config::CPU_SHARE_PATH,
             MAX_COMPILED_BYTES_PATH,
             MAX_SOURCE_BYTES_PATH,
+            MAX_DEFORM_BYTES_PATH,
             NATIVE_MEM_BYTES_PATH,
             MAX_SKINNED_INSTANCES_PATH,
         ];
@@ -3868,6 +3875,13 @@ impl AppliedConfig {
                 .map(|budget| budget.config_path()),
         );
         paths
+    }
+
+    /// Les plafonds que l'import applique à chaque source : sa taille (`assets.max_source_bytes`, R-533) et celle des
+    /// données de déformation que sa compilation écrit (`assets.max_deform_bytes`, R-190). La CLI les lit du même
+    /// registre (R-830) : un asset se compile à l'identique des deux côtés.
+    fn import_limits(&self) -> ImportLimits {
+        ImportLimits::new(self.max_source_bytes).with_max_deform_bytes(self.max_deform_bytes)
     }
 
     /// Réunit les options du monde physique en réglages du pilote (ADR-123 §1).
@@ -4057,6 +4071,7 @@ impl AppliedConfig {
         }
         if path == MAX_COMPILED_BYTES_PATH
             || path == MAX_SOURCE_BYTES_PATH
+            || path == MAX_DEFORM_BYTES_PATH
             || path == NATIVE_MEM_BYTES_PATH
         {
             if let ParsedValue::Int(value) = parsed {
@@ -4064,6 +4079,7 @@ impl AppliedConfig {
                 match path {
                     MAX_COMPILED_BYTES_PATH => self.max_compiled_bytes = value,
                     MAX_SOURCE_BYTES_PATH => self.max_source_bytes = value,
+                    MAX_DEFORM_BYTES_PATH => self.max_deform_bytes = value,
                     _ => self.native_mem_bytes = value,
                 }
             }
@@ -4189,6 +4205,41 @@ mod tests {
         let applied = AppliedConfig::from_defaults();
         assert!(applied.max_compiled_bytes > 0);
         assert!(applied.native_mem_bytes > 0);
+    }
+
+    /// T-1336 (ADR-234 D8, R-190) — `assets.max_deform_bytes` traverse la frontière : le registre en donne le défaut à une
+    /// configuration muette, et une valeur reçue par `axion_init` est celle que l'import applique. Sans ce câblage, l'import
+    /// gardait le défaut de `ax-asset` quoi que la configuration dise.
+    #[test]
+    fn t1336_le_plafond_des_donnees_de_deformation_vient_de_la_configuration() {
+        let registre =
+            match config::find(ConfigScope::Common, MAX_DEFORM_BYTES_PATH).map(|o| o.default) {
+                Some(config::ConfigValue::Int(value)) => u64::try_from(value).unwrap(),
+                autre => panic!("{MAX_DEFORM_BYTES_PATH} : {autre:?}"),
+            };
+        // Une configuration muette rend le défaut du registre, qui est celui de `ax-asset`.
+        let muette = apply_config(&[]).unwrap().import_limits();
+        assert_eq!(muette.max_deform_bytes(), registre);
+        assert_eq!(registre, ax_asset::import::DEFAULT_MAX_DEFORM_BYTES);
+        // Une valeur reçue l'emporte ; le plafond des sources, lui, ne bouge pas.
+        let cbor = encode(&[(
+            MAX_DEFORM_BYTES_PATH,
+            ciborium::Value::Integer(12_345.into()),
+        )]);
+        let recue = apply_config(&cbor).unwrap();
+        assert_eq!(recue.accepted, 1);
+        let limits = recue.import_limits();
+        assert_eq!(limits.max_deform_bytes(), 12_345);
+        assert_eq!(limits.max_source_bytes(), muette.max_source_bytes());
+        // Zéro est une valeur permise du registre (`0..`) : elle s'applique, elle ne se lit pas comme « non reçue ».
+        let cbor = encode(&[(MAX_DEFORM_BYTES_PATH, ciborium::Value::Integer(0.into()))]);
+        assert_eq!(
+            apply_config(&cbor)
+                .unwrap()
+                .import_limits()
+                .max_deform_bytes(),
+            0
+        );
     }
 
     /// T-1397 — chaque option de la déformation vient du registre, et arrive à sa place.

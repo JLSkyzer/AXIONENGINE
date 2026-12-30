@@ -395,7 +395,7 @@ E-1010	E		1515	3	5.1 C-01 : Forge Integration
 E-1011	E		4119	5	12.10 Vues et tableau de bord
 E-1012	E		5277	9	18.3 Animation procédurale déclarative
 E-1050	E		562	2	2.4 Modèle de threads
-E-1750	E		6440	2	22.1 Ce qui est persisté
+E-1750	E		6370	7	21.11 Tests
 E-1751	E		9582	1	ANNEXE A.1 — Codes d'erreur
 E-2000	E		1464	3	4.9 IF-07 : erreurs et panics
 E-2001	E		705	2	3.1 DM-01 : identifiants
@@ -429,7 +429,7 @@ E-4002	E		9603	1	ANNEXE A.1 — Codes d'erreur
 E-5001	E		5846	2	21.4 Paquets
 E-5002	E		9605	1	ANNEXE A.1 — Codes d'erreur
 E-6001	E		9606	1	ANNEXE A.1 — Codes d'erreur
-E-6002	E		9607	1	ANNEXE A.1 — Codes d'erreur
+E-6002	E		9534	2	38.9 Registre des amendements postérieurs au gel
 E-7001	E		1926	2	5.20 C-27 : Definitions data-driven
 E-7002	E		3092	2	9.2 États de node (SM-03)
 E-7003	E		7009	2	23.4 Schéma de Definition (normatif)
@@ -1116,7 +1116,7 @@ R-1691	R	5991	5991	2	21.9 Sécurité réseau
 R-1692	R	5992	5992	1	21.9 Sécurité réseau
 R-1693	R	5993	1419	7	21.9 Sécurité réseau
 R-1700	R	6439	6439	1	22.1 Ce qui est persisté
-R-1701	R	6440	6363	12	22.1 Ce qui est persisté
+R-1701	R	6440	6363	13	22.1 Ce qui est persisté
 R-1710	R	6522	6522	5	22.2 Format NBT
 R-1711	R	6523	6384	9	22.2 Format NBT
 R-1720	R	6545	6545	1	22.3 Sérialisation du champ de déformation

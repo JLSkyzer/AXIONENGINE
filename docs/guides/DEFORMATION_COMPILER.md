@@ -140,8 +140,8 @@ matériau (J/m², Pa) par l'**aire** de la jonction, jamais par un volume : une 
 
 ## Quand ça ne tient pas
 
-- **Trop de régions, ou des données trop lourdes** (`assets.max_deform_bytes`, 4 Mio par défaut). La compilation **agrandit la maille** de 25 % à la fois
-  jusqu'à tenir et le dit dans ses avertissements. Si même la maille la plus grossière ne tient pas, les pièces les moins prioritaires restent rigides, une
+- **Trop de régions, ou des données trop lourdes** (`assets.max_deform_bytes`, 4 Mio par défaut, réglable dans `axion-common.toml` ; le jeu et `axion-cli` appliquent la même valeur).
+  La compilation **agrandit la maille** de 25 % à la fois jusqu'à tenir et le dit dans ses avertissements. Si même la maille la plus grossière ne tient pas, les pièces les moins prioritaires restent rigides, une
   ligne d'avertissement chacune. Rien n'est retiré en silence.
 - **Une pièce sans liaison** : « aucun chemin ne la relie » (dit seulement quand l'asset déclare au moins une liaison ; sans cela, des organes qui ne se touchent pas sont ordinaires) ; ajoute une liaison déclarée, ou rapproche-la à moins de `structure.max_gap`.
 - **Un sommet partagé entre plusieurs nodes** (un mesh instancié) : la région est celle du premier node qui le porte.

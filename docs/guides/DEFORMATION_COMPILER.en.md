@@ -137,8 +137,8 @@ The generated breaking values start from a generic steel; capacities are **energ
 
 ## When it does not fit
 
-- **Too many regions, or data too heavy** (`assets.max_deform_bytes`, 4 MiB by default). Compilation **grows the cell** by 25 % at a time until it fits and
-  says so in its warnings. If even the coarsest cell does not fit, the lowest-priority parts stay rigid, one warning line each. Nothing is removed silently.
+- **Too many regions, or data too heavy** (`assets.max_deform_bytes`, 4 MiB by default, set in `axion-common.toml`; the game and `axion-cli` apply the same value).
+  Compilation **grows the cell** by 25 % at a time until it fits and says so in its warnings. If even the coarsest cell does not fit, the lowest-priority parts stay rigid, one warning line each. Nothing is removed silently.
 - **A part with no link**: "no path connects it" (said only when the asset declares at least one link; otherwise organs that do not touch are ordinary); add a declared link, or bring it within `structure.max_gap`.
 - **A vertex shared between several nodes** (an instanced mesh): the region is that of the first node that carries it.
 

@@ -41,13 +41,25 @@ pub fn max_source_bytes() -> u64 {
     }
 }
 
+/// Plafond des données de déformation compilées d'un asset, lu dans le registre (`assets.max_deform_bytes`, R-190).
+///
+/// Le jeu l'applique par `axion_init` (ADR-234 D8) : la CLI lit la même valeur, pour qu'un asset compile à l'identique
+/// des deux côtés (R-830).
+#[must_use]
+pub fn max_deform_bytes() -> u64 {
+    match find(ConfigScope::Common, "assets.max_deform_bytes").map(|option| option.default) {
+        Some(ConfigValue::Int(value)) if value >= 0 => value as u64,
+        _ => unreachable!("assets.max_deform_bytes doit être un entier positif du registre"),
+    }
+}
+
 /// Compose les options d'une compilation en ligne de commande.
 #[must_use]
 pub fn options(source_name: &str, source: &[u8], static_body: bool) -> CompileOptions {
     CompileOptions {
         asset_id: asset_id_of(source_name),
         source_hash: source_hash(source),
-        limits: ImportLimits::new(max_source_bytes()),
+        limits: ImportLimits::new(max_source_bytes()).with_max_deform_bytes(max_deform_bytes()),
         // R-160 : `TriMesh` et `Heightfield` ne sont interdits que sur un body
         // dynamique. `--static-body` sert à compiler la géométrie du monde.
         dynamic_body: !static_body,
@@ -166,6 +178,12 @@ f 1/1/1 3/3/1 4/4/1
     fn t580_le_plafond_vient_du_registre() {
         // Valeur par défaut de `assets.max_source_bytes` (128 Mio).
         assert_eq!(max_source_bytes(), 134_217_728);
+        // Le plafond des données de déformation vient du registre, et la CLI l'applique (R-830).
+        assert_eq!(max_deform_bytes(), 4_194_304);
+        assert_eq!(
+            options("a.glb", b"", false).limits.max_deform_bytes(),
+            max_deform_bytes()
+        );
     }
 
     #[test]

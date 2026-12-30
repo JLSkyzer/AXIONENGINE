@@ -9,7 +9,9 @@ import dev.axion.definition.DefinitionIds;
 import dev.axion.persist.FieldBlob;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.DisplayName;
@@ -86,6 +88,69 @@ class FieldSavesTest {
         FieldSaves.save(FieldSavesTest::abimee, false, NAMES, gardee);
         assertFalse(FieldSaves.save(() -> null, false, NAMES, gardee));
         assertEquals(2, gardee.getCompound(AssemblyTags.PARTS).getCompound("caisse").getByte("stage"));
+    }
+
+    /** Une assembly abîmée telle que la sauvegarde l'écrit. */
+    private static CompoundTag abimeeEcrite() {
+        CompoundTag stored = new CompoundTag();
+        assertTrue(FieldSaves.save(FieldSavesTest::abimee, false, NAMES, stored));
+        return stored;
+    }
+
+    @Test
+    @DisplayName("T-1468 : au-delà du plafond, l'écriture se fait en entier, se dit une fois (E-1750) et rien n'est tronqué")
+    void auDelaDuPlafondLEtatEstEcritEnEntierEtLeDit() {
+        CompoundTag stored = abimeeEcrite();
+        CompoundTag avant = stored.copy();
+        int taille = FieldSaves.sizeOf(stored);
+        UUID assembly = UUID.randomUUID();
+        List<String> dits = new ArrayList<>();
+        long compte = FieldSaves.overCap();
+
+        assertTrue(FieldSaves.measure(assembly, "exemple:caisse", stored, taille - 1, dits::add), "un octet de trop dépasse");
+        assertEquals(1, dits.size(), "dit");
+        assertTrue(dits.get(0).contains("E-1750"), "le code du registre : " + dits.get(0));
+        assertTrue(dits.get(0).contains(assembly.toString()) && dits.get(0).contains("exemple:caisse"), dits.get(0));
+        assertTrue(dits.get(0).contains(String.valueOf(taille)) && dits.get(0).contains(String.valueOf(taille - 1)),
+                "la taille et le plafond sont dits : " + dits.get(0));
+        assertTrue(dits.get(0).contains("rien n'est tronqué"), dits.get(0));
+        assertEquals(avant, stored, "rien n'est tronqué ni sous-échantillonné : le NBT est celui que le natif a écrit");
+
+        assertTrue(FieldSaves.measure(assembly, "exemple:caisse", stored, taille - 1, dits::add), "toujours au-dessus");
+        assertEquals(1, dits.size(), "une fois par assembly, pas à chaque sauvegarde");
+        assertEquals(compte + 2, FieldSaves.overCap(), "mais chaque dépassement se compte");
+
+        assertFalse(FieldSaves.measure(assembly, "exemple:caisse", stored, taille, dits::add), "pile au plafond : tenu");
+        assertTrue(FieldSaves.measure(assembly, "exemple:caisse", stored, taille - 1, dits::add), "redescendue puis au-dessus");
+        assertEquals(2, dits.size(), "redite quand l'assembly a retrouvé le plafond puis l'a dépassé de nouveau");
+        assertEquals(avant, stored);
+    }
+
+    @Test
+    @DisplayName("T-1468 : sans plafond (0), rien ne se mesure, rien ne se dit")
+    void sansPlafondRienNeSeDit() {
+        CompoundTag stored = abimeeEcrite();
+        List<String> dits = new ArrayList<>();
+        assertFalse(FieldSaves.measure(UUID.randomUUID(), "exemple:caisse", stored, 0, dits::add));
+        assertTrue(dits.isEmpty());
+    }
+
+    @Test
+    @DisplayName("T-1468 : le plafond que le runtime branche est celui qu'on mesure (persistence.max_bytes_per_assembly)")
+    void lePlafondBrancheEstLePlafondMesure() {
+        CompoundTag stored = abimeeEcrite();
+        int taille = FieldSaves.sizeOf(stored);
+        long compte = FieldSaves.overCap();
+        try {
+            FieldSaves.register(() -> null, () -> taille - 1);
+            assertTrue(FieldSaves.measure(UUID.randomUUID(), "exemple:caisse", stored), "le plafond branché est lu");
+            assertEquals(compte + 1, FieldSaves.overCap());
+            FieldSaves.register(() -> null, () -> taille);
+            assertFalse(FieldSaves.measure(UUID.randomUUID(), "exemple:caisse", stored), "relevé : il tient");
+            assertEquals(compte + 1, FieldSaves.overCap());
+        } finally {
+            FieldSaves.register(() -> null, () -> 0);
+        }
     }
 
     @Test

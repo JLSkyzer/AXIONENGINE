@@ -88,7 +88,7 @@ final class FieldSaves {
         }
         if (save(() -> natives.write(AssemblyRuntime.handleIndexOf(entity), AssemblyRuntime.GENERATION),
                 entity.fieldRestoreWaiting(), entity.damagePartNames(), stored)) {
-            measure(entity, stored);
+            measure(entity.getUUID(), entity.definitionId(), stored);
         }
     }
 
@@ -125,24 +125,44 @@ final class FieldSaves {
 
     /**
      * Mesure ce que l'assembly pèse une fois sauvegardée et le dit si elle dépasse {@code persistence.max_bytes_per_assembly}
-     * (R-1747). Rien n'est sacrifié : ni le champ ni l'état des parts ne se tronquent (R-1701, ADR-241 D3).
+     * (R-1747). Rien n'est sacrifié : ni le champ ni l'état des parts ne se tronquent (R-1701, ADR-241 D3) ; {@code stored} n'est
+     * jamais modifié ici.
+     *
+     * @param id l'assembly
+     * @param definition sa definition, pour le message
+     * @param stored les clés {@code axion:*} qui vont s'écrire
+     * @return vrai si l'état dépasse le plafond que {@link #register} a reçu
      */
-    private static void measure(AxionEntity entity, CompoundTag stored) {
-        int limit = maxBytes.getAsInt();
+    static boolean measure(java.util.UUID id, Object definition, CompoundTag stored) {
+        return measure(id, definition, stored, maxBytes.getAsInt(), LOGGER::warn);
+    }
+
+    /**
+     * Comme {@link #measure(java.util.UUID, Object, CompoundTag)}, avec le plafond et la voix donnés : {@code say} reçoit le
+     * message d'{@code E-1750}, une fois par assembly tant qu'elle reste au-dessus du plafond, et de nouveau si elle redescend puis
+     * le dépasse encore.
+     *
+     * @param limit {@code persistence.max_bytes_per_assembly}, {@code 0} sans plafond
+     * @param say reçoit le message lisible du dépassement
+     */
+    static boolean measure(java.util.UUID id, Object definition, CompoundTag stored, int limit,
+            java.util.function.Consumer<String> say) {
         if (limit <= 0) {
-            return;
+            SAID.remove(id);
+            return false;
         }
         int size = sizeOf(stored);
-        if (size > limit) {
-            OVER_CAP.incrementAndGet();
-            if (SAID.add(entity.getUUID())) {
-                LOGGER.warn("AXION : E-1750 assembly {} de {} — état sauvegardé de {} octets, au-delà de"
-                        + " persistence.max_bytes_per_assembly ({}) : écrit en entier, rien n'est tronqué ; relevez la limite"
-                        + " ou réparez l'assembly", entity.getUUID(), entity.definitionId(), size, limit);
-            }
-        } else {
-            SAID.remove(entity.getUUID());
+        if (size <= limit) {
+            SAID.remove(id);
+            return false;
         }
+        OVER_CAP.incrementAndGet();
+        if (SAID.add(id)) {
+            say.accept("AXION : E-1750 assembly " + id + " de " + definition + " — état sauvegardé de " + size
+                    + " octets, au-delà de persistence.max_bytes_per_assembly (" + limit + ") : écrit en entier, rien n'est"
+                    + " tronqué ; relevez la limite ou réparez l'assembly");
+        }
+        return true;
     }
 
     /** {@return les octets que le NBT écrit pour ces clés} */
