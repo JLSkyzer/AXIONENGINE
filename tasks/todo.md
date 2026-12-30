@@ -5079,7 +5079,7 @@ Chantiers :
         (CAP-128) ; `max_disp` accordé à R-1211 ; T-800 à T-807 — **fait le 2026-12-29** (ADR-234, A397, T-1330 à T-1339, compilateur 17, conteneur A3D 1.2) :
         pavage sans couture des grandes pièces, réseau structurel à boucles, `max_regions` ; mutation à la main : 36 mutations de règles sur 38 tuées, les 2
         autres équivalentes (gardes redondantes de `seams.rs`) ; aucun GameTest joué ; **à faire plus tard** : l'empreinte macOS aarch64 du compilateur 17 est figée
-        d'après la CI (2026-12-29) ; reste le câblage de `assets.max_deform_bytes` jusqu'à l'ABI, la lecture de `DEFM` et `STRC` au chargement natif (chantiers 4 et 5)
+        d'après la CI (2026-12-29) ; le câblage de `assets.max_deform_bytes` jusqu'à `axion_init` et à la CLI est **fait le 2026-12-30** (ADR-234, précision du jour, T-1336) ; reste la lecture de `DEFM` et `STRC` au chargement natif (chantiers 4 et 5)
   - [x] 2. **impacts** C-41 (Opus) : **fait** ([ADR-235](../docs/decisions/ADR-235.md), A398, T-1340 à T-1359, B-18) : énergie du tick (bilan à 0,5 %
         au pire sur cinq vitesses, de travers et avec rebond), partage entre les deux côtés, indentation, agrégation, appuis sans collider
         (CAP-125), charge lente (CAP-126), auteur, section d'impacts du `SIM_OUT` 25. **Reste** : roue posée sur une tôle qui se déforme
@@ -5152,6 +5152,14 @@ Chantiers :
       sol d'un bloc ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
       mesurées ; débit réseau d'une scène à dix véhicules ; prédiction mesurée au calme avant celle du chantier 7 ; lot d'essais avion et remorque ; braquage du buggy et de ses
       variantes ; pages publiques dépassées ; plafond de la taille sauvegardée (chantier 8) ; régime de l'hélice affiché (natif de M6).
+      **Lot du 2026-12-30** (branche `fix/pages-helice-plafond`, commits locaux, non poussés) : **pages publiques dépassées : faites** (page d'accueil du dépôt, feuille de route, accueil des guides, guides des véhicules, des plateaux, de l'API, de la physique et du rendu,
+      en français et en anglais ; contrôle de CI `tools/ci/check_etat_docs.py`, qui échoue quand le jalon courant ou le protocole réseau redevient faux dans ces pages : à chaque changement de jalon, mettre à jour « Jalon courant » ici **et** ces pages) ;
+      **plafond de la taille sauvegardée : fait** (`assets.max_deform_bytes` câblé jusqu'à l'import, ADR-234 précision ; `persistence.max_bytes_per_assembly` mesuré par un essai, qui prouve une écriture en entier, dite une fois, jamais tronquée, ADR-241 précision, `E-1750`, ligne `E-6002` renvoyée à `E-1750`) ;
+      **régime de l'hélice affiché : non fait**, faute de numéros qui ne sont pas réservés (voir ci-dessous).
+      · **Régime de l'hélice (`thruster.<n>.rpm`), à faire** : le natif tient la vitesse de l'arbre (`vehicle.shaft.speed`, `ax-physics/src/world/vehicles.rs`, déjà dans l'état sauvegardé du bloc natif) mais ne la rapporte pas. Pas à pas : (1) `ThrusterReport` (`ax-model/src/dm/vehicle.rs`, 20 octets) gagne le régime
+      de son arbre, en tr/min, par `vehicle_reports`/`thruster_reports` ; (2) `ThrusterReport.java` le décode ; (3) `AxionEntity` le retient avec la poussée ; (4) la source `thruster.<n>.rpm` s'ajoute à `SchemaOne` (sources `thruster`, `added` au schéma 18) et à `ProceduralTracks` (`Source.THRUSTER_RPM`) ;
+      (5) la réplication : `AssemblyState.Vehicle` et la trame de mouvement ne portent que les niveaux, un client qui ne conduit pas l'engin lirait zéro, donc un descripteur de snapshot et un protocole de plus. **Numéros à réserver (aucun ne l'est)** : `SIM_OUT` (ou l'emploi des deux octets réservés de `ThrusterReport`, sans changer sa taille), descripteur, protocole, amendement et essais.
+      Les deux octets réservés de `ThrusterReport` pourraient porter un `i16` en tr/min sans nouvelle section ; un rotor en autorotation (moteur coupé) a un arbre libre dont la vitesse ne se lit que là. Le tableau de bord d'un avion montre aujourd'hui `engine.rpm` seulement.
 - [x] **Rouge intermittent de la grande roue, instruit et corrigé le 2026-12-29 (lot « zéro essai instable », branche `fix/essais-instables`, ADR-216 précision du jour)** : GameTest `t975_laGrandeRoueDemarreEtSArrete` (batch `adr216_exemples`), CI du
       2026-12-29 sur `77abd709` (commit de documentation seule) : « à l'arrêt, la roue ne tourne pas », vitesse lue 0,0218 rad/s pour un seuil
       de 0,02, 40 ticks après la pose ; rejoué dans la foulée sur le même commit, vert (GameTests et job macOS). Cause non établie (réglage

@@ -262,6 +262,15 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- `assets.max_deform_bytes` s'applique enfin (M6, lot d'avant recette, ADR-234 précision du 2026-12-30, amendement A397 précisé, R-190, T-1336) : le jeu et `axion-cli` compilaient toujours avec 4 Mio, quoi que dise la
+  configuration. `axion_init` retient maintenant la clé (une configuration muette garde le défaut du registre) et la CLI la lit du registre. Un dépassement n'est toujours pas un refus : la maille grandit,
+  puis les pièces les moins prioritaires restent rigides, chacune avec son avertissement. Aucune ABI, aucun protocole ni schéma ne change.
+- Le plafond de la taille sauvegardée a ses essais (M6, lot d'avant recette, ADR-241 précision du 2026-12-30, amendement A404 précisé, R-1701, T-1468) : au-delà de `persistence.max_bytes_per_assembly`, l'état s'écrit
+  en entier, intact, et se dit une fois par assembly avec `E-1750` ; le plafond branché est celui qu'on mesure. La ligne `E-6002` de l'annexe A.1, qui décrivait l'ancien sous-échantillonnage, renvoie à `E-1750`.
+- Les pages publiques ne décrivent plus un AXION dépassé (lot d'avant recette de M6) : la page d'accueil du dépôt, la feuille de route et celle des guides disent M6 (M0 à M5b prononcés), le guide des
+  véhicules ne dit plus que les moteurs électriques ne mènent pas d'hélice ni que dommage et déformation n'existent pas, il renvoie au dernier schéma (22), les guides de la physique et du rendu ne s'arrêtent plus à M3 et M4,
+  l'API ne parle plus de sons et nomme la bonne option (`sim.simulation_radius`). Un contrôle de la CI (`tools/ci/check_etat_docs.py`, ses essais lisent le vrai dépôt) échoue quand le jalon courant ou la version du
+  protocole réseau redevient faux dans ces pages.
 - Une vitesse seulement verticale demandée par un mod pendant l'attente d'un chunk n'est plus perdue (ADR-212 précision du 2026-12-29, amendement A391 précisé, CAP-97, R-649, T-1290) :
   un engin qui arrive et reçoit `setLinearVelocity(0, -35, 0)` repartait de zéro ; il garde maintenant la composante verticale demandée, avec son horizontale d'avant. La garde du terrain ne
   change pas : une demande horizontale vers un chunk absent reste arrêtée. Ni protocole, ni format, ni ABI ne changent. Pas joué en jeu.
