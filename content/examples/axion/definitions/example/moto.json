@@ -230,10 +230,24 @@
     },
     {
       "node": "roue_avant",
+      "channel": "translation",
+      "axis": "y",
+      "source": "wheel.roue_avant.compression",
+      "scale": 0.14
+    },
+    {
+      "node": "roue_avant",
       "channel": "rotation",
       "axis": "x",
       "source": "wheel.roue_avant.spin_angle",
       "scale": -1.0
+    },
+    {
+      "node": "roue_arriere",
+      "channel": "translation",
+      "axis": "y",
+      "source": "wheel.roue_arriere.compression",
+      "scale": 0.14
     },
     {
       "node": "roue_arriere",

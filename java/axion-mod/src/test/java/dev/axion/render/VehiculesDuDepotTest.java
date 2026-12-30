@@ -3,6 +3,7 @@ package dev.axion.render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -124,6 +125,167 @@ class VehiculesDuDepotTest {
         }
         assertEquals(List.of(), fautes);
         assertTrue(roues >= 4 * 5, "les cinq buggys livrés au moins ont été lus : " + roues + " roues");
+    }
+
+    /** Les dossiers des exemples qu'un moddeur copie : ils montrent ce que le moteur sait faire, tout ce qu'il sait. */
+    private static final List<String> EXEMPLES = List.of("content/examples/axion/definitions",
+            "java/addon-temoin/src/main/resources/axion/definitions");
+
+    private static String chemin(Path fichier) {
+        return DEPOT.relativize(fichier).toString().replace('\\', '/');
+    }
+
+    /** Les roues, par node, de la definition. */
+    private static List<JsonObject> roues(JsonObject definition) {
+        List<JsonObject> roues = new ArrayList<>();
+        definition.getAsJsonArray("wheels").forEach(roue -> roues.add(roue.getAsJsonObject()));
+        return roues;
+    }
+
+    private static boolean braquee(JsonObject definition, JsonObject roue) {
+        if (roue.has("steering") && roue.get("steering").getAsBoolean()) {
+            return true;
+        }
+        if (!definition.has("steering") || !definition.getAsJsonObject("steering").has("steered_wheels")) {
+            return false;
+        }
+        String node = roue.get("node").getAsString();
+        for (JsonElement braquee : definition.getAsJsonObject("steering").getAsJsonArray("steered_wheels")) {
+            if (braquee.getAsString().equals(node)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Une roue d'un exemple suit sa suspension et son braquage à l'écran (la fiche de ce que le moteur sait faire). Le
+     * moddeur qui copie le buggy copie ses pistes : sans elles, il croit que le moteur ne braque pas une roue.
+     */
+    @Test
+    @DisplayName("les roues animées des exemples se lèvent avec la suspension et braquent à l'écran, le braquage avant la rotation")
+    void lesRouesDesExemplesSuiventLaSuspensionEtLeBraquage() {
+        List<String> fautes = new ArrayList<>();
+        int roues = 0;
+        for (String dossier : EXEMPLES) {
+            List<Path> fichiers = new ArrayList<>();
+            try (Stream<Path> arbre = Files.walk(DEPOT.resolve(dossier))) {
+                arbre.filter(chemin -> chemin.toString().endsWith(".json")).sorted().forEach(fichiers::add);
+            } catch (IOException faute) {
+                throw new UncheckedIOException(faute);
+            }
+            for (Path fichier : fichiers) {
+                JsonObject definition = lire(fichier);
+                if (!definition.has("wheels") || !definition.has("procedural")) {
+                    continue;
+                }
+                List<String> animees = rouesAnimees(definition);
+                for (JsonObject roue : roues(definition)) {
+                    String node = roue.get("node").getAsString();
+                    if (!animees.contains(node)) {
+                        continue;
+                    }
+                    roues++;
+                    String ou = chemin(fichier) + " " + node;
+                    JsonArray pistes = definition.getAsJsonArray("procedural");
+                    int spin = -1;
+                    int braquage = -1;
+                    boolean suspendue = false;
+                    for (int i = 0; i < pistes.size(); i++) {
+                        JsonObject piste = pistes.get(i).getAsJsonObject();
+                        String source = piste.get("source").getAsString();
+                        if (source.equals("wheel." + node + SPIN)) {
+                            spin = i;
+                        } else if (source.equals("wheel." + node + ".steer_angle")) {
+                            braquage = i;
+                            if (!piste.get("channel").getAsString().equals("rotation")
+                                    || !piste.get("axis").getAsString().equals("y")
+                                    || piste.get("scale").getAsDouble() != -1.0) {
+                                fautes.add(ou + " : le braquage tourne autour de y, à l'échelle -1 (l'avant est en -Z)");
+                            }
+                            if (piste.get("node").getAsString().equals(node) && i > spin && spin >= 0) {
+                                fautes.add(ou + " : le braquage est déclaré après la rotation de la roue");
+                            }
+                        } else if (source.equals("wheel." + node + ".compression")) {
+                            suspendue = piste.get("node").getAsString().equals(node)
+                                    && piste.get("channel").getAsString().equals("translation")
+                                    && piste.get("axis").getAsString().equals("y")
+                                    && piste.get("scale").getAsDouble()
+                                            == roue.getAsJsonObject("suspension").get("max_travel").getAsDouble();
+                        }
+                    }
+                    if (braquee(definition, roue) && braquage < 0) {
+                        fautes.add(ou + " : roue braquée, aucune piste wheel." + node + ".steer_angle");
+                    }
+                    if (roue.has("suspension") && !suspendue) {
+                        fautes.add(ou + " : roue suspendue, aucune piste de translation en y à l'échelle de max_travel");
+                    }
+                }
+            }
+        }
+        assertEquals(List.of(), fautes);
+        assertTrue(roues >= 18, "les quatre buggys et la moto ont été lus : " + roues + " roues");
+    }
+
+    /** Ce que devient {@code v} sous le quaternion {@code (x, y, z, w)} lu à {@code debut} dans {@code deltas}. */
+    private static double[] tourner(float[] deltas, int debut, double[] v) {
+        double x = deltas[debut];
+        double y = deltas[debut + 1];
+        double z = deltas[debut + 2];
+        double w = deltas[debut + 3];
+        double tx = 2 * (y * v[2] - z * v[1]);
+        double ty = 2 * (z * v[0] - x * v[2]);
+        double tz = 2 * (x * v[1] - y * v[0]);
+        return new double[] {v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz),
+                v[2] + w * tz + (x * ty - y * tx)};
+    }
+
+    /**
+     * Le buggy livré et ses trois variantes, dessinés : braquées à droite, les roues avant tournent leur avant vers +X et
+     * gardent leur essieu horizontal (le braquage est appliqué avant la rotation), les roues arrière non braquées
+     * ne dévient pas ; à mi-course de compression, chaque roue monte de la moitié de {@code max_travel}.
+     */
+    @Test
+    @DisplayName("le buggy livré et ses variantes : roues avant braquées à droite, essieu horizontal, roues levées à mi-course")
+    void leBuggyBraqueEtSeLeveALImage() {
+        List<Path> buggys = List.of(DEPOT.resolve("content/examples/axion/definitions/example/buggy.json"),
+                DEPOT.resolve("java/addon-temoin/src/main/resources/axion/definitions/diesel_buggy.json"),
+                DEPOT.resolve("java/addon-temoin/src/main/resources/axion/definitions/electric_buggy.json"),
+                DEPOT.resolve("java/addon-temoin/src/main/resources/axion/definitions/hybrid_buggy.json"));
+        for (Path fichier : buggys) {
+            JsonObject definition = lire(fichier);
+            List<String> noms = new ArrayList<>();
+            roues(definition).forEach(roue -> noms.add(roue.get("node").getAsString()));
+            ProceduralTracks pistes = ProceduralTracks.of(definition, noms, message -> { });
+            double[] angles = new double[noms.size()];
+            java.util.Arrays.fill(angles, 0.5);
+            List<WheelPose> poses = new ArrayList<>();
+            for (JsonObject roue : roues(definition)) {
+                poses.add(new WheelPose(0.5f, 0f, braquee(definition, roue) ? 0.4f : 0f, true));
+            }
+            ProceduralTracks.Pose pose = pistes.evaluate(ProceduralTracks.Frame.ofWheels(poses, angles));
+            for (JsonObject roue : roues(definition)) {
+                String node = roue.get("node").getAsString();
+                String ou = chemin(fichier) + " " + node;
+                int rang = -1;
+                for (int i = 0; i < pose.nodes().length; i++) {
+                    if (pose.nodes()[i] == noms.indexOf(node)) {
+                        rang = i;
+                    }
+                }
+                assertTrue(rang >= 0, ou + " : une pose");
+                double levee = roue.getAsJsonObject("suspension").get("max_travel").getAsDouble() * 0.5;
+                assertEquals(levee, pose.deltas()[rang * 7 + 1], 1e-6, ou + " : montée à mi-course");
+                double[] avant = tourner(pose.deltas(), rang * 7 + 3, new double[] {0, 0, -1});
+                double[] essieu = tourner(pose.deltas(), rang * 7 + 3, new double[] {1, 0, 0});
+                assertEquals(0.0, essieu[1], 1e-6, ou + " : l'essieu reste horizontal");
+                if (braquee(definition, roue)) {
+                    assertTrue(avant[0] > 0.3, ou + " : braquée à droite, l'avant va vers +X : " + avant[0]);
+                } else {
+                    assertEquals(0.0, avant[0], 1e-6, ou + " : non braquée, l'avant ne dévie pas");
+                }
+            }
+        }
     }
 
     /** Le JSON d'un GLB : son premier chunk, après les douze octets d'en-tête et les huit du chunk. */

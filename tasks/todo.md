@@ -5162,6 +5162,19 @@ Chantiers :
       de son arbre, en tr/min, par `vehicle_reports`/`thruster_reports` ; (2) `ThrusterReport.java` le décode ; (3) `AxionEntity` le retient avec la poussée ; (4) la source `thruster.<n>.rpm` s'ajoute à `SchemaOne` (sources `thruster`, `added` au schéma 18) et à `ProceduralTracks` (`Source.THRUSTER_RPM`) ;
       (5) la réplication : `AssemblyState.Vehicle` et la trame de mouvement ne portent que les niveaux, un client qui ne conduit pas l'engin lirait zéro, donc un descripteur de snapshot et un protocole de plus. **Numéros à réserver (aucun ne l'est)** : `SIM_OUT` (ou l'emploi des deux octets réservés de `ThrusterReport`, sans changer sa taille), descripteur, protocole, amendement et essais.
       Les deux octets réservés de `ThrusterReport` pourraient porter un `i16` en tr/min sans nouvelle section ; un rotor en autorotation (moteur coupé) a un arbre libre dont la vitesse ne se lit que là. Le tableau de bord d'un avion montre aujourd'hui `engine.rpm` seulement.
+      [x] **Fait le 2026-12-30** (branche `fix/avions-remorque`, sans push) : **dix avions groupés** (mesuré par dénombrement, expliqué,
+      corrigé : ADR-197, précision du jour, `WorldTileFlotteRapideTest`) ; **lot d'essais avion et remorque** au natif
+      (`crates/ax-physics/tests/combinaisons_air_remorque.rs` : planeur remorqué par une corde, nacelle pendue à un ballon, voiture
+      qui tire une remorque à roues, en ligne droite et en courbe ; le véhicule au levier qui remorque, la moto à pièces articulées et le
+      passager debout sur un marcheur ne sont pas faits) ; **braquage du buggy et de ses variantes** (voir plus bas).
+      **À faire à la recette de M6, au calme** (rien n'a été mesuré en millisecondes, machine partagée) : (1) le coût d'une tuile de plaine
+      sur le thread du serveur et le tick d'un lot de dix avions à 55 m/s (71 tuiles au pire dans un tick, d'après le dénombrement) ;
+      (2) `cargo run --release -p ax-physics --example charge_air` à 10 véhicules, le pas natif de dix avions ; (3) la scène des dix avions
+      de front en jeu (un lot à eux, leçon du 2026-12-24) : plus de roue sous le sol, `axion.world.tiles_pending`, et le « retard de
+      518 ticks » d'ADR-223, que le dénombrement ne reproduit pas ; (4) le film du buggy qui braque et dont les roues suivent la
+      suspension ; (5) le planeur remorqué, la nacelle sous un ballon et la voiture à remorque dans le vrai jeu (les essais natifs
+      ne disent rien du rendu ni de l'entité) ; (6) le numéro d'amendement du CDC pour la précision d'ADR-197 (fiche 5.30 étape 4, R-644) :
+      aucun n'était réservé à ce lot.
 - [x] **Rouge intermittent de la grande roue, instruit et corrigé le 2026-12-29 (lot « zéro essai instable », branche `fix/essais-instables`, ADR-216 précision du jour)** : GameTest `t975_laGrandeRoueDemarreEtSArrete` (batch `adr216_exemples`), CI du
       2026-12-29 sur `77abd709` (commit de documentation seule) : « à l'arrêt, la roue ne tourne pas », vitesse lue 0,0218 rad/s pour un seuil
       de 0,02, 40 ticks après la pose ; rejoué dans la foulée sur le même commit, vert (GameTests et job macOS). Cause non établie (réglage
@@ -5286,8 +5299,14 @@ ses critères vérifiés **mécaniquement**.
       vu de l'extérieur. À examiner : suivre l'orientation du siège, ou la borner. Non chiffré.
       **Corrigé le 2026-12-17** pour un siège assis (`7d180c32`, ADR-209 tranche 5, T-466) : le corps prend le lacet du
       siège ; debout, il garde son écart, à dessein.
-- [ ] **Le buggy d'exemple n'a ni piste `steer_angle` ni piste `compression`** : ses roues avant ne braquent pas et ses
+- [x] **Le buggy d'exemple n'a ni piste `steer_angle` ni piste `compression`** : ses roues avant ne braquent pas et ses
       roues ne s'enfoncent pas à l'image. Hors du périmètre des deux défauts ci-dessus.
+      **Corrigé le 2026-12-30** (branche `fix/avions-remorque`) : le buggy d'exemple et ses trois variantes de l'addon témoin portent,
+      pour chaque roue, la piste de compression (translation en y, échelle `max_travel`), pour les deux roues avant celle du
+      braquage (rotation en y, échelle −1) déclarée avant la rotation de roue ; la moto, qui avait le même défaut (suspension
+      sans piste), a ses deux pistes de compression. `VehiculesDuDepotTest` exige les pistes de tout exemple du dépôt et dessine la
+      pose (braquée à droite : l'avant de la roue va vers +X, l'essieu reste horizontal ; mi-course : la roue monte de la moitié de
+      `max_travel`). **Non joué en jeu** : le film du buggy qui braque et sous suspension reste à faire à la recette.
 - [x] **Le sens des roues se voyait mal sur le modèle livré** (solides de révolution lisses). Décidé par Killian le
       2026-12-12 : un repère sur les roues. `tools/assets/buggy_repere.py` pose une barre claire, du moyeu à la bande de
       roulement, sur la face extérieure des quatre roues de `example/buggy.glb` (les trois buggys de l'addon témoin et

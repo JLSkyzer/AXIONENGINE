@@ -280,6 +280,9 @@ Definition of Done (PARTIE 37.3).
   (sa section et celles que son emprise touchera d'ici deux ticks) se bâtit au tick où il en a besoin, borné par son voisinage ; les créations qui attendent, le voisinage lointain et les invalidations gardent
   `tiles_per_tick`. Le coût croît avec le nombre de corps rapides (71 tuiles au pire dans un tick pour dix avions à 55 m/s, en ms : non mesuré, à la recette). Le « retard de 518 ticks » vu à dix avions n'est pas reproduit
   par ce correctif. Pas joué en jeu.
+- Le buggy d'exemple, ses trois variantes de l'addon témoin et la moto montrent leurs roues : la compression de la suspension (translation en y, échelle `max_travel`) pour chaque roue, le braquage (rotation en y,
+  échelle −1, avant la rotation de roue) pour les roues avant du buggy. Les pistes étaient dans le moteur, pas dans la fiche : le moddeur qui copiait le buggy copiait le défaut. `VehiculesDuDepotTest` l'exige de tout
+  exemple du dépôt et en dessine la pose. Pas joué en jeu.
 - Une vitesse seulement verticale demandée par un mod pendant l'attente d'un chunk n'est plus perdue (ADR-212 précision du 2026-12-29, amendement A391 précisé, CAP-97, R-649, T-1290) :
   un engin qui arrive et reçoit `setLinearVelocity(0, -35, 0)` repartait de zéro ; il garde maintenant la composante verticale demandée, avec son horizontale d'avant. La garde du terrain ne
   change pas : une demande horizontale vers un chunk absent reste arrêtée. Ni protocole, ni format, ni ABI ne changent. Pas joué en jeu.

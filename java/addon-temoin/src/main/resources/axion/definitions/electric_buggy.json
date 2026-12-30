@@ -46,9 +46,15 @@
   ],
   "procedural": [
     { "node": "volant", "channel": "rotation", "axis": "y", "source": "vehicle.steer", "scale": -3.0 },
+    { "node": "roue_avant_gauche", "channel": "translation", "axis": "y", "source": "wheel.roue_avant_gauche.compression", "scale": 0.18 },
+    { "node": "roue_avant_gauche", "channel": "rotation", "axis": "y", "source": "wheel.roue_avant_gauche.steer_angle", "scale": -1.0 },
     { "node": "roue_avant_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_gauche.spin_angle", "scale": -1.0 },
+    { "node": "roue_avant_droite", "channel": "translation", "axis": "y", "source": "wheel.roue_avant_droite.compression", "scale": 0.18 },
+    { "node": "roue_avant_droite", "channel": "rotation", "axis": "y", "source": "wheel.roue_avant_droite.steer_angle", "scale": -1.0 },
     { "node": "roue_avant_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_avant_droite.spin_angle", "scale": -1.0 },
+    { "node": "roue_arriere_gauche", "channel": "translation", "axis": "y", "source": "wheel.roue_arriere_gauche.compression", "scale": 0.18 },
     { "node": "roue_arriere_gauche", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_gauche.spin_angle", "scale": -1.0 },
+    { "node": "roue_arriere_droite", "channel": "translation", "axis": "y", "source": "wheel.roue_arriere_droite.compression", "scale": 0.18 },
     { "node": "roue_arriere_droite", "channel": "rotation", "axis": "x", "source": "wheel.roue_arriere_droite.spin_angle", "scale": -1.0 }
   ],
   "dashboard": {

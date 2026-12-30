@@ -1459,6 +1459,12 @@ The engine turns no node by itself: `procedural` tracks do it, on the client.
 one. The negative `scale` values are those of a model facing `-Z`: with a positive `scale` the wheel would turn
 backwards.
 
+The repository's examples show all three tracks on every wheel they animate: the buggy and its three variants in the
+sample addon (compression, then steering of the front wheels, then spin), and the motorbike (its fork steers, both
+wheels follow the suspension). `VehiculesDuDepotTest` requires it of every example, and draws the pose: steered to the
+right, the front wheels turn their front to the right and keep their axle horizontal; at mid travel, each wheel rises
+by half its `max_travel`.
+
 !!! tip "Judging a wheel's direction"
     A wheel of revolution (a smooth cylinder) does not show its direction: turned either way, it is drawn the same.
     Paint a mark on your model's wheel, a bar from the hub to the tread for instance. The example buggies carry one, a

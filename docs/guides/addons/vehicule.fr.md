@@ -1468,6 +1468,12 @@ Le moteur ne tourne aucune node de lui-même : les pistes `procedural` le font, 
 repère de la précédente. Les `scale` négatifs sont ceux d'un modèle dont l'avant est en `-Z` : avec `scale` positif,
 la roue tournerait à l'envers.
 
+Les exemples du dépôt montrent les trois pistes sur chaque roue qu'ils animent : le buggy et ses trois variantes de
+l'addon témoin (compression, puis braquage des roues avant, puis rotation), et la moto (sa fourche braque, ses deux roues
+suivent la suspension). `VehiculesDuDepotTest` l'exige de tout exemple, et en dessine la pose : braquées à droite, les
+roues avant tournent leur avant vers la droite et gardent l'essieu horizontal ; à mi-course, chaque roue monte de la
+moitié de son `max_travel`.
+
 !!! tip "Juger le sens d'une roue"
     Une roue de révolution (un cylindre lisse) ne montre pas son sens : tournée dans un sens ou dans l'autre, elle se
     dessine pareil. Peins un repère sur la roue de ton modèle, une barre du moyeu à la bande de roulement par exemple.
