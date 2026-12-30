@@ -1,5 +1,5 @@
 {
-  "schema": 18,
+  "schema": 22,
   "asset": "axion:models/example/submarine.glb",
   "kind": "vehicle",
   "physics": {
@@ -348,6 +348,13 @@
         "source": "body.depth",
         "unit": "m",
         "label": "axion.example.submarine.depth"
+      },
+      {
+        "name": "helice",
+        "kind": "text",
+        "source": "thruster.helice.rpm",
+        "unit": "rpm",
+        "label": "axion.example.submarine.propeller"
       },
       {
         "name": "avant",

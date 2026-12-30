@@ -947,8 +947,18 @@ public record AssemblyState(
         /** Le rang du tangage dans la partie fixe ; le roulis et le lacet le suivent (ADR-208 D3). */
         private static final int FLIGHT_AT = 14 + 4 * MotorStates.COUNT;
 
-        /** Taille de l'état d'un véhicule sans propulseur : la partie fixe, puis leur nombre (ADR-204 D6). */
+        /**
+         * Taille de l'état d'un véhicule sans propulseur : la partie fixe, puis leur nombre (ADR-204 D6). Le niveau de
+         * chacun suit, un octet, puis le régime de leur arbre, deux octets au pas du moteur, présents seulement s'il
+         * tourne : le bit {@link #SHAFT} du nombre le dit (A412).
+         */
         public static final int BYTES = BASE_BYTES + 1;
+
+        /** Bit du nombre de propulseurs : le régime de leur arbre suit les niveaux (A412). */
+        static final int SHAFT = 0x80;
+
+        /** Taille du régime de l'arbre, quand il est là. */
+        static final int SHAFT_BYTES = 2;
 
         /** Au plus ce nombre de propulseurs (ADR-204 D2). */
         public static final int MAX_THRUSTERS = 16;
@@ -985,11 +995,16 @@ public record AssemblyState(
 
         /** Copie les valeurs, et refuse une longueur, une borne ou un drapeau incohérents. */
         public Vehicle {
-            if (packed.length < BYTES || (packed[BASE_BYTES] & 0xFF) > MAX_THRUSTERS
-                    || packed.length != BYTES + (packed[BASE_BYTES] & 0xFF)) {
+            if (packed.length < BYTES || packed.length - BYTES != tailBytes(packed[BASE_BYTES])) {
                 throw new IllegalArgumentException(packed.length + " octets pour l'état d'un véhicule");
             }
-            for (int at = BYTES; at < packed.length; at++) {
+            int shaftAt = BYTES + (packed[BASE_BYTES] & ~SHAFT & 0xFF);
+            if (shaftAt < packed.length && (packed[shaftAt] == Byte.MIN_VALUE || packed[shaftAt] == 0)
+                    && packed[shaftAt + 1] == 0) {
+                // Un arbre arrêté ne s'écrit pas : une valeur n'a qu'une écriture.
+                throw new IllegalArgumentException("régime de l'arbre hors de ses bornes");
+            }
+            for (int at = BYTES; at < shaftAt; at++) {
                 if (packed[at] == Byte.MIN_VALUE) {
                     throw new IllegalArgumentException("propulseur hors de ses bornes");
                 }
@@ -1014,6 +1029,17 @@ public record AssemblyState(
                 }
             }
             packed = packed.clone();
+        }
+
+        /**
+         * {@return ce qui suit le nombre de propulseurs, en octets : leurs niveaux, puis le régime de l'arbre s'il est là ;
+         * -1 au-delà de {@link #MAX_THRUSTERS}}
+         *
+         * @param count l'octet du nombre de propulseurs, son bit {@link #SHAFT} compris
+         */
+        static int tailBytes(byte count) {
+            int thrusters = count & ~SHAFT & 0xFF;
+            return thrusters > MAX_THRUSTERS ? -1 : thrusters + ((count & SHAFT) != 0 ? SHAFT_BYTES : 0);
         }
 
         /**
@@ -1167,10 +1193,40 @@ public record AssemblyState(
         public static Vehicle of(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
                 float handbrake, float[] ratios, float wet, MotorStates motors, float[] thrusters, float pitch,
                 float roll, float yaw) {
+            return of(rpm, load, gear, flags, throttle, brake, steer, handbrake, ratios, wet, motors, thrusters, pitch,
+                    roll, yaw, 0f);
+        }
+
+        /**
+         * Quantifie l'état d'un véhicule, le régime de l'arbre de ses propulseurs compris (A412).
+         *
+         * @param rpm régime, en tr/min
+         * @param load charge du moteur, dans [0, 1]
+         * @param gear rapport engagé, négatif en marche arrière
+         * @param flags {@link #SHIFTING}, {@link #RUNNING}, {@link #DRIVER}, {@link #HELD} ; un autre bit est ignoré
+         * @param throttle accélérateur, dans [0, 1]
+         * @param brake frein, dans [0, 1]
+         * @param steer direction, dans [-1, 1]
+         * @param handbrake frein à main, dans [0, 1]
+         * @param ratios le contenu de chaque réserve sur sa capacité, dans [0, 1], 4 au plus ; un rang absent vaut 0
+         * @param wet le mouillé de la route sous le véhicule, dans [0, 1]
+         * @param motors le régime et la puissance de chaque moteur électrique
+         * @param thrusters le niveau signé de chaque propulseur, dans [-1, 1], {@link #MAX_THRUSTERS} au plus
+         * @param pitch tangage, dans [-1, 1]
+         * @param roll roulis, dans [-1, 1]
+         * @param yaw lacet, dans [-1, 1]
+         * @param shaftRpm le régime de l'arbre des propulseurs, en tr/min, négatif à l'envers ; à zéro, il ne coûte rien
+         * @return son état
+         * @throws IllegalArgumentException au-delà de {@link #MAX_THRUSTERS} propulseurs
+         */
+        public static Vehicle of(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
+                float handbrake, float[] ratios, float wet, MotorStates motors, float[] thrusters, float pitch,
+                float roll, float yaw, float shaftRpm) {
             if (thrusters.length > MAX_THRUSTERS) {
                 throw new IllegalArgumentException(thrusters.length + " propulseurs, au-delà de " + MAX_THRUSTERS);
             }
             short steps = (short) bounded(rpm / RPM_STEP, -Short.MAX_VALUE, Short.MAX_VALUE);
+            boolean turning = bounded(shaftRpm / RPM_STEP, -Short.MAX_VALUE, Short.MAX_VALUE) != 0;
             byte[] packed = Arrays.copyOf(new byte[] {
                 (byte) (steps >> 8),
                 (byte) steps,
@@ -1186,7 +1242,7 @@ public record AssemblyState(
                 ratioByte(ratios, 2),
                 ratioByte(ratios, 3),
                 (byte) bounded(wet * UNIT_STEPS, 0, 255),
-            }, BYTES + thrusters.length);
+            }, BYTES + thrusters.length + (turning ? SHAFT_BYTES : 0));
             for (int motor = 0; motor < MotorStates.COUNT; motor++) {
                 putShort(packed, 14 + 4 * motor, motors.rpm(motor) / RPM_STEP);
                 putShort(packed, 16 + 4 * motor, motors.power(motor) / POWER_STEP);
@@ -1194,7 +1250,10 @@ public record AssemblyState(
             packed[FLIGHT_AT] = signedStep(pitch);
             packed[FLIGHT_AT + 1] = signedStep(roll);
             packed[FLIGHT_AT + 2] = signedStep(yaw);
-            packed[BASE_BYTES] = (byte) thrusters.length;
+            packed[BASE_BYTES] = (byte) (thrusters.length | (turning ? SHAFT : 0));
+            if (turning) {
+                putShort(packed, BYTES + thrusters.length, shaftRpm / RPM_STEP);
+            }
             for (int rank = 0; rank < thrusters.length; rank++) {
                 packed[BYTES + rank] = (byte) bounded(thrusters[rank] * THRUSTER_STEPS, -Byte.MAX_VALUE,
                         Byte.MAX_VALUE);
@@ -1207,11 +1266,16 @@ public record AssemblyState(
          * la definition (ADR-204 D6)}
          */
         public float[] thrusters() {
-            float[] levels = new float[packed[BASE_BYTES] & 0xFF];
+            float[] levels = new float[packed[BASE_BYTES] & ~SHAFT & 0xFF];
             for (int rank = 0; rank < levels.length; rank++) {
                 levels[rank] = packed[BYTES + rank] / THRUSTER_STEPS;
             }
             return levels;
+        }
+
+        /** {@return le régime de l'arbre des propulseurs, en tr/min, négatif à l'envers ; 0 arrêté ou sans arbre (A412)} */
+        public float shaftRpm() {
+            return (packed[BASE_BYTES] & SHAFT) == 0 ? 0f : shortAt(packed.length - SHAFT_BYTES) * RPM_STEP;
         }
 
         private static void putShort(byte[] packed, int at, float steps) {

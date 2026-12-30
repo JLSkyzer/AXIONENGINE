@@ -5,8 +5,8 @@ use ax_math::{Quat, Vec3};
 use ax_model::dm::commands::{opcode, RotorEntry, SetRotors};
 use ax_model::dm::vehicle::{
     thruster_drive, transmission_kind, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc,
-    EnergyDesc, EngineDesc, SteeringDesc, ThrusterDesc, TransmissionDesc, VehicleDesc,
-    VehicleInput, NO_STORE,
+    EnergyDesc, EngineDesc, SteeringDesc, ThrusterDesc, ThrusterReport, TransmissionDesc,
+    VehicleDesc, VehicleInput, NO_STORE,
 };
 use ax_physics::{
     AirEnvironment, BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial, Handle,
@@ -394,6 +394,30 @@ fn adr214_d5_un_rotor_en_descente_prend_du_regime_a_l_autorotation() {
     assert_eq!(regime(0.0), 0.0, "sans autorotation, l'arbre reste arrêté");
     let tourne = regime(30.0);
     assert!(tourne > 20.0, "l'air l'entraîne : {tourne} rad/s");
+}
+
+#[test]
+fn t1594_un_rotor_en_autorotation_rapporte_le_regime_de_son_arbre_moteur_coupe() {
+    let (mut world, _) = poser(vehicule(vec![rotor_d_arbre(), rotor_direct()]), HAUT, true);
+    let rotor = Rotor {
+        autorotation: 30.0,
+        ..Rotor::default()
+    };
+    assert_eq!(world.set_rotors(HELICO, &[(0, rotor)]), Some(0));
+    piloter(&mut world, 0.0, 0.0, 0.0);
+    world.advance(TICK);
+    avancer(&mut world, 3.0);
+    let arbre = world
+        .vehicle_snapshot(HELICO)
+        .expect("véhicule")
+        .shaft_speed
+        * 60.0
+        / std::f32::consts::TAU;
+    let rapports = world.thruster_reports();
+    let lu = f32::from(rapports[0].rpm) * ThrusterReport::RPM_STEP;
+    assert!(lu > 190.0, "l'air l'entraîne : {lu} tr/min");
+    assert!((lu - arbre).abs() <= 1.0, "{lu} lu, {arbre} tenu");
+    assert_eq!(rapports[1].rpm, 0, "un propulseur direct n'a pas d'arbre");
 }
 
 #[test]

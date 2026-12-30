@@ -9,6 +9,10 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Le régime d'une hélice ou d'un rotor se lit (lot d'avant la recette de M6, amendement A412, R-1097, CAP-17, T-1593 à T-1599) : la source `thruster.<n>.rpm` (schéma de definition 22) donne les tr/min de l'arbre qui mène
+  le propulseur, autorotation moteur coupé comprise, au tableau de bord, aux pistes et à `VehicleView.thrusterRpm(nom)`, au serveur et chez tous les clients ; un propulseur direct n'en a pas. Deux octets par état de
+  véhicule envoyé quand l'arbre tourne, aucun sinon. Le sous-marin d'exemple affiche le régime de son hélice. ABI 87, `SIM_OUT` 27, descripteur de snapshot 27, protocole `AXION-43` : client et serveur se mettent à jour
+  ensemble ; rien ne change dans les sauvegardes. Rien n'a été joué en jeu.
 - Les combinaisons d'avion et de remorque, essayées au natif (lot d'avant la recette de M6, `crates/ax-physics/tests/combinaisons_air_remorque.rs`) : un planeur remorqué par une corde derrière un remorqueur à vitesse tenue
   (même vitesse, corde qui ne rompt ni ne claque, nez dans l'axe, deux vols aux mêmes bits), une nacelle pendue à un ballon à gaz (altitude moyenne d'équilibre de la formule d'ADR-214 pour les deux masses, corde qui porte
   le poids de la nacelle), une voiture qui tire une remorque à deux roues en ligne droite et en courbe (attelage tenu à 10 cm, remorque dans le sillage). Pas faits : le véhicule au levier qui remorque, la moto à pièces

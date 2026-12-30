@@ -8,7 +8,8 @@ import java.util.List;
  * Ce que le dernier sous-pas a fait d'un propulseur (ADR-204 D3), décodé de {@code SIM_OUT} (miroir de
  * {@code ThrusterReport::write_le}) : <strong>20 octets</strong> little-endian (R-271) — le handle de l'assembly
  * ({@code u32} index, {@code u32} génération), le rang du propulseur dans {@code propulsion.thrusters} ({@code u16}),
- * 2 octets réservés, puis la poussée et le niveau ({@code f32}).
+ * le régime de son arbre ({@code i16}, en pas de {@link #RPM_STEP} ; depuis le schéma 27, zéro avant), puis la poussée et
+ * le niveau ({@code f32}).
  *
  * <p>Dans {@code SIM_OUT} (schéma 12), la section suit celle des couplages : leur nombre ({@code u32}), 4 octets
  * réservés, puis un enregistrement par propulseur d'un véhicule éveillé ({@link #decodeSection}).
@@ -18,8 +19,12 @@ import java.util.List;
  * @param index son rang dans la definition
  * @param thrust la poussée moyenne du dernier sous-pas, en newtons, le long de son axe : négative en poussée inverse
  * @param level son niveau, {@code |poussée| / max_thrust}, dans [0, 1]
+ * @param rpm le régime de l'arbre qui le mène, en tr/min, négatif à l'envers (A412) ; 0 pour un propulseur direct
  */
-public record ThrusterReport(int handleIndex, int handleGeneration, int index, float thrust, float level) {
+public record ThrusterReport(int handleIndex, int handleGeneration, int index, float thrust, float level, float rpm) {
+
+    /** Le pas du régime rapporté, en tr/min : {@code ThrusterReport::RPM_STEP} au natif. */
+    public static final float RPM_STEP = 2f;
 
     /** Taille de la structure sur la frontière, en octets. */
     public static final int BYTES = 20;
@@ -50,8 +55,24 @@ public record ThrusterReport(int handleIndex, int handleGeneration, int index, f
         for (int i = 0; i < count; i++) {
             int at = (int) records + i * BYTES;
             reports.add(new ThrusterReport(buffer.getInt(at), buffer.getInt(at + 4),
-                    Short.toUnsignedInt(buffer.getShort(at + 8)), buffer.getFloat(at + 12), buffer.getFloat(at + 16)));
+                    Short.toUnsignedInt(buffer.getShort(at + 8)), buffer.getFloat(at + 12), buffer.getFloat(at + 16),
+                    buffer.getShort(at + 10) * RPM_STEP));
         }
         return reports;
+    }
+
+    /**
+     * {@return le régime de l'arbre d'un véhicule, en tr/min : un véhicule n'en a qu'un, et tous les propulseurs qu'il mène
+     * rapportent le même ; 0 si aucun ne tourne}
+     *
+     * @param rpms le régime que chaque propulseur rapporte
+     */
+    public static float shaftRpm(float[] rpms) {
+        for (float rpm : rpms) {
+            if (rpm != 0f) {
+                return rpm;
+            }
+        }
+        return 0f;
     }
 }

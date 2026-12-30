@@ -22,7 +22,8 @@ class AxionChannelTest {
     @DisplayName("T-419 : seul un pair AXION-4 est accepté ; canal absent et client vanilla sont refusés")
     void t419_unClientSansAxionEstRefuse() {
         assertTrue(NetProtocol.accepts(NetProtocol.VERSION));
-        assertTrue(NetProtocol.accepts("AXION-42"), "ADR-236 : l'empreinte des sources de dégâts monte le protocole");
+        assertTrue(NetProtocol.accepts("AXION-43"), "A412 : le régime de l'arbre des propulseurs monte le protocole");
+        assertFalse(NetProtocol.accepts("AXION-42"), "protocole de la déformation, antérieur au régime de l'arbre");
         assertFalse(NetProtocol.accepts("AXION-40"), "protocole de l'escamotage des roues, antérieur aux sources de dégâts");
         assertFalse(NetProtocol.accepts("AXION-37"), "protocole des rotations sur 48 bits, antérieur à cet azimut");
         assertFalse(NetProtocol.accepts("AXION-36"), "protocole de la phase des pattes, antérieur aux rotations sur 48 bits");

@@ -380,15 +380,18 @@ public final class PredictedStates {
                     }
                 }
                 float[] levels = new float[count];
+                float[] rpms = new float[count];
                 for (dev.axion.physics.ThrusterReport thruster : thrusters) {
                     if (thruster.handleIndex() == handle && thruster.handleGeneration() == generation
                             && thruster.index() < count) {
                         levels[thruster.index()] = thruster.thrust() < 0f ? -thruster.level() : thruster.level();
+                        rpms[thruster.index()] = thruster.rpm();
                     }
                 }
                 return AssemblyState.Vehicle.of(report.rpm(), report.load(), report.gear(), report.flags(),
                         input.throttle(), input.brake(), report.steer(), input.handbrake(), ratios, wet,
-                        report.motors(), levels, input.pitch(), input.roll(), input.yaw());
+                        report.motors(), levels, input.pitch(), input.roll(), input.yaw(),
+                        dev.axion.physics.ThrusterReport.shaftRpm(rpms));
             }
         }
         return AssemblyState.Vehicle.NONE;

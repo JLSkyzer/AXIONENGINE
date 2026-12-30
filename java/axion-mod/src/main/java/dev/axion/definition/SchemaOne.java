@@ -108,10 +108,12 @@ final class SchemaOne {
             // ADR-213 D7 : au schéma 18, la part immergée de son disque.
             // ADR-214 D6, D9 : au schéma 18, la température (K) et le nombre d'entités avalées au dernier tick.
             // ADR-223 D5 : au schéma 18, le pas collectif avec son signe et l'inclinaison (rad) du disque d'un rotor.
+            // A412 : au schéma 22, le régime de l'arbre qui le mène (tr/min).
             named("thruster", NameCategory.THRUSTER, "thrust", "ratio", "immersion", "temperature", "ingested",
-                    "collective", "tilt_pitch", "tilt_roll")
+                    "collective", "tilt_pitch", "tilt_roll", "rpm")
                     .since(12).added(DefinitionRegistry.SCHEMA_EIGHTEEN, "immersion", "temperature", "ingested",
-                            "collective", "tilt_pitch", "tilt_roll"),
+                            "collective", "tilt_pitch", "tilt_roll")
+                    .added(DefinitionRegistry.SCHEMA_TWENTY_TWO, "rpm"),
             // ADR-217 D7 : au schéma 17, la masse et le niveau d'une charge portée nommée.
             named("load", NameCategory.LOAD, "mass", "level").since(DefinitionRegistry.SCHEMA_SEVENTEEN),
             // ADR-213 D7 : au schéma 18, le niveau d'un ballast nommé, de 0 à 1.

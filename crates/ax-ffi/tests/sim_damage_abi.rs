@@ -202,7 +202,10 @@ fn section_du_dommage(ctx: u64, part: u16, avant: u8, apres: u8) -> Vec<u8> {
     let view =
         unsafe { std::slice::from_raw_parts(out.ptr, usize::try_from(out.capacity).unwrap()) };
     let header = BufferHeader::read(view).expect("en-tête SIM_OUT");
-    assert_eq!(header.schema_version, 26, "SIM_OUT 26 porte le dommage");
+    assert_eq!(
+        header.schema_version, 27,
+        "SIM_OUT porte le dommage depuis le schéma 26"
+    );
     let mut signature = Vec::new();
     signature.extend_from_slice(&ASSEMBLY.index.to_le_bytes());
     signature.extend_from_slice(&ASSEMBLY.generation.to_le_bytes());

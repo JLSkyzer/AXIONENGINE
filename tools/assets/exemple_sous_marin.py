@@ -129,7 +129,7 @@ def barre(nom):
 
 def definition():
     return {
-        "schema": 18,
+        "schema": 22,
         "asset": "axion:models/example/submarine.glb",
         "kind": "vehicle",
         "physics": {"mass": 8800.0, "center_of_mass": [0.0, 0.45, 0.0], "angular_damping": 0.8, "ccd": True,
@@ -198,6 +198,8 @@ def definition():
         ],
         "dashboard": {"gauges": [
             {"name": "profondeur", "kind": "text", "source": "body.depth", "unit": "m", "label": "axion.example.submarine.depth"},
+            {"name": "helice", "kind": "text", "source": "thruster.helice.rpm", "unit": "rpm",
+             "label": "axion.example.submarine.propeller"},
             {"name": "avant", "kind": "bar", "source": "ballast.avant.level", "min": 0, "max": 1,
              "label": "axion.example.submarine.avant"},
             {"name": "arriere", "kind": "bar", "source": "ballast.arriere.level", "min": 0, "max": 1,

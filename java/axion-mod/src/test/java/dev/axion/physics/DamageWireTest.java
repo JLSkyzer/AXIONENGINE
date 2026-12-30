@@ -88,7 +88,7 @@ class DamageWireTest {
         assertEquals(Integer.parseInt(taille.group(1)), PartDamageReport.BYTES);
         Matcher sim = Pattern.compile("BufferKind::SimOut\\s*=>\\s*(\\d+)").matcher(rust("ax-model", "src", "buffer.rs"));
         assertTrue(sim.find(), "le schéma de SIM_OUT dans buffer.rs");
-        assertEquals(26, Integer.parseInt(sim.group(1)), "la section du dommage ouvre le schéma 26 de SIM_OUT");
+        assertEquals(27, Integer.parseInt(sim.group(1)), "la section du dommage ouvre le schéma 26 de SIM_OUT, le régime de l'arbre le 27");
     }
 
     @Test

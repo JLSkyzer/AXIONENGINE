@@ -54,12 +54,13 @@ public final class NetProtocol {
      * escamotables, descripteur d'états 25 (CAP-100, ADR-228), 41 avec l'empreinte des sources de dégâts, que le handshake
      * porte depuis toujours et qui prend un sens : la famille {@code damage_sources} du registre (ADR-236 D11, CAP-40), 42 avec
      * {@code S2C_Impacts}, {@code S2C_DeformSnapshot} et {@code S2C_DamageState}, les empreintes de {@code C2S_Ack}, le rythme des
-     * empreintes et la déchirure dans le handshake, et le drapeau « retenu » du véhicule, descripteur d'états 26 (ADR-240).
+     * empreintes et la déchirure dans le handshake, et le drapeau « retenu » du véhicule, descripteur d'états 26 (ADR-240), 43 avec
+     * le régime de l'arbre des propulseurs dans l'état du véhicule, descripteur d'états 27 (A412).
      */
-    public static final String VERSION = "AXION-42";
+    public static final String VERSION = "AXION-43";
 
     /** {@code protocol_version} du handshake (21.3) : le numéro de {@link #VERSION}. */
-    public static final int PROTOCOL_VERSION = 42;
+    public static final int PROTOCOL_VERSION = 43;
 
     /**
      * Taille maximale d'une trame AXION, en-tête de fragment compris, dans les deux sens.

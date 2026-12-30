@@ -65,6 +65,9 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 87 depuis le régime de l'arbre des propulseurs (A412, ADR-204 D3) : `rpm` dans `ThrusterReport`, un `i16` en pas de deux
+/// tours par minute pris sur ses deux octets réservés, et `SIM_OUT` au schéma 27. Ni opcode, ni `DEFN`, ni bloc d'état n'y
+/// changent.
 /// 86 depuis ce qui suit la tôle (CAP-124, ADR-242, chantier 9 de M6) : la lecture `axion_follow_read` — le décalage de chaque
 /// node que la tôle emporte, les régions rompues et la traînée —, `DEFN` 16 (sections `FOLLOW` et `JOINT_DRIVES`) et le drapeau
 /// `JAMMED` (bit 1) d'une roue de `SIM_OUT`. Ni opcode, ni bloc d'état n'y changent ; 84 reste réservé au chantier 10 (ADR-232).
@@ -224,7 +227,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 86;
+pub const AXION_ABI_VERSION: u32 = 87;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;

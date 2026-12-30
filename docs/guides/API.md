@@ -135,6 +135,9 @@ le serveur a chargées. Exemple : `docs/guides/addons/vehicule.fr.md`, « Voler 
 tant que le serveur le retient devant ce terrain. AXION le dit déjà au conducteur, discrètement, dans la barre d'action
 (`hud.terrain_hold_message` l'éteint) ; un tableau de bord lit la source `vehicle.held` (0 ou 1, schéma 19).
 
+**Lire le régime d'une hélice** ([ADR-204](../decisions/ADR-204.md), amendement A412) : `VehicleView.thrusterRpm(nom)` rend les tr/min de l'arbre
+qui mène ce propulseur, au serveur comme chez un client, moteur coupé compris ; vide pour un propulseur `drive: direct`, un nom inconnu, ou une vue qui ne le sait pas.
+
 Le terrain d'une dimension se dit par `AxionApi.get().physics().setDimensionTerrain(dimension,
 Optional.of(DimensionTerrain.Terrain.NONE))` : une dimension sans terrain a ses sections non chargées vides (voir
 `PHYSICS.md`, « Le vol sans terrain ») ; `dimensionTerrain(level)` lit le terrain en vigueur et sa source.

@@ -1760,7 +1760,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         for (dev.axion.physics.ThrusterReport thruster : thrusters) {
             AxionEntity entity = thruster.handleGeneration() == GENERATION ? ledger.entity(thruster.handleIndex()) : null;
             if (entity != null) {
-                entity.setThrusterState(thruster.index(), thruster.thrust(), thruster.level());
+                entity.setThrusterState(thruster.index(), thruster.thrust(), thruster.level(), thruster.rpm());
             }
         }
     }

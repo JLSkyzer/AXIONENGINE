@@ -13,8 +13,8 @@ use ax_model::dm::vehicle::{
     thruster_flags, transmission_kind, vehicle_flags, vehicle_report_flags, wheel_flags,
     wheel_report_flags, AeroDesc, AssistDesc, BrakesDesc, DifferentialDesc, EnergyDesc, EngineDesc,
     GeneratorDesc, MotorDesc, SteeringDesc, SuspensionDesc, ThermalDesc, ThermalTable,
-    ThrusterDesc, TireCurve, TransmissionDesc, VehicleDesc, VehicleInput, VehicleReport, WheelDesc,
-    NO_STORE,
+    ThrusterDesc, ThrusterReport, TireCurve, TransmissionDesc, VehicleDesc, VehicleInput,
+    VehicleReport, WheelDesc, NO_STORE,
 };
 use ax_physics::{
     apply_command_stream, BodyCollider, BodyId, BodyKind, BodyLoad, CellMaterials, CollisionGroups,
@@ -4440,6 +4440,89 @@ fn t335_un_ventilateur_mene_par_l_arbre_fait_avancer_et_le_moteur_trouve_son_reg
         rapport.thrust
     );
     assert!(vers_l_avant(&world, v) > 10.0, "il avance");
+}
+
+#[test]
+fn t1594_l_arbre_libre_rapporte_son_propre_regime_et_l_arrete_a_zero() {
+    let mut world = monde();
+    poser_sans_roue(&mut world, moteur_a_ventilateur(), 0.02);
+    conduire(&mut world, VehicleInput::NONE);
+    world.advance(TICK);
+    assert_eq!(world.thruster_reports()[0].rpm, 0, "arrêté");
+    conduire(&mut world, en_prise(1.0, 0.0));
+    avancer(&mut world, 8.0);
+    let moteur = world
+        .vehicle_telemetry(ASSEMBLY)
+        .expect("véhicule")
+        .engine_rpm;
+    let lu = f32::from(world.thruster_reports()[0].rpm) * ThrusterReport::RPM_STEP;
+    // Prise directe, embrayage engagé : l'arbre tourne avec le moteur.
+    assert!(
+        lu > 3000.0 && (lu - moteur).abs() < 0.02 * moteur,
+        "l'arbre à {lu} tr/min, le moteur à {moteur}"
+    );
+}
+
+#[test]
+fn t1594_l_arbre_d_un_vehicule_a_roues_motrices_rapporte_le_regime_des_roues() {
+    let mut world = monde();
+    dalle(&mut world, 0.0, 0.0, 0.0, [40.0, 400.0], 0.9);
+    let mut desc = berline();
+    desc.thrusters = vec![ventilateur()];
+    let volume = 8.0 * DEMI[0] * DEMI[1] * DEMI[2];
+    let chassis = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, hauteur_equilibre(), 300.0),
+            Quat::IDENTITY,
+            &[collider(DEMI, MASSE / volume, 0.5)],
+        )
+        .expect("châssis");
+    let roues: Vec<WheelMount> = QUATRE
+        .iter()
+        .map(|&(x, z)| WheelMount {
+            body: 0,
+            center: Vec3::new(x, -REPOS, z),
+        })
+        .collect();
+    let helice = ThrusterMount {
+        body: 0,
+        point: Vec3::new(0.0, 0.0, DEMI[2]),
+        axis: Vec3::NEG_Z,
+    };
+    world.attach_vehicle(
+        ASSEMBLY,
+        &[chassis],
+        desc,
+        &roues,
+        &[],
+        &[helice],
+        CollisionGroups::ALL,
+    );
+    conduire(&mut world, VehicleInput::NONE);
+    avancer(&mut world, 1.0);
+    conduire(&mut world, en_prise(0.6, 0.0));
+    avancer(&mut world, 4.0);
+    let roues = world.wheel_reports();
+    let tours: Vec<f32> = roues
+        .iter()
+        .map(|r| r.spin_speed * 60.0 / std::f32::consts::TAU)
+        .collect();
+    let (bas, haut) = tours
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(b, h), t| (b.min(*t), h.max(*t)));
+    let lu = f32::from(world.thruster_reports()[0].rpm) * ThrusterReport::RPM_STEP;
+    assert!(bas > 50.0, "il roule : {tours:?}");
+    assert!(
+        lu >= bas - 1.0 && lu <= haut + 1.0,
+        "l'arbre à {lu} tr/min, les roues à {tours:?}"
+    );
+    // Lancé en arrière au point mort, l'arbre tourne à l'envers et le rapport le dit.
+    conduire(&mut world, VehicleInput::NONE);
+    world.apply_impulse(chassis, Vec3::Z * MASSE * 30.0, Vec3::ZERO, false);
+    avancer(&mut world, 1.0);
+    let lu = f32::from(world.thruster_reports()[0].rpm) * ThrusterReport::RPM_STEP;
+    assert!(lu < -50.0, "l'arbre à l'envers : {lu} tr/min");
 }
 
 /// L'accélérateur et le frein, en première.

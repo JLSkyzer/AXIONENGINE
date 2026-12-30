@@ -186,4 +186,22 @@ public interface VehicleView {
         }
         return Double.isNaN(kelvin) ? java.util.OptionalDouble.empty() : java.util.OptionalDouble.of(kelvin);
     }
+
+    /**
+     * {@return le régime de l'arbre qui mène ce propulseur, en tr/min, au début du tick, négatif à l'envers (A412, CAP-17)} ;
+     * 0 arrêté, et la valeur qui dit qu'un rotor tourne encore en autorotation, moteur coupé. La même que la source {@code
+     * thruster.<nom>.rpm}, au serveur comme chez tout client. Vide si la definition n'a pas de propulseur de ce nom, ou
+     * s'il est direct : il n'a pas d'arbre.
+     *
+     * @param name son nom dans la definition
+     */
+    default java.util.OptionalDouble thrusterRpm(String name) {
+        double rpm;
+        try {
+            rpm = source("thruster." + name + ".rpm");
+        } catch (IllegalArgumentException | UnsupportedOperationException unknown) {
+            return java.util.OptionalDouble.empty();
+        }
+        return Double.isNaN(rpm) ? java.util.OptionalDouble.empty() : java.util.OptionalDouble.of(rpm);
+    }
 }

@@ -654,6 +654,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     private float[] thrusterThrust = new float[0];
 
+    /** Le régime de l'arbre de chaque propulseur au dernier rapport, en tr/min (serveur, A412) ; 0 pour un direct. */
+    private float[] thrusterRpm = new float[0];
+
     /** Le niveau suivi de chaque propulseur direct relu d'une sauvegarde, par nom (ADR-204 D8) ; vide sans. */
     private Map<String, Double> savedThrusters = Map.of();
 
@@ -7146,8 +7149,9 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * @param index son rang dans la definition
      * @param thrust sa poussée, en newtons
      * @param level son niveau, {@code |poussée| / max_thrust}
+     * @param rpm le régime de l'arbre qui le mène, en tr/min ; 0 pour un direct
      */
-    void setThrusterState(int index, float thrust, float level) {
+    void setThrusterState(int index, float thrust, float level, float rpm) {
         AuthoritativeThread.require();
         int count = thrusterNames().size();
         if (index < 0 || index >= count || !Float.isFinite(thrust) || !Float.isFinite(level)) {
@@ -7155,6 +7159,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
         initThrusters();
         thrusterThrust[index] = thrust;
+        thrusterRpm[index] = rpm;
         thrusterLevels[index] = thrust < 0f ? -Math.abs(level) : Math.abs(level);
     }
 
@@ -7173,6 +7178,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return thrusterThrust.clone();
     }
 
+    /** {@return le régime de l'arbre de ses propulseurs au dernier rapport, en tr/min (serveur, A412) ; 0 sans arbre} */
+    public float shaftRpm() {
+        initThrusters();
+        return dev.axion.physics.ThrusterReport.shaftRpm(thrusterRpm);
+    }
+
     /**
      * Range une fois les niveaux de ses propulseurs selon la definition : ceux que la sauvegarde gardait pour leur nom
      * (ADR-204 D8, CAP-38), zéro pour un propulseur nouveau ; un nom que la definition n'a plus est oublié et dit au
@@ -7189,6 +7200,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         thrustersInit = true;
         thrusterLevels = new float[names.size()];
         thrusterThrust = new float[names.size()];
+        thrusterRpm = new float[names.size()];
         if (savedThrusters.isEmpty()) {
             return;
         }
@@ -7524,7 +7536,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return AssemblyState.Vehicle.of(vehicleReport.rpm(), vehicleReport.load(), vehicleReport.gear(),
                 vehicleReport.flags(), input.throttle(), input.brake(), vehicleReport.steer(),
                 held.present() ? input.handbrake() : 1f, ratios, (float) wetness, vehicleReport.motors(),
-                thrusterLevels(), input.pitch(), input.roll(), input.yaw());
+                thrusterLevels(), input.pitch(), input.roll(), input.yaw(), shaftRpm());
     }
 
     /** Le serveur retient cette assembly devant un terrain pas encore prêt (R-649). */
@@ -9042,6 +9054,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         announceJointCommands();
         thrusterLevels = new float[0];
         thrusterThrust = new float[0];
+        thrusterRpm = new float[0];
         thrustersInit = false;
         thrustersPending = false;
         savedState = PersistedState.read(stored).orElse(null);

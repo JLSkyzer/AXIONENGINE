@@ -118,7 +118,7 @@ public final class ProceduralTracks {
         FUEL, FUEL_RATIO, BATTERY, STORE_AMOUNT, STORE_RATIO,
         MOTOR_RPM, MOTOR_POWER,
         THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED,
-        THRUSTER_COLLECTIVE, THRUSTER_TILT_PITCH, THRUSTER_TILT_ROLL,
+        THRUSTER_COLLECTIVE, THRUSTER_TILT_PITCH, THRUSTER_TILT_ROLL, THRUSTER_RPM,
         WAKE,
         LOAD_MASS, LOAD_LEVEL, BALLAST_LEVEL,
         MOVING_SURFACE_SPEED, MOVING_SURFACE_TRAVEL,
@@ -928,6 +928,8 @@ public final class ProceduralTracks {
                 case "collective" -> Source.THRUSTER_COLLECTIVE;
                 case "tilt_pitch" -> Source.THRUSTER_TILT_PITCH;
                 case "tilt_roll" -> Source.THRUSTER_TILT_ROLL;
+                // A412 : le régime de l'arbre qui le mène.
+                case "rpm" -> Source.THRUSTER_RPM;
                 default -> null;
             };
             // ADR-213 D7 : le niveau d'un ballast nommé.
@@ -1108,6 +1110,11 @@ public final class ProceduralTracks {
             case THRUSTER_TILT_PITCH, THRUSTER_TILT_ROLL -> {
                 int thruster = thrusters.indexOf(element(source));
                 yield thruster < 0 || !named.tilting().contains(thruster) ? null : thruster;
+            }
+            // Un propulseur direct n'a pas d'arbre : son régime n'existe pas.
+            case THRUSTER_RPM -> {
+                int thruster = thrusters.indexOf(element(source));
+                yield thruster < 0 || !named.shafted().contains(thruster) ? null : thruster;
             }
             case THRUSTER_THRUST, THRUSTER_RATIO, THRUSTER_IMMERSION, THRUSTER_TEMPERATURE, THRUSTER_INGESTED,
                     THRUSTER_COLLECTIVE -> {
@@ -1471,6 +1478,7 @@ public final class ProceduralTracks {
             case ENGINE_TEMPERATURE, THRUSTER_TEMPERATURE, THRUSTER_INGESTED, WAKE -> thermal(track, frame);
             case THRUSTER_RATIO -> (double) Math.abs(vehicle.thruster(track.index()));
             case THRUSTER_COLLECTIVE -> (double) vehicle.thruster(track.index());
+            case THRUSTER_RPM -> (double) vehicle.shaftRpm();
             case THRUSTER_TILT_PITCH -> tilt(track.index(), true, frame);
             case THRUSTER_TILT_ROLL -> tilt(track.index(), false, frame);
             case THRUSTER_IMMERSION -> known(frame.motion().get().thrusterImmersion(track.index()));
@@ -1887,11 +1895,12 @@ public final class ProceduralTracks {
      * @param tracks les noms des chenilles, {@code vehicle.tracks.list} (ADR-217 D1)
      * @param roadWheels les nodes des galets de chaque chenille, dans l'ordre de la definition (ADR-217 D6)
      * @param tilting les rangs des propulseurs dont un cyclique incline le disque (ADR-214 D5)
+     * @param shafted les rangs des propulseurs que l'arbre mène (A412)
      */
     record Names(List<String> bodies, List<String> joints, List<Axis> axes, List<String> loads,
             List<String> surfaces, List<String> bogies, List<String> ballasts, List<String> envelopes,
             List<String> movingSurfaces, List<String> legs, List<String> tracks,
-            List<List<String>> roadWheels, Set<Integer> tilting) {
+            List<List<String>> roadWheels, Set<Integer> tilting, Set<Integer> shafted) {
 
         /** Le rang d'un galet se code {@code chenille × WHEELS_PER_TRACK + galet}. */
         static final int WHEELS_PER_TRACK = dev.axion.definition.Tracks.MAX_ROAD_WHEELS;
@@ -1915,7 +1924,8 @@ public final class ProceduralTracks {
                     dev.axion.definition.Foils.names(root),
                     names(rail, "bogies"), names(water, "ballasts"), dev.axion.definition.Envelopes.names(root),
                     names(root, "moving_surfaces"), dev.axion.definition.LegCommands.names(root), dev.axion.definition.Tracks.names(root),
-                    roadWheelNodes(root), dev.axion.definition.Rotors.tilting(root));
+                    roadWheelNodes(root), dev.axion.definition.Rotors.tilting(root),
+                    dev.axion.definition.Thrusters.shafted(root));
         }
 
         private static List<List<String>> roadWheelNodes(JsonObject root) {
@@ -2092,6 +2102,10 @@ public final class ProceduralTracks {
             }
             candidates.add("thruster." + thruster + ".ingested");
             candidates.add("thruster." + thruster + ".collective");
+            if (dev.axion.definition.Thrusters.shafted(root)
+                    .contains(dev.axion.definition.Thrusters.names(root).indexOf(thruster))) {
+                candidates.add("thruster." + thruster + ".rpm");
+            }
             if (dev.axion.definition.Rotors.tilting(root)
                     .contains(dev.axion.definition.Thrusters.names(root).indexOf(thruster))) {
                 candidates.add("thruster." + thruster + ".tilt_pitch");

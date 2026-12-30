@@ -448,7 +448,8 @@ impl LegReport {
 /// (schéma 12), après celle des couplages : leur nombre (`u32`), 4 octets réservés, puis un enregistrement par propulseur
 /// d'un véhicule éveillé, dans l'ordre de sa definition.
 ///
-/// **Disposition figée** : 20 octets, alignement 4 : le handle, le rang, 2 octets réservés, la poussée, le niveau.
+/// **Disposition figée** : 20 octets, alignement 4 : le handle, le rang, le régime de l'arbre en pas de
+/// [`ThrusterReport::RPM_STEP`] (schéma 27 ; deux octets à zéro avant), la poussée, le niveau.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThrusterReport {
@@ -456,8 +457,9 @@ pub struct ThrusterReport {
     pub handle: super::handle::Handle,
     /// Le rang du propulseur dans `propulsion.thrusters`.
     pub index: u16,
-    /// Réservé, à zéro.
-    pub _pad: u16,
+    /// Le régime de l'arbre qui le mène, en pas de [`Self::RPM_STEP`] tr/min, négatif à l'envers (A412) ; 0 pour un
+    /// propulseur direct, qui n'a pas d'arbre. Une sortie du pas : rien ne le relit.
+    pub rpm: i16,
     /// La poussée moyenne du dernier sous-pas, en newtons, le long de son axe : négative en poussée inverse.
     pub thrust: f32,
     /// Son niveau, `|poussée| / max_thrust`, dans [0, 1].
@@ -468,15 +470,29 @@ impl ThrusterReport {
     /// Taille sur la frontière, en octets.
     pub const BYTES: usize = 20;
 
+    /// Le pas du régime rapporté, en tr/min : celui du réseau, pour que le serveur et un client distant lisent la même
+    /// valeur.
+    pub const RPM_STEP: f32 = 2.0;
+
     /// Taille de l'en-tête de la section dans `SIM_OUT` : leur nombre et 4 octets réservés.
     pub const SECTION_HEADER_BYTES: usize = 8;
+
+    /// Le régime en pas de [`Self::RPM_STEP`], borné à ±32 767 pas ; 0 s'il n'est pas fini.
+    #[must_use]
+    pub fn quantize_rpm(rpm: f32) -> i16 {
+        if !rpm.is_finite() {
+            return 0;
+        }
+        let steps = (rpm / Self::RPM_STEP).round();
+        steps.clamp(f32::from(i16::MIN + 1), f32::from(i16::MAX)) as i16
+    }
 
     /// Écrit le propulseur en little-endian, dans sa disposition figée, à la fin de `out`.
     pub fn write_le(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.handle.index.to_le_bytes());
         out.extend_from_slice(&self.handle.generation.to_le_bytes());
         out.extend_from_slice(&self.index.to_le_bytes());
-        out.extend_from_slice(&[0u8; 2]);
+        out.extend_from_slice(&self.rpm.to_le_bytes());
         out.extend_from_slice(&self.thrust.to_le_bytes());
         out.extend_from_slice(&self.level.to_le_bytes());
     }
@@ -489,7 +505,7 @@ impl ThrusterReport {
         Some(Self {
             handle: super::handle::Handle::new(u32_at(0), u32_at(4)),
             index: u16::from_le_bytes([bytes[8], bytes[9]]),
-            _pad: 0,
+            rpm: i16::from_le_bytes([bytes[10], bytes[11]]),
             thrust: f32::from_bits(u32_at(12)),
             level: f32::from_bits(u32_at(16)),
         })
@@ -5041,7 +5057,7 @@ mod tests {
         let report = ThrusterReport {
             handle: crate::dm::handle::Handle::new(9, 2),
             index: 3,
-            _pad: 0,
+            rpm: -1200,
             thrust: -1600.0,
             level: 0.4,
         };
@@ -5053,6 +5069,11 @@ mod tests {
         );
         assert_eq!(&section[8..12], &9u32.to_le_bytes());
         assert_eq!(&section[16..18], &3u16.to_le_bytes());
+        assert_eq!(
+            &section[18..20],
+            &(-1200i16).to_le_bytes(),
+            "le régime, sur les deux octets jusque-là réservés"
+        );
         assert_eq!(&section[20..24], &(-1600.0f32).to_le_bytes());
         assert_eq!(
             ThrusterReport::read_section(&section),
@@ -5062,6 +5083,21 @@ mod tests {
             ThrusterReport::read_section(&section[..section.len() - 1]),
             None
         );
+    }
+
+    #[test]
+    fn t1593_le_regime_d_un_arbre_se_quantifie_a_deux_tours_par_minute_borne_et_fini() {
+        assert_eq!(ThrusterReport::quantize_rpm(2400.0), 1200);
+        assert_eq!(ThrusterReport::quantize_rpm(2401.2), 1201, "au plus proche");
+        assert_eq!(ThrusterReport::quantize_rpm(-3000.0), -1500);
+        assert_eq!(ThrusterReport::quantize_rpm(1.0e9), i16::MAX);
+        assert_eq!(
+            ThrusterReport::quantize_rpm(-1.0e9),
+            -i16::MAX,
+            "jamais i16::MIN, que le réseau refuse"
+        );
+        assert_eq!(ThrusterReport::quantize_rpm(f32::NAN), 0);
+        assert_eq!(ThrusterReport::quantize_rpm(f32::INFINITY), 0);
     }
 
     #[test]

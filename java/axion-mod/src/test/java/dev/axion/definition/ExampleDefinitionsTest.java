@@ -330,7 +330,7 @@ class ExampleDefinitionsTest {
     }
 
     @Test
-    @DisplayName("T-513 : axion:example/submarine — embarquée, chargée si content.examples, schéma 18 sans faute, deux"
+    @DisplayName("T-513 : axion:example/submarine — embarquée, chargée si content.examples, schéma 22 sans faute, deux"
             + " ballasts, une hélice d'arbre menée par un moteur électrique, un siège étanche")
     void t513SousMarin() throws IOException, DefinitionException {
         verifie("submarine", AssemblyKind.VEHICLE);
@@ -339,6 +339,9 @@ class ExampleDefinitionsTest {
                 .getAsJsonObject();
         assertEquals(List.of("avant", "arriere"), Ballasts.names(racine));
         assertEquals(List.of("helice", "lacet"), Thrusters.names(racine));
+        // A412 : le tableau de bord montre le régime de l'hélice que l'arbre mène.
+        assertEquals("thruster.helice.rpm", racine.getAsJsonObject("dashboard").getAsJsonArray("gauges").get(1)
+                .getAsJsonObject().get("source").getAsString());
         // ADR-213 D5 : deux barres de plongée que le tangage braque, un gouvernail que la direction braque.
         assertEquals(List.of("barre_babord", "barre_tribord", "gouvernail"), Foils.names(racine));
         List<Foils.Foil> surfaces = Foils.of(racine);

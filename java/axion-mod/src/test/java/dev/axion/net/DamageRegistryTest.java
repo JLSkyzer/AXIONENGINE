@@ -90,9 +90,9 @@ class DamageRegistryTest {
     }
 
     @Test
-    @DisplayName("T-1379 : le protocole est AXION-42")
+    @DisplayName("T-1379 : le protocole est AXION-43")
     void protocole() {
-        assertEquals("AXION-42", NetProtocol.VERSION);
-        assertEquals(42, NetProtocol.PROTOCOL_VERSION);
+        assertEquals("AXION-43", NetProtocol.VERSION);
+        assertEquals(43, NetProtocol.PROTOCOL_VERSION);
     }
 }

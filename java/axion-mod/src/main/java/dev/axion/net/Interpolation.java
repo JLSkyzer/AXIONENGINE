@@ -164,10 +164,19 @@ public final class Interpolation {
      * @param pitch le tangage que le conducteur commande, dans [-1, 1] (ADR-208 D3)
      * @param roll le roulis, dans [-1, 1]
      * @param yaw le lacet, dans [-1, 1]
+     * @param shaftRpm le régime de l'arbre des propulseurs, en tr/min, négatif à l'envers ; 0 arrêté ou sans arbre (A412)
      */
     public record VehiclePose(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
             float handbrake, float speed, float forwardSpeed, float store0, float store1, float store2, float store3,
-            float wet, MotorStates motors, float[] thrusters, float pitch, float roll, float yaw) {
+            float wet, MotorStates motors, float[] thrusters, float pitch, float roll, float yaw, float shaftRpm) {
+
+        /** Un état sans arbre de propulseurs. */
+        public VehiclePose(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
+                float handbrake, float speed, float forwardSpeed, float store0, float store1, float store2,
+                float store3, float wet, MotorStates motors, float[] thrusters, float pitch, float roll, float yaw) {
+            this(rpm, load, gear, flags, throttle, brake, steer, handbrake, speed, forwardSpeed, store0, store1, store2,
+                    store3, wet, motors, thrusters, pitch, roll, yaw, 0f);
+        }
 
         /** Un état sans tangage, roulis ni lacet. */
         public VehiclePose(float rpm, float load, int gear, int flags, float throttle, float brake, float steer,
@@ -216,20 +225,23 @@ public final class Interpolation {
                     && Float.compare(store2, pose.store2) == 0 && Float.compare(store3, pose.store3) == 0
                     && Float.compare(wet, pose.wet) == 0 && motors.equals(pose.motors)
                     && java.util.Arrays.equals(thrusters, pose.thrusters) && Float.compare(pitch, pose.pitch) == 0
-                    && Float.compare(roll, pose.roll) == 0 && Float.compare(yaw, pose.yaw) == 0;
+                    && Float.compare(roll, pose.roll) == 0 && Float.compare(yaw, pose.yaw) == 0
+                    && Float.compare(shaftRpm, pose.shaftRpm) == 0;
         }
 
         @Override
         public int hashCode() {
             return java.util.Objects.hash(rpm, load, gear, flags, throttle, brake, steer, handbrake, speed, forwardSpeed,
-                    store0, store1, store2, store3, wet, motors, java.util.Arrays.hashCode(thrusters), pitch, roll, yaw);
+                    store0, store1, store2, store3, wet, motors, java.util.Arrays.hashCode(thrusters), pitch, roll, yaw,
+                    shaftRpm);
         }
 
         @Override
         public String toString() {
             return "VehiclePose[rpm=" + rpm + ", load=" + load + ", gear=" + gear + ", flags=" + flags + ", speed="
                     + speed + ", forwardSpeed=" + forwardSpeed + ", motors=" + motors + ", thrusters="
-                    + java.util.Arrays.toString(thrusters) + ", pitch=" + pitch + ", roll=" + roll + ", yaw=" + yaw + "]";
+                    + java.util.Arrays.toString(thrusters) + ", pitch=" + pitch + ", roll=" + roll + ", yaw=" + yaw
+                    + ", shaftRpm=" + shaftRpm + "]";
         }
 
         /** Un état sans moteur électrique. */
@@ -716,7 +728,7 @@ public final class Interpolation {
                 store(a, b, 3, t), a.wet() + (b.wet() - a.wet()) * t,
                 MotorStates.between(a.motors(), b.motors(), t), thrusters(a.thrusters(), b.thrusters(), t),
                 a.pitch() + (b.pitch() - a.pitch()) * t, a.roll() + (b.roll() - a.roll()) * t,
-                a.yaw() + (b.yaw() - a.yaw()) * t);
+                a.yaw() + (b.yaw() - a.yaw()) * t, a.shaftRpm() + (b.shaftRpm() - a.shaftRpm()) * t);
     }
 
     /** ADR-204 D6 : le niveau de chaque propulseur, interpolé ; ceux de {@code b} si leur nombre a changé. */

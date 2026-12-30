@@ -228,6 +228,7 @@
   "axion.example.submarine.avant": "Ballast avant",
   "axion.example.submarine.arriere": "Ballast arrière",
   "axion.example.submarine.depth": "Profondeur",
+  "axion.example.submarine.propeller": "Hélice",
   "axion.example.plane.vitesse": "Vitesse air",
   "axion.example.plane.incidence": "Incidence",
   "axion.example.plane.decrochage": "Décrochage",

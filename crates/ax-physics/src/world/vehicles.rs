@@ -457,6 +457,20 @@ fn starting_speed(desc: &VehicleDesc, engine: &EngineState) -> f32 {
     }
 }
 
+/// La vitesse commune des roues motrices, pesée par leur part, en rad/s : ce que la sortie du pont entraîne. 0 sans elles.
+fn wheel_carrier(vehicle: &Vehicle) -> f32 {
+    vehicle.drives.iter().map(|d| d.share * d.spin).sum()
+}
+
+/// La vitesse de l'arbre des propulseurs, en rad/s (ADR-204 D3) : la sienne sans roue motrice, celle des roues motrices sinon.
+fn shaft_speed(vehicle: &Vehicle) -> f32 {
+    if vehicle.drives.iter().all(|drive| drive.share <= 0.0) {
+        vehicle.shaft.speed
+    } else {
+        wheel_carrier(vehicle)
+    }
+}
+
 /// La traînée centrale du véhicule, `Cd · A`. Aux schémas 1 à 17, la traînée propre de chaque surface s'y ajoute ; une
 /// surface à incidence (ADR-214 D4) traîne en son point, et n'y compte pas.
 fn vehicle_drag(desc: &VehicleDesc) -> f32 {
@@ -1936,18 +1950,24 @@ impl PhysicsWorld {
     }
 
     /// L'état de chaque propulseur de chaque véhicule éveillé, pour Java (ADR-204 D3) : sa poussée au dernier sous-pas et son
-    /// niveau, `|poussée| / max_thrust`. Un véhicule figé ne pousse pas.
+    /// niveau, `|poussée| / max_thrust`. Un véhicule figé ne pousse pas. Avec eux, le régime de l'arbre à la fin du pas
+    /// (A412) : le même pour tous ceux qu'il mène, 0 pour un direct.
     #[must_use]
     pub fn thruster_reports(&self) -> Vec<ThrusterReport> {
         let mut reports = Vec::new();
         for vehicle in self.vehicles.iter().filter(|v| !self.vehicle_asleep(v)) {
             let stilled = self.is_stilled(vehicle.assembly);
+            let rpm = ThrusterReport::quantize_rpm(shaft_speed(vehicle) * engine::RPM_PER_RAD_S);
             for (rank, spec) in vehicle.desc.thrusters.iter().enumerate() {
                 let thrust = if stilled { 0.0 } else { vehicle.thrust[rank] };
                 reports.push(ThrusterReport {
                     handle: vehicle.assembly,
                     index: u16::try_from(rank).unwrap_or(u16::MAX),
-                    _pad: 0,
+                    rpm: if spec.drive == thruster_drive::SHAFT {
+                        rpm
+                    } else {
+                        0
+                    },
                     thrust,
                     level: (thrust.abs() / spec.max_thrust.max(f32::EPSILON)).min(1.0),
                 });
@@ -2466,10 +2486,10 @@ impl PhysicsWorld {
         // ADR-204 D3 : sans roue motrice, l'arbre des propulseurs tourne seul ; la boîte lit son régime.
         let free_shaft = thruster::has_shaft(&vehicle.desc)
             && vehicle.drives.iter().all(|drive| drive.share <= 0.0);
-        let carrier: f32 = if free_shaft {
+        let carrier = if free_shaft {
             vehicle.shaft.speed
         } else {
-            vehicle.drives.iter().map(|d| d.share * d.spin).sum()
+            wheel_carrier(vehicle)
         };
         let input_rpm =
             (vehicle.gearbox.ratio(&vehicle.desc) * carrier).abs() * engine::RPM_PER_RAD_S;

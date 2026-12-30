@@ -68,6 +68,22 @@ public final class Thrusters {
     }
 
     /**
+     * {@return les rangs des propulseurs que l'arbre mène : les seuls dont le régime se lit (A412)}
+     *
+     * @param root la definition
+     */
+    public static java.util.Set<Integer> shafted(JsonObject root) {
+        java.util.Set<Integer> ranks = new java.util.HashSet<>();
+        boolean[] direct = direct(root);
+        for (int rank = 0; rank < direct.length; rank++) {
+            if (!direct[rank]) {
+                ranks.add(rank);
+            }
+        }
+        return ranks;
+    }
+
+    /**
      * {@return la part de poussée inverse de chaque propulseur, dans [0, 1], dans son ordre}
      *
      * @param root la definition

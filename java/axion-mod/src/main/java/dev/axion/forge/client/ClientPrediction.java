@@ -1489,7 +1489,7 @@ public final class ClientPrediction {
                 shown.load(), view.gear(), shown.flags(), read.throttle(), read.brake(), read.steer(),
                 read.handbrake(), (float) Math.abs(view.speed()), (float) view.speed(), shown.store0(),
                 shown.store1(), shown.store2(), shown.store3(), shown.wet(), shown.motors(), shown.thrusters(),
-                read.pitch(), read.roll(), read.yaw());
+                read.pitch(), read.roll(), read.yaw(), shown.shaftRpm());
         float[] floats = new float[values.length];
         // ADR-174 D2 : une variable par siège ne se prédit pas ; elle se lit telle que le serveur l'a envoyée.
         dev.axion.net.AssemblyState.VariableValues received = vehicle.receivedVariables();

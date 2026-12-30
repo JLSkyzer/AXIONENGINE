@@ -228,6 +228,7 @@
   "axion.example.submarine.avant": "Bow ballast",
   "axion.example.submarine.arriere": "Stern ballast",
   "axion.example.submarine.depth": "Depth",
+  "axion.example.submarine.propeller": "Propeller",
   "axion.example.plane.vitesse": "Airspeed",
   "axion.example.plane.incidence": "Angle of attack",
   "axion.example.plane.decrochage": "Stall",

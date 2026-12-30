@@ -279,13 +279,25 @@ A thruster that carries a `rotor` block becomes a helicopter rotor. It requires 
 negative in reverse thrust; `thruster.<n>.tilt_pitch` and `tilt_roll`, the disc's tilt in radians, bounded by `max_tilt`: a
 track on `rotation` leans the drawn rotor. A thruster without a cyclic has no tilt.
 
+**The speed of a propeller or rotor** (schema 22): `thruster.<n>.rpm` gives the revolutions per minute of the shaft that
+drives the thruster, in steps of 2, negative when it turns backwards. It reads with the engine off: a rotor in autorotation
+shows its true speed, which `engine.rpm` does not. Every player sees it, not only the pilot. It only exists for a
+`drive: shaft` thruster: a `drive: direct` one has no shaft, a track that would read its speed is ignored, and the log
+says so. All the shaft thrusters of a
+craft share the same shaft, hence the same speed. In Java, `VehicleView.thrusterRpm("helice")` returns the same value, empty
+for a direct or unknown thruster. The example submarine `axion:example/submarine` displays it:
+
+```json
+{ "name": "helice", "kind": "text", "source": "thruster.helice.rpm", "unit": "rpm" }
+```
+
 The `axion:example/helicopter` example: right-click the cabin to board; **W** raises the collective, **S** lowers it,
 the witness addon's numeric keypad tilts the cyclic (2 / 8 pitch, 4 / 6 roll) and its keys 7 / 9 drive the tail rotor. Its maximum thrust
 (9,000 N) exceeds its weight (600 kg, 5,886 N): a calculation, not a flight measurement; tune it to taste. Its
 definition and model (`tools/assets/exemple_helicoptere.py`) are in the repository.
 
 !!! note "Not yet"
-    A rotor's speed (`thruster.<n>.rpm`) is not read: the native side does not report it. The rotor and its commands are not saved (the cyclic is re-read from its source).
+    The rotor and its commands are not saved (the cyclic is re-read from its source).
 
 
 ## 11. Heat and intake

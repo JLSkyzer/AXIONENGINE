@@ -78,7 +78,7 @@ public final class BufferKinds {
     public static final int DEFORM_IN = 16;
 
     /** Version du schéma de la charge de {@code SIM_OUT}, lue à l'octet 12 de l'en-tête. */
-    public static final int SIM_OUT_SCHEMA = 26;
+    public static final int SIM_OUT_SCHEMA = 27;
 
     /** Version du schéma de la charge de {@code IMPACT_IN}, lue à l'octet 12 de l'en-tête. */
     public static final int IMPACT_IN_SCHEMA = 1;

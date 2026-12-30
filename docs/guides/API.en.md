@@ -133,6 +133,9 @@ the server has loaded. Example: `docs/guides/addons/vehicule.en.md`, "Flying ver
 as long as the server holds it in front of that terrain. AXION already tells the driver, discreetly, in the action bar
 (`hud.terrain_hold_message` turns it off); a dashboard reads the source `vehicle.held` (0 or 1, schema 19).
 
+**Reading a propeller's speed** ([ADR-204](../decisions/ADR-204.md), amendment A412): `VehicleView.thrusterRpm(name)` returns the rpm of the shaft
+that drives this thruster, on the server and on a client, engine off included; empty for a `drive: direct` thruster, an unknown name, or a view that does not know it.
+
 A dimension's terrain is declared with `AxionApi.get().physics().setDimensionTerrain(dimension,
 Optional.of(DimensionTerrain.Terrain.NONE))`: a dimension without terrain has its unloaded sections empty (see
 `PHYSICS.en.md`, "Flying without terrain"); `dimensionTerrain(level)` reads the terrain in force and its source.

@@ -281,6 +281,18 @@ Un propulseur qui porte un bloc `rotor` devient un rotor d'hélicoptère. Il exi
 négative en poussée inverse ; `thruster.<n>.tilt_pitch` et `tilt_roll`, l'inclinaison du disque en radians, bornée à
 `max_tilt` : une piste sur `rotation` penche le rotor dessiné. Un propulseur sans cyclique n'a pas d'inclinaison.
 
+**Le régime d'une hélice ou d'un rotor** (schéma 22) : `thruster.<n>.rpm` donne les tours par minute de l'arbre qui mène le
+propulseur, au pas de 2, négatifs quand il tourne à l'envers. Il se lit moteur coupé : un rotor en autorotation montre
+son vrai régime, ce que `engine.rpm` ne dit pas. Tous les joueurs le voient, pas seulement le pilote. Il n'existe que pour
+un propulseur `drive: shaft` : un `drive: direct` n'a pas d'arbre, une piste qui lirait son régime est ignorée, et le
+journal le dit. Tous les propulseurs
+d'arbre d'un engin partagent le même arbre, donc le même régime. En Java, `VehicleView.thrusterRpm("helice")` rend la même valeur,
+vide pour un propulseur direct ou inconnu. Le sous-marin d'exemple `axion:example/submarine` l'affiche :
+
+```json
+{ "name": "helice", "kind": "text", "source": "thruster.helice.rpm", "unit": "rpm" }
+```
+
 L'exemple `axion:example/helicopter` : monte par un clic droit sur la cabine ; **W** monte le collectif, **S** le
 baisse, le pavé numérique de l'addon témoin incline le cyclique (2 / 8 tangage, 4 / 6 roulis) et ses touches 7 / 9 pilotent le
 rotor de queue. Sa poussée maximale (9 000 N) passe son poids (600 kg, 5 886 N) : un calcul, pas une mesure en vol ; c'est
@@ -288,7 +300,7 @@ le réglage à retoucher selon ton goût. Sa definition et son modèle (`tools/a
 dépôt.
 
 !!! note "Pas encore"
-    Le régime d'un rotor (`thruster.<n>.rpm`) ne se lit pas : le natif ne le rapporte pas. Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).
+    Le rotor et ses commandes ne sont pas sauvegardés (le cyclique se relit à sa source).
 
 
 ## 11. La chaleur et l'aspiration
