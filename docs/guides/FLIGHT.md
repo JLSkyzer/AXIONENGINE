@@ -28,7 +28,7 @@ peut recommander, **mesurée** et dite avec ses conditions. Le détail des règl
 - **Le terrain arrive à temps chez son pilote.** Un joueur à bord, les chunks du couloir sont préparés jusqu'au point où
   Minecraft peut les envoyer, et ceux où l'engin passera lui-même jusqu'au point où il peut y tourner, avant qu'il n'arrive ;
   ils ne font tourner ni entité ni bloc de plus. Si un chunk lui manque quand même, en altitude son écran continue sans à-coup :
-  la prédiction tient ce chunk pour vide, au-dessus du sol des chunks voisins plus `world.terrain.ground_margin` ; plus bas, elle se
+  la prédiction tient ce chunk pour vide, au-dessus du sol des chunks voisins plus 96 blocs ; plus bas, elle se
   coupe jusqu'à ce qu'il arrive. Jusqu'à 100 m/s, cette préparation ne commence qu'une fois le chunk généré, pour ne
   pas retarder les autres engins de la dimension. La vue du joueur suit l'engin même quand son client se tait.
 

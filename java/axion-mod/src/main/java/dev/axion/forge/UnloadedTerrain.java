@@ -1,5 +1,7 @@
 package dev.axion.forge;
 
+import dev.axion.config.AxionConfig;
+import dev.axion.config.ConfigSchema;
 import dev.axion.world.NeighbourGround;
 import dev.axion.world.UnloadedSections;
 import dev.axion.world.UnloadedSections.Reason;
@@ -78,17 +80,18 @@ public final class UnloadedTerrain {
     }
 
     /**
-     * Le terrain non chargé du monde prédit d'un client (amendement A414).
+     * Le terrain non chargé du monde prédit d'un client (amendement A414) : le sol s'estime par les colonnes voisines reçues.
+     * {@code world.terrain.*} est de la configuration du serveur, qu'un client distant n'a pas : ses défauts s'appliquent ici.
      *
      * @param declaredNone vrai pour une dimension déclarée sans terrain (cas 2)
-     * @param estimateGround vrai pour estimer le sol par les colonnes voisines reçues (cas 3)
-     * @param margin la marge au-dessus du sol estimé, en blocs
      * @param reach la portée où chercher une voisine, en colonnes ; plus que le rayon des tuiles, le chunk du véhicule est
      *     toujours à portée
      * @return ce qu'une section sans son chunk a de vide pour ce client
      */
-    public static UnloadedTerrain ofClient(Predicate<String> declaredNone, boolean estimateGround, int margin, int reach) {
-        return new UnloadedTerrain(declaredNone, estimateGround, margin, reach);
+    public static UnloadedTerrain ofClient(Predicate<String> declaredNone, int reach) {
+        AxionConfig defaults = AxionConfig.defaults(ConfigSchema.Scope.SERVER);
+        return new UnloadedTerrain(declaredNone, defaults.getBoolean("world.terrain.ground_estimate"),
+                (int) defaults.getInt("world.terrain.ground_margin"), reach);
     }
 
     private UnloadedTerrain(Predicate<String> declaredNone, boolean estimateGround, int margin, int neighbourReach) {

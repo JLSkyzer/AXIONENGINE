@@ -64,9 +64,7 @@ final class ClientTiles {
         this.terrains = runtime.clientTerrains();
         this.terrainVersion = terrains.version();
         // ADR-212 D7 et A414 : les trois cas du vol sans terrain ; sans générateur, le sol s'estime par les chunks voisins.
-        this.unloaded = dev.axion.forge.UnloadedTerrain.ofClient(terrains::none,
-                config.getBoolean("world.terrain.ground_estimate"), (int) config.getInt("world.terrain.ground_margin"),
-                radius + 1);
+        this.unloaded = dev.axion.forge.UnloadedTerrain.ofClient(terrains::none, radius + 1);
         this.service = new WorldTileService(planner, new ForgeWorldCollisionSource(
                 id -> id == dimension ? level : null, runtime::blockMaterials, runtime::physicsMaterialIndex,
                 fluidDensities, () -> unloaded));

@@ -85,7 +85,8 @@ ne retient pas : le couloir se demande alors quand même, pour que ces chunks so
 mesure a montré le véhicule ralenti par la génération de Minecraft (voir [FLIGHT.md](FLIGHT.md)). Autre limite : une
 construction plus haute que le sol estimé plus la marge, dans un chunk que rien n'a chargé, n'est pas vue — montez la
 marge sur un serveur aux tours hautes. Le client applique les mêmes cas à sa prédiction ; il n'a pas
-le générateur, et estime le sol d'un chunk qui manque par ses voisins déjà reçus, avec les mêmes deux réglages, lus chez lui. Un
+le générateur, et estime le sol d'un chunk qui manque par ses voisins déjà reçus, avec les
+valeurs par défaut de ces deux réglages (96 blocs) : ceux du serveur ne lui sont pas envoyés. Un
 avion rapide ne bute donc pas sur un chunk en retard ; près du sol, la prédiction se coupe le temps qu'il arrive.
 
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
