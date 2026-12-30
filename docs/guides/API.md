@@ -1,6 +1,6 @@
 # L'API Java
 
-L'API (`dev.axion.api`) est ce qu'un mod compile pour parler à AXION. Le contenu courant (véhicules, pièces, sons) se
+L'API (`dev.axion.api`) est ce qu'un mod compile pour parler à AXION. Le contenu courant (véhicules, pièces) se
 déclare en JSON, **sans Java** ; l'API sert à ce que le JSON ne dit pas : construire des definitions, agir sur les objets
 en jeu, écouter, étendre.
 
@@ -114,7 +114,7 @@ le demande : `assembly.requestTrajectoryLoading(ticks)`, de 1 à `Assembly.MAX_T
 minute), rend vrai si le serveur l'accorde. La demande se renouvelle avant sa fin, ne survit pas à la sauvegarde, et
 `cancelTrajectoryLoading()` la retire ; les chunks tenus expirent alors seuls. Le serveur la refuse quand le chargement
 est coupé (`0` à une borne `world.trajectory.*`) ou que `world.trajectory.allow_api` vaut `false`. Tant qu'elle court, l'engin
-reste simulé même loin de tout joueur ; finie, il s'endort au-delà de `physics.simulation_radius`. Mêmes bornes que les
+reste simulé même loin de tout joueur ; finie, il s'endort au-delà de `sim.simulation_radius`. Mêmes bornes que les
 véhicules pilotés, au serveur sur le thread autoritatif :
 
 ```java

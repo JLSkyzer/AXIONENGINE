@@ -17,8 +17,10 @@ detailed in [3D models](../ASSETS.md).
   on the server.
 - A vehicle **without a driver** pulls its handbrake (parking brake).
 
-What the engine does not do yet at this milestone: damage and deformation. A definition may already declare `parts` and a
-`deformation` block; their in-game effect comes with later milestones.
+Impacts, damage and deformation are those of milestone M6, which is under way: a definition declares `parts` and a
+`deformation` block, and the engine runs them ([Impacts and damage](../DAMAGE.en.md), [Making a model
+deformable](../DEFORMATION_COMPILER.en.md)); the acceptance run that plays them in game is still to do. Breaking and
+detaching parts come with the next milestone.
 
 ## 1. Prepare the model
 
@@ -171,7 +173,7 @@ The two command labels are translation keys: add `key.example_addon.ignition` an
 mod id) to `assets/<your_modid>/lang/en_us.json` and `fr_fr.json`.
 
 The **exact and complete** definition of every field, with its bounds, is the schema
-[`docs/schema/definition-12.json`](../../schema/definition-12.json). An unknown field is refused, with its path.
+[`docs/schema/definition-22.json`](../../schema/definition-22.json), the latest; it carries what the earlier ones declared. An unknown field is refused, with its path.
 
 ### What makes a vehicle
 
@@ -186,7 +188,7 @@ At schema 12, a block the engine would not execute is **refused**, with its path
 | `steering`, `brakes` | there is no wheel |
 | `powertrain.differential`, `.drive_wheels`, `.traction_control` | the vehicle has no wheel |
 | `powertrain` | it drives neither a wheel nor a shaft-driven thruster |
-| `powertrain.electric_motors` | a wheelless vehicle: an electric motor does not drive a thruster yet |
+| `powertrain.electric_motors` | a wheelless vehicle before schema 18 or without a shaft-driven thruster (`drive` "shaft"); or a motor that declares a `coupling` there |
 
 A **wheelless** vehicle is declared at schema 12: `"kind": "vehicle"` and, for it to move, thrusters (next section). It
 is boarded, driven, predicted and saved like a car; what only exists on wheels — road wetness, tyre wear, brakes,

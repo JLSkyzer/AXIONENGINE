@@ -272,6 +272,11 @@ jobs:
       - name: test-unit (audit des ecritures)
         run: python3 -B tools/ci/test_audit_ecritures.py
 
+      # Les pages publiques disent le jalon courant (tasks/todo.md) et la version du protocole reseau (NetProtocol) : le
+      # controle echoue quand l'une d'elles redevient fausse, et ses essais lisent le vrai depot.
+      - name: test-unit (pages publiques a jour)
+        run: python3 -B tools/ci/test_check_etat_docs.py
+
       # `gradlew build` enchaine codegen (T-005, codegen-parity), la compilation
       # Java, la suite JUnit — dont T-007, T-014, T-020..T-023 et R-2392 —,
       # la Javadoc d'axion-api (doclint complet, -Werror : « API documentee », 37.2),

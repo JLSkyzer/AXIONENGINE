@@ -11,9 +11,12 @@ l'API publique `axion-api`, en code ou par un JSON optionnel que le mod charge
 
 ## État
 
-Jalons M0 à M4 prononcés. **M5 en cours** : véhicules, sièges, attaches, gouverneur, overlay. Une voiture se conduit
-au clavier en jeu (tranche 3 d'[ADR-159](docs/decisions/ADR-159.md)). La suite et ce qui bloque chaque jalon :
-[`tasks/todo.md`](tasks/todo.md) et l'annexe A.7 du cahier des charges.
+Jalons M0 à M5b prononcés : le socle, la physique, le rendu, les véhicules à roues puis hors roues (bateaux,
+sous-marins, avions, hélicoptères, ballons, rails, chenilles, marcheurs) qui se conduisent en jeu. **M6 en cours** :
+impacts, dommage et déformation continue. Ses chantiers de code sont écrits (compilateur de déformation, impacts, dommage,
+champ plastique, collision déformée, rendu, réseau, sauvegarde, ce que la tôle emporte, API) ; la recette du jalon, qui joue
+le tout en jeu, reste à faire. La suite et ce qui bloque chaque jalon : [`tasks/todo.md`](tasks/todo.md) et l'annexe A.7 du
+cahier des charges.
 
 ## Plan du dépôt
 
@@ -58,8 +61,8 @@ python tools/ci/local_ci.py
 - [Le cahier des charges](docs/spec/) : la source de vérité. Il ne se lit pas d'un bloc : `docs/spec/INDEX.md` donne
   la plage de lignes de chaque section, `docs/spec/ID-MAP.tsv` situe chaque identifiant.
 - [Les décisions](docs/decisions/README.md), rangées par sujet.
-- [Les guides](docs/guides/) : installation, modèles 3D, API, véhicules à roues, physique, rendu, matériaux,
-  configuration, réseau, premier addon ; publiés en français et en anglais sur **[axionenginedocs.eriniumlab.com](https://axionenginedocs.eriniumlab.com/)**, construits
+- [Les guides](docs/guides/) : installation, modèles 3D, API, véhicules (à roues ou non), vol, physique, rendu, matériaux,
+  chocs et dommage, déformation, configuration, réseau, premier addon ; publiés en français et en anglais sur **[axionenginedocs.eriniumlab.com](https://axionenginedocs.eriniumlab.com/)**, construits
   depuis ces fichiers (`python tools/docs/site.py serve` pour un aperçu local).
 
 ## Licence et marques

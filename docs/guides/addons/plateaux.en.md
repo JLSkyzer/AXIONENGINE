@@ -145,8 +145,8 @@ nothing moves, each driven by a variable from 0 to 1 and two desk buttons:
 - Leave room for what turns: a step too close to a slab hits it, and the servo pushes up to `max_force`.
 - A player whom a mod teleports off a moving platform stays where they are sent: beyond `net.carry_tolerance`, the client drops
   its support.
-- Bending a door with a blow, jamming it or tearing it off is not there: deformation comes with milestone M6, detachment by
-  damage with M7.
+- Bending a door with a blow or jamming it is declared through its part's damage stages (the `jam_joint` action, see [Impacts
+  and damage](../DAMAGE.en.md)); tearing it off is not there yet: detachment by damage is milestone M7.
 
 ## An assembly that carries nothing
 

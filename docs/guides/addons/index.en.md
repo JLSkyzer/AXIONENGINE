@@ -24,6 +24,8 @@ rest of the documentation without getting lost.
 | [9. Attachments](attaches.md) | Your model's sockets: where it hitches, gets towed, anchors | 15 min |
 | [Making a craft fly](voler.md) | Lifting surfaces, profiles, stall, ailerons, elevator and fin, rudder and dive planes | 20 min |
 | [3D models](../ASSETS.md) | The formats AXION reads, what they cannot carry, how to prepare a model | for reference |
+| [Making a model deformable](../DEFORMATION_COMPILER.en.md) | What compilation makes of it: regions, anchors, links, and what happens when it does not fit | for reference |
+| [Impacts and damage](../DAMAGE.en.md) | The energy of an impact, parts' health, their stages, saving | for reference |
 | [The Java API](../API.md) | Act on vehicles from your mod, and the list of types | for reference |
 | [Glossary](glossaire.md) | AXION's words, explained simply | keep it at hand |
 

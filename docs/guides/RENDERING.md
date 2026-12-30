@@ -1,6 +1,6 @@
 # Rendu
 
-Comment AXION ENGINE dessine ses assemblies aujourd'hui (jalon M3), et ce qui, dans son
+Comment AXION ENGINE dessine ses assemblies aujourd'hui (le socle de M3, puis la déformation de M6), et ce qui, dans son
 éclairage, est physiquement fondé ou synthétisé (R-1514). La référence normative reste le cahier
 des charges (PARTIE 19, fiches 5.47 à 5.51) ; les choix d'implémentation sont dans les ADR cités.
 Les options se règlent dans `axion-client.toml` : voir [CONFIGURATION.md](CONFIGURATION.md),

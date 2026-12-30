@@ -5,8 +5,9 @@ no content by name. Vehicles, objects and machines come from mods that declare t
 in Java or with JSON files the mod loads.
 
 !!! warning "In development"
-    AXION is at milestone **M5** (vehicles). The API is marked `@Experimental` until that milestone ends: it may still
-    change. Nothing has been released for players yet.
+    AXION is at milestone **M6** (impacts and deformation); milestones M0 to M5b (foundation, physics, rendering, wheeled
+    and non-wheeled vehicles) are declared done. The API is marked `@Experimental`: it may still change until version 1.0.
+    Nothing has been released for players yet.
 
 ## Where to start
 

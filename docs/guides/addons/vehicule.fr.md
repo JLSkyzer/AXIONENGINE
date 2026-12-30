@@ -17,8 +17,10 @@ de modèle sont détaillés dans [Les modèles 3D](../ASSETS.md).
   au serveur.
 - Un véhicule **sans conducteur** serre son frein à main (frein de stationnement).
 
-Ce que le moteur ne fait pas encore à ce jalon : les dommages et la déformation. Une definition peut déjà déclarer
-des pièces (`parts`) et un bloc `deformation` ; leur effet en jeu viendra aux jalons suivants.
+Les chocs, le dommage et la déformation sont ceux du jalon M6, en cours : une definition déclare des pièces (`parts`) et un
+bloc `deformation`, et le moteur les exécute ([Les chocs et le dommage](../DAMAGE.md), [Rendre un modèle
+déformable](../DEFORMATION_COMPILER.md)) ; la recette qui les joue en jeu reste à faire. La rupture et le détachement des
+pièces, eux, viennent avec le jalon suivant.
 
 ## 1. Préparer le modèle
 
@@ -171,7 +173,7 @@ Les deux libellés des commandes sont des clés de traduction : ajoute `key.exam
 `key.example_addon.lights` (avec ton modid) à `assets/<ton_modid>/lang/fr_fr.json` et `en_us.json`.
 
 La définition **exacte et complète** de chaque champ, avec ses bornes, est le schéma
-[`docs/schema/definition-12.json`](../../schema/definition-12.json). Un champ inconnu est refusé, avec son chemin.
+[`docs/schema/definition-22.json`](../../schema/definition-22.json), le dernier ; il reprend ce que les précédents déclaraient. Un champ inconnu est refusé, avec son chemin.
 
 ### Ce qui fait un véhicule
 
@@ -186,7 +188,7 @@ Au schéma 12, un bloc que le moteur n'exécuterait pas est **refusé**, avec so
 | `steering`, `brakes` | aucune roue |
 | `powertrain.differential`, `.drive_wheels`, `.traction_control` | un véhicule sans roue |
 | `powertrain` | il n'entraîne ni roue ni propulseur mené par l'arbre |
-| `powertrain.electric_motors` | un véhicule sans roue : un moteur électrique ne mène pas encore de propulseur |
+| `powertrain.electric_motors` | un véhicule sans roue, avant le schéma 18 ou sans propulseur mené par l'arbre (`drive` « shaft ») ; ou un moteur qui y déclare un `coupling` |
 
 Un véhicule **sans roue** se déclare au schéma 12 : `"kind": "vehicle"` et, pour qu'il avance, des propulseurs (section
 suivante). Il se monte, se conduit, se prédit et se sauvegarde comme une voiture ; ce qui n'existe que sur des roues — le

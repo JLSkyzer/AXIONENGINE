@@ -24,6 +24,8 @@ lire le reste de la documentation sans te perdre.
 | [9. Attaches](attaches.md) | Les sockets de ton modèle : où il s'attelle, se remorque, s'ancre | 15 min |
 | [Faire voler un engin](voler.md) | Surfaces portantes, profils, décrochage, ailerons, profondeur et dérive, safran et barres de plongée | 20 min |
 | [Les modèles 3D](../ASSETS.md) | Les formats lus, ce qu'ils ne transportent pas, comment préparer un modèle | à consulter |
+| [Rendre un modèle déformable](../DEFORMATION_COMPILER.md) | Ce que la compilation en fait : régions, ancrages, liaisons, et quand ça ne tient pas | à consulter |
+| [Les chocs et le dommage](../DAMAGE.md) | L'énergie d'un choc, la santé des pièces, leurs étapes, la sauvegarde | à consulter |
 | [L'API Java](../API.md) | Agir sur les véhicules depuis ton mod, et la liste des types | à consulter |
 | [Glossaire](glossaire.md) | Les mots d'AXION, expliqués simplement | à garder sous la main |
 

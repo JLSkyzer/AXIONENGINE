@@ -1,6 +1,6 @@
 # Feuille de route — tout ce qui est prévu, en court
 
-Résumé de lecture, établi le 2026-12-05. **En cas d'écart, le cahier des charges fait foi.**
+Résumé de lecture, établi le 2026-12-05 et mis à jour le 2026-12-30 (jalon courant : M6). **En cas d'écart, le cahier des charges fait foi.**
 
 ## Où c'est écrit
 
@@ -30,14 +30,14 @@ A5) ; M5b élargi, M12 Optimisation et M13 Espace ajoutés, la release devenue M
 amendement A50, [ADR-196](decisions/ADR-196.md)) ; l'espace remis en M13 et la release en M14, après tout le reste
 (2026-12-17, amendement A117, [ADR-221](decisions/ADR-221.md)).
 
-### Déjà prononcés : M0 à M4
+### Déjà prononcés : M0 à M5b
 
 - Socle Java/Rust, démarrage sûr, commandes.
 - Import et compilation des modèles 3D (niveaux de détail, colliders).
 - Physique : corps rigides, joints avec grippage et rupture, matériaux, flottabilité.
 - Premier rendu, avec et sans shaders ; multijoueur, animation, persistance.
 
-### M5 — véhicules à roues (en cours)
+### M5 — véhicules à roues (prononcé le 2026-12-12)
 
 - Roues, suspension, pneus (usure, route mouillée, neige), direction, freins, aérodynamique.
 - Moteur thermique, boîte, différentiels ; moteurs électriques, hybrides, réserves d'énergie ; démarreur.
@@ -47,7 +47,7 @@ amendement A50, [ADR-196](decisions/ADR-196.md)) ; l'espace remis en M13 et la r
 - API d'addons : variables, touches, événements, rechargement à chaud, échelle par véhicule.
 - Gouverneur de qualité et affichage de diagnostic.
 
-### M5b — véhicules hors roues
+### M5b — véhicules hors roues (prononcé le 2026-12-29)
 
 | Type | Détail |
 |---|---|
@@ -62,10 +62,14 @@ amendement A50, [ADR-196](decisions/ADR-196.md)) ; l'espace remis en M13 et la r
 
 Avec des commandes progressives (manette de gaz qui reste où on la laisse, retour au neutre, crans).
 
-### M6 — impacts et déformation (jalon central)
+### M6 — impacts et déformation (jalon central, en cours)
 
 Un objet frappé se déforme vraiment, à l'image et en collision, et le garde après rechargement. Cinq niveaux de
 qualité. Dégâts aux entités percutées, réglables par pièce.
+
+Où il en est : les chantiers de code sont écrits (compilateur de déformation, énergie des chocs, dommage par pièce,
+champ plastique, collision de la forme déformée, rendu, réseau et prédiction, sauvegarde, ce que la tôle emporte, API
+et outils). La recette du jalon, qui les joue en jeu, reste à faire ; la rupture des pièces est du jalon suivant.
 
 ### M7 — rupture et réparation
 

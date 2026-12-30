@@ -1,7 +1,7 @@
 # Physique
 
-Ce que fait la physique d'AXION ENGINE aujourd'hui (jalon M3, et les joints de M4), et comment un
-pack la pilote. La référence normative reste le cahier des charges (PARTIE 10, fiches 5.23 à
+Ce que fait la physique d'AXION ENGINE aujourd'hui (le socle de M3, les joints de M4, puis l'eau, l'air et le monde
+des véhicules de M5 et M5b), et comment un pack la pilote. La référence normative reste le cahier des charges (PARTIE 10, fiches 5.23 à
 5.32) ; les choix d'implémentation sont dans les ADR cités. Les options se règlent dans
 `axion-common.toml` : voir [CONFIGURATION.md](CONFIGURATION.md), sections `[sim]`, `[physics]`,
 `[world]` et `[budgets]`.
@@ -232,8 +232,9 @@ Tous les types acceptent `break` et `collide`.
 - **`jam`**, le grippage, sur un joint qui déclare des `limits` : `curve` donne, selon le
   désalignement de l'ancrage en blocs (abscisses positives, strictement croissantes), la fraction de
   plage qui reste, de 1 à 0. La plage se resserre autour de la position du moment, et la friction
-  monte vers `jam.friction`. Un désalignement remis à 0 rend les réglages d'origine. Rien en jeu ne
-  produit encore de désalignement : C-42 (M6) puis l'action `jam_joint` (M7) le feront.
+  monte vers `jam.friction`. Un désalignement remis à 0 rend les réglages d'origine. Le désalignement
+  vient de l'action d'étape `jam_joint` d'une pièce abîmée (0,05 bloc, valeur de conception non mesurée ; voir [Les chocs
+  et le dommage](DAMAGE.md)).
 - Un réglage absent n'agit pas : pas de limite, pas de moteur, pas de friction, pas de seuil, pas de
   grippage.
 
@@ -1137,7 +1138,5 @@ aujourd'hui que côté natif : aucune API Java ni fonction de la frontière ne l
 
 ## Ce qui n'existe pas encore
 
-Racine fixe d'un véhicule prédit (grue à pied), animation qui mène un moteur (`drives_joint`, R-932 : exécutée au schéma 21, voir [Les chocs](DAMAGE.md)), joints entre assemblies (C-48,
-M5), producteurs du grippage (C-42 en M6, action `jam_joint` en M7),
-chaîne de dommage et rendu de la déformation (M6, en cours : voir [Les chocs](DAMAGE.md)), pilotage des
-véhicules (M5).
+Racine fixe d'un véhicule prédit (grue à pied) ; la rupture d'un joint par dommage (`break_joint`) et le détachement des
+pièces (M7). La chaîne de dommage et la déformation sont celles de M6, en cours de recette : voir [Les chocs](DAMAGE.md).

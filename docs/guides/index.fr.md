@@ -5,8 +5,9 @@ connaît aucun contenu par son nom. Les véhicules, objets et machines viennent 
 publique `axion-api`, en Java ou par des fichiers JSON que le mod charge.
 
 !!! warning "En développement"
-    AXION est au jalon **M5** (véhicules). L'API est marquée `@Experimental` jusqu'à la fin de ce jalon : elle peut
-    encore changer. Rien n'est encore publié pour les joueurs.
+    AXION est au jalon **M6** (impacts et déformation) ; les jalons M0 à M5b (socle, physique, rendu, véhicules à roues
+    et hors roues) sont prononcés. L'API est marquée `@Experimental` : elle peut encore changer jusqu'à la version 1.0.
+    Rien n'est encore publié pour les joueurs.
 
 ## Par où commencer
 

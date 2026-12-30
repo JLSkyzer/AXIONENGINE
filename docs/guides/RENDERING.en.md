@@ -1,6 +1,6 @@
 # Rendering
 
-How AXION ENGINE draws its assemblies today (milestone M3), and which parts of its lighting are physically
+How AXION ENGINE draws its assemblies today (the foundation of M3, then the deformation of M6), and which parts of its lighting are physically
 based or synthesised (R-1514). The normative reference remains the specification (PART 19, sections 5.47 to
 5.51); the implementation choices are in the cited ADRs. Options are set in `axion-client.toml`: see
 [CONFIGURATION.md](CONFIGURATION.md), sections `[render]`, `[quality]` and `[overlay]`.

@@ -1,6 +1,6 @@
 # The Java API
 
-The API (`dev.axion.api`) is what a mod compiles against to talk to AXION. Ordinary content (vehicles, parts, sounds) is
+The API (`dev.axion.api`) is what a mod compiles against to talk to AXION. Ordinary content (vehicles, parts) is
 declared in JSON, **without Java**; the API is for what JSON does not say: build definitions, act on the objects in the
 world, listen, extend.
 
@@ -112,7 +112,7 @@ has the chunks of its course loaded ahead; a pilotless craft — autonomous vehi
 returns true if the server grants it. The request is renewed before it ends, does not survive saving, and
 `cancelTrajectoryLoading()` withdraws it; the held chunks then expire on their own. The server refuses it when loading
 is turned off (`0` in a `world.trajectory.*` limit) or `world.trajectory.allow_api` is `false`. While it runs, the craft
-stays simulated even far from any player; once it ends, the craft sleeps beyond `physics.simulation_radius`. Same limits as
+stays simulated even far from any player; once it ends, the craft sleeps beyond `sim.simulation_radius`. Same limits as
 driven vehicles, on the server on the authoritative thread:
 
 ```java

@@ -145,8 +145,8 @@ rien ne déplace, chacun mené par une variable de 0 à 1 et deux boutons du pup
 - Laisser passer ce qui tourne : un marchepied trop près d'une dalle la heurte, et le servo pousse jusqu'à `max_force`.
 - Un joueur qu'un mod téléporte hors d'un plateau en marche reste où il est envoyé : au-delà de `net.carry_tolerance`, le client
   lâche son support.
-- Ouvrir une porte par choc, la gripper ou l'arracher n'y est pas : la déformation vient avec le jalon M6, le détachement par
-  dommage avec le M7.
+- Plier une porte par un choc ou la gripper se déclare par les étapes de dommage de sa pièce (action `jam_joint`, voir [Les chocs
+  et le dommage](../DAMAGE.md)) ; l'arracher n'y est pas encore : le détachement par dommage est du jalon M7.
 
 ## Une assembly qui ne porte rien
 
