@@ -9,6 +9,10 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Les combinaisons d'avion et de remorque, essayées au natif (lot d'avant la recette de M6, `crates/ax-physics/tests/combinaisons_air_remorque.rs`) : un planeur remorqué par une corde derrière un remorqueur à vitesse tenue
+  (même vitesse, corde qui ne rompt ni ne claque, nez dans l'axe, deux vols aux mêmes bits), une nacelle pendue à un ballon à gaz (altitude moyenne d'équilibre de la formule d'ADR-214 pour les deux masses, corde qui porte
+  le poids de la nacelle), une voiture qui tire une remorque à deux roues en ligne droite et en courbe (attelage tenu à 10 cm, remorque dans le sillage). Pas faits : le véhicule au levier qui remorque, la moto à pièces
+  articulées, le passager debout sur un marcheur ; rien de joué dans le vrai jeu.
 - L'API du dommage, les outils et les attaches (M6, chantier 10, ADR-243, amendement A406, C-71, CAP-11, CAP-15, CAP-123, part de CAP-21, T-895, T-1500 à T-1515) : `damage()` applique un impact
   avec son auteur et rend un ticket (statut, énergie absorbée et restante, traversée, point de sortie, parts touchées) ; un `DamageListener` refuse ou réduit les impacts qui entrent par Java et,
   par un facteur par assembly et par tick, les chocs physiques du natif ; trois multiplicateurs de dégâts subis par dimension (bosses, santé, arrachement), surchargeables par dimension ; un journal
