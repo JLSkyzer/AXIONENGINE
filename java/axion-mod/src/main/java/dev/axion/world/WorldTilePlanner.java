@@ -22,7 +22,9 @@ import java.util.Set;
  *   <li>les sections <b>désirées non chargées</b> entrent dans une file de reconstruction,
  *       vidée au plus à {@code tiles_per_tick} par tick (étape 4, reconstruction amortie) ;
  *   <li>ce qu'un corps <b>occupe</b> — la section qui l'abrite, puis toutes celles que son
- *       emprise touchera d'ici deux ticks — passe en tête de file, dans le même budget ;
+ *       emprise touchera d'ici deux ticks — passe en tête de file. Ce qu'occupe un corps <b>en mouvement</b> n'est pas
+ *       rationné : son sol se bâtit au rythme où il avance, borné par son voisinage ; ce qu'occupent les autres (une
+ *       création qui attend, R-644) et le reste de la file se partagent {@code tiles_per_tick} ;
  *   <li>une {@link #invalidate section invalidée} (BlockEvent) est remise en file.
  * </ul>
  *
@@ -175,12 +177,26 @@ public final class WorldTilePlanner {
                 .filter(dirty::contains)
                 .forEach(priority::add);
 
-        List<SectionKey> toBuild = new ArrayList<>();
+        // Le sol d'un corps qui roule se bâtit au rythme où il avance : ce que ses sections occupées ont de neuf ne se
+        // rationne pas, sans quoi dix avions de front, qui franchissent ensemble une frontière de section, roulaient sur
+        // un sol absent (essai du 2026-12-30). Il est borné par le voisinage du corps (`near`). Ce qu'occupent les corps
+        // qui n'avancent pas — une création qui attend ses tuiles, R-644 — garde `tilesPerTick`, comme le reste de la file.
+        Set<SectionKey> own = new LinkedHashSet<>();
+        bodies.stream()
+                .filter(WorldTilePlanner::isMoving)
+                .flatMap(body -> occupiedBy(body).stream())
+                .sorted(ORDER)
+                .filter(dirty::contains)
+                .forEach(own::add);
+        List<SectionKey> toBuild = new ArrayList<>(own);
+        int moving = toBuild.size();
         for (SectionKey key : priority) {
-            if (toBuild.size() >= tilesPerTick) {
+            if (toBuild.size() - moving >= tilesPerTick) {
                 break;
             }
-            toBuild.add(key);
+            if (!own.contains(key)) {
+                toBuild.add(key);
+            }
         }
         int urgent = toBuild.size();
         for (SectionKey key : dirty) {
@@ -195,6 +211,11 @@ public final class WorldTilePlanner {
         loaded.addAll(toBuild);
 
         return new TilePlan(List.copyOf(toBuild), List.copyOf(toRemove), urgent);
+    }
+
+    /** {@return vrai si le corps avance : une vitesse finie et non nulle} */
+    private static boolean isMoving(Footprint body) {
+        return Double.isFinite(body.speed()) && body.speed() > 0.0;
     }
 
     /**

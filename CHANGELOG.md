@@ -271,6 +271,11 @@ Definition of Done (PARTIE 37.3).
   véhicules ne dit plus que les moteurs électriques ne mènent pas d'hélice ni que dommage et déformation n'existent pas, il renvoie au dernier schéma (22), les guides de la physique et du rendu ne s'arrêtent plus à M3 et M4,
   l'API ne parle plus de sons et nomme la bonne option (`sim.simulation_radius`). Un contrôle de la CI (`tools/ci/check_etat_docs.py`, ses essais lisent le vrai dépôt) échoue quand le jalon courant ou la version du
   protocole réseau redevient faux dans ces pages.
+- Dix avions de front ne roulent plus sur un sol absent (ADR-197, précision du 2026-12-30, fiche 5.30 étape 4, R-644) : `world.tiles_per_tick` (8) était partagé par tous les corps, et dix avions qui
+  franchissent ensemble une frontière de section dépassaient le tick (61 ticks sur 200 sans tuile sous un avion au moins ; un avion seul à 250 m/s dès huit). Ce qu'occupe un corps **en mouvement**
+  (sa section et celles que son emprise touchera d'ici deux ticks) se bâtit au tick où il en a besoin, borné par son voisinage ; les créations qui attendent, le voisinage lointain et les invalidations gardent
+  `tiles_per_tick`. Le coût croît avec le nombre de corps rapides (71 tuiles au pire dans un tick pour dix avions à 55 m/s, en ms : non mesuré, à la recette). Le « retard de 518 ticks » vu à dix avions n'est pas reproduit
+  par ce correctif. Pas joué en jeu.
 - Une vitesse seulement verticale demandée par un mod pendant l'attente d'un chunk n'est plus perdue (ADR-212 précision du 2026-12-29, amendement A391 précisé, CAP-97, R-649, T-1290) :
   un engin qui arrive et reçoit `setLinearVelocity(0, -35, 0)` repartait de zéro ; il garde maintenant la composante verticale demandée, avec son horizontale d'avant. La garde du terrain ne
   change pas : une demande horizontale vers un chunk absent reste arrêtée. Ni protocole, ni format, ni ABI ne changent. Pas joué en jeu.

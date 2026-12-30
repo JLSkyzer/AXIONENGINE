@@ -24,7 +24,12 @@ implementation choices are in the cited ADRs. Options are set in `axion-common.t
 
 The blocks around each assembly become **collision tiles**, one per 16³ section (C-38): merged
 boxes, or a heightfield for regular terrain, with at most `world.tiles_per_tick` tiles extracted per
-tick within a radius of `world.tile_radius` tiles. Friction and bounce come from each block's
+tick within a radius of `world.tile_radius` tiles. That budget only rations the distant
+neighbourhood, invalidations and bodies still waiting for their ground: what a body **in motion**
+occupies (its own section and those its footprint will touch within two ticks) is built on the tick
+it is needed, or ten aircraft side by side rolled over ground that was not there. The cost therefore
+grows with the number of fast bodies, like their physics step (ADR-197, clarification of 2026-12-30).
+Friction and bounce come from each block's
 physical material (ADR-180), resolved by the mods' `axion/block_materials/` mappings — by block, then
 by tag, then the default (§11.4, ADR-145); materials and their format are described in
 [MATERIALS.md](MATERIALS.md). Fluid blocks become fluid volumes, each at the density of its fluid: a body that

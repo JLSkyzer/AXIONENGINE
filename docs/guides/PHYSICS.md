@@ -25,7 +25,11 @@ des véhicules de M5 et M5b), et comment un pack la pilote. La référence norma
 
 Les blocs autour de chaque assembly deviennent des **tuiles de collision** par section de 16³
 (C-38) : des boîtes regroupées, ou un champ de hauteur pour un terrain régulier, au plus
-`world.tiles_per_tick` tuiles extraites par tick dans un rayon de `world.tile_radius` tuiles.
+`world.tiles_per_tick` tuiles extraites par tick dans un rayon de `world.tile_radius` tuiles. Ce
+budget ne rationne que le voisinage lointain, les invalidations et les créations qui attendent leur sol :
+ce qu'occupe un corps **en mouvement** (sa section et celles que son emprise touchera d'ici deux ticks)
+se bâtit au tick où il en a besoin, sans quoi dix avions de front roulaient sur un sol absent. Le coût
+croît donc avec le nombre de corps rapides, comme leur pas (ADR-197, précision du 2026-12-30).
 Frottement et rebond viennent du matériau physique de chaque bloc (ADR-180), que résolvent les
 mappages `axion/block_materials/` des mods — par bloc, puis par étiquette, puis le défaut
 (§11.4, ADR-145) ; les matériaux et leur format sont décrits dans [MATERIALS.md](MATERIALS.md).

@@ -4738,9 +4738,11 @@ les commits cités sont ceux de `master`.
       `axion:example/control_post`, guides, film ; A115, T-637)
     · [x] ADR-223 (A360, A362, T-1180 à T-1188) : compensation `trim`, manette et manche du joueur lus par le client
       (`[input]`) ; **reste, repoussé à M14 (Release 1.0) ou jusqu'à ce que quelqu'un le demande (Killian, 2026-12-29)** : la lecture d'un vrai périphérique par GLFW (`AnalogDevice`) n'a jamais été essayée sur du matériel ; la conversion des axes est testée avec des valeurs simulées (T-1180 à T-1188). Non bloquant pour M5b ; à reprendre quand un joueur a une manette ou un manche. Idée à part, non ouverte comme capacité : un écran de configuration du périphérique dans le jeu (affecter un axe en le bougeant, calibrer, aperçu des valeurs) à la place du fichier `[input]` d'`axion-client.toml`
-    · [ ] vu pendant ADR-223, non expliqué : dix avions roulant ensemble à 55 m/s, serveur jusqu'à 518 ticks en retard, quatre
-      secoués au sol (une roue à −0,15 m, un renversé) ; jamais seul (15 vols). Hypothèse : sol de collision en retard sous
-      cette charge ; à mesurer (date d'arrivée des colliders de terrain contre la position des roues)
+    · [x] vu pendant ADR-223 : dix avions roulant ensemble à 55 m/s, quatre secoués au sol (une roue à −0,15 m, un renversé) ;
+      jamais seul (15 vols). **Expliqué et corrigé le 2026-12-30** (ADR-197, précision du jour) : huit tuiles par tick pour tous
+      les corps, dépassées quand dix avions de front franchissent ensemble une frontière de section (61 ticks sur 200 sans sol
+      sous un avion au moins) ; ce que occupe un corps en mouvement n'est plus rationné. **Reste** : le « serveur jusqu'à 518 ticks
+      en retard », non reproduit par ce dénombrement, à regarder à la recette
     · [x] piloter à la souris ([ADR-230](../docs/decisions/ADR-230.md), CAP-122, A393, R-1132, T-1296 à T-1306) :
       `seats[].mouse`, souris libre (`aim`), dans un cercle (`stick`) ou clavier (`keys`), touches `Z` et `V`
     · [ ] **reste d'ADR-230** : la jouer dans un vrai client et la filmer (tenue de la souris, caméra, repères, cercle : code relu,
@@ -4819,8 +4821,8 @@ les commits cités sont ceux de `master`.
     · [x] un avion à 100 m/s disparaissait de son client en vol : cause prouvée et corrigée le 2026-12-25 (R-649, A367, précision
       d'ADR-212, T-1198 à T-1200)
     · [ ] à rejouer : l'avion de 20 t en client réel (film), que la correction n'a pas revu
-    · [ ] dix avions à la fois secoués au sol, un renversé : a priori sans lien avec R-649 (chunks forcés) ; hypothèse non
-      prouvée : `world.tiles_per_tick` (8) partagé par tous les corps, dépassé par dix avions rapides
+    · [x] dix avions à la fois secoués au sol, un renversé : sans lien avec R-649 ; la cause était bien `world.tiles_per_tick`
+      (8) partagé par tous les corps, dépassé par dix avions rapides (ADR-197, précision du 2026-12-30)
     · [ ] non faits : film de décrochage, dirigeable d'exemple, overlay `forces`, `aero` hors véhicule (D4)
     · [ ] non faits : les films des tranches 1 et 2 ; aucun essai à client
   - [x] 8. deux-roues (CAP-19) — clos le 2026-12-17 ; son défaut ouvert corrigé le 2026-12-26
