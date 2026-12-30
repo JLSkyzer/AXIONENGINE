@@ -4955,7 +4955,7 @@ les commits cités sont ceux de `master`.
     · [ADR-211](../docs/decisions/ADR-211.md) : quatre sources, plafond par dimension, `byId`, `all`, vitesses imposées,
       masse et inertie (`1e98414e`, `04e6b659`, A125 et A127)
     · [x] compte exact (A381, T-1224) : contacts, précision et prédiction à 1 000 m/s remorque comprise, au natif ; une caisse sur
-      un coin traverse une dalle dès 1 700 m/s
+      un coin traversait une dalle dès 1 700 m/s (corrigé le 2026-12-30, ADR-202 D6)
     · [ ] à mesurer à la recette de M5b : un avion conduit à 350 m/s, 300 blocs au-dessus d'un terrain déjà généré, à deux
       processus ; le terrain devant un engin au-delà de 160 m/s ; le coût de la composition des bornes
   - [ ] **chantier 13 ouvert le 2026-12-26 sur décision de Killian (ADR-227 Q1, A374)** : CAP-100 (roues escamotables), CAP-102
@@ -5150,8 +5150,8 @@ Chantiers :
       [x] **Fait le 2026-12-29** (branche `fix/vitesse-verticale`, ADR-212 précision du 2026-12-29 (suite), A391 précisé, R-649, T-1290) : la composante verticale demandée, finie et non nulle, est gardée avec
       l'horizontale d'avant ; `ImposedVelocity.linear` rend `kept` lui-même quand rien ne compte (l'identité que lit `TrajectoryRuntime.asked`) ; essais sans jeu dans `ImposedVelocityTest`. **Non traité** :
       une demande seulement verticale reçue quand R-648 arrêtait aussi l'engin au même tick reste perdue (l'engin repart de l'arrêt). **Non joué en jeu** : l'arrivée d'un engin avec la vitesse rendue.
-      **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (la grande roue : faite le 2026-12-29, voir plus bas ; restent déclarés instables, non instruits : `unGroupeTiersNeHeurteQueCeQueSonFichierNomme` (ADR-192, cause inconnue, trois passages verts au commit où il avait échoué), le pas prédit lent du sous-marin sur le mini PC (T-415, 1 passe sur 20) et les acquittements de `DEPART` d'un engin endormi) ; instruire l'objet anguleux rapide qui traverse un
-      sol d'un bloc ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
+      **À faire avant la recette de M6** (petits lots, hors chemin critique) : lot « zéro essai instable » (la grande roue : faite le 2026-12-29, voir plus bas ; restent déclarés instables, non instruits : `unGroupeTiersNeHeurteQueCeQueSonFichierNomme` (ADR-192, cause inconnue, trois passages verts au commit où il avait échoué), le pas prédit lent du sous-marin sur le mini PC (T-415, 1 passe sur 20) et les acquittements de `DEPART` d'un engin endormi) ; ~~instruire l'objet anguleux rapide qui traverse un
+      sol d'un bloc~~ (fait le 2026-12-30, ADR-202 D6, A413, T-1600 à T-1605) ; mesurer dix avions groupés puis corriger ; écrire les deux garanties de vitesse du moteur sans essai ; campagne de mesures des valeurs de départ jamais
       mesurées ; débit réseau d'une scène à dix véhicules ; prédiction mesurée au calme avant celle du chantier 7 ; lot d'essais avion et remorque ; braquage du buggy et de ses
       variantes ; pages publiques dépassées ; plafond de la taille sauvegardée (chantier 8) ; régime de l'hélice affiché (natif de M6).
       **Lot du 2026-12-30** (branche `fix/pages-helice-plafond`, commits locaux, non poussés) : **pages publiques dépassées : faites** (page d'accueil du dépôt, feuille de route, accueil des guides, guides des véhicules, des plateaux, de l'API, de la physique et du rendu,

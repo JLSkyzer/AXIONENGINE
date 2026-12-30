@@ -125,6 +125,11 @@ path = "tests/axion_fixed_body_insert_keeps_partner_asleep.rs"
 name = "axion_quiet_shape_change"
 path = "tests/axion_quiet_shape_change.rs"
 
+# AXION ENGINE (ADR-152, P10) : un corps arrêté sur un coin ne tourne pas autour de lui à travers l'obstacle.
+[[test]]
+name = "axion_core_sweep"
+path = "tests/axion_core_sweep.rs"
+
 [[test]]
 name = "broad_phase_pair_filter"
 path = "tests/broad_phase_pair_filter.rs"

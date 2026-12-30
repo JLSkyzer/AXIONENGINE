@@ -1,5 +1,7 @@
+// Modified for AXION ENGINE (ADR-152, ADR-202, 2026-12-30): a body whose core is stopped loses the velocity that drove
+// it into the obstacle (P10). See third_party/rapier3d/AXION.md.
 use crate::alloc_prelude::*;
-use crate::dynamics::{IntegrationParameters, IslandManager, RigidBodySet};
+use crate::dynamics::{IntegrationParameters, IslandManager, RigidBody, RigidBodySet};
 use crate::geometry::{
     BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, CollisionEvent, NarrowPhase,
 };
@@ -10,7 +12,7 @@ use crate::prelude::{ActiveEvents, CollisionEventFlags};
 use parry::query::sweep_toi::Sweep;
 
 use super::sweeps::{
-    BodyContinuousResult, CcdTargets, PseudoHitMode, collect_fixed_targets, is_bullet,
+    AxionBrake, BodyContinuousResult, CcdTargets, PseudoHitMode, collect_fixed_targets, is_bullet,
     map_bodies_parallel, sweep_fast_body,
 };
 
@@ -323,6 +325,22 @@ impl CCDSolver {
         }
     }
 
+    /// AXION (P10): takes from the body, by one impulse at its core, the velocity that brings the core into the target.
+    fn axion_brake(rb: &mut RigidBody, brake: &AxionBrake) {
+        let approach = (rb.vels.linvel + rb.vels.angvel.cross(brake.lever) - brake.target_vel)
+            .dot(brake.normal);
+        let arm = brake.lever.cross(brake.normal);
+        let turn = rb.mprops.effective_world_inv_inertia * arm;
+        let push = rb.mprops.effective_inv_mass * brake.normal;
+        let response = push.dot(brake.normal) + turn.dot(arm);
+        if approach < 0.0 && response > 0.0 {
+            let impulse = -approach / response;
+            rb.vels.linvel += push * impulse;
+            rb.vels.angvel += turn * impulse;
+            rb.ccd_vels = rb.vels;
+        }
+    }
+
     /// Clamps each impacted body's `next_position` to the interpolated pose at its impact
     /// fraction. Pose only — velocities are preserved.
     fn apply_clamps(bodies: &mut RigidBodySet, results: &[BodyContinuousResult]) {
@@ -335,7 +353,70 @@ impl CCDSolver {
                     rb.mprops.local_mprops.local_com,
                 );
                 rb.pos.next_position = sweep.transform_at(result.fraction);
+                // AXION (P10): the solver had this contact and let the centre through; asking it again changes nothing.
+                if let Some(brake) = &result.brake {
+                    Self::axion_brake(rb, brake);
+                }
             }
         }
+    }
+}
+
+// AXION (P10, T-1605).
+#[cfg(test)]
+mod axion_brake_tests {
+    use super::*;
+    use crate::dynamics::RigidBodyBuilder;
+    use crate::geometry::ColliderBuilder;
+    use crate::math::Vector;
+
+    /// A long box, out of reach of any symmetry, and its brake one unit from its centre of mass.
+    fn braked(linvel: Vector, angvel: Vector) -> (RigidBody, RigidBody, AxionBrake) {
+        let (mut bodies, mut colliders) = (RigidBodySet::new(), ColliderSet::new());
+        let handle = bodies.insert(
+            RigidBodyBuilder::dynamic()
+                .rotation(Vector::new(0.3, 0.2, 0.1))
+                .linvel(linvel)
+                .angvel(angvel),
+        );
+        colliders.insert_with_parent(ColliderBuilder::cuboid(1.5, 0.3, 0.6), handle, &mut bodies);
+        bodies[handle].recompute_mass_properties_from_colliders(&colliders);
+        let before = bodies[handle].clone();
+        let brake = AxionBrake {
+            normal: Vector::Y,
+            lever: Vector::new(1.0, 0.0, 0.2),
+            target_vel: Vector::new(0.0, 6.0, 0.0),
+        };
+        CCDSolver::axion_brake(&mut bodies[handle], &brake);
+        (before, bodies[handle].clone(), brake)
+    }
+
+    fn approach(rb: &RigidBody, brake: &AxionBrake) -> crate::math::Real {
+        (rb.linvel() + rb.angvel().cross(brake.lever) - brake.target_vel).dot(brake.normal)
+    }
+
+    #[test]
+    fn the_core_ends_at_the_speed_of_the_target_by_one_impulse() {
+        let (before, after, brake) =
+            braked(Vector::new(3.0, -50.0, 1.0), Vector::new(1.0, 2.0, -30.0));
+        assert!(approach(&before, &brake) < -80.0);
+        assert!(approach(&after, &brake).abs() < 1.0e-3);
+        // Linear and angular changes come from the same impulse, at the core.
+        let impulse = (after.linvel() - before.linvel()) * before.mass();
+        assert!((impulse - brake.normal * impulse.length()).length() < 1.0e-3 * impulse.length());
+        let turn = before.mprops.effective_world_inv_inertia * brake.lever.cross(impulse);
+        let spin = after.angvel() - before.angvel();
+        assert!(spin.length() > 1.0);
+        assert!((spin - turn).length() < 1.0e-3 * spin.length());
+    }
+
+    #[test]
+    fn a_core_that_moves_away_keeps_its_velocity() {
+        // Its centre of mass comes in, but the core itself goes out faster than the target.
+        let (before, after, brake) =
+            braked(Vector::new(0.0, -5.0, 0.0), Vector::new(0.0, 0.0, 40.0));
+        assert!(approach(&before, &brake) > 0.0);
+        assert_eq!(before.linvel(), after.linvel());
+        assert_eq!(before.angvel(), after.angvel());
     }
 }

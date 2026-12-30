@@ -1,5 +1,7 @@
 // Modified for AXION ENGINE (ADR-152, ADR-202, 2026-12-25): a solid impact is submitted to
-// `PhysicsHooks::axion_keep_sweep_hit`, convex piece by convex piece (P8). See third_party/rapier3d/AXION.md.
+// `PhysicsHooks::axion_keep_sweep_hit`, convex piece by convex piece (P8); 2026-12-30: the core of every convex
+// piece is swept too, so that a body already in contact cannot cross what it touches (P10).
+// See third_party/rapier3d/AXION.md.
 //! Sweep machinery of the continuous-collision pass: fast-collider descriptions,
 //! per-pair time-of-impact casts (proxy sweeps + nonlinear fallback),
 //! and the per-body continuous solve.
@@ -18,8 +20,8 @@ use parry::query::sweep_toi::{
     SimplexCache, Sweep, SweepCompositeFastShape, SweepToiStatus, ToiProxy, proxy_distance,
     sweep_time_of_impact, sweep_time_of_impact_composite,
 };
-use parry::query::{NonlinearRigidMotion, QueryDispatcher};
-use parry::shape::{Shape, TypedShape};
+use parry::query::{NonlinearRigidMotion, QueryDispatcher, ShapeCastOptions};
+use parry::shape::{Ball, Shape, TypedShape};
 
 /// Is `rb` a *fixed* CCD target? A parentless collider (`rb == None`) and a
 /// `Fixed` parent body are both fixed. Kinematic and dynamic parents are not.
@@ -278,6 +280,8 @@ pub(super) struct BodyContinuousResult {
     /// The earliest solid impact fraction in `[0, 1]`; `1.0` if the body sweeps freely.
     pub(super) fraction: Real,
     pub(super) pseudo_hits: Vec<PseudoHit>,
+    /// AXION (P10): the brake of the core impact that gave `fraction`, if one did.
+    pub(super) brake: Option<AxionBrake>,
 }
 
 /// Casts the fast collider against one target and returns the accepted impact fraction.
@@ -545,7 +549,8 @@ fn judged_fraction(
         // `slide`: how the point of the moving piece at the impact travels over the whole step.
         let keep = |point: Vector, normal: Vector, slide: Vector, start, ahead, reach| {
             let drift = target_moving.map_or(Vector::ZERO, |rb2| {
-                let before = rb2.pos.position * rb2.pos.next_position.inverse_transform_point(point);
+                let before =
+                    rb2.pos.position * rb2.pos.next_position.inverse_transform_point(point);
                 point - before
             });
             hooks.axion_keep_sweep_hit(&AxionSweepHit {
@@ -699,6 +704,245 @@ fn nonlinear_impact(
     })
 }
 
+/// AXION (P10): the radii of the ball swept at the centroid of a convex piece, as fractions of the largest one that
+/// fits there. The first is a quarter short of the surface, so that a body that rests or slides never meets it; the
+/// smaller ones take over when a previous impact already left the larger one in contact.
+const AXION_CORE_FRACTIONS: [Real; 4] = [0.75, 0.5, 0.25, 0.0];
+
+/// AXION (P10): a convex piece of the fast collider, reduced to the ball that fits at its centroid.
+struct AxionCore<'a> {
+    piece: &'a dyn Shape,
+    centroid: Vector,
+    inner_radius: Real,
+    start: Pose,
+    end: Pose,
+    local_com: Vector,
+}
+
+impl<'a> AxionCore<'a> {
+    /// The cores of the convex pieces of `shape`, which travels along `swept`.
+    fn of(shape: &'a dyn Shape, swept: &SweptPoses) -> Vec<Self> {
+        let core = |piece: &'a dyn Shape, pose: &Pose| {
+            let centroid = piece.mass_properties(1.0).local_com;
+            let inner_radius = axion_inner_radius(piece, centroid);
+            (inner_radius.is_finite() && inner_radius > 0.0).then(|| Self {
+                piece,
+                centroid,
+                inner_radius,
+                start: swept.start * *pose,
+                end: swept.end * *pose,
+                local_com: pose.inverse_transform_point(swept.local_com),
+            })
+        };
+        match shape.as_typed_shape() {
+            TypedShape::Compound(compound) => compound
+                .shapes()
+                .iter()
+                .filter(|(_, piece)| !shape_never_ccd_swept(piece.as_ref()))
+                .filter_map(|(pose, piece)| core(piece.as_ref(), pose))
+                .collect(),
+            _ => core(shape, &Pose::IDENTITY).into_iter().collect(),
+        }
+    }
+
+    /// The earliest impact of the core, from `start` to its end pose, against `target` held still at `target_pose`:
+    /// its fraction, before `max_fraction`, the outward normal of the target, and the radius of the ball that met it.
+    fn impact(
+        &self,
+        dispatcher: &dyn QueryDispatcher,
+        target: &dyn Shape,
+        target_pose: &Pose,
+        start: &Pose,
+        max_fraction: Real,
+        linear_slop: Real,
+    ) -> Option<(Real, Vector, Real)> {
+        let sweep = Sweep::from_poses(start, &self.end, self.local_com);
+        let still = Sweep::constant(target_pose, Vector::ZERO);
+        let one_sided = matches!(target.as_typed_shape(), TypedShape::HeightField(_));
+        AXION_CORE_FRACTIONS.iter().find_map(|scale| {
+            let radius = self.inner_radius * *scale;
+            let ball = ToiProxy::point(self.centroid, radius);
+            let (fraction, normal) = if let Some(proxy) = ToiProxy::from_shape(target) {
+                let hit =
+                    sweep_time_of_impact(&proxy, &still, &ball, &sweep, max_fraction, linear_slop);
+                (hit.fraction, hit.normal)
+            } else if is_composite_shape(target) {
+                let fast = SweepCompositeFastShape {
+                    proxy: &ball,
+                    sweep: &sweep,
+                    local_centroid: self.centroid,
+                    min_extent: radius,
+                };
+                let hit = sweep_time_of_impact_composite(
+                    target,
+                    target_pose,
+                    fast,
+                    one_sided,
+                    false,
+                    max_fraction,
+                    linear_slop,
+                )?;
+                (hit.fraction, hit.normal)
+            } else {
+                // Cylinders, cones, voxels, custom shapes: the ball goes straight from one end to the other.
+                let from = start.transform_point(self.centroid);
+                let travel = self.end.transform_point(self.centroid) - from;
+                let hit = dispatcher
+                    .cast_shapes(
+                        &target_pose.inv_mul(&Pose::from_translation(from)),
+                        target_pose.rotation.inverse() * travel,
+                        target,
+                        &Ball::new(radius.max(linear_slop)),
+                        ShapeCastOptions {
+                            max_time_of_impact: max_fraction,
+                            stop_at_penetration: false,
+                            ..ShapeCastOptions::default()
+                        },
+                    )
+                    .ok()??;
+                (hit.time_of_impact, target_pose.rotation * hit.normal1)
+            };
+            (0.0 < fraction && fraction < max_fraction).then_some((fraction, normal, radius))
+        })
+    }
+}
+
+/// AXION (P10): what the impact of a core takes from the velocity of the body.
+#[derive(Copy, Clone)]
+pub(super) struct AxionBrake {
+    /// The outward normal of the target.
+    pub(super) normal: Vector,
+    /// From the centre of mass to the centre of the core, at the impact.
+    pub(super) lever: Vector,
+    /// The velocity of the target there.
+    pub(super) target_vel: Vector,
+}
+
+/// AXION (P10): the impact of a core. `brake` is `None` against a dynamic target, which the solver alone may push.
+struct AxionCoreHit {
+    fraction: Real,
+    brake: Option<AxionBrake>,
+}
+
+/// AXION (P10): the radius of the largest ball centred at `centroid` that a convex shape contains.
+fn axion_inner_radius(shape: &dyn Shape, centroid: Vector) -> Real {
+    match shape.as_typed_shape() {
+        TypedShape::ConvexPolyhedron(hull) => hull
+            .faces()
+            .iter()
+            .map(|face| {
+                let vertex = hull.vertices_adj_to_face()[face.first_vertex_or_edge as usize];
+                face.normal.dot(hull.points()[vertex as usize] - centroid)
+            })
+            .fold(Real::MAX, Real::min),
+        // Parry has no projection for the centre of a ball, and puts that of a cylinder on its side, however flat it is.
+        TypedShape::Ball(ball) => ball.radius,
+        TypedShape::Capsule(capsule) => capsule.radius,
+        TypedShape::Cylinder(cylinder) => cylinder.half_height.min(cylinder.radius),
+        TypedShape::RoundCylinder(round) => {
+            round.inner_shape.half_height.min(round.inner_shape.radius) + round.border_radius
+        }
+        TypedShape::HalfSpace(_) => 0.0,
+        _ => (shape.project_local_point(centroid, false).point - centroid).length(),
+    }
+}
+
+/// AXION (P10): the first impact of the core of a piece of the fast collider with the target.
+///
+/// The casts above give up on a pair already in contact at the start of the step: a body that the previous step
+/// stopped on a corner turns around that corner instead of stopping, its centre keeps going, and nothing held it back.
+///
+/// A fixed target whose surface the hook judges is taken piece by piece, as in [`judged_fraction`]: a refused impact
+/// stops nothing. A target that moves is judged in its own frame instead.
+#[allow(clippy::too_many_arguments)]
+fn axion_core_fraction(
+    dispatcher: &dyn QueryDispatcher,
+    hooks: &dyn PhysicsHooks,
+    bodies: &RigidBodySet,
+    cores: &[AxionCore],
+    ch2: ColliderHandle,
+    co2: &Collider,
+    rb2: Option<&RigidBody>,
+    max_fraction: Real,
+    linear_slop: Real,
+) -> Option<AxionCoreHit> {
+    let target_pose = target_collider_pose(co2, rb2);
+    // How the target moved over the step: its end-of-step pose is where the sweep holds it.
+    let carried = rb2
+        .filter(|rb2| !rb2.is_fixed())
+        .map(|rb2| rb2.pos.next_position * rb2.pos.position.inverse());
+    let judged = carried.is_none()
+        && co2
+            .flags
+            .active_hooks
+            .contains(ActiveHooks::MODIFY_SOLVER_CONTACTS);
+    let whole = [(Pose::IDENTITY, co2.shape.clone())];
+    let pieces = match co2.shape.as_typed_shape() {
+        TypedShape::Compound(compound) if judged => compound.shapes(),
+        _ => &whole[..],
+    };
+    let mut best = None;
+    let mut max_fraction = max_fraction;
+    for core in cores {
+        let ball = ToiProxy::point(core.centroid, AXION_CORE_FRACTIONS[0] * core.inner_radius);
+        let swept = ball
+            .compute_aabb(&core.start)
+            .merged(&ball.compute_aabb(&core.end));
+        for (piece_pose, piece) in pieces {
+            let pose = target_pose * *piece_pose;
+            let piece_aabb = piece.compute_aabb(&pose).loosened(linear_slop);
+            if !swept.intersects(&piece_aabb) {
+                continue;
+            }
+            let impact = |start: &Pose, max: Real| {
+                core.impact(dispatcher, piece.as_ref(), &pose, start, max, linear_slop)
+            };
+            // A target that travels with the body is not in its way: the impact must exist in the target's frame too.
+            if let Some(carried) = carried {
+                if impact(&(carried * core.start), 1.0).is_none() {
+                    continue;
+                }
+            }
+            let Some((fraction, normal, radius)) = impact(&core.start, max_fraction) else {
+                continue;
+            };
+            let at_impact =
+                Sweep::from_poses(&core.start, &core.end, core.local_com).transform_at(fraction);
+            let centre = at_impact.transform_point(core.centroid);
+            if judged {
+                let travel = core.end.transform_point(core.centroid)
+                    - core.start.transform_point(core.centroid);
+                let bounds = |pose: &Pose| core.piece.compute_aabb(pose);
+                let keep = hooks.axion_keep_sweep_hit(&AxionSweepHit {
+                    bodies,
+                    target: ch2,
+                    target_moves: false,
+                    closing: -travel.dot(normal),
+                    target_shape: piece.as_ref(),
+                    target_pose: pose,
+                    // The distance at which the sweep takes the ball for touching.
+                    point: centre - normal * linear_slop.max(radius - linear_slop),
+                    normal,
+                    start: bounds(&core.start),
+                    ahead: bounds(&at_impact).merged(&bounds(&core.end)),
+                    reach: 1.25 * linear_slop,
+                });
+                if !keep {
+                    continue;
+                }
+            }
+            let brake = (!rb2.is_some_and(|rb2| rb2.is_dynamic())).then(|| AxionBrake {
+                normal,
+                lever: centre - at_impact.transform_point(core.local_com),
+                target_vel: rb2.map_or(Vector::ZERO, |rb2| rb2.velocity_at_point(centre)),
+            });
+            best = Some(AxionCoreHit { fraction, brake });
+            max_fraction = fraction;
+        }
+    }
+    best
+}
+
 // ---- end AXION ----
 
 /// How the per-body sweep treats *pseudo* pairs (a sensor collider, or mismatched solver
@@ -731,6 +975,8 @@ pub(super) fn sweep_fast_body(
     let rb1 = &bodies[handle];
     let mut fraction: Real = 1.0;
     let mut pseudo_hits = Vec::new();
+    // AXION (P10): set while the earliest impact is that of a core.
+    let mut brake = None;
 
     for ch1 in &rb1.colliders.0 {
         let co1 = &colliders[*ch1];
@@ -761,6 +1007,9 @@ pub(super) fn sweep_fast_body(
         let start_aabb = co1.shape.compute_aabb(&start);
         let end_aabb = co1.shape.compute_aabb(&end);
         let swept_aabb = start_aabb.merged(&end_aabb);
+
+        // AXION (P10): the cores are only needed once something is on the way.
+        let mut cores: Option<Vec<AxionCore>> = None;
 
         let mut handle_candidate = |ch2: ColliderHandle, co2: &Collider| {
             if ch2 == *ch1 {
@@ -834,6 +1083,26 @@ pub(super) fn sweep_fast_body(
                     });
                 } else {
                     fraction = hit_fraction;
+                    brake = None;
+                }
+            }
+            // AXION (P10).
+            if !is_pseudo {
+                let cores =
+                    cores.get_or_insert_with(|| AxionCore::of(co1.shape.as_ref(), &swept_poses));
+                if let Some(core) = axion_core_fraction(
+                    dispatcher,
+                    hooks,
+                    bodies,
+                    cores,
+                    ch2,
+                    co2,
+                    rb2,
+                    fraction,
+                    linear_slop,
+                ) {
+                    fraction = core.fraction;
+                    brake = core.brake;
                 }
             }
         };
@@ -858,6 +1127,7 @@ pub(super) fn sweep_fast_body(
         handle,
         fraction,
         pseudo_hits,
+        brake,
     }
 }
 
@@ -935,4 +1205,178 @@ pub(super) fn map_bodies_parallel<T>(
     f: impl Fn(RigidBodyHandle, &dyn PhysicsHooks) -> T,
 ) -> Vec<T> {
     handles.iter().map(|h| f(*h, hooks)).collect()
+}
+
+// AXION (P10, T-1605).
+#[cfg(test)]
+mod axion_core_tests {
+    use super::*;
+    use crate::dynamics::RigidBodyBuilder;
+    use crate::geometry::{ColliderBuilder, SharedShape};
+    use crate::math::Rotation;
+    use parry::query::DefaultQueryDispatcher;
+
+    const SLOP: Real = 0.005;
+
+    fn at(x: Real, y: Real, z: Real) -> Pose {
+        Pose::from_translation(Vector::new(x, y, z))
+    }
+
+    fn core_of(shape: &dyn Shape, start: Pose, end: Pose) -> AxionCore<'_> {
+        let swept = SweptPoses {
+            start,
+            end,
+            local_com: Vector::ZERO,
+        };
+        AxionCore::of(shape, &swept).pop().expect("a core")
+    }
+
+    #[test]
+    fn the_inner_radius_is_that_of_the_ball_that_fits() {
+        let radius = |shape: SharedShape| {
+            axion_inner_radius(shape.as_ref(), shape.mass_properties(1.0).local_com)
+        };
+        let near = |a: Real, b: Real| assert!((a - b).abs() < 1.0e-4, "{a} for {b}");
+        near(radius(SharedShape::cuboid(1.0, 0.1, 0.5)), 0.1);
+        near(radius(SharedShape::ball(0.3)), 0.3);
+        near(radius(SharedShape::capsule_y(1.0, 0.4)), 0.4);
+        // Flat, then long.
+        near(radius(SharedShape::cylinder(0.2, 1.0)), 0.2);
+        near(radius(SharedShape::cylinder(2.0, 0.6)), 0.6);
+        // A right tetrahedron: its centroid is at a quarter of each edge.
+        let hull = SharedShape::convex_hull(&[
+            Vector::ZERO,
+            Vector::new(1.0, 0.0, 0.0),
+            Vector::new(0.0, 1.0, 0.0),
+            Vector::new(0.0, 0.0, 1.0),
+        ]);
+        near(radius(hull.expect("a hull")), 0.25 / Real::sqrt(3.0));
+    }
+
+    #[test]
+    fn the_core_meets_every_kind_of_target_at_the_same_place() {
+        // A cube whose face touches the plane y = 0, going down by one unit.
+        let cube = SharedShape::cuboid(0.5, 0.5, 0.5);
+        let core = core_of(cube.as_ref(), at(0.0, 0.5, 0.0), at(0.0, -0.5, 0.0));
+        let targets = [
+            (
+                "cuboid",
+                at(0.0, -1.0, 0.0),
+                SharedShape::cuboid(5.0, 1.0, 5.0),
+            ),
+            (
+                "compound",
+                Pose::IDENTITY,
+                SharedShape::compound(vec![(
+                    at(0.0, -1.0, 0.0),
+                    SharedShape::cuboid(5.0, 1.0, 5.0),
+                )]),
+            ),
+            (
+                "cylinder",
+                at(0.0, -1.0, 0.0),
+                SharedShape::cylinder(1.0, 5.0),
+            ),
+        ];
+        for (name, pose, shape) in targets {
+            let (fraction, normal, _) = core
+                .impact(
+                    &DefaultQueryDispatcher,
+                    shape.as_ref(),
+                    &pose,
+                    &core.start,
+                    1.0,
+                    SLOP,
+                )
+                .unwrap_or_else(|| panic!("{name} is crossed"));
+            // The first ball has a radius of 0.375.
+            assert!((fraction - 0.125).abs() < 0.01, "{name}: {fraction}");
+            assert!(normal.y > 0.999, "{name}: {normal:?}");
+        }
+    }
+
+    #[test]
+    fn a_core_turns_with_the_body_around_its_centre_of_mass() {
+        let shape = SharedShape::compound(vec![(
+            at(2.0, 0.0, 0.0),
+            SharedShape::cuboid(0.5, 0.5, 0.5),
+        )]);
+        let quarter = Rotation::from_rotation_z(core::f32::consts::FRAC_PI_2 as Real);
+        let end = Pose::from_parts(Vector::new(0.0, 4.0, 0.0), quarter);
+        let core = core_of(shape.as_ref(), Pose::IDENTITY, end);
+        let half = Sweep::from_poses(&core.start, &core.end, core.local_com).transform_at(0.5);
+        let side = 2.0 * Real::sqrt(0.5);
+        let gap = half.transform_point(core.centroid) - Vector::new(side, 2.0 + side, 0.0);
+        assert!(gap.length() < 1.0e-4, "{gap:?}");
+    }
+
+    /// Sweeps two half cubes held one unit either side of their centre of mass, already against `targets`, down by one unit.
+    fn sweep(targets: Vec<(RigidBodyBuilder, ColliderBuilder)>) -> BodyContinuousResult {
+        let (mut bodies, mut colliders) = (RigidBodySet::new(), ColliderSet::new());
+        let list: Vec<_> = targets
+            .into_iter()
+            .map(|(body, collider)| {
+                let body = bodies.insert(body);
+                let handle = colliders.insert_with_parent(collider, body, &mut bodies);
+                let co = &colliders[handle];
+                (handle, co.compute_aabb().loosened(0.1))
+            })
+            .collect();
+        let body = bodies.insert(
+            RigidBodyBuilder::dynamic()
+                .translation(Vector::new(0.0, 0.5, 0.0))
+                .ccd_enabled(true),
+        );
+        for x in [-1.0, 1.0] {
+            colliders.insert_with_parent(
+                ColliderBuilder::cuboid(0.5, 0.5, 0.5).translation(Vector::new(x, 0.0, 0.0)),
+                body,
+                &mut bodies,
+            );
+        }
+        bodies[body].recompute_mass_properties_from_colliders(&colliders);
+        sweep_fast_body(
+            body,
+            &bodies,
+            &colliders,
+            at(0.0, -0.5, 0.0),
+            CcdTargets::FixedList(&list),
+            &DefaultQueryDispatcher,
+            &(),
+            1.0 / 60.0,
+            SLOP,
+            PseudoHitMode::Ignore,
+        )
+    }
+
+    /// A box of half-extent 0.4 whose top is at `top`, under the half at `x`.
+    fn block(x: Real, top: Real) -> ColliderBuilder {
+        ColliderBuilder::cuboid(0.4, 0.4, 0.4).translation(Vector::new(x, top - 0.4, 0.0))
+    }
+
+    #[test]
+    fn the_brake_says_where_the_core_was_and_how_the_target_moves() {
+        let lift = RigidBodyBuilder::kinematic_velocity_based().linvel(Vector::new(0.0, 6.0, 0.0));
+        let hit = sweep(vec![(lift, block(1.0, 0.0))]);
+        let brake = hit.brake.expect("a core impact");
+        assert!((hit.fraction - 0.125).abs() < 0.01, "{}", hit.fraction);
+        assert!((brake.normal - Vector::Y).length() < 1.0e-3);
+        assert!(
+            (brake.lever - Vector::X).length() < 1.0e-3,
+            "{:?}",
+            brake.lever
+        );
+        assert_eq!(brake.target_vel, Vector::new(0.0, 6.0, 0.0));
+    }
+
+    #[test]
+    fn an_earlier_plain_impact_takes_the_brake_away() {
+        // The left half is stopped by its core at 0.125, then the right one by its face at 0.05.
+        let hit = sweep(vec![
+            (RigidBodyBuilder::fixed(), block(-1.0, 0.0)),
+            (RigidBodyBuilder::fixed(), block(1.0, -0.05)),
+        ]);
+        assert!((hit.fraction - 0.05).abs() < 0.01, "{}", hit.fraction);
+        assert!(hit.brake.is_none());
+    }
 }

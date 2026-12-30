@@ -604,7 +604,10 @@ assembly.setScale(0.5);   // on the server; assembly.scale() reads the factor ba
 - **CCD.** When declared, it stays on. Otherwise, it turns itself on at the substep where the
   body travels more than half its smallest dimension (`|v|·dt > 0,5 × min_dim`, section
   5.23), and turns off below that. The smallest dimension is that of the body's thinnest part.
-  Against fixed scenery alone, `rapier` sweeps a fast body anyway.
+  Against fixed scenery alone, `rapier` sweeps a fast body anyway. A fast body stopped on a corner does not
+  turn around that corner through the obstacle: the core of each convex part is swept too, and the velocity
+  that would drive it in is taken away (ADR-202 D6). This holds for a box, a hull, a capsule, a cylinder, a
+  cone and a compound, with nothing to declare.
 - **Safeguards.** Velocities are clamped to 300 m/s and 100 rad/s by default; an overshoot is
   clamped, flagged (`CLAMPED`) and logged at most once per minute per body (R-180). A
   non-finite or out-of-world state brings the body back to its last valid state and puts it to
@@ -1017,7 +1020,7 @@ speed beyond 300 m/s travels whole in the snapshot (see `NETWORKING.en.md`).
 
 Measured on 2026-12-17 (desktop PC, shared machine, `cargo run --release -p ax-physics --example vitesse_haute`): a
 0.5-block ball shot at a one-block slab does not go through it from 100 to 3,400 m/s, with AXION's automatic CCD as
-with declared CCD; at 10,000 m/s, it ends up through it. A dimension cap beyond Mach 10 is set knowing this. The other shapes,
+with declared CCD, nor at 10,000 m/s since 2026-12-30, and neither does a box on a corner. The other shapes,
 the precision and the terrain are in [ADR-211](../decisions/ADR-211.md), which keeps the tables.
 
 **A vehicle driven at these speeds, measured on 2026-12-27** (`python tools/campagne/prediction.py --vitesse <m/s>`, two

@@ -613,7 +613,10 @@ assembly.setScale(0.5);   // au serveur ; assembly.scale() relit le facteur
 - **CCD.** Déclarée, elle reste active. Sinon, elle s'active d'elle-même au sous-pas où le
   corps parcourt plus de la moitié de sa plus petite dimension (`|v|·dt > 0,5 × min_dim`, fiche
   5.23), et se coupe en deçà. La plus petite dimension est celle de la pièce la plus fine du
-  corps. Contre le seul décor fixe, `rapier` balaie de toute façon un corps rapide.
+  corps. Contre le seul décor fixe, `rapier` balaie de toute façon un corps rapide. Un corps rapide
+  arrêté sur un coin ne passe pas à travers l'obstacle en tournant autour de ce coin : le cœur de chaque
+  pièce convexe est balayé aussi, et la vitesse qui l'y enfoncerait est ôtée (ADR-202 D6). Vaut pour
+  une boîte, une enveloppe, une capsule, un cylindre, un cône et un composé, sans rien à déclarer.
 - **Garde-fous.** Vitesses bornées à 300 m/s et 100 rad/s par défaut ; un dépassement est
   borné, signalé (`CLAMPED`) et journalisé au plus une fois par minute et par corps (R-180). Un
   état non fini ou hors du monde ramène le corps à son dernier état valide et l'endort
@@ -1033,8 +1036,7 @@ Une vitesse au-delà de 300 m/s voyage entière dans le snapshot (voir `NETWORKI
 
 Mesuré le 2026-12-17 (PC fixe, machine partagée, `cargo run --release -p ax-physics --example vitesse_haute`) : une
 balle de 0,5 bloc lancée contre une dalle d'un bloc ne la traverse pas de 100 à 3 400 m/s, avec la CCD automatique
-d'AXION comme déclarée ; à 10 000 m/s, elle finit à travers. Un plafond de dimension au-delà de Mach 10 se règle en le
-sachant. Les autres formes, la précision et le terrain sont dits dans [ADR-211](../decisions/ADR-211.md), qui garde les tableaux.
+d'AXION comme déclarée, ni à 10 000 m/s depuis le 2026-12-30, une caisse sur un coin non plus. Les autres formes, la précision et le terrain sont dits dans [ADR-211](../decisions/ADR-211.md), qui garde les tableaux.
 
 **Un véhicule conduit à ces vitesses, mesuré le 2026-12-27** (`python tools/campagne/prediction.py --vitesse <m/s>`, deux
 processus, 100 ms par sens, gigue de 0 à 20 ms, `axion:test/engin_rapide` : 160 kg, sans pesanteur, 12 000 N de poussée,
