@@ -26,7 +26,9 @@ recommended, **measured** and stated with its conditions. The detail of the rule
   `axion.entity.carried_without_tick` and `axion.world.trajectory.follow_hold_ticks` metrics count the two cases.
 - **The terrain reaches its pilot in time.** With a player on board, the chunks of the corridor are prepared up to the point
   where Minecraft can send them, and those the craft itself will cross up to the point where it can tick there, before it
-  arrives; they tick no extra entity or block. Up to 100 m/s, this preparation only starts once the chunk is generated, so as not to
+  arrives; they tick no extra entity or block. If a chunk is still missing on their side, high up their screen goes on smoothly:
+  prediction treats that chunk as empty, above the ground of the neighbouring chunks plus `world.terrain.ground_margin`; lower, it is cut
+  until the chunk arrives. Up to 100 m/s, this preparation only starts once the chunk is generated, so as not to
   delay the other craft of the dimension. The player's view follows the craft even when their client goes silent.
 
 ## Setting up a server

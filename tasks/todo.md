@@ -5126,6 +5126,12 @@ Chantiers :
         valeurs de conception (journal 100 000 J, 256 lignes) non mesurées ; **rien joué en jeu**, aucun GameTest
   - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 vert ; T-1311 (GameTest) écrit, **à jouer à la recette de M6**
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
+        · **En cours le 2026-12-30, sur le mini PC.** GameTests complets : 442 sur 442, au commit `0fbe78da` (deux attaches rouges avant, un test remplaçait le registre du lot par défaut).
+        · **Prédiction à deux processus** (36 familles, 100 ms par sens) : deux défauts de M6 trouvés que ni la CI ni les GameTests ne voyaient, et un rouge à instruire. (1) Un client plantait à la déconnexion, `ClientDeformation.reset`, corrigé
+          (`cb0ffc04`). (2) À 350 m/s sur terrain neuf, l'engin prédit heurtait un chunk en retard : régression du lot « dix avions » (ADR-197 D4), corrigée (A414, T-1610 à T-1613) ; **reste à rejouer** en cinq passes, avec les
+          familles que la garde touche (`v160`, `v250`, `loin`, `eloigne`). (3) `marcheur-pilote` : T-415 à 4 ticks au lieu de 2 sur une passe ; le client, sorti d'un gel au chargement avec 5 ou 6 entrées en file, en a retenu
+          deux juste après l'appui (`InputPacing`, règle inchangée depuis M5b) ; **à rejouer en cinq passes** pour en connaître la fréquence.
+        · Restent : films, mesures au calme, grille D7.
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :
       **Retiré ou laissé au moddeur** : craft et obtention en survie, reprise d'un véhicule posé (API seulement), propriété et clés, atelier, geste de réparation (API et
@@ -5196,6 +5202,10 @@ Chantiers :
         zones réglable ; zone accrochée à un assembly « sauf lui »), D15 (poser un champ sans remplacer ceux des autres mods : règle de composition par
         champ à trancher, modèle « par cause » de `forceMaxSpeed`) → M13, avec CAP-63, 66, 70 ; à trancher à l'audit d'ouverture de M13.
       - D17 : zone d'environnement dont les conditions varient selon le point (points interpolés ou fonction du repère local, au lieu d'une valeur unique par champ) → même famille que D11/D12 : M13, à trancher à l'audit d'ouverture, sans engagement ; jamais avancé sur demande (2026-12-30).
+      - D18 : `physics.linear_damping` freine aussi sans air, et un mod ne peut ni le lire ni le régler → même famille que D12 : M13, à trancher à l'audit d'ouverture, sans engagement (2026-12-30).
+      - D19 : une force qui dépend de la place, constante sur les sous-pas d'un tick → le champ radial de D11 (M13, CAP-66) s'évaluera dans le natif à chaque sous-pas ; lire `sim.fixed_dt` et `velocity_iterations` par
+        l'API : même audit, sans engagement (2026-12-30).
+      - D20 : un engin sans pilote arrêté par un chunk pas prêt repart sans sa vitesse → cause non établie (R-648 repart de l'arrêt par construction, R-649 rend la vitesse) ; relevés attendus de la session d'usage (2026-12-30).
 - [ ] Definition of Done : prononcée par Killian seul.
 
 ---

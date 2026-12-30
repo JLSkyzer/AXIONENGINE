@@ -320,6 +320,162 @@ class WorldTileServiceTest {
         assertFalse(service.blind(auBord), "les chunks sont arrivés");
     }
 
+    /** Une source dont les colonnes au-delà de {@code premiere} sur z n'ont pas leur chunk ; pleines sous {@code vide}. */
+    private static WorldCollisionSource sansChunkAPartirDe(int[] premiere, int[] vide) {
+        return new WorldCollisionSource() {
+            @Override
+            public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return blind(dimension, sectionX, sectionY, sectionZ) ? sol(16)
+                        : new SectionTile(new CollisionShape.Boxes(new float[0][], 0), new float[0][]);
+            }
+
+            @Override
+            public boolean available(long dimension, int sectionX, int sectionZ) {
+                return sectionZ < premiere[0];
+            }
+
+            @Override
+            public boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return sectionZ >= premiere[0] && sectionY < vide[0];
+            }
+        };
+    }
+
+    /**
+     * T-1610 (A414, R-1683) : la course se regarde jusqu'au bout. À 350 m/s et 370 ms, le présent du client est à 130 blocs
+     * de l'état du serveur ; la garde s'arrêtait à {@code world.tile_radius} sections (48 blocs), et l'engin prédit heurtait
+     * un mur que le serveur n'a pas.
+     */
+    @Test
+    void laCourseSeRegardeAuDelaDuRayonDesTuiles() {
+        int[] premiere = {8};
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(3, 8),
+                sansChunkAPartirDe(premiere, new int[] {20}));
+        Footprint engin = new Footprint(new SectionKey(0L, 0, 18, 0), new double[] {7, 290, 2, 10, 292, 5}, 0.0);
+        assertTrue(service.blindAlong(engin, 0, 0, 130), "la section 8 commence à 128 blocs, dans la course");
+        assertFalse(service.blindAlong(engin, 0, 0, 100), "la course s'arrête avant elle");
+        assertTrue(service.blindAlong(engin, 0, 0, 5000), "une course démesurée se regarde aussi, d'un bout à l'autre");
+        assertFalse(service.blindAlong(engin, 0, 0, -5000), "derrière, tout est là");
+
+        premiere[0] = 40;
+        assertFalse(service.blindAlong(engin, 0, 0, 130), "les chunks sont arrivés");
+        premiere[0] = 0;
+        assertTrue(service.blindAlong(engin, 0, 0, 0), "sans course, ce que le corps occupe");
+    }
+
+    /** T-1610 : une course en biais ne regarde que ce qu'elle traverse, non toute la boîte qui l'entoure. */
+    @Test
+    void uneCourseEnBiaisNeRegardePasSesCoins() {
+        WorldCollisionSource coin = new WorldCollisionSource() {
+            @Override
+            public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return sol(3);
+            }
+
+            @Override
+            public boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return sectionX >= 6 && sectionZ <= 1;
+            }
+        };
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(3, 8), coin);
+        Footprint engin = new Footprint(new SectionKey(0L, 0, 0, 0), new double[] {4, 4, 4, 8, 8, 8}, 0.0);
+        assertFalse(service.blindAlong(engin, 128, 0, 128), "la diagonale passe loin du coin sans chunk");
+        assertTrue(service.blindAlong(engin, 128, 0, 0), "tout droit, elle y entre");
+    }
+
+    /** T-1610 : une course ou une emprise qui n'est pas un nombre fini ne fait rien énumérer de plus que l'abri. */
+    @Test
+    void uneCourseNonFinieNeRegardeQueLeCorps() {
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(3, 8),
+                sansChunkAPartirDe(new int[] {1}, new int[] {20}));
+        Footprint engin = new Footprint(new SectionKey(0L, 0, 0, 0), new double[] {4, 4, 4, 8, 8, 8}, 0.0);
+        assertFalse(service.blindAlong(engin, 0, 0, Double.NaN));
+        assertFalse(service.blindAlong(engin, 0, Double.POSITIVE_INFINITY, 40));
+        Footprint inconnu = new Footprint(new SectionKey(0L, 0, 0, 0), new double[] {4, 4, Double.NaN, 8, 8, 8}, 0.0);
+        assertFalse(service.blindAlong(inconnu, 0, 0, 40));
+    }
+
+    /**
+     * T-1611 (A414) : un mur posé faute de chunk reste un mur tant que le natif le tient, même si la source le dirait vide
+     * depuis (le sol estimé des voisines a baissé) : sans cela, la garde laisserait passer un corps que le natif arrête.
+     */
+    @Test
+    void unMurTenuParLeNatifResteAveugle() {
+        int[] premiere = {1};
+        int[] vide = {5};
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(1, 64), sansChunkAPartirDe(premiere, vide));
+        Footprint engin = new Footprint(new SectionKey(0L, 0, 4, 0), new double[] {4, 66, 10, 8, 70, 15.5}, 0.0);
+        service.tick(List.of(engin));
+        assertTrue(service.blind(engin), "la section 1 est un mur, à moins d'un bloc");
+
+        vide[0] = 0;
+        assertTrue(service.blind(engin), "la source la dit vide, le natif tient encore le mur");
+
+        premiere[0] = 9;
+        assertFalse(service.blind(engin), "son chunk est là : elle se rebâtit au prochain tick, avant le pas");
+        service.tick(List.of(engin));
+        premiere[0] = 1;
+        assertFalse(service.blind(engin), "rebâtie : le mur n'est plus au natif");
+    }
+
+    /**
+     * T-1613 (A414, ADR-197 D4) : l'essai qui aurait vu la régression. Un engin à 350 m/s, 291 blocs, dont chaque chunk
+     * arrive chez le client au tick même où il y entre : le sol estimé des voisines chargées fait que la section d'en face
+     * est vide, aucun mur n'est posé et la prédiction n'est pas coupée. Le même engin à 60 blocs d'altitude, sous la marge :
+     * la garde coupe avant qu'un mur ne soit sur sa course.
+     */
+    @Test
+    void aGrandeVitesseUnChunkEnRetardNEstPasUnMur() {
+        for (int altitude : new int[] {291, 60}) {
+            int[] arrives = {1};
+            NeighbourGround.Heights hauteurs = (x, z) -> z < arrives[0] ? 70 : UnloadedSections.NO_GROUND;
+            WorldCollisionSource client = new WorldCollisionSource() {
+                @Override
+                public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+                    return blind(dimension, sectionX, sectionY, sectionZ) ? sol(16)
+                            : new SectionTile(new CollisionShape.Boxes(new float[0][], 0), new float[0][]);
+                }
+
+                @Override
+                public boolean available(long dimension, int sectionX, int sectionZ) {
+                    return sectionZ < arrives[0];
+                }
+
+                @Override
+                public boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+                    return !available(dimension, sectionX, sectionZ) && UnloadedSections.section(
+                            new UnloadedSections.Column(-4, 20, false,
+                                    NeighbourGround.estimate(hauteurs, sectionX, sectionZ, 4), 96), sectionY)
+                            == UnloadedSections.Reason.SOLID;
+                }
+            };
+            WorldTileService service = new WorldTileService(new WorldTilePlanner(3, 8), client);
+            double pas = 350.0 / 20.0;
+            int murs = 0;
+            int coupes = 0;
+            for (int tick = 0; tick < 200; tick++) {
+                double z = tick * pas;
+                arrives[0] = WorldTileGeometry.sectionOfWorld(z + 1.2) + 1;
+                Footprint engin = new Footprint(new SectionKey(0L, 0, WorldTileGeometry.sectionOfWorld(altitude),
+                        WorldTileGeometry.sectionOfWorld(z)),
+                        new double[] {7, altitude - 0.5, z - 1.2, 10, altitude + 0.5, z + 1.2}, 350.0);
+                if (service.blindAlong(engin, 0, 0, pas)) {
+                    coupes++;
+                    continue;
+                }
+                service.tick(List.of(engin));
+                murs += (int) service.lastTiles().stream()
+                        .filter(tile -> tile.boxes() > 0 && tile.y() == WorldTileGeometry.sectionOfWorld(altitude)).count();
+            }
+            if (altitude == 291) {
+                assertEquals(0, murs, "en altitude, aucun mur");
+                assertEquals(0, coupes, "ni aucune coupure");
+            } else {
+                assertTrue(coupes > 100, "sous la marge, la garde coupe : " + coupes);
+            }
+        }
+    }
+
     /** T-1105 : le flux où un corps naît porte toutes les tuiles qu'il occupe, même au-delà du budget d'un tick. */
     @Test
     void leFluxDUneNaissancePorteToutLeSolDuCorps() {

@@ -83,8 +83,9 @@ player on board, Minecraft loads and generates their view distance at any altitu
 back: the corridor is then requested all the same, so that those chunks are ready when it arrives — without it, the
 measurement showed the vehicle slowed by Minecraft's generation (see [FLIGHT.en.md](FLIGHT.en.md)). Another limit: a
 building taller than the estimated ground plus the margin, in a chunk nothing has loaded, is not seen — raise the
-margin on a server with tall towers. The client applies cases 1 and 2, not 3: at the edge of its view distance, it may find full what
-the server holds empty, and corrects it.
+margin on a server with tall towers. The client applies the same cases to its prediction; it does not have the generator, and
+estimates the ground of a missing chunk from the neighbours it already received, with the same two settings, read on its side. A
+fast plane therefore does not hit a late chunk; near the ground, prediction is cut until the chunk arrives.
 
 A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its

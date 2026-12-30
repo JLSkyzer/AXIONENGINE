@@ -1,15 +1,19 @@
 package dev.axion.forge;
 
+import dev.axion.world.NeighbourGround;
 import dev.axion.world.UnloadedSections;
 import dev.axion.world.UnloadedSections.Reason;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,10 +22,11 @@ import org.slf4j.LoggerFactory;
  * Ce qu'une section non chargée a de vide (CAP-112, ADR-212 D6, R-647) : la part Forge de {@link UnloadedSections}.
  *
  * <p>Le cas 1 lit la hauteur de construction du niveau ; le cas 2, la déclaration de la dimension
- * ({@code dev.axion.world.TerrainTable}) ; le cas 3, au serveur seul, le sol que le générateur de la dimension estime
+ * ({@code dev.axion.world.TerrainTable}) ; le cas 3, au serveur, le sol que le générateur de la dimension estime
  * sans générer ({@link ChunkGenerator#getBaseHeight}, que Minecraft emploie pour placer ses structures), au plus haut
  * de neuf points de la colonne, plus une marge. Un générateur qui lève ou rend un sol hors de la hauteur de construction
- * perd le cas 3 pour sa dimension, dit une fois au journal. Le client n'applique que les cas 1 et 2 (D7).
+ * perd le cas 3 pour sa dimension, dit une fois au journal. Le client, qui n'a pas de générateur, estime le sol d'après les
+ * chunks voisins qu'il a reçus ({@link NeighbourGround}, amendement A414).
  *
  * <p>Seul {@code dev.axion.forge} touche Minecraft (R-401). Thread du serveur, ou du client pour son monde prédit.
  */
@@ -38,7 +43,14 @@ public final class UnloadedTerrain {
     /** Les points de la colonne où le sol s'estime, sur chaque axe : ses bords et son milieu. */
     private static final int[] SAMPLES = {0, 8, 15};
 
+    /** Les blocs d'un chunk sur chaque axe horizontal. */
+    private static final int CHUNK_SIZE = 16;
+
     private final Predicate<String> declaredNone;
+    /** La portée, en colonnes, où un client cherche une voisine chargée ; 0 au serveur, qui a le générateur. */
+    private final int neighbourReach;
+    /** Au client, le plus haut bloc de chaque colonne reçue, gardé jusqu'à {@link #forgetHeights}. */
+    private final Map<Long, Integer> tops = new HashMap<>();
     /** Vrai pour estimer le sol (cas 3) ; un essai peut le couper pour voler sous la hauteur de construction. */
     private volatile boolean estimateGround;
     private final int margin;
@@ -62,6 +74,25 @@ public final class UnloadedTerrain {
      * @param margin la marge au-dessus du sol estimé, en blocs
      */
     public UnloadedTerrain(Predicate<String> declaredNone, boolean estimateGround, int margin) {
+        this(declaredNone, estimateGround, margin, 0);
+    }
+
+    /**
+     * Le terrain non chargé du monde prédit d'un client (amendement A414).
+     *
+     * @param declaredNone vrai pour une dimension déclarée sans terrain (cas 2)
+     * @param estimateGround vrai pour estimer le sol par les colonnes voisines reçues (cas 3)
+     * @param margin la marge au-dessus du sol estimé, en blocs
+     * @param reach la portée où chercher une voisine, en colonnes ; plus que le rayon des tuiles, le chunk du véhicule est
+     *     toujours à portée
+     * @return ce qu'une section sans son chunk a de vide pour ce client
+     */
+    public static UnloadedTerrain ofClient(Predicate<String> declaredNone, boolean estimateGround, int margin, int reach) {
+        return new UnloadedTerrain(declaredNone, estimateGround, margin, reach);
+    }
+
+    private UnloadedTerrain(Predicate<String> declaredNone, boolean estimateGround, int margin, int neighbourReach) {
+        this.neighbourReach = neighbourReach;
         this.declaredNone = declaredNone;
         this.estimateGround = estimateGround;
         this.margin = margin;
@@ -132,8 +163,33 @@ public final class UnloadedTerrain {
         return level.dimension().location().toString();
     }
 
+    /** Oublie les hauteurs lues chez les voisines : un chunk vient d'arriver, ou leurs blocs ont pu changer. */
+    public void forgetHeights() {
+        tops.clear();
+    }
+
+    /** Le plus haut bloc d'une colonne reçue par le client ; {@link UnloadedSections#NO_GROUND} sans son chunk. */
+    private int top(Level level, int chunkX, int chunkZ) {
+        LevelChunk chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+        if (chunk == null) {
+            return UnloadedSections.NO_GROUND;
+        }
+        return tops.computeIfAbsent(ChunkPos.asLong(chunkX, chunkZ), key -> {
+            int highest = level.getMinBuildHeight() - 1;
+            for (int x = 0; x < CHUNK_SIZE; x++) {
+                for (int z = 0; z < CHUNK_SIZE; z++) {
+                    highest = Math.max(highest, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z));
+                }
+            }
+            return highest;
+        });
+    }
+
     /** Le sol estimé d'une colonne, au plus haut de ses neuf points ; {@link UnloadedSections#NO_GROUND} sans cas 3. */
     private int ground(Level level, String dimension, int chunkX, int chunkZ) {
+        if (estimateGround && neighbourReach > 0) {
+            return NeighbourGround.estimate((x, z) -> top(level, x, z), chunkX, chunkZ, neighbourReach);
+        }
         if (!estimateGround || !(level instanceof ServerLevel server) || refused.contains(dimension)) {
             return UnloadedSections.NO_GROUND;
         }

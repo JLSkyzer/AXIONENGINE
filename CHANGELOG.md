@@ -270,6 +270,9 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- À grande vitesse, l'engin prédit ne heurte plus un chunk que le client n'a pas encore reçu (recette de M6, ADR-212, amendement A414, R-647, R-1683, T-1610 à T-1613) : la garde de la prédiction regarde toute la
+  course jusqu'au présent du client, et non plus 48 blocs ; loin au-dessus du sol des chunks voisins, un chunk manquant est vide chez le client comme au serveur. Près du sol, la prédiction se coupe le temps
+  que le chunk arrive. `world.terrain.ground_estimate` et `ground_margin` se lisent aussi au client ; ni protocole ni format ne changent.
 - `assets.max_deform_bytes` s'applique enfin (M6, lot d'avant recette, ADR-234 précision du 2026-12-30, amendement A397 précisé, R-190, T-1336) : le jeu et `axion-cli` compilaient toujours avec 4 Mio, quoi que dise la
   configuration. `axion_init` retient maintenant la clé (une configuration muette garde le défaut du registre) et la CLI la lit du registre. Un dépassement n'est toujours pas un refus : la maille grandit,
   puis les pièces les moins prioritaires restent rigides, chacune avec son avertissement. Aucune ABI, aucun protocole ni schéma ne change.

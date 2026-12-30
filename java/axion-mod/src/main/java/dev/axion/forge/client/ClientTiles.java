@@ -25,7 +25,8 @@ import net.minecraft.world.phys.AABB;
  *
  * <p>Le pas où le véhicule naît porte toutes les tuiles qu'il occupe, au-delà de {@code world.tiles_per_tick} s'il le
  * faut. Le monde prédit ne s'ouvre pas, et se ferme, quand le véhicule touche une section dont le client n'a pas le chunk
- * ({@link #blind}) : elle serait pleine (R-640), et le véhicule en serait expulsé.
+ * ({@link #blind}) : elle serait pleine (R-640), et le véhicule en serait expulsé. Loin au-dessus du sol des chunks voisins,
+ * une telle section est vide (R-647, amendement A414) : un chunk en retard n'arrête pas un avion.
  *
  * <p>Thread du client seul. Une instance par monde prédit : elle naît vide, comme lui.
  */
@@ -46,6 +47,8 @@ final class ClientTiles {
     /** Le terrain que le serveur a annoncé (ADR-212 D7), et sa version vue. */
     private final dev.axion.world.TerrainTable terrains;
     private long terrainVersion;
+    /** Ce qu'une section sans son chunk a de vide pour ce client (R-647). */
+    private final dev.axion.forge.UnloadedTerrain unloaded;
     private int ticks;
     /** Vrai une fois les premières tuiles parties : celles du pas où le véhicule naît. */
     private boolean born;
@@ -53,15 +56,17 @@ final class ClientTiles {
     ClientTiles(ClientLevel level, AxionRuntime runtime) {
         this.level = level;
         this.dimension = DimensionId.of(level.dimension().location().toString());
-        WorldTilePlanner planner = new WorldTilePlanner(
-                (int) runtime.outcome().config().getInt("world.tile_radius"),
-                (int) runtime.outcome().config().getInt("world.tiles_per_tick"));
+        dev.axion.config.AxionConfig config = runtime.outcome().config();
+        int radius = (int) config.getInt("world.tile_radius");
+        WorldTilePlanner planner = new WorldTilePlanner(radius, (int) config.getInt("world.tiles_per_tick"));
         this.fluidDensities = runtime.clientFluidDensities();
         this.fluidDensityVersion = fluidDensities.version();
         this.terrains = runtime.clientTerrains();
         this.terrainVersion = terrains.version();
-        // ADR-212 D7 : le monde prédit applique les cas 1 et 2 du vol sans terrain ; il ne connaît pas le générateur.
-        dev.axion.forge.UnloadedTerrain unloaded = new dev.axion.forge.UnloadedTerrain(terrains::none, false, 0);
+        // ADR-212 D7 et A414 : les trois cas du vol sans terrain ; sans générateur, le sol s'estime par les chunks voisins.
+        this.unloaded = dev.axion.forge.UnloadedTerrain.ofClient(terrains::none,
+                config.getBoolean("world.terrain.ground_estimate"), (int) config.getInt("world.terrain.ground_margin"),
+                radius + 1);
         this.service = new WorldTileService(planner, new ForgeWorldCollisionSource(
                 id -> id == dimension ? level : null, runtime::blockMaterials, runtime::physicsMaterialIndex,
                 fluidDensities, () -> unloaded));
@@ -102,6 +107,7 @@ final class ClientTiles {
         }
         if (++ticks % RECUT_TICKS == 0) {
             recut(here.inflate(RECUT_MARGIN));
+            unloaded.forgetHeights();
         }
         Footprint body = footprint(x, y, z, here, speed);
         if (!born) {
@@ -113,7 +119,8 @@ final class ClientTiles {
 
     /**
      * {@return vrai si l'assembly, à l'état que le serveur lui donne, touche une section dont le client n'a pas le chunk,
-     * ou en touchera une d'ici {@code seconds}} C'est la course que le rejeu parcourt jusqu'au présent du client.
+     * ou en touchera une d'ici {@code seconds} et les deux ticks que ses tuiles devancent} C'est la course que le rejeu
+     * parcourt jusqu'au présent du client, regardée jusqu'au bout (amendement A414).
      *
      * @param assembly le véhicule, ou un membre de son ensemble
      * @param position sa position au serveur
@@ -122,8 +129,9 @@ final class ClientTiles {
      */
     boolean blind(AxionEntity assembly, double[] position, float[] velocity, double seconds) {
         AABB here = boxAt(assembly, position[0], position[1], position[2]);
-        AABB swept = here.expandTowards(velocity[0] * seconds, velocity[1] * seconds, velocity[2] * seconds);
-        return service.blind(footprint(position[0], position[1], position[2], swept, 0.0));
+        double ahead = seconds + WorldTilePlanner.LOOKAHEAD_SECONDS;
+        return service.blindAlong(footprint(position[0], position[1], position[2], here, 0.0),
+                velocity[0] * ahead, velocity[1] * ahead, velocity[2] * ahead);
     }
 
     private static AABB boxAt(AxionEntity assembly, double x, double y, double z) {
@@ -143,6 +151,7 @@ final class ClientTiles {
      * @param chunkZ la colonne
      */
     void chunkLoaded(int chunkX, int chunkZ) {
+        unloaded.forgetHeights();
         for (int y = level.getMinSection(); y < level.getMaxSection(); y++) {
             service.invalidate(new SectionKey(dimension, chunkX, y, chunkZ));
         }

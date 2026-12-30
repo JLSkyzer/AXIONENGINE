@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -75,6 +76,12 @@ public final class WorldTileService {
      * question par tick suffit à toutes. Colonnes et sections dans leur ordre de pose (R-1020).
      */
     private final Map<Column, Set<SectionKey>> waiting = new LinkedHashMap<>();
+
+    /** Celles de {@link #waiting} que le natif tient pleines faute de chunk (R-640) : des murs, jusqu'à leur reconstruction. */
+    private final Set<SectionKey> walls = new HashSet<>();
+
+    /** Les tronçons au plus d'une course regardée ({@link #blindAlong}) ; au-delà, chacun s'allonge et rien n'est sauté. */
+    private static final int COURSE_LEGS = 256;
 
     /** Une colonne de sections : celle d'un chunk. */
     private record Column(long dimension, int x, int z) {
@@ -164,6 +171,11 @@ public final class WorldTileService {
                 stopWaiting(key);
             } else {
                 waiting.computeIfAbsent(Column.of(key), column -> new LinkedHashSet<>()).add(key);
+                if (source.blind(key.dimension(), key.x(), key.y(), key.z())) {
+                    walls.add(key);
+                } else {
+                    walls.remove(key);
+                }
             }
             // ADR-218 D2 : les rails de la section, relus même quand sa collision n'a pas changé.
             rails.setSection(key.dimension(), key.x(), key.y(), key.z(),
@@ -198,6 +210,7 @@ public final class WorldTileService {
 
     /** La section n'est plus attendue ; sa colonne non plus, si elle était la dernière. */
     private void stopWaiting(SectionKey key) {
+        walls.remove(key);
         waiting.computeIfPresent(Column.of(key), (column, keys) -> keys.remove(key) && keys.isEmpty() ? null : keys);
     }
 
@@ -233,8 +246,61 @@ public final class WorldTileService {
         return blind(body.host()) || planner.occupiedBy(body).stream().anyMatch(this::blind);
     }
 
+    /**
+     * {@return vrai si le corps est aveugle ({@link #blind(Footprint)}) où il est, ou le serait le long d'une course
+     * droite} C'est ce que le rejeu d'un client parcourt de l'état du serveur à son présent : à grande vitesse, bien plus que
+     * les {@code world.tile_radius} sections du voisinage d'un corps (R-1683, amendement A414). La course se regarde tronçon
+     * par tronçon : seules les sections qu'elle traverse comptent, non toute la boîte qui l'entoure. Une course ou une
+     * emprise non finie ne fait regarder que le corps.
+     *
+     * @param body le corps, au départ
+     * @param dx la course sur x, en blocs
+     * @param dy la course sur y
+     * @param dz la course sur z
+     */
+    public boolean blindAlong(Footprint body, double dx, double dy, double dz) {
+        if (blind(body)) {
+            return true;
+        }
+        double[] box = body.box();
+        double longest = Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz)));
+        // Une composante non finie rend la plus longue non finie : Math.max propage NaN.
+        if (box == null || box.length != 6 || !Arrays.stream(box).allMatch(Double::isFinite) || !Double.isFinite(longest)
+                || longest == 0.0) {
+            return false;
+        }
+        int legs = (int) Math.min(COURSE_LEGS, Math.ceil(longest / WorldTileGeometry.SECTION_SIZE));
+        double[] step = {dx / legs, dy / legs, dz / legs};
+        Set<SectionKey> seen = new HashSet<>();
+        for (int leg = 0; leg < legs; leg++) {
+            int[] low = new int[3];
+            int[] high = new int[3];
+            for (int axis = 0; axis < 3; axis++) {
+                double from = step[axis] * leg;
+                double to = step[axis] * (leg + 1);
+                low[axis] = WorldTileGeometry.sectionOfWorld(
+                        box[axis] + Math.min(from, to) - WorldTilePlanner.MARGIN_BLOCKS);
+                high[axis] = WorldTileGeometry.sectionOfWorld(
+                        box[axis + 3] + Math.max(from, to) + WorldTilePlanner.MARGIN_BLOCKS);
+            }
+            for (int x = low[0]; x <= high[0]; x++) {
+                for (int y = low[1]; y <= high[1]; y++) {
+                    for (int z = low[2]; z <= high[2]; z++) {
+                        SectionKey key = new SectionKey(body.host().dimension(), x, y, z);
+                        if (seen.add(key) && blind(key)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Pleine faute de chunk pour la source, ou encore au natif : un mur dont le chunk est là se rebâtit au tick suivant. */
     private boolean blind(SectionKey key) {
-        return source.blind(key.dimension(), key.x(), key.y(), key.z());
+        return source.blind(key.dimension(), key.x(), key.y(), key.z())
+                || walls.contains(key) && !source.available(key.dimension(), key.x(), key.z());
     }
 
     /**

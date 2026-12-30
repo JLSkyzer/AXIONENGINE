@@ -84,8 +84,9 @@ Avec un joueur à bord, Minecraft charge et génère de toute façon sa distance
 ne retient pas : le couloir se demande alors quand même, pour que ces chunks soient prêts à son arrivée — sans lui, la
 mesure a montré le véhicule ralenti par la génération de Minecraft (voir [FLIGHT.md](FLIGHT.md)). Autre limite : une
 construction plus haute que le sol estimé plus la marge, dans un chunk que rien n'a chargé, n'est pas vue — montez la
-marge sur un serveur aux tours hautes. Le client applique les cas 1 et 2, pas le 3 : au bord de sa
-distance d'affichage, il peut trouver plein ce que le serveur tient pour vide, et le corrige.
+marge sur un serveur aux tours hautes. Le client applique les mêmes cas à sa prédiction ; il n'a pas
+le générateur, et estime le sol d'un chunk qui manque par ses voisins déjà reçus, avec les mêmes deux réglages, lus chez lui. Un
+avion rapide ne bute donc pas sur un chunk en retard ; près du sol, la prédiction se coupe le temps qu'il arrive.
 
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa

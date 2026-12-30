@@ -73,7 +73,7 @@ public final class WorldTilePlanner {
      * du tick précédent, et ses tuiles servent au pas qui suit ; le second tick couvre une
      * section remise au lot suivant, budget épuisé.
      */
-    static final double LOOKAHEAD_SECONDS = 0.1;
+    public static final double LOOKAHEAD_SECONDS = 0.1;
 
     /** Marge autour de l'emprise, en blocs : ce que la rotation du corps y ajoute d'ici là. */
     static final double MARGIN_BLOCKS = 1.0;
