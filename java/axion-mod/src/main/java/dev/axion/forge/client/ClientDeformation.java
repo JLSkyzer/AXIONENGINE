@@ -277,10 +277,13 @@ final class ClientDeformation {
     /** La connexion se ferme : le natif rend tous les champs, la suivante repart de rien. */
     static void reset() {
         AxionRuntime runtime = RuntimeAccess.get();
-        if (!HELD.isEmpty() && runtime != null && runtime.outcome().isReady()) {
+        // Le runtime peut être fermé quand la connexion se coupe (fin du jeu, fin d'un essai) : sans contexte natif, il
+        // n'y a plus de champ à rendre, et la déconnexion ne doit pas planter le client.
+        BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
+        if (!HELD.isEmpty() && outcome != null && outcome.isReady()) {
             SimCommandStream commands = new SimCommandStream();
             HELD.keySet().forEach(id -> commands.holdDeformation(id, PredictedWorld.GENERATION, 0L, false));
-            send(runtime.outcome().context(), commands);
+            send(outcome.context(), commands);
         }
         HELD.clear();
         REFUSALS.clear();
