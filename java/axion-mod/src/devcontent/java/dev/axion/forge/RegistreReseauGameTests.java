@@ -155,7 +155,13 @@ public final class RegistreReseauGameTests {
         };
     }
 
-    @GameTest(template = "test/plancher")
+    /**
+     * Un rechargement rebâtit le registre réseau. Le test remplace le registre de tout le serveur le temps de
+     * l'essai : il a son lot, seul, comme les autres tests qui rechargent. Dans le lot par défaut, les cent tests qui
+     * tournent ensemble trouvaient le registre vide pendant deux secondes sur le mini PC, et deux attaches échouaient
+     * (« socket inconnu : avant »), alors que la CI Linux, plus rapide, y échappait (recette de M6, 2026-12-30).
+     */
+    @GameTest(template = "test/plancher", batch = "registre_reseau_rechargement")
     public static void unRechargementRebatitLeRegistreReseau(GameTestHelper helper) {
         AxionRuntime runtime = runtime(helper);
         AssetSource courantes = definitionsCourantes(helper);
