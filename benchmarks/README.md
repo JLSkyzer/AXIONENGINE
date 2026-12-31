@@ -16,7 +16,8 @@ matériel il a été pris, et `config.reference_hardware` vaut `false` tant que 
 documenté (R-2252). Les chiffres publiés (README, notes de version) viendront de mesures sur ce matériel, pas d'une
 exécution sur un poste de développement.
 
-Archivés aujourd'hui, sur le mini PC de développement (AMD Ryzen 7 PRO 6850U, GPU intégré) : B-25
+Archivés aujourd'hui, sur le mini PC de développement (AMD Ryzen 7 PRO 6850U, GPU intégré) : B-24
+(M6, [`docs/mesures/B-24-sauvegarde-du-champ-2026-12-31.md`](../docs/mesures/B-24-sauvegarde-du-champ-2026-12-31.md)), B-25
 (M6, [`docs/mesures/B-25-cout-gpu-tole-deformee-2026-12-31.md`](../docs/mesures/B-25-cout-gpu-tole-deformee-2026-12-31.md)).
 Et sur un poste de développement (AMD Ryzen 7 5800X) : B-08 (M2/M3, ADR-133 D2), B-04
 (M5, [`docs/mesures/B-04-cent-vehicules-2026-12-12.md`](../docs/mesures/B-04-cent-vehicules-2026-12-12.md)), B-13 et
