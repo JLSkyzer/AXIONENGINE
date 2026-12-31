@@ -1,0 +1,13 @@
+{
+  "schema": 22,
+  "asset": "axion:models/test/mesure/plaque_fine.glb",
+  "kind": "static",
+  "parts": [
+    {
+      "name": "base",
+      "root_node": "base",
+      "material": "axion:sheet_metal",
+      "health": 1000000.0
+    }
+  ]
+}

@@ -48,6 +48,11 @@ public final class DebugGeometry {
     /** Repère d'origine : le monde, relatif à la caméra de l'appel. */
     public static final int FRAME_ORIGIN = 1;
 
+    /**
+     * Repère d'une part : mètres, repère rigide du node racine de la part de la région que les drapeaux désignent (ADR-249).
+     */
+    public static final int FRAME_PART = 2;
+
     /** Drapeau de corps : statique. */
     public static final int BODY_STATIC = 1;
 
@@ -72,7 +77,7 @@ public final class DebugGeometry {
      * @param handleIndex index du handle de son assembly ; 0 pour une tuile du monde
      * @param handleGeneration génération du handle ; 0 pour une tuile du monde
      * @param overlay rang de l'overlay au §31.4
-     * @param frame {@link #FRAME_BODY} ou {@link #FRAME_ORIGIN}
+     * @param frame {@link #FRAME_BODY}, {@link #FRAME_ORIGIN} ou {@link #FRAME_PART}
      * @param flags drapeaux {@code BODY_*}
      * @param segments {@link #FLOATS_PER_SEGMENT} flottants par segment, dans le repère de la
      *     plage
@@ -91,11 +96,13 @@ public final class DebugGeometry {
         }
     }
 
-    private static final DebugGeometry EMPTY = new DebugGeometry(List.of(), Map.of(), List.of(), 0, 0, 0, 0, 0);
+    private static final DebugGeometry EMPTY =
+            new DebugGeometry(List.of(), Map.of(), Map.of(), List.of(), 0, 0, 0, 0, 0);
 
     private final List<Range> ranges;
     private final Map<Long, List<Range>> bodyRanges;
     private final List<Range> originRanges;
+    private final Map<Long, List<Range>> partRanges;
     private final int flags;
     private final int omittedRanges;
     private final double originX;
@@ -105,6 +112,7 @@ public final class DebugGeometry {
     private DebugGeometry(
             List<Range> ranges,
             Map<Long, List<Range>> bodyRanges,
+            Map<Long, List<Range>> partRanges,
             List<Range> originRanges,
             int flags,
             int omittedRanges,
@@ -113,6 +121,7 @@ public final class DebugGeometry {
             double originZ) {
         this.ranges = ranges;
         this.bodyRanges = bodyRanges;
+        this.partRanges = partRanges;
         this.originRanges = originRanges;
         this.flags = flags;
         this.omittedRanges = omittedRanges;
@@ -156,6 +165,7 @@ public final class DebugGeometry {
         int segmentsAt = HEADER_BYTES + (int) rangeCount * RANGE_BYTES;
         List<Range> ranges = new ArrayList<>((int) rangeCount);
         Map<Long, List<Range>> bodyRanges = new HashMap<>();
+        Map<Long, List<Range>> partRanges = new HashMap<>();
         List<Range> originRanges = new ArrayList<>();
         for (int rank = 0; rank < rangeCount; rank++) {
             int at = HEADER_BYTES + rank * RANGE_BYTES;
@@ -169,7 +179,7 @@ public final class DebugGeometry {
                 throw new IllegalArgumentException("plage " + rank + " : segments " + first
                         + ".." + (first + count) + " hors des " + segmentCount + " déposés");
             }
-            if (frame != FRAME_BODY && frame != FRAME_ORIGIN) {
+            if (frame != FRAME_BODY && frame != FRAME_ORIGIN && frame != FRAME_PART) {
                 throw new IllegalArgumentException("plage " + rank + " : repère " + frame + " inconnu");
             }
             float[] segments = new float[(int) count * FLOATS_PER_SEGMENT];
@@ -181,15 +191,20 @@ public final class DebugGeometry {
             ranges.add(range);
             if (frame == FRAME_BODY) {
                 bodyRanges.computeIfAbsent(handleKey(index, generation), key -> new ArrayList<>()).add(range);
+            } else if (frame == FRAME_PART) {
+                partRanges.computeIfAbsent(handleKey(index, generation), key -> new ArrayList<>()).add(range);
             } else {
                 originRanges.add(range);
             }
         }
         Map<Long, List<Range>> frozen = new HashMap<>();
         bodyRanges.forEach((key, list) -> frozen.put(key, List.copyOf(list)));
+        Map<Long, List<Range>> parts = new HashMap<>();
+        partRanges.forEach((key, list) -> parts.put(key, List.copyOf(list)));
         return new DebugGeometry(
                 List.copyOf(ranges),
                 Map.copyOf(frozen),
+                Map.copyOf(parts),
                 List.copyOf(originRanges),
                 flags,
                 omitted,
@@ -216,6 +231,16 @@ public final class DebugGeometry {
      */
     public List<Range> bodyRangesOf(int handleIndex, int handleGeneration) {
         return bodyRanges.getOrDefault(handleKey(handleIndex, handleGeneration), List.of());
+    }
+
+    /**
+     * {@return les plages en repère de part d'une assembly, vide si elle n'en a pas}
+     *
+     * @param handleIndex index du handle
+     * @param handleGeneration génération du handle
+     */
+    public List<Range> partRangesOf(int handleIndex, int handleGeneration) {
+        return partRanges.getOrDefault(handleKey(handleIndex, handleGeneration), List.of());
     }
 
     /** {@return les plages en repère d'origine, dans l'ordre de la charge} */

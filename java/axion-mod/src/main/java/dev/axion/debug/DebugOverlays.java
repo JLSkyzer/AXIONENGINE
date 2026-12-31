@@ -98,6 +98,20 @@ public final class DebugOverlays {
          * natif a posés et la pose des corps.
          */
         LEGS("legs", 1L << 42, Source.JAVA),
+        /** L'emprise de chaque zone de tête (ADR-249). Rang 14. En Java seul : la definition déclare les zones. */
+        DAMAGE_ZONES("damage_zones", 1L << 14, Source.JAVA),
+        /** L'emprise de chaque zone qui a une parente, et un trait à celle-ci (ADR-249). Rang 15. En Java seul. */
+        SUBZONES("subzones", 1L << 15, Source.JAVA),
+        /** Les impacts résolus des 3 dernières secondes (ADR-249). Rang 16. En Java seul. */
+        IMPACTS("impacts", 1L << 16, Source.JAVA),
+        /** La grille de chaque région de déformation, ses déplacements et ses ancrages (ADR-249). Rang 17. */
+        DEFORM_LATTICE("deform_lattice", NativeBridge.OVERLAY_DEFORM_LATTICE, Source.PHYSICS),
+        /** Les arêtes de la grille selon l'ampleur du déplacement (ADR-249). Rang 18. */
+        DEFORM_HEAT("deform_heat", NativeBridge.OVERLAY_DEFORM_HEAT, Source.PHYSICS),
+        /** Les arêtes de la grille selon leur allongement (ADR-249). Rang 19. */
+        STRAIN("strain", NativeBridge.OVERLAY_STRAIN, Source.PHYSICS),
+        /** L'emprise de chaque part, colorée par son étape (ADR-249). Rang 21. En Java seul. */
+        PARTS("parts", 1L << 21, Source.JAVA),
         /** Les tuiles de collision du monde (C-38, A1). Rang 30. */
         WORLD_TILES("world_tiles", NativeBridge.OVERLAY_WORLD_TILES, Source.PHYSICS),
         /** Le centre de masse de chaque corps (A1). Rang 31. */

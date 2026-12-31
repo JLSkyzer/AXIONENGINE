@@ -19,6 +19,7 @@ python tools/bench/bench.py summary [--root DIR]
 python tools/bench/bench.py compare [--root DIR] [--all | --benchmark B --platform P]
 python tools/bench/bench.py import-jmh <jmh.json> --commit SHA --date ISO --cpu MODELE --os OS --cores N [--root DIR]
 python tools/bench/bench.py import-mesure <rapport.json>... --commit SHA --date ISO --cpu MODELE --os OS --cores N --jvm VERSION [--root DIR]
+python tools/bench/bench.py import-b25 <b25.json> --commit SHA --date ISO --cpu MODELE --os OS --cores N [--root DIR]
 ```
 
 `--root` vaut `benchmarks/results` par défaut.
@@ -52,6 +53,10 @@ python tools/bench/bench.py import-mesure <rapport.json>... --commit SHA --date 
   de 60 s, après 30 s d'établissement, sur un serveur dédié sans client et avec quatre joueurs simulés. La
   configuration archivée dit `reference_hardware: false` : un poste de développement n'est pas le matériel de
   référence (R-2252).
+
+- **`import-b25`** — convertit le `b25.json` de `./gradlew runRenderMesureDeformation` en résultats **B-25** (coût GPU d'un
+  sommet déformé), un par cas : plaque intacte, plastique, résidus, élastique, région fine, réparée. Le coût est l'écart à la
+  plaque intacte, rapporté aux sommets dessinés. Un cas dont le champ n'est pas celui qu'il devait lire est refusé (R-2231).
 
 ## Benchmarks paramétrés et facettes
 

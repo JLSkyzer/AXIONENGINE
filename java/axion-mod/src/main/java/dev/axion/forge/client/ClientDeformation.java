@@ -119,6 +119,10 @@ final class ClientDeformation {
         ticks++;
         for (ClientSession.Deform message : AxionNetwork.drainDeformation(connection)) {
             if (message.impacts() != null) {
+                // ADR-249 : ce que l'overlay `impacts` montre, avant tout rejeu ; rien s'il est éteint (R-2280).
+                if (dev.axion.debug.ImpactTrail.SHARED.isOn()) {
+                    traceImpacts(player.level().dimension().location().toString(), message.impacts());
+                }
                 inbox.accept(message.impacts(), ticks);
             } else {
                 inbox.accept(message.snapshot(), ticks);
@@ -141,6 +145,17 @@ final class ClientDeformation {
                     handle -> digests(context, handle), ticks);
             if (digests != null) {
                 AxionNetwork.sendDigests(connection, digests);
+            }
+        }
+    }
+
+    /** Les points, normales et énergies d'un message d'impacts, en espace de part, pour l'overlay {@code impacts}. */
+    private static void traceImpacts(String dimension, dev.axion.net.ImpactsMessage message) {
+        long now = System.nanoTime();
+        for (dev.axion.net.ImpactsMessage.Block block : message.blocks()) {
+            for (dev.axion.debug.ImpactBlocks.Hit hit : dev.axion.debug.ImpactBlocks.read(block.bytes())) {
+                dev.axion.debug.ImpactTrail.SHARED.add(new dev.axion.debug.ImpactTrail.Impact(dimension, block.handle(),
+                        hit.region(), hit.x(), hit.y(), hit.z(), hit.nx(), hit.ny(), hit.nz(), hit.deformEnergy(), now));
             }
         }
     }

@@ -58,6 +58,26 @@ public final class ReleveDeformation {
         return plus;
     }
 
+    /**
+     * {@return ce que le rendu lit du champ d'une assembly à cette image : son niveau (-1, aucun champ montré), ses nœuds, ses
+     * résidus, et ses régions à champ élastique}
+     *
+     * @param assembly l'assembly, côté client
+     */
+    public static int[] etat(AxionEntity assembly) {
+        DeformClient.Prepared prepared = DeformClient.preparedFor(assembly);
+        int[] etat = {prepared == null ? -1 : prepared.level(), 0, 0, 0};
+        for (int region = 0; prepared != null && region < prepared.asset().geometry().regionCount(); region++) {
+            DeformStore.Shown vue = DeformClient.store().shown(prepared.index(), prepared.generation(), region, prepared.level());
+            if (vue != null) {
+                etat[1] += vue.res()[0] * vue.res()[1] * vue.res()[2];
+                etat[2] += vue.residualCount();
+                etat[3] += vue.elastic() ? 1 : 0;
+            }
+        }
+        return etat;
+    }
+
     private static float creux(AxionEntity assembly, int region) {
         return plusLong(DeformClient.store().plastic(
                 AssemblyRuntime.handleIndexOf(assembly), AssemblyRuntime.GENERATION, region));

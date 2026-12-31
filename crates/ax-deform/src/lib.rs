@@ -12,6 +12,7 @@
 //! - [`snapshot`] : l'instantané compact (22.3) ;
 //! - [`tear`] : les cellules déchirées, et l'écart de leurs sommets ;
 //! - [`compiled`] : les régions qu'un asset porte, en mètres dans le repère de leur part ;
+//! - [`debug`] : les traits des overlays `deform_lattice`, `deform_heat` et `strain` ;
 //! - [`surface`] : un sommet et sa normale sous le champ.
 //!
 //! Le noyau est dans `ax_det::dent`. Rien ici ne modifie un nœud plastique autrement que par lui, la réparation comprise.
@@ -19,6 +20,7 @@
 //! Exigences : R-210..R-213, R-481, R-1200..R-1233, R-1280..R-1283, R-1290..R-1299. Invariants : INV-14, INV-16, INV-18.
 
 pub mod compiled;
+pub mod debug;
 pub mod level;
 mod pages;
 mod pool;

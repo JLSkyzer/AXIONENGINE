@@ -111,9 +111,10 @@ public final class NativeBridge {
      * création et le sommeil des assemblies chargées (8, ADR-153 D3, D4), les assemblies à
      * plusieurs corps et leurs joints
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
-     * ADR-150 D4, D5).
+     * ADR-150 D4, D5). 89 depuis les overlays de la déformation (ADR-249) : les bits 17 à 19 de {@code axion_debug_fill}
+     * et le repère de part (2) des plages de {@code DEBUG}.
      */
-    public static final int EXPECTED_ABI_VERSION = 88;
+    public static final int EXPECTED_ABI_VERSION = 89;
 
     /** Succès. */
     public static final int OK = 0;
@@ -1333,6 +1334,15 @@ public final class NativeBridge {
 
     /** {@code suspension} : de l'ancrage au centre de chaque roue (ADR-159). */
     public static final long OVERLAY_SUSPENSION = 1L << 9;
+
+    /** Overlay {@code deform_lattice} : bit 17 (ADR-249). */
+    public static final long OVERLAY_DEFORM_LATTICE = 1L << 17;
+
+    /** Overlay {@code deform_heat} : bit 18 (ADR-249). */
+    public static final long OVERLAY_DEFORM_HEAT = 1L << 18;
+
+    /** Overlay {@code strain} : bit 19 (ADR-249). */
+    public static final long OVERLAY_STRAIN = 1L << 19;
 
     /** Overlay {@code world_tiles} : bit 30 (A1). */
     public static final long OVERLAY_WORLD_TILES = 1L << 30;

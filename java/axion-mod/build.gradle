@@ -960,6 +960,18 @@ minecraft {
             args '--width', '854', '--height', '480'
         }
 
+        renderMesureDeformation {
+            // B-25 (PARTIE 30.2, R-1297) : le coût GPU d'un sommet déformé, mesuré sur le backend natif. Une mesure, pas un
+            // essai : jamais à la CI, dont le rendu est logiciel ; à lancer seul sur la machine. Le contrôle de l'état GL reste
+            // éteint : il attendrait la carte à chaque appel.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/render-mesure')
+            property 'axion.rendertest', 'b25'
+            property 'axion.render.backend', 'native'
+            property 'axion.souris.libre', 'true'
+            args '--width', '854', '--height', '480'
+        }
+
         renderTestShaders {
             // Le banc sous Oculus et son shaderpack de test (T-480, T-490), dans son propre dossier.
             // Le backend n'est pas imposé : c'est la sélection automatique (R-1490) qui doit
@@ -1444,7 +1456,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 // Banc de rendu (ADR-126), sur chaque backend : un monde et un rapport neufs à chaque passage ; la
 // tâche échoue si le rapport manque ou n'est pas vert.
 ['runRenderTest': '.runs/rendertest', 'runRenderTestNative': '.runs/rendertest-native',
-        'runRenderTestShaders': '.runs/rendertest-shaders'].each { tache, dossier ->
+        'runRenderMesureDeformation': '.runs/render-mesure', 'runRenderTestShaders': '.runs/rendertest-shaders'].each { tache, dossier ->
     tasks.matching { it.name == tache }.configureEach {
         // Une fenêtre de chargement anticipée qui ne s'ouvre pas en 30 s fait poser par Forge une
         // question y/n sur l'entrée standard ; vide, elle la faisait reposer sans fin (run

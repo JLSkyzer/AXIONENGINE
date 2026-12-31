@@ -467,6 +467,107 @@ class DeformStoreTest {
         return DeformTestPages.elastic(assembly, generation, 0, res, 0.01f, 1, node -> new float[] {value, -value, 0.125f});
     }
 
+    private static byte[] flat(int assembly, int region, int[] res) {
+        return DeformTestPages.plastic(assembly, 1, region, res, 0.01f, 2, node -> new int[3]);
+    }
+
+    private static byte[] still(int assembly, int[] res) {
+        return DeformTestPages.elastic(assembly, 1, 0, res, 0.01f, 2, node -> new float[3]);
+    }
+
+    @Test
+    @DisplayName("T-1740 : l'élastique revenu à zéro ne se lit plus et rend ses places ; un rebond neuf les reprend")
+    void elasticAtRestIsNotRead() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        int[] res10 = {10, 10, 10};
+        int elasticPage = DeformPage.HEADER_BYTES + Layer.ELASTIC.pageBytes();
+        feed(store, plastic(0, 1, 0, res10, 1, 5));
+        feed(store, elastic(0, 1, res10, 0.25f));
+        store.drain(256);
+        assertTrue(store.shown(0, 1, 0, 2).elastic());
+
+        // Une page revenue sur quatre : la couche se lit encore, et le GPU lit des zéros là où elle est revenue.
+        byte[] still = still(0, res10);
+        assertTrue(store.feed(still, 0, elasticPage, a -> 1));
+        store.drain(256);
+        assertTrue(store.shown(0, 1, 0, 2).elastic());
+        assertGpuReadsTheMirror(store, gpu, 0, 0, "une page revenue");
+
+        long before = store.recordsVersion(0);
+        assertTrue(store.feed(still, elasticPage, still.length - elasticPage, a -> 1));
+        assertFalse(store.shown(0, 1, 0, 4).elastic(), "huit lectures de moins par sommet");
+        assertNull(store.elastic(0, 1, 0));
+        assertTrue(store.recordsVersion(0) != before, "l'enregistrement de la région est à refaire");
+        assertEquals(store.capacity(Layer.ELASTIC), store.freePages(Layer.ELASTIC));
+        assertEquals(0, store.drain(256), "des zéros que rien ne lit ne partent pas");
+        assertGpuReadsTheMirror(store, gpu, 0, 0, "élastique au repos");
+
+        feed(store, elastic(0, 1, res10, 0.5f));
+        store.drain(256);
+        assertTrue(store.shown(0, 1, 0, 2).elastic());
+        assertGpuReadsTheMirror(store, gpu, 0, 0, "rebond neuf");
+
+        // Le retour reçu pendant que le niveau n'a pas l'élastique : à la remontée, le vieux rebond ne revient pas.
+        store.hold(1);
+        feed(store, still);
+        store.hold(4);
+        assertFalse(store.shown(0, 1, 0, 4).elastic());
+    }
+
+    @Test
+    @DisplayName("T-1741, INV-16 : réparée, une région n'a plus de champ au rendu ni l'assembly de variante déformée ; un choc neuf les rend")
+    void repairedCostsNothing() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        feed(store, flat(0, 0, RES_4));
+        assertEquals(0, store.assemblies(), "des zéros pour une assembly sans champ : rien à tenir");
+        assertEquals(0, gpu.clears, "ni place prise un instant");
+
+        byte[] dents = DeformTestPages.concat(plastic(0, 1, 0, RES_4, 1, 0), plastic(0, 1, 1, RES_6, 1, 0));
+        byte[] residuals = DeformTestPages.residuals(0, 1, 0, 0, RES_4, 0.01f, 1, new int[][] {{4, 1, 2, 3}}, 1);
+        store.feed(dents, 0, dents.length, a -> 2);
+        store.feed(residuals, 0, residuals.length, a -> 2);
+        store.drain(256);
+        store.feed(flat(0, 0, RES_4), 0, flat(0, 0, RES_4).length, a -> 2);
+        assertNotNull(store.shown(0, 1, 0, 3), "il reste un résidu à montrer");
+        byte[] none = DeformTestPages.residuals(0, 1, 0, 0, RES_4, 0.01f, 2, new int[][] {}, 1);
+        store.feed(none, 0, none.length, a -> 2);
+        assertNull(store.shown(0, 1, 0, 3));
+        assertNotNull(store.shown(0, 1, 1, 3), "l'autre région garde sa bosse");
+        assertTrue(store.hasField(0, 1));
+
+        store.feed(flat(0, 1, RES_6), 0, flat(0, 1, RES_6).length, a -> 2);
+        assertFalse(store.hasField(0, 1));
+        assertEquals(0, store.assemblies());
+        for (Layer layer : Layer.values()) {
+            assertEquals(store.capacity(layer), store.freePages(layer), layer + " : toutes les places sont rendues");
+        }
+
+        feed(store, plastic(0, 1, 0, RES_4, 3, 7));
+        store.drain(256);
+        assertTrue(store.hasField(0, 1));
+        assertGpuReadsTheMirror(store, gpu, 0, 0, "choc neuf");
+        // Réparée pendant que la vue change de résolution : la nouvelle, toute à zéro, la remplace puis s'en va.
+        feed(store, flat(0, 0, RES_6));
+        assertFalse(store.hasField(0, 1));
+    }
+
+    @Test
+    @DisplayName("T-1741 : une tôle qui ne fait que fléchir se montre, son plastique à zéro, puis ne coûte plus rien")
+    void bendingAloneIsShown() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        int[] res10 = {10, 10, 10};
+        feed(store, DeformTestPages.concat(flat(0, 0, res10), elastic(0, 1, res10, 0.25f)));
+        store.drain(256);
+        assertTrue(store.shown(0, 1, 0, 2).elastic());
+        assertGpuReadsTheMirror(store, gpu, 0, 0, "flexion seule");
+        feed(store, still(0, res10));
+        assertFalse(store.hasField(0, 1));
+        assertEquals(store.capacity(Layer.PLASTIC), store.freePages(Layer.PLASTIC));
+    }
+
     @Test
     @DisplayName("T-1622 : une page que le natif n'envoie pas est nulle au GPU comme au CPU, en mémoire neuve, reprise ou remplacée")
     void pagesNeverReceivedAreZero() {

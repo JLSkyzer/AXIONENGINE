@@ -9,6 +9,7 @@ use ax_deform::{
 use ax_det::Step3;
 use ax_jobs::{CpuShare, JobBudgets, JobSystem, Side, WorkerPolicy};
 use ax_model::dm::deform::{field_flags, DeformLayer, DeformPage};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use support::*;
 
@@ -1197,6 +1198,129 @@ fn t1393_un_engin_qui_encaisse_ne_prive_pas_les_autres_de_pages() {
         }
     }
     assert_eq!(served, [true; 3]);
+}
+
+/// Ce que le rendu tient : la dernière page reçue de chaque place, tant que la résolution de la région ne change pas.
+#[derive(Default)]
+struct Screen {
+    regions: BTreeMap<u16, ([u8; 3], Pages)>,
+}
+
+/// Les octets d'une page, par couche et par rang.
+type Pages = BTreeMap<(u8, u16), Vec<u8>>;
+
+impl Screen {
+    fn read(&mut self, store: &mut DeformStore) {
+        let mut bytes = Vec::new();
+        store.write_pages(usize::MAX, &mut bytes);
+        let mut rest = &bytes[..];
+        while !rest.is_empty() {
+            let (page, used) = DeformPage::read_le(rest).expect("page");
+            let (res, pages) = self.regions.entry(page.region).or_default();
+            if *res != page.res {
+                *res = page.res;
+                pages.clear();
+            }
+            pages.insert((page.layer as u8, page.page), page.data.to_vec());
+            rest = &rest[used..];
+        }
+    }
+
+    /// Les pages de cette couche qui portent autre chose que des zéros.
+    fn filled(&self, layer: DeformLayer) -> usize {
+        self.regions
+            .values()
+            .flat_map(|(_, pages)| pages)
+            .filter(|((of, _), data)| *of == layer as u8 && data.iter().any(|b| *b != 0))
+            .count()
+    }
+
+    fn blank(&self) -> bool {
+        DeformLayer::ALL
+            .iter()
+            .all(|layer| self.filled(*layer) == 0)
+    }
+}
+
+#[test]
+fn t1742_un_niveau_sans_elastique_efface_le_rebond_qui_se_voyait() {
+    // Cinq nœuds par axe : la vue garde sa résolution à tout niveau, rien ne la refait à neuf.
+    let mut store = DeformStore::new(settings(true));
+    store.declare(
+        handle(0),
+        block([5, 5, 5], [1.0; 3], 0.2),
+        Clock::Simulation,
+    );
+    store.set_level(DeformLevel::High);
+    let mut screen = Screen::default();
+    assert!(store.queue(handle(0), hit(1, 2.0e5, 1.0e9).round()));
+    store.step(Clock::Simulation, TICK, None, &Serial);
+    screen.read(&mut store);
+    assert!(screen.filled(DeformLayer::Elastic) > 0);
+    store.set_level(DeformLevel::Low);
+    screen.read(&mut store);
+    assert_eq!(screen.filled(DeformLayer::Elastic), 0);
+    assert!(
+        screen.filled(DeformLayer::Plastic) > 0,
+        "la bosse reste (R-1231)"
+    );
+}
+
+#[test]
+fn t1742_une_tole_reparee_quand_rien_ne_se_montre_s_efface_aussi() {
+    let mut store = store_of(settings(true), 1);
+    store.set_level(DeformLevel::Ultra);
+    let mut screen = Screen::default();
+    queue_all(&mut store, 0, &crash(21, 60));
+    store.step(Clock::Simulation, TICK, None, &Serial);
+    screen.read(&mut store);
+    assert!(DeformLayer::ALL.iter().all(|l| screen.filled(*l) > 0));
+    // Trop loin pour se voir : `Q-0` n'écrit rien, le rendu garde ce qu'il avait.
+    store.set_level(DeformLevel::Off);
+    let held = screen.filled(DeformLayer::Plastic);
+    screen.read(&mut store);
+    assert_eq!(screen.filled(DeformLayer::Plastic), held);
+    store.repair(handle(0), None, 1.0).expect("réparation");
+    for _ in 0..110 {
+        store.step(Clock::Simulation, TICK, None, &Serial);
+        screen.read(&mut store);
+    }
+    assert_eq!(store.info(handle(0), 0), None, "le champ est rendu");
+    assert!(
+        screen.blank(),
+        "de retour, elle se montrerait encore cabossée"
+    );
+}
+
+#[test]
+fn t1742_un_champ_reveille_sait_ce_que_le_rendu_montre_encore() {
+    let mut store = store_of(settings(true), 1);
+    store.set_level(DeformLevel::High);
+    let mut screen = Screen::default();
+    queue_all(&mut store, 0, &crash(22, 60));
+    store.step(Clock::Simulation, TICK, None, &Serial);
+    screen.read(&mut store);
+    assert!(DeformLayer::ALL.iter().all(|l| screen.filled(*l) > 0));
+    // Endormi en plein rebond, puis réparé : ni le rebond ni les résidus ne restent à l'écran.
+    assert!(store.rest(handle(0)));
+    store.repair(handle(0), None, 1.0).expect("réparation");
+    screen.read(&mut store);
+    assert!(screen.blank());
+
+    // Endormi en plein rebond et laissé là : le rebond s'efface, la bosse et ses résidus restent.
+    queue_all(&mut store, 0, &crash(23, 120)[60..]);
+    store.step(Clock::Simulation, TICK, None, &Serial);
+    screen.read(&mut store);
+    assert!(screen.filled(DeformLayer::Elastic) > 0);
+    assert!(store.rest(handle(0)));
+    screen.read(&mut store);
+    assert_eq!(screen.filled(DeformLayer::Elastic), 0);
+    assert!(screen.filled(DeformLayer::Plastic) > 0);
+    assert!(screen.filled(DeformLayer::Residual) > 0);
+    // Les résidus restés à l'écran s'effacent encore, une fois la tôle réparée.
+    store.repair(handle(0), None, 1.0).expect("réparation");
+    screen.read(&mut store);
+    assert!(screen.blank());
 }
 
 #[test]

@@ -107,8 +107,8 @@ class DebugGeometryTest {
     @Test
     void unRepereInconnuEstRefuse() {
         byte[] faussee = charge();
-        // Première plage : repère 2, qui n'existe pas.
-        ByteBuffer.wrap(faussee).order(ByteOrder.LITTLE_ENDIAN).putInt(16 + 12, 2);
+        // Première plage : repère 3, qui n'existe pas (le 2 est le repère de part d'ADR-249).
+        ByteBuffer.wrap(faussee).order(ByteOrder.LITTLE_ENDIAN).putInt(16 + 12, 3);
         assertThrows(IllegalArgumentException.class, () -> lue(faussee));
     }
 

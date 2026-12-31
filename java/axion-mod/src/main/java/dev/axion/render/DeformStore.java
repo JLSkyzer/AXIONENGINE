@@ -38,6 +38,10 @@ import java.util.TreeMap;
  * ({@link #shown}) : {@link #hold} rend alors leur tampon au GPU (R-750, T-1635). Le miroir garde tout ; le niveau remonté,
  * les couches y repartent.
  *
+ * <p><b>Au repos.</b> Un rebond éteint, une tôle réparée arrivent en pages de zéros. Une couche qui n'a plus que cela rend ses
+ * places et ne se lit plus ; une région dont aucune couche ne porte rien n'a plus de champ, et une assembly sans région déformée
+ * plus de variante déformée (INV-16, T-1740, T-1741).
+ *
  * <p>Render thread seul, comme tout ce qui touche au GPU (INV-12).
  */
 public final class DeformStore {
@@ -178,6 +182,8 @@ public final class DeformStore {
         int version;
         final byte[][][] mirror = new byte[3][DeformPage.MAX_PAGES][];
         final int[] received = new int[3];
+        /** Les pages qui portent autre chose que des zéros, un bit chacune. */
+        final int[] filled = new int[3];
         final int[] dirty = new int[3];
         final int[] slot = {-1, -1, -1};
         final int[] slotPages = new int[3];
@@ -191,6 +197,10 @@ public final class DeformStore {
 
         boolean plasticComplete() {
             return received[0] == (1 << pages) - 1;
+        }
+
+        boolean atRest() {
+            return (filled[0] | filled[1] | filled[2]) == 0;
         }
 
         int residualCount() {
@@ -396,6 +406,9 @@ public final class DeformStore {
             release(page.assemblyIndex(), assembly);
             assembly = null;
         }
+        if ((assembly == null || assembly.regions[page.region()] == null) && atRest(page)) {
+            return;
+        }
         if (assembly == null) {
             assembly = new Assembly(page.assemblyGeneration());
             assemblies.put(page.assemblyIndex(), assembly);
@@ -435,6 +448,47 @@ public final class DeformStore {
             promotions++;
             assembly.recordsVersion = ++version;
         }
+        if (field.next == null && field.live.atRest()) {
+            free(field.live);
+            assembly.regions[page.region()] = null;
+            assembly.shown--;
+            assembly.recordsVersion = ++version;
+            if (assembly.shown == 0) {
+                assemblies.remove(page.assemblyIndex());
+            }
+        }
+    }
+
+    /** {@return vrai si cette page ne porte que du repos} Le zéro négatif d'un {@code f16} en est un. */
+    private static boolean atRest(DeformPage page) {
+        byte[] data = page.data();
+        if (page.layer() == Layer.RESIDUAL) {
+            return effectiveResiduals(data, page.count()) == 0;
+        }
+        int odd = page.layer() == Layer.ELASTIC ? 0x7F : 0xFF;
+        for (int at = 0; at < data.length; at += 2) {
+            if (data[at] != 0 || (data[at + 1] & odd) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Une couche dont la dernière page est revenue au repos : ses places retournent au pool, son miroir s'oublie. */
+    private void settle(Gen gen, int layer, Assembly assembly) {
+        if (gen.slot[layer] >= 0) {
+            pools[layer].release(gen.slot[layer], gen.slotPages[layer]);
+            gen.slot[layer] = -1;
+            gen.slotPages[layer] = 0;
+            assembly.recordsVersion = ++version;
+        }
+        gen.dirty[layer] = 0;
+        gen.received[layer] = 0;
+        gen.filled[layer] = 0;
+        Arrays.fill(gen.mirror[layer], null);
+        if (layer == Layer.RESIDUAL.ordinal()) {
+            Arrays.fill(gen.counts, 0);
+        }
     }
 
     private void store(Gen gen, DeformPage page, Assembly assembly) {
@@ -443,11 +497,20 @@ public final class DeformStore {
             pagesRefused++;
             return;
         }
-        if (held[layer] && !ensureRun(gen, layer, runPages(gen, layer, page.page()), assembly)) {
+        int bit = 1 << page.page();
+        boolean rest = atRest(page);
+        if (rest && layer != Layer.PLASTIC.ordinal() && (gen.filled[layer] & ~bit) == 0) {
+            settle(gen, layer, assembly);
+            return;
+        }
+        // Un champ se dessine depuis ses places plastiques : une tôle qui ne fait que fléchir en a aussi, à zéro.
+        if (!ensureRun(gen, Layer.PLASTIC.ordinal(), gen.pages, assembly)
+                || held[layer] && !ensureRun(gen, layer, runPages(gen, layer, page.page()), assembly)) {
             return;
         }
         gen.mirror[layer][page.page()] = page.data();
-        gen.received[layer] |= 1 << page.page();
+        gen.received[layer] |= bit;
+        gen.filled[layer] = rest ? gen.filled[layer] & ~bit : gen.filled[layer] | bit;
         if (held[layer]) {
             mark(gen, layer, page.page());
         }

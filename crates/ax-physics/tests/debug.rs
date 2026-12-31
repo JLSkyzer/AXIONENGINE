@@ -7,8 +7,9 @@
 use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
 use ax_model::dm::debug::{debug_body_flags, debug_frame, overlay, DebugSegment};
 use ax_physics::{
-    BodyCollider, BodyKind, CompoundPart, ContactMaterial, Handle, PhysicsConfig, PhysicsWorld,
-    Shape, SimDriver, AXIS_LENGTH, CONTACT_CROSS, MASS_CROSS, NORMAL_LENGTH, ROUND_SUBDIVISIONS,
+    select_drafts, BodyCollider, BodyKind, CompoundPart, ContactMaterial, DebugDraft, Handle,
+    PhysicsConfig, PhysicsWorld, Shape, SimDriver, AXIS_LENGTH, CONTACT_CROSS, MASS_CROSS,
+    NORMAL_LENGTH, ROUND_SUBDIVISIONS,
 };
 use std::collections::BTreeSet;
 
@@ -342,6 +343,59 @@ fn t550_a_distance_egale_l_ordre_suit_la_cle_du_handle() {
     let debug = driver.debug_overlays(0, DVec3::new(5.0, 0.0, 0.0), overlay::COLLIDERS, u32::MAX);
     let handles: Vec<u32> = debug.ranges.iter().map(|body| body.handle.index).collect();
     assert_eq!(handles, vec![1, 2, 3]);
+}
+
+// ADR-249 : une grille de déformation compte des milliers d'arêtes. Près de la caméra, elle affamait les joints et les corps.
+#[test]
+fn t1739_les_grilles_de_deformation_passent_apres_les_autres_overlays() {
+    let draft = |bit: u64, x: f64, count: usize| DebugDraft {
+        handle: Handle::new(1, 1),
+        overlay: overlay::rank(bit),
+        frame: 0,
+        flags: 0,
+        anchor: DVec3::new(x, 0.0, 0.0),
+        segments: vec![
+            DebugSegment {
+                a: [0.0; 3],
+                b: [1.0; 3],
+            };
+            count
+        ],
+    };
+    for grid in [
+        overlay::DEFORM_LATTICE,
+        overlay::DEFORM_HEAT,
+        overlay::STRAIN,
+    ] {
+        let drafts = vec![
+            draft(grid, 0.0, 300),
+            draft(overlay::JOINTS, 5.0, 3),
+            draft(grid, 1.0, 90),
+            draft(overlay::WORLD_TILES, 9.0, 7),
+        ];
+        let kept = |budget| {
+            let kept = select_drafts(drafts.clone(), DVec3::ZERO, budget);
+            (
+                kept.ranges
+                    .iter()
+                    .map(|r| (r.overlay, r.segment_count))
+                    .collect::<Vec<_>>(),
+                kept.omitted_ranges,
+            )
+        };
+        let others = [
+            (overlay::rank(overlay::JOINTS), 3),
+            (overlay::rank(overlay::WORLD_TILES), 7),
+        ];
+        // Le reste du budget va aux grilles, la plus proche d'abord ; ce qui ne tient pas se compte.
+        let grid = overlay::rank(grid);
+        assert_eq!(kept(300), ([&others[..], &[(grid, 90)]].concat(), 1));
+        assert_eq!(
+            kept(400),
+            ([&others[..], &[(grid, 300), (grid, 90)]].concat(), 0)
+        );
+        assert_eq!(kept(10), (others.to_vec(), 2));
+    }
 }
 
 #[test]

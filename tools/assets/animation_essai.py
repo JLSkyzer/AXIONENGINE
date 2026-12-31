@@ -312,6 +312,9 @@ def main():
         "asset": "axion:models/test/anime/tole_skinnee.gltf",
         "kind": "static",
         "parts": [{"name": "tole", "root_node": "base", "material": "axion:sheet_metal", "health": 1000.0}],
+        "damage_zones": [
+            {"name": "plaque", "part": "tole", "multiplier": 1.0},
+            {"name": "face", "node": "tole", "parent": "plaque", "multiplier": 1.0}],
         "deformation": {"extras": {"morphs": [
             {"target": "pli", "driven_by": "region.tole.max_disp", "map": [[0.0, 0.0], [0.01, 1.0]]}]}},
     }

@@ -442,6 +442,22 @@ its parent bone to it), `nodes` (each node's axes) and `pivots` (the origin of e
 frame's pose, seen through the skin, drawn by the render context without waiting for physics. Turned off,
 an overlay costs only a flag check per frame (R-2280).
 
+Deformation and damage have their own (ADR-249):
+
+| Overlay | What it shows |
+|---|---|
+| `deform_lattice` | the grid of each deformation region in its current shape (grey), a line from rest to position for each node that moved (white), anchored nodes (pink) |
+| `deform_heat` | the same edges, from blue (intact) to red (at the region's maximum displacement) |
+| `strain` | edges by relative elongation, from blue to red at 20 % and above; torn cells in pink |
+| `impacts` | the impacts of the last 3 seconds (256 at most): the point, and a line along the normal, 0.1 to 2 blocks by energy (saturating at 100 kJ) |
+| `parts` | the bounds of each part, with its name, coloured by stage: green intact, yellow-green scratched, yellow damaged, orange heavy, red destroyed, grey detached |
+| `damage_zones` | the bounds of each top-level zone, with its name |
+| `subzones` | the bounds of each zone that has a parent, with its name, linked to it |
+
+The first three follow moving parts and also work on a client of a remote server; there, the `impacts` energy is the deformation energy, not the total absorbed
+energy. The bounds of `parts` and zones are those of the meshes at rest on their bodies, without clips or dents. Like every native overlay, the three grids
+share a segment budget; they only take what the other overlays leave, nearest first. A range that does not fit is omitted, and the overflow is reported.
+
 ## Measurements
 
 `/axion metrics export` carries, along with the native metrics, those the renderer measures (ADR-133):

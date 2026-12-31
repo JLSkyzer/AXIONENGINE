@@ -75,7 +75,7 @@ class ShaftRpmTest {
         assertEquals(NativeBridge.EXPECTED_ABI_VERSION, Integer.parseInt(nombre("ax-ffi/src/abi.rs",
                 "AXION_ABI_VERSION: u32 = (\\d+);")));
         assertEquals(27, BufferKinds.SIM_OUT_SCHEMA);
-        assertEquals(88, NativeBridge.EXPECTED_ABI_VERSION);
+        assertEquals(89, NativeBridge.EXPECTED_ABI_VERSION);
         assertEquals(ThrusterReport.RPM_STEP, AssemblyState.Vehicle.RPM_STEP,
                 "sans quoi le serveur et un client distant ne liraient pas la même valeur");
     }

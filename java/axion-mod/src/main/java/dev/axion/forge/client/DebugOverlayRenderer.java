@@ -13,6 +13,7 @@ import dev.axion.net.Interpolation;
 import dev.axion.world.DimensionId;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -48,6 +49,10 @@ import org.slf4j.LoggerFactory;
  * thread client : l'état n'a pas besoin de verrou.
  */
 final class DebugOverlayRenderer {
+
+    /** Ce que {@code parts}, les zones et {@code impacts} ont dessiné à la dernière image (ADR-249). */
+    private final Map<DebugOverlays.Overlay, Integer> damageDrawn =
+            new java.util.EnumMap<>(DebugOverlays.Overlay.class);
 
     private static final Logger LOGGER = LoggerFactory.getLogger("axion");
 
@@ -302,12 +307,21 @@ final class DebugOverlayRenderer {
         }
     }
 
+    /** Vrai tant qu'une image a pu compter ce qu'elle dessinait : la première image éteinte remet les comptes à zéro. */
+    private boolean counted;
+
+    /** {@return vrai si les comptes sont ceux d'une image où un overlay était allumé} */
+    boolean counted() {
+        return counted;
+    }
+
     /**
-     * Dessine les overlays allumés sur les assemblies de la frame.
+     * Remet à zéro ce que la dernière image a dessiné, qu'une assembly soit à dessiner ou non.
      *
-     * @param frame contexte de la frame, assemblies comprises
+     * @param on vrai si un overlay est allumé à cette image
      */
-    void draw(RenderBackend.Frame frame) {
+    void beginFrame(boolean on) {
+        counted = on;
         networkDrawn = 0;
         lodDrawn = 0;
         cullingDrawn = 0;
@@ -321,6 +335,19 @@ final class DebugOverlayRenderer {
         railsDrawn = 0;
         forcesDrawn = 0;
         thrustDrawn = 0;
+        damageDrawn.clear();
+    }
+
+    /**
+     * Dessine les overlays allumés sur les assemblies de la frame, après {@link #beginFrame}.
+     *
+     * @param frame contexte de la frame, assemblies comprises
+     */
+    void draw(RenderBackend.Frame frame) {
+        boolean parts = overlays.isOn(DebugOverlays.Overlay.PARTS);
+        boolean zones = overlays.isOn(DebugOverlays.Overlay.DAMAGE_ZONES);
+        boolean subzones = overlays.isOn(DebugOverlays.Overlay.SUBZONES);
+        boolean impacts = overlays.isOn(DebugOverlays.Overlay.IMPACTS);
         boolean forces = overlays.isOn(DebugOverlays.Overlay.FORCES);
         boolean supports = overlays.isOn(DebugOverlays.Overlay.SUPPORTS);
         boolean legsOn = overlays.isOn(DebugOverlays.Overlay.LEGS);
@@ -335,7 +362,7 @@ final class DebugOverlayRenderer {
         boolean sockets = overlays.isOn(DebugOverlays.Overlay.SOCKETS);
         if (overlays.mask() == 0L || (geometry.ranges().isEmpty() && animation.ranges().isEmpty() && !network && !lod
                 && !culled && !sockets && !sensors && !seats && !supports && !forces && !clustersOn
-                && !trajectoryOn && !railsOn && !legsOn)) {
+                && !trajectoryOn && !railsOn && !legsOn && !parts && !zones && !subzones && !impacts)) {
             return;
         }
         RenderType type = RenderType.lines();
@@ -375,6 +402,8 @@ final class DebugOverlayRenderer {
             }
             pose.popPose();
         }
+        List<DebugDamageDraw.Label> labels = new java.util.ArrayList<>();
+        out = drawDamage(frame, out, type, scratch, labels, parts, zones, subzones, impacts);
         if (network) {
             out = drawNetwork(frame, out, type, scratch);
         }
@@ -426,7 +455,11 @@ final class DebugOverlayRenderer {
             frame.buffers().endBatch(xray);
             forcesDrawn = arrows.size();
             thrustDrawn = (int) arrows.stream().filter(arrow -> arrow.label().startsWith("poussée ")).count();
-            drawLabels(frame, arrows);
+            arrows.forEach(arrow -> labels.add(new DebugDamageDraw.Label(
+                    arrow.to()[0], arrow.to()[1] + 0.2, arrow.to()[2], arrow.label(), arrow.rgb())));
+        }
+        if (!labels.isEmpty()) {
+            drawLabels(frame, labels);
         }
         // L'animation, à travers les maillages : la caméra de sa frame moins la caméra courante, en double.
         if (!animation.originRanges().isEmpty()) {
@@ -506,16 +539,59 @@ final class DebugOverlayRenderer {
         return twin instanceof AxionEntity serverSide ? serverSide.controllerForces() : List.of();
     }
 
-    /** Écrit, à la pointe de chaque flèche, qui l'a posée, face à la caméra et à travers les maillages. */
-    private static void drawLabels(RenderBackend.Frame frame, List<dev.axion.debug.ForceArrows.Arrow> arrows) {
+    /**
+     * Les plages natives en repère de part, {@code parts}, les zones et les impacts (ADR-249).
+     *
+     * @return le tampon, ouvert s'il a fallu dessiner
+     */
+    private VertexConsumer drawDamage(RenderBackend.Frame frame, VertexConsumer out, RenderType type, Vector3f scratch,
+            List<DebugDamageDraw.Label> labels, boolean parts, boolean zones, boolean subzones, boolean impacts) {
+        boolean deforms = overlays.isOn(DebugOverlays.Overlay.DEFORM_LATTICE)
+                || overlays.isOn(DebugOverlays.Overlay.DEFORM_HEAT) || overlays.isOn(DebugOverlays.Overlay.STRAIN);
+        if (!(deforms || parts || zones || subzones || impacts)) {
+            return out;
+        }
+        if (out == null) {
+            out = frame.buffers().getBuffer(type);
+        }
+        DebugDamageDraw draw = new DebugDamageDraw(frame, out, scratch, labels);
+        int[] zoneCounts = new int[2];
+        for (RenderBackend.Assembly assembly : frame.assemblies()) {
+            if (deforms) {
+                draw.partRanges(assembly, DebugDamageDraw.rangesOf(geometry, assembly.entity()));
+            }
+            if (parts) {
+                damageDrawn.merge(DebugOverlays.Overlay.PARTS, draw.parts(assembly), Integer::sum);
+            }
+            if (zones || subzones) {
+                draw.zones(assembly, zones, subzones, zoneCounts);
+            }
+        }
+        damageDrawn.put(DebugOverlays.Overlay.DAMAGE_ZONES, zoneCounts[0]);
+        damageDrawn.put(DebugOverlays.Overlay.SUBZONES, zoneCounts[1]);
+        ClientLevel level = Minecraft.getInstance().level;
+        if (impacts && level != null) {
+            damageDrawn.put(DebugOverlays.Overlay.IMPACTS, draw.impacts(
+                    dev.axion.debug.ImpactTrail.SHARED.alive(System.nanoTime()),
+                    level.dimension().location().toString()));
+        }
+        damageDrawn.values().removeIf(count -> count == 0);
+        return out;
+    }
+
+    /** {@return ce que {@code parts}, les zones et {@code impacts} ont dessiné à la dernière image} */
+    Map<DebugOverlays.Overlay, Integer> damageDrawn() {
+        return damageDrawn;
+    }
+
+    /** Écrit des textes dans le monde, face à la caméra et à travers les maillages. */
+    private static void drawLabels(RenderBackend.Frame frame, List<DebugDamageDraw.Label> labels) {
         Minecraft minecraft = Minecraft.getInstance();
         net.minecraft.client.gui.Font font = minecraft.font;
         org.joml.Quaternionf facing = minecraft.gameRenderer.getMainCamera().rotation();
-        PoseStack pose = frame.pose();
         Vec3 eye = frame.camera();
-        for (dev.axion.debug.ForceArrows.Arrow arrow : arrows) {
-            double[] tip = arrow.to();
-            drawLabel(frame, font, facing, arrow.label(), tip[0] - eye.x, tip[1] - eye.y + 0.2, tip[2] - eye.z, arrow.rgb());
+        for (DebugDamageDraw.Label label : labels) {
+            drawLabel(frame, font, facing, label.text(), label.x() - eye.x, label.y() - eye.y, label.z() - eye.z, label.rgb());
         }
         frame.buffers().endBatch();
     }
@@ -1299,6 +1375,12 @@ final class DebugOverlayRenderer {
             case NETWORK -> NETWORK_RECEIVED;
             case LOD -> LOD_COLORS[0];
             case CULLING -> CULLING_KEPT;
+            case DEFORM_LATTICE -> dev.axion.debug.DeformColors.lattice(flags);
+            case DEFORM_HEAT -> dev.axion.debug.DeformColors.level(flags);
+            case STRAIN -> dev.axion.debug.DeformColors.strain(flags);
+            case PARTS -> dev.axion.debug.DebugBoxes.stageColor(flags);
+            case DAMAGE_ZONES, SUBZONES -> dev.axion.debug.DebugBoxes.zoneColor(flags);
+            case IMPACTS -> 0xFF3030;
         };
     }
 
@@ -1362,6 +1444,17 @@ final class DebugOverlayRenderer {
                     + " depuis que l'overlay est allumé, sur un serveur distant seulement";
             case LOD -> "l'emprise de chaque assembly dessinée, par niveau de détail : turquoise 0, jaune 1, orange 2,"
                     + " rouge 3 et au-delà";
+            case DEFORM_LATTICE -> "gris : la grille de chaque région, déformée ; blanc : du repos à la place de chaque nœud"
+                    + " qui a bougé ; rose : les nœuds ancrés";
+            case DEFORM_HEAT -> "les arêtes de la grille, du bleu (intact) au rouge (au plafond de déplacement de la région)";
+            case STRAIN -> "les arêtes de la grille selon leur allongement, du bleu au rouge (20 % et plus) ; rose :"
+                    + " cellules déchirées";
+            case IMPACTS -> "rouge : les impacts des 3 dernières secondes, le trait le long de la normale, plus long avec"
+                    + " l'énergie (2 blocs à 100 kJ et plus)";
+            case PARTS -> "l'emprise de chaque part : vert intacte, vert-jaune éraflée, jaune abîmée, orange critique,"
+                    + " rouge détruite, gris détachée";
+            case DAMAGE_ZONES -> "une couleur par zone de tête, à son nom";
+            case SUBZONES -> "une couleur par zone qui a une parente, à son nom, reliée à elle";
             case CULLING -> "vert : une assembly retenue par le culling ; rouge : écartée — hors du champ, trop"
                     + " loin, ou au-delà du plafond d'instances";
         };

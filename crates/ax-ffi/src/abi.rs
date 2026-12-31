@@ -65,6 +65,9 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 89 depuis les overlays de la déformation (ADR-249) : `axion_debug_fill` trace `deform_lattice`, `deform_heat` et `strain`
+/// (bits 17 à 19) en plages au repère de part (`DebugRange.frame` = 2, la région dans les drapeaux) ; ni tampon, ni schéma de
+/// `DEBUG`, ni opcode n'y changent.
 /// 88 depuis les clés de dommage que la definition écrivait sans effet (A419, R-595, R-1275) : `DEFN` version 17 — les colliders de
 /// rechange des parts (section `VARIANTS`, 4 octets puis 8 par collider), la definition qui ne se déforme pas (`NO_DEFORMATION`), la
 /// part rigide (`part_flags::RIGID`) — et l'étape de la part dans `REFIT_COLLIDERS` (toujours 12 octets : l'étape et ses drapeaux
@@ -231,7 +234,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 88;
+pub const AXION_ABI_VERSION: u32 = 89;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2206,6 +2209,12 @@ pub const AXION_OVERLAY_BONES: u64 = overlay::BONES;
 pub const AXION_OVERLAY_NODES: u64 = overlay::NODES;
 /// Overlay `pivots` (ADR-155, tranche 6b) : bit 12, tracé par [`axion_render_debug`].
 pub const AXION_OVERLAY_PIVOTS: u64 = overlay::PIVOTS;
+/// Overlay `deform_lattice` (ADR-249) : bit 17, en repère de part.
+pub const AXION_OVERLAY_DEFORM_LATTICE: u64 = overlay::DEFORM_LATTICE;
+/// Overlay `deform_heat` (ADR-249) : bit 18, en repère de part.
+pub const AXION_OVERLAY_DEFORM_HEAT: u64 = overlay::DEFORM_HEAT;
+/// Overlay `strain` (ADR-249) : bit 19, en repère de part.
+pub const AXION_OVERLAY_STRAIN: u64 = overlay::STRAIN;
 
 /// Overlays dont cette version sait produire la géométrie.
 const SUPPORTED_OVERLAYS: u64 = AXION_OVERLAY_COLLIDERS
@@ -2219,7 +2228,10 @@ const SUPPORTED_OVERLAYS: u64 = AXION_OVERLAY_COLLIDERS
     | AXION_OVERLAY_WHEELS
     | AXION_OVERLAY_SUSPENSION
     | AXION_OVERLAY_WORLD_TILES
-    | AXION_OVERLAY_CENTER_OF_MASS;
+    | AXION_OVERLAY_CENTER_OF_MASS
+    | AXION_OVERLAY_DEFORM_LATTICE
+    | AXION_OVERLAY_DEFORM_HEAT
+    | AXION_OVERLAY_STRAIN;
 
 /// Dépose dans `DEBUG` la géométrie des overlays demandés (C-67, ADR-121 et son
 /// amendement A1) : pour les corps d'assembly et les tuiles de `dimension`, les
@@ -2260,9 +2272,7 @@ pub unsafe extern "C" fn axion_debug_fill(
         }
         let written = context::with(ctx, false, |session| {
             let debug =
-                session
-                    .physics()
-                    .debug_overlays(dimension, camera, overlay_mask, max_segments);
+                crate::debug::selection(session, dimension, camera, overlay_mask, max_segments);
             let flags = if debug.omitted_ranges > 0 {
                 debug_flags::TRUNCATED
             } else {

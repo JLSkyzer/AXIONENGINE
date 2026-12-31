@@ -15,7 +15,7 @@ use crate::body::{
     BodyCollider, BodyId, BodyKind, CompoundPart, ContactMaterial, Shape, MAX_COMPOUND_PARTS,
 };
 use crate::config::PhysicsConfig;
-use crate::debug::{select_drafts, DebugSelection};
+use crate::debug::{select_drafts, DebugDraft, DebugSelection};
 use crate::distance_scale::DistanceScale;
 use crate::forces::FluidVolume;
 use crate::forces::{AirEnvironment, FluidEnvironment, Gusts};
@@ -2361,6 +2361,17 @@ impl SimDriver {
         mask: u64,
         max_segments: u32,
     ) -> DebugSelection {
+        select_drafts(
+            self.debug_drafts(dimension, camera, mask),
+            camera,
+            max_segments,
+        )
+    }
+
+    /// Les plages de [`debug_overlays`](Self::debug_overlays) avant sélection : ce à quoi la session ajoute les siennes
+    /// avant que le budget ne tranche sur l'ensemble (ADR-249).
+    #[must_use]
+    pub fn debug_drafts(&self, dimension: u64, camera: DVec3, mask: u64) -> Vec<DebugDraft> {
         // ADR-207 D1 : les plages de toutes les grappes de la dimension, chacune dans son repère.
         let mut drafts = Vec::new();
         for (key, sim) in self
@@ -2381,7 +2392,7 @@ impl SimDriver {
                 }
             }
         }
-        select_drafts(drafts, camera, max_segments)
+        drafts
     }
 
     /// Récolte l'état et l'emprise des corps mobiles de toutes les dimensions

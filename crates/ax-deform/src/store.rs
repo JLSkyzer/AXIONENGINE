@@ -98,6 +98,26 @@ impl Runner for Serial {
     }
 }
 
+/// Ce que le rendu tient d'un champ depuis la dernière écriture : ce qui n'est plus au champ doit s'effacer là-bas aussi, à
+/// tout niveau et même s'il a dormi entre-temps.
+#[derive(Debug, Default, Clone, Copy)]
+struct Shown {
+    /// La résolution de la dernière vue écrite.
+    res: Option<[u8; 3]>,
+    /// Une bosse y est.
+    plastic: bool,
+    /// Un rebond y est.
+    elastic: bool,
+    /// Ses résidus : s'il en reste moins, les places libérées s'effacent.
+    residuals: usize,
+}
+
+impl Shown {
+    const fn any(self) -> bool {
+        self.plastic || self.elastic || self.residuals > 0
+    }
+}
+
 /// Un champ alloué.
 #[derive(Debug, Default)]
 struct Field {
@@ -111,8 +131,7 @@ struct Field {
     excess: f32,
     peak: f32,
     residual_count: usize,
-    /// Résidus que la dernière écriture a montrés : s'il en reste moins, les places libérées s'effacent.
-    residual_shown: usize,
+    shown: Shown,
     dirty_slabs: u32,
     version: u32,
     energy: f32,
@@ -132,11 +151,11 @@ impl Field {
     }
 
     fn release_transients(&mut self, arena: &mut PageArena) {
-        // Ce qui était montré doit s'effacer à l'écran aussi.
+        // Ce qui était montré doit s'effacer à l'écran aussi, même si le champ l'a déjà perdu en dormant.
         if self.elastic.held() > 0 {
             self.pending[DeformLayer::Elastic as usize] = u16::MAX;
         }
-        if self.residual_count > 0 {
+        if self.residual_count > 0 || self.shown.residuals > 0 {
             self.pending[DeformLayer::Residual as usize] = u16::MAX;
         }
         self.elastic.release(arena);
@@ -197,6 +216,7 @@ struct Kept {
     version: u32,
     last_seq: u32,
     pending: [u16; 3],
+    shown: Shown,
 }
 
 #[derive(Debug)]
@@ -1024,6 +1044,11 @@ impl DeformStore {
             let Some(field) = slot else { continue };
             field.quiet += dt;
             let empty = field.plastic.held() == 0 && field.torn.held() == 0 && !field.elastic_live;
+            if empty && field.quiet >= release && field.shown.any() {
+                // Vidée quand rien ne se montrait (`Q-0`) : ses zéros partent avant qu'elle soit rendue.
+                field.release_transients(&mut self.arena);
+                field.pending = [u16::MAX; 3];
+            }
             let written = !shown || field.pending == [0; 3];
             if empty && field.quiet >= release && written {
                 field.release(&mut self.arena);
@@ -1109,7 +1134,7 @@ impl DeformStore {
                 let Some(key) = victim else { break };
                 let mut assembly = self.lift(key).expect("victime connue");
                 if evict {
-                    self.sleep(&mut assembly);
+                    self.sleep(key, &mut assembly);
                 } else {
                     for field in assembly.fields.iter_mut().flatten() {
                         if field.transient_pages() > 0 {
@@ -1128,13 +1153,17 @@ impl DeformStore {
     }
 
     /// Endort une assembly : ses champs plastiques, compressés sans perte, sortent de l'arène.
-    fn sleep(&mut self, assembly: &mut Assembly) {
+    fn sleep(&mut self, key: (u32, u32), assembly: &mut Assembly) {
         let mut blob = Vec::new();
         let blobs = self.blobs(assembly);
         snapshot::write(true, &assembly.definition, &blobs, &mut blob);
         let mut kept = Vec::new();
         for (rank, slot) in assembly.fields.iter_mut().enumerate() {
             if let Some(mut field) = slot.take() {
+                if field.shown.elastic {
+                    // Le rebond ne survit pas au sommeil. Les résidus montrés restent à l'écran : la bosse n'a pas changé.
+                    field.pending[DeformLayer::Elastic as usize] = u16::MAX;
+                }
                 kept.push(Kept {
                     region: rank as u16,
                     excess: field.excess,
@@ -1144,6 +1173,7 @@ impl DeformStore {
                     version: field.version,
                     last_seq: field.last_seq,
                     pending: field.pending,
+                    shown: field.shown,
                 });
                 field.release(&mut self.arena);
             }
@@ -1151,6 +1181,9 @@ impl DeformStore {
         assembly.fields.clear();
         self.dormant_bytes += blob.len();
         self.dormant_assemblies += 1;
+        if self.settings.shown && kept.iter().any(|kept| kept.pending != [0; 3]) {
+            self.showing.insert(key);
+        }
         assembly.dormant = Some(Dormant { blob, kept });
         self.stats.evicted += 1;
     }
@@ -1179,6 +1212,7 @@ impl DeformStore {
                 version: kept.version,
                 last_seq: kept.last_seq,
                 pending: kept.pending,
+                shown: kept.shown,
                 excess: kept.excess,
                 peak: kept.peak,
                 ..Field::default()
@@ -1487,7 +1521,7 @@ impl DeformStore {
         };
         let sleeps = assembly.dormant.is_none() && assembly.deformed();
         if sleeps {
-            self.sleep(&mut assembly);
+            self.sleep(key, &mut assembly);
         }
         self.assemblies.insert_back(key, assembly);
         sleeps
@@ -1518,6 +1552,15 @@ impl DeformStore {
         self.assemblies
             .iter()
             .filter(|(_, a)| a.dormant.is_none() && a.deformed())
+            .map(|((index, generation), _)| Handle::new(index, generation))
+            .collect()
+    }
+
+    /// Toutes les assemblies déclarées, champ ou non, dans l'ordre de leurs handles : ce que les overlays de debug parcourent.
+    #[must_use]
+    pub fn declared_handles(&self) -> Vec<Handle> {
+        self.assemblies
+            .iter()
             .map(|((index, generation), _)| Handle::new(index, generation))
             .collect()
     }
@@ -1821,7 +1864,12 @@ impl DeformStore {
                 continue;
             };
             let region = &definition.regions()[rank];
-            let Some(res) = effective_res(region.lattice.res(), level) else {
+            // `Q-0` n'écrit rien : le rendu garde ce qu'il avait, qu'il ne montre pas. Sauf une tôle redevenue droite : son
+            // champ va être rendu, et plus rien ne dirait au rendu d'effacer la bosse qu'il remontrerait de retour.
+            let straight = field.plastic.held() == 0;
+            let Some(res) =
+                effective_res(region.lattice.res(), level).or(field.shown.res.filter(|_| straight))
+            else {
                 field.pending = [0; 3];
                 continue;
             };
@@ -1848,10 +1896,20 @@ impl DeformStore {
                 field.torn.load_mask(&self.arena, &mut scratch.torn);
                 scratch.add_gaps(region, residual_cap(share, region));
             }
+            // Tenu à jour avant d'écrire : `max` peut couper cette écriture au milieu.
+            let bouncing = level.elastic() && field.elastic.held() > 0;
+            let shown = &mut field.shown;
+            shown.plastic |= !straight;
+            shown.elastic |= bouncing;
+            shown.residuals = shown.residuals.max(scratch.residual.len());
+            shown.res = Some(res);
+            let shown = *shown;
+            let asked = field.pending;
+            let view_nodes = scratch.view.plastic.len();
             let counts = [
-                scratch.view.plastic.len(),
-                scratch.view.elastic.len(),
-                scratch.residual.len().max(field.residual_shown),
+                view_nodes,
+                if shown.elastic { view_nodes } else { 0 },
+                shown.residuals,
             ];
             for layer in DeformLayer::ALL {
                 let rank_of = layer as usize;
@@ -1876,7 +1934,8 @@ impl DeformStore {
                             }
                         }
                         DeformLayer::Elastic => {
-                            for v in &scratch.view.elastic[first..first + count] {
+                            // Vide sous `Q-2` : la page se complète de zéros.
+                            for v in scratch.view.elastic.iter().skip(first).take(count) {
                                 scratch.page.extend(vector_bytes(*v));
                             }
                         }
@@ -1903,7 +1962,17 @@ impl DeformStore {
                     written += 1;
                 }
             }
-            field.residual_shown = scratch.residual.len();
+            // Une couche qui n'avait rien à écrire est restée à l'écran telle quelle.
+            let asked = |layer: DeformLayer| asked[layer as usize] != 0;
+            if asked(DeformLayer::Plastic) {
+                field.shown.plastic = !straight;
+            }
+            if asked(DeformLayer::Elastic) {
+                field.shown.elastic = bouncing;
+            }
+            if asked(DeformLayer::Residual) {
+                field.shown.residuals = scratch.residual.len();
+            }
             field.dirty_slabs = 0;
         }
         written

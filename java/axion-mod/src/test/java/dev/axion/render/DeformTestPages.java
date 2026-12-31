@@ -127,6 +127,7 @@ final class DeformTestPages {
         final List<int[]> writes = new ArrayList<>();
         final byte[][][] contents = new byte[3][4096][];
         int grows;
+        int clears;
 
         @Override
         public void grow(Layer layer, int pages) {
@@ -147,6 +148,7 @@ final class DeformTestPages {
 
         @Override
         public void clear(Layer layer, int slot, int pages) {
+            clears++;
             for (int at = slot; at < slot + pages; at++) {
                 contents[layer.ordinal()][at] = new byte[layer.pageBytes()];
             }

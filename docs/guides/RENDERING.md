@@ -452,6 +452,23 @@ son os parent à lui), `nodes` (le repère de chaque node) et `pivots` (l'origin
 la pose de la frame, vue à travers la peau, tracée par le contexte de rendu sans attendre la
 physique. Éteint, un overlay ne coûte qu'un test de drapeau par frame (R-2280).
 
+La déformation et le dommage ont les leurs (ADR-249) :
+
+| Overlay | Ce qu'il montre |
+|---|---|
+| `deform_lattice` | la grille de chaque région de déformation à sa forme actuelle (gris), du repos à sa place chaque nœud qui a bougé (blanc), les nœuds ancrés (rose) |
+| `deform_heat` | les mêmes arêtes, du bleu (intactes) au rouge (au plafond de déplacement de la région) |
+| `strain` | les arêtes selon leur allongement relatif, du bleu au rouge à 20 % et plus ; les cellules déchirées en rose |
+| `impacts` | les impacts des 3 dernières secondes (256 au plus) : le point, et un trait le long de la normale, de 0,1 à 2 blocs selon l'énergie (saturé à 100 kJ) |
+| `parts` | l'emprise de chaque part, à son nom, colorée par son étape : vert intacte, vert-jaune éraflée, jaune abîmée, orange critique, rouge détruite, gris détachée |
+| `damage_zones` | l'emprise de chaque zone de tête, à son nom |
+| `subzones` | l'emprise de chaque zone qui a une parente, à son nom, reliée à elle |
+
+Les trois premiers suivent les parts qui bougent et marchent aussi chez un client d'un serveur distant ; l'énergie d'`impacts` y est alors l'énergie de
+déformation, non l'énergie totale absorbée. Les emprises de `parts` et des zones sont celles des meshes au repos sur leurs corps, sans les clips ni la
+tôle cabossée. Comme tout overlay natif, les trois grilles partagent un budget de segments ; elles n'en prennent que ce que les autres overlays laissent, les plus
+proches d'abord. Une plage qui n'y tient pas est omise, et le débordement signalé.
+
 ## Mesures
 
 `/axion metrics export` porte, avec les métriques natives, celles que le rendu mesure (ADR-133) :

@@ -9,7 +9,7 @@
 
 use crate::sim::handle_key;
 use ax_math::{DVec3, Vec3};
-use ax_model::dm::debug::{DebugRange, DebugSegment};
+use ax_model::dm::debug::{overlay, DebugRange, DebugSegment};
 use ax_model::dm::handle::Handle;
 use rapier3d::parry::shape::{ConvexPolyhedron, HeightField, Shape as ParryShape};
 use rapier3d::prelude::{Pose as RapierPose, Vector};
@@ -218,9 +218,11 @@ fn heightfield_outline(heightfield: &HeightField) -> (Vec<Vector>, Vec<[u32; 2]>
     (points, edges.into_iter().collect())
 }
 
-/// Retient les plages à tracer : les plus proches de la caméra d'abord, puis par
-/// rang d'overlay, puis par clé du handle — un tri stable, qui laisse en dernier
-/// ressort l'ordre déterministe de production. Au plus `max_segments` segments. Une
+/// Retient les plages à tracer : les grilles de déformation après toutes les autres
+/// (ADR-249 : une seule grille près de la caméra prendrait le budget des joints et des
+/// corps), les plus proches de la caméra d'abord, puis par rang d'overlay, puis par clé
+/// du handle — un tri stable, qui laisse en dernier ressort l'ordre déterministe de
+/// production. Au plus `max_segments` segments. Une
 /// plage qui ne tient pas est omise et comptée, jamais coupée, et le parcours
 /// continue ; une plage sans segment n'a rien à tracer et n'est pas comptée.
 #[must_use]
@@ -230,10 +232,15 @@ pub fn select_drafts(
     max_segments: u32,
 ) -> DebugSelection {
     drafts.retain(|draft| !draft.segments.is_empty());
+    let grid = |draft: &DebugDraft| overlay::GRIDS >> draft.overlay & 1;
     drafts.sort_by(|a, b| {
-        a.anchor
-            .distance_squared(camera)
-            .total_cmp(&b.anchor.distance_squared(camera))
+        grid(a)
+            .cmp(&grid(b))
+            .then_with(|| {
+                a.anchor
+                    .distance_squared(camera)
+                    .total_cmp(&b.anchor.distance_squared(camera))
+            })
             .then_with(|| a.overlay.cmp(&b.overlay))
             .then_with(|| handle_key(a.handle).cmp(&handle_key(b.handle)))
     });

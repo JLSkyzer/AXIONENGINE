@@ -17,7 +17,8 @@
 //! donne déjà au maillage, si bien que les lignes suivent le corps dessiné. En
 //! **repère d'origine**, les segments sont dans le monde, relatifs à la position
 //! caméra passée à l'appel : Java la rajoute en `double`, ce qui garde la précision
-//! loin de l'origine du monde.
+//! loin de l'origine du monde. En **repère de part** (overlays de la déformation,
+//! ADR-249), les segments suivent le node racine de la part de leur région.
 
 use crate::dm::handle::Handle;
 
@@ -55,6 +56,23 @@ pub mod overlay {
     pub const NODES: u64 = 1 << 11;
     /// `pivots` : l'origine de chaque node animé, autour de laquelle il tourne (ADR-155, tranche 6b).
     pub const PIVOTS: u64 = 1 << 12;
+    /// `impacts` : les impacts résolus des dernières secondes, tracés par Java (ADR-249).
+    pub const IMPACTS: u64 = 1 << 16;
+    /// `deform_lattice` : la grille de chaque région, ses déplacements et ses ancrages (ADR-249).
+    pub const DEFORM_LATTICE: u64 = 1 << 17;
+    /// `deform_heat` : les arêtes de la grille selon l'ampleur du déplacement (ADR-249).
+    pub const DEFORM_HEAT: u64 = 1 << 18;
+    /// `strain` : les arêtes de la grille selon leur allongement, les déchirures à part (ADR-249).
+    pub const STRAIN: u64 = 1 << 19;
+    /// Les trois overlays qui tracent la grille d'une région, des milliers d'arêtes : ils ne prennent que ce que les autres
+    /// laissent du budget (ADR-249).
+    pub const GRIDS: u64 = DEFORM_LATTICE | DEFORM_HEAT | STRAIN;
+    /// `damage_zones` : l'emprise de chaque zone de tête, tracée par Java (ADR-249).
+    pub const DAMAGE_ZONES: u64 = 1 << 14;
+    /// `subzones` : l'emprise de chaque zone qui a une parente, tracée par Java (ADR-249).
+    pub const SUBZONES: u64 = 1 << 15;
+    /// `parts` : l'emprise de chaque part à son étape, tracée par Java (ADR-249).
+    pub const PARTS: u64 = 1 << 21;
     /// `world_tiles` : les tuiles de collision du monde (C-38, A1).
     pub const WORLD_TILES: u64 = 1 << 30;
     /// `center_of_mass` : le centre de masse de chaque corps (A1).
@@ -79,6 +97,31 @@ pub mod debug_frame {
     pub const BODY: u32 = 0;
     /// Monde, relatif à la position caméra passée à l'appel.
     pub const ORIGIN: u32 = 1;
+    /// Espace d'une part : mètres, dans le repère rigide du node racine de la part, à la pose de repos. La région est dans
+    /// les drapeaux ([`deform_flags`](super::deform_flags)), et Java la pose à la pose dessinée de ce node (ADR-249).
+    pub const PART: u32 = 2;
+}
+
+/// Drapeaux d'une plage `deform_lattice`, `deform_heat` ou `strain` (ADR-249).
+pub mod deform_flags {
+    /// Niveau de 0 (intact) à 7, des plages `deform_heat` et `strain`.
+    pub const LEVEL_MASK: u32 = 7;
+    /// Les croix des nœuds ancrés, dans `deform_lattice`.
+    pub const ANCHORED: u32 = 1 << 3;
+    /// Les arêtes d'une cellule déchirée, dans `strain`.
+    pub const TORN: u32 = 1 << 4;
+    /// Les traits du repos à la position déformée, dans `deform_lattice`.
+    pub const MOVED: u32 = 1 << 5;
+    /// Premier bit du rang de la région, sur seize bits.
+    pub const REGION_SHIFT: u32 = 8;
+    /// Les bits du rang de la région.
+    pub const REGION_MASK: u32 = 0xFFFF << REGION_SHIFT;
+
+    /// Les bits qui désignent la région `rank`.
+    #[must_use]
+    pub const fn of_region(rank: u16) -> u32 {
+        (rank as u32) << REGION_SHIFT
+    }
 }
 
 /// Drapeaux de l'en-tête.
@@ -367,6 +410,13 @@ mod tests {
             (overlay::RAYCASTS, 7),
             (overlay::WHEELS, 8),
             (overlay::SUSPENSION, 9),
+            (overlay::DAMAGE_ZONES, 14),
+            (overlay::SUBZONES, 15),
+            (overlay::IMPACTS, 16),
+            (overlay::DEFORM_LATTICE, 17),
+            (overlay::DEFORM_HEAT, 18),
+            (overlay::STRAIN, 19),
+            (overlay::PARTS, 21),
             (overlay::WORLD_TILES, 30),
             (overlay::CENTER_OF_MASS, 31),
         ] {

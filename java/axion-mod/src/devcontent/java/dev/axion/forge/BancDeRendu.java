@@ -119,6 +119,9 @@ public final class BancDeRendu {
 
     private static final boolean ACTIF = System.getProperty("axion.rendertest") != null;
 
+    /** B-25 : le banc mesure le coût GPU de la déformation au lieu de jouer ses essais ({@link MesureDeLaDeformation}). */
+    private static final boolean MESURE = "b25".equals(System.getProperty("axion.rendertest"));
+
     private static final String MONDE = "axion-rendertest";
 
     /** T-471. */
@@ -346,7 +349,7 @@ public final class BancDeRendu {
 
     /** Un pas du scénario, joué à chaque frame jusqu'à ce qu'il rende vrai. */
     @FunctionalInterface
-    private interface Pas {
+    interface Pas {
         boolean jouer(Minecraft minecraft);
     }
 
@@ -381,7 +384,9 @@ public final class BancDeRendu {
     private static final Pattern E_4001 = Pattern.compile("\\(E-4001\\)");
 
     private static final List<Etape> SCENARIO = new ArrayList<>();
-    private static final RapportDuBanc RAPPORT = new RapportDuBanc(SHADERS
+    private static final RapportDuBanc RAPPORT = new RapportDuBanc(MESURE
+            ? List.of("backend", "B-25", "T-910, coût d'une tôle intacte", "erreurs AXION")
+            : SHADERS
             ? List.of("backend", "T-490", "T-470", "T-480", "cartes de matériau", "ADR-164", "R-1490, changement de shaderpack",
                     "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "erreurs AXION")
             : NATIF
@@ -529,6 +534,10 @@ public final class BancDeRendu {
     private static CapturesDuBanc.Capture fondTole;
     private static CapturesDuBanc.Masque toleIntacte;
     private static CapturesDuBanc.Masque toleCabossee;
+    private static CapturesDuBanc.Capture toleCabosseeImage;
+    /** Ce que chaque overlay du dommage a montré, et combien ont montré quelque chose. */
+    private static final StringBuilder overlaysDuDommage = new StringBuilder();
+    private static int overlaysDuDommageVus;
     private static CapturesDuBanc.Masque tolePliee;
     private static QualityForceResult priseDeMod;
     private static final List<AxionEntity> brasCopies = new ArrayList<>();
@@ -814,6 +823,12 @@ public final class BancDeRendu {
         jusqua("le monde chargé", 600, mc -> mc.level != null && mc.player != null
                 && mc.getSingleplayerServer() != null && mc.screen == null);
         une("figer les réglages", BancDeRendu::reglerLesOptions);
+        if (MESURE) {
+            MesureDeLaDeformation.scenario(RAPPORT);
+            une("juger le backend", mc -> jugerBackend());
+            une("juger le journal", mc -> jugerT473());
+            return;
+        }
         serveur("mettre en place la scène", BancDeRendu::mettreEnPlace);
         une("regarder au nord", mc -> viser(180f, 15f));
         jusqua("la scène prête", 600, BancDeRendu::scenePrete);
@@ -1880,8 +1895,7 @@ public final class BancDeRendu {
     /** Sur le thread du serveur : décor, heure, caméra, assemblies derrière elle. */
     private static void mettreEnPlace(MinecraftServer serveur) {
         ServerLevel monde = serveur.overworld();
-        surface = monde.getHeight(Heightmap.Types.MOTION_BLOCKING, 0, 0);
-        commandes(serveur, "time set 6000", "weather clear", "tp @a 0.5 " + surface + " 0.5 180 15");
+        surface(serveur);
         // Le décor vanilla de T-470, au nord : opaque, découpé, translucide. Rien d'animé, et aucune
         // source de lumière de bloc : Minecraft fait vaciller au hasard, à chaque tick, l'éclairage
         // qu'elles donnent (LightTexture.tick, Math.random) — au quatrième passage en CI, le
@@ -1899,6 +1913,13 @@ public final class BancDeRendu {
         for (int i = 0; i < DERRIERE.size(); i++) {
             AssembliesDeTest.poser(monde, DERRIERE.get(i), placeDerriere(i), IDENTITE);
         }
+    }
+
+    /** {@return la hauteur du sol, l'heure et le joueur mis à leur place} Sur le thread du serveur. */
+    static int surface(MinecraftServer serveur) {
+        surface = serveur.overworld().getHeight(Heightmap.Types.MOTION_BLOCKING, 0, 0);
+        commandes(serveur, "time set 6000", "weather clear", "tp @a 0.5 " + surface + " 0.5 180 15");
+        return surface;
     }
 
     /** ADR-212 D8 : sur le thread du serveur, le chargement de la trajectoire du premier cube de la rangée, ou sa fin. */
@@ -2013,18 +2034,14 @@ public final class BancDeRendu {
                 && dessinees(assembliesAvantTole + 1) && tole.hasPhysicalBounds() && !tole.animation().clips().isEmpty());
         stabiliser("la tôle intacte");
         une("juger la tôle intacte", mc -> jugerToleIntacte(capturer(mc, "t910_intacte.png"), derniereVue));
-        serveur("cogner la tôle", s -> {
-            Vec3 tranche = tole.position().add(0.0, TOLE_HAUTEUR, 0.0);
-            tole.queueHit(new DamageIntake.Hit(false, new double[] {tranche.x, tranche.y, tranche.z},
-                    new float[] {0f, 1f, 0f}, COUP_SUR_LA_TOLE, 0f, dev.axion.physics.SimCommandStream.NO_SOURCE, 4, 1 << 1, 0,
-                    "axion:banc"));
-        });
+        serveur("cogner la tôle", s -> cognerLaTole(COUP_SUR_LA_TOLE));
         jusqua("la bosse chez le client", 60, mc -> jauge("axion.render.deformed_assemblies") == 1
                 && jauge("axion.render.morphed_assemblies") == 1);
         // L'élastique revient en 5 s au plus (deformation.elastic_release_s) : la bosse qui reste est celle qu'on juge.
         pendant("le retour de la tôle", 6 * 20);
         stabiliser("la tôle cabossée");
         une("juger la bosse et la cible de forme", mc -> jugerToleCabossee(capturer(mc, "t956_cabossee.png"), derniereVue));
+        jugerLesOverlaysDuDommage();
         if (NATIF) {
             serveur("plier la tôle", s -> tole.animation().play("plier", 0, 1f, 0f));
             jusqua("la tôle skinnée au rendu", 120, mc -> skinnes() == 1);
@@ -2039,6 +2056,58 @@ public final class BancDeRendu {
         }
         serveur("retirer la tôle", s -> tole.discard());
         jusqua("la tôle retirée", 60, mc -> mc.level.getEntity(tole.getId()) == null);
+    }
+
+    /** Les overlays de la déformation et du dommage (ADR-249), un par image : seuls ils se lisent, ensemble ils se couvrent. */
+    private static final List<dev.axion.debug.DebugOverlays.Overlay> OVERLAYS_DU_DOMMAGE = List.of(
+            dev.axion.debug.DebugOverlays.Overlay.DEFORM_LATTICE, dev.axion.debug.DebugOverlays.Overlay.DEFORM_HEAT,
+            dev.axion.debug.DebugOverlays.Overlay.STRAIN, dev.axion.debug.DebugOverlays.Overlay.PARTS,
+            dev.axion.debug.DebugOverlays.Overlay.DAMAGE_ZONES, dev.axion.debug.DebugOverlays.Overlay.SUBZONES);
+
+    /**
+     * ADR-249, sur la tôle cabossée : chacun de ses overlays, allumé seul, reçoit ses plages et change l'image ; éteint, il ne
+     * laisse rien (R-2280). {@code impacts} se juge le dernier : il lui faut un coup reçu une fois allumé.
+     */
+    private static void jugerLesOverlaysDuDommage() {
+        une("oublier les overlays d'avant", mc -> {
+            overlaysDuDommage.setLength(0);
+            overlaysDuDommageVus = 0;
+        });
+        for (dev.axion.debug.DebugOverlays.Overlay overlay : OVERLAYS_DU_DOMMAGE) {
+            une("allumer " + overlay.commandName(), mc -> AxionRenderPass.setOverlay(overlay, true));
+            stabiliser("l'overlay " + overlay.commandName());
+            une("relever " + overlay.commandName(), mc -> releverOverlayDuDommage(mc, overlay));
+            une("éteindre " + overlay.commandName(), mc -> AxionRenderPass.setOverlay(overlay, false));
+        }
+        dev.axion.debug.DebugOverlays.Overlay impacts = dev.axion.debug.DebugOverlays.Overlay.IMPACTS;
+        une("allumer impacts", mc -> AxionRenderPass.setOverlay(impacts, true));
+        serveur("cogner la tôle, l'overlay allumé", s -> cognerLaTole(COUP_SUR_LA_TOLE / 10f));
+        jusqua("l'impact au rendu", 40, mc -> AxionRenderPass.debugRangesByOverlay().getOrDefault(impacts.rank(), 0) > 0);
+        une("relever impacts", mc -> releverOverlayDuDommage(mc, impacts));
+        une("éteindre impacts", mc -> AxionRenderPass.setOverlay(impacts, false));
+        pendant("le retour de la tôle après ce coup", 6 * 20);
+        stabiliser("les overlays du dommage éteints");
+        une("juger les overlays du dommage", mc -> {
+            int restent = AxionRenderPass.debugRangesByOverlay().values().stream().mapToInt(Integer::intValue).sum();
+            RAPPORT.noter("ADR-249, overlays du dommage",
+                    overlaysDuDommageVus == OVERLAYS_DU_DOMMAGE.size() + 1 && restent == 0,
+                    overlaysDuDommage + " ; éteints, " + restent + " plage(s)");
+        });
+    }
+
+    private static void releverOverlayDuDommage(Minecraft mc, dev.axion.debug.DebugOverlays.Overlay overlay) {
+        int plages = AxionRenderPass.debugRangesByOverlay().getOrDefault(overlay.rank(), 0);
+        int pixels = CapturesDuBanc.masque(toleCabosseeImage, capturer(mc, "adr249_" + overlay.commandName() + ".png")).nombre();
+        overlaysDuDommageVus += plages > 0 && pixels > 0 ? 1 : 0;
+        overlaysDuDommage.append(overlaysDuDommage.length() == 0 ? "" : ", ").append(overlay.commandName()).append(' ')
+                .append(plages).append(" plage(s) et ").append(pixels).append(" px");
+    }
+
+    private static void cognerLaTole(float energie) {
+        Vec3 tranche = tole.position().add(0.0, TOLE_HAUTEUR, 0.0);
+        tole.queueHit(new DamageIntake.Hit(false, new double[] {tranche.x, tranche.y, tranche.z},
+                new float[] {0f, 1f, 0f}, energie, 0f, dev.axion.physics.SimCommandStream.NO_SOURCE, 4, 1 << 1, 0,
+                "axion:banc"));
     }
 
     private static long jauge(String nom) {
@@ -2087,6 +2156,7 @@ public final class BancDeRendu {
      * place exacte ; le bord droit et le sol ne bougent pas.
      */
     private static void jugerToleCabossee(CapturesDuBanc.Capture capture, Vue vue) {
+        toleCabosseeImage = capture;
         toleCabossee = CapturesDuBanc.masque(fondTole, capture);
         int avant = hautAuMilieu(toleIntacte, capture, vue);
         int apres = hautAuMilieu(toleCabossee, capture, vue);
@@ -2405,7 +2475,7 @@ public final class BancDeRendu {
         }
     }
 
-    private static void viser(float nouveauLacet, float nouveauTangage) {
+    static void viser(float nouveauLacet, float nouveauTangage) {
         lacet = nouveauLacet;
         tangage = nouveauTangage;
         cameraFixee = true;
@@ -2697,6 +2767,16 @@ public final class BancDeRendu {
             }
             if (overlay == dev.axion.debug.DebugOverlays.Overlay.FORCES) {
                 // Aucune force dans cette scène : jugé sur le bras tenu (ADR-204 D10).
+                continue;
+            }
+            if (overlay == dev.axion.debug.DebugOverlays.Overlay.DEFORM_LATTICE
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.DEFORM_HEAT
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.STRAIN
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.IMPACTS
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.PARTS
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.DAMAGE_ZONES
+                    || overlay == dev.axion.debug.DebugOverlays.Overlay.SUBZONES) {
+                // Ni région de déformation, ni part, ni zone, ni choc dans cette scène : jugés sur la tôle cabossée (ADR-249).
                 continue;
             }
             int n = plages.getOrDefault(overlay.rank(), 0);
@@ -4262,7 +4342,7 @@ public final class BancDeRendu {
         return CapturesDuBanc.capturer(minecraft, dossier(minecraft).resolve(nom));
     }
 
-    private static Path dossier(Minecraft minecraft) {
+    static Path dossier(Minecraft minecraft) {
         return minecraft.gameDirectory.toPath().resolve("axion-rendertest");
     }
 
@@ -4327,11 +4407,11 @@ public final class BancDeRendu {
 
     // --- Construction du scénario ----------------------------------------------------------------
 
-    private static void etape(String nom, Pas pas) {
+    static void etape(String nom, Pas pas) {
         SCENARIO.add(new Etape(nom, pas));
     }
 
-    private static void une(String nom, Consumer<Minecraft> action) {
+    static void une(String nom, Consumer<Minecraft> action) {
         etape(nom, mc -> {
             action.accept(mc);
             return true;
@@ -4339,7 +4419,7 @@ public final class BancDeRendu {
     }
 
     /** Laisse passer {@code ticksAttendus} ticks du client. */
-    private static void pendant(String quoi, int ticksAttendus) {
+    static void pendant(String quoi, int ticksAttendus) {
         pendant(quoi, ticksAttendus, mc -> {});
     }
 
@@ -4484,7 +4564,7 @@ public final class BancDeRendu {
         return octets.toByteArray();
     }
 
-    private static void jusqua(String nom, int secondes, Predicate<Minecraft> condition) {
+    static void jusqua(String nom, int secondes, Predicate<Minecraft> condition) {
         etape(nom, mc -> {
             if (condition.test(mc)) {
                 return true;
@@ -4679,7 +4759,7 @@ public final class BancDeRendu {
     }
 
     /** Confie une action au thread du serveur intégré, et attend qu'elle soit faite. */
-    private static void serveur(String nom, Consumer<MinecraftServer> action) {
+    static void serveur(String nom, Consumer<MinecraftServer> action) {
         @SuppressWarnings("unchecked")
         CompletableFuture<Void>[] tache = new CompletableFuture[1];
         etape(nom, mc -> {

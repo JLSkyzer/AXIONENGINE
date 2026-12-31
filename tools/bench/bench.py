@@ -267,6 +267,9 @@ MESURE_BRIDGE_VERSION = 1
 MESURE_ECHAUFFEMENT_MS = 30_000
 MESURE_FENETRE_MS = 60_000
 
+# Version du pont b25.json -> schema 2.
+B25_BRIDGE_VERSION = 1
+
 
 def mesure_to_results(
     courses: list, *, commit: str, date: str, cpu: str, os_name: str, cores: int, jvm: str
@@ -330,6 +333,75 @@ def mesure_to_results(
                 }
             results.append(result)
     return results
+
+
+def b25_to_results(
+    releve: dict, *, commit: str, date: str, cpu: str, os_name: str, cores: int
+) -> list:
+    """Convertit le `b25.json` du banc de rendu en resultats B-25, un par cas mesure.
+
+    Une execution est un tour ; ses echantillons sont le temps GPU de la passe opaque, frame par frame. `derives` porte le
+    cout par sommet : l'ecart a la mediane de la plaque intacte, rapporte aux sommets dessines. Leve `KeyError` pour un releve
+    incomplet, `ValueError` pour un cas dont le champ n'etait pas celui qu'il devait lire : il ne s'archive pas (R-2231).
+    """
+    sommets = releve["copies"] * releve["sommets_par_copie"]
+    medianes = {
+        cas["cas"]: compute_stats([int(v) for tour in cas["gpu_ns"] for v in tour])["p50_ns"] for cas in releve["releves"]
+    }
+    results = []
+    for cas in releve["releves"]:
+        if not cas["conforme"]:
+            raise ValueError(f"cas {cas['cas']} : champ inattendu")
+        runs = [{"samples_ns": [int(v) for v in tour]} for tour in cas["gpu_ns"]]
+        results.append({
+            "schema": SCHEMA_VERSION,
+            "benchmark": "B-25",
+            "commit": commit,
+            "date": date,
+            "platform": {
+                "os": os_name, "cpu": cpu, "cores": cores, "gpu": releve["gpu"], "driver": releve["pilote"],
+                "jvm": releve["jvm"],
+            },
+            "config": {
+                HARNESS_VERSION_KEY: B25_BRIDGE_VERSION,
+                "harness": "banc-de-rendu",
+                "measure": "temps GPU de la passe opaque, par frame",
+                "warmup_frames": releve["frames_ecartees"],
+                "runs": len(runs),
+                "reglages": "defauts, qualite de la deformation forcee",
+                "reference_hardware": False,
+            },
+            "parameters": {
+                "cas": cas["cas"], "niveau": cas["niveau"], "noeuds": cas["noeuds"], "residus": cas["residus"],
+                "elastique": cas["elastique"],
+            },
+            "runs": runs,
+            "stats": compute_stats([v for run in runs for v in run["samples_ns"]]),
+            "derives": {
+                "sommets": sommets,
+                "ns_par_sommet_deforme": (medianes[cas["cas"]] - medianes["intacte"]) / sommets,
+            },
+            "series": {"preparation_ns": cas["preparation_ns"]},
+        })
+    return results
+
+
+def cmd_import_b25(root: pathlib.Path, rapport: pathlib.Path, **provenance) -> int:
+    try:
+        results = b25_to_results(json.loads(rapport.read_text(encoding="utf-8")), **provenance)
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        print(f"bench import-b25 : conversion impossible ({error})", file=sys.stderr)
+        return 1
+    for result in results:
+        problems = validate_result(result)
+        if problems:
+            print(f"bench import-b25 : resultat mal forme : {problems}", file=sys.stderr)
+            return 1
+    for result in results:
+        path = archive_result(root, result)
+        print(f"B-25 {result['parameters']['cas']} : p50={result['stats']['p50_ns']} ns, "
+              f"{result['derives']['ns_par_sommet_deforme']:+.3f} ns par sommet -> {path}")
+    return 0
 
 
 def cmd_import_mesure(root: pathlib.Path, rapports: list, **provenance) -> int:
@@ -614,6 +686,18 @@ def main(argv: list[str] | None = None) -> int:
     mesure.add_argument("--cores", type=int, required=True, help="nombre de coeurs logiques")
     mesure.add_argument("--jvm", required=True, help="version de la JVM du serveur")
 
+    b25 = sub.add_parser(
+        "import-b25",
+        parents=[common],
+        help="convertit le b25.json de runRenderMesureDeformation en resultats B-25 archives",
+    )
+    b25.add_argument("rapport", type=pathlib.Path, help="b25.json ecrit par le banc de rendu")
+    b25.add_argument("--commit", required=True, help="empreinte du commit mesure")
+    b25.add_argument("--date", required=True, help="date ISO 8601 de la mesure")
+    b25.add_argument("--cpu", required=True, help="modele de processeur (provenance)")
+    b25.add_argument("--os", dest="os_name", required=True, help="systeme, p. ex. windows")
+    b25.add_argument("--cores", type=int, required=True, help="nombre de coeurs logiques")
+
     args = parser.parse_args(argv)
 
     if args.command == "check":
@@ -630,6 +714,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_import_mesure(
             args.root, args.rapports, commit=args.commit, date=args.date, cpu=args.cpu, os_name=args.os_name,
             cores=args.cores, jvm=args.jvm
+        )
+    if args.command == "import-b25":
+        return cmd_import_b25(
+            args.root, args.rapport, commit=args.commit, date=args.date, cpu=args.cpu, os_name=args.os_name, cores=args.cores
         )
     parser.error("commande inconnue")
     return 2

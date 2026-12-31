@@ -73,20 +73,25 @@ class DebugOverlaysTest {
         assertEquals(NativeBridge.OVERLAY_BONES, Overlay.BONES.bit());
         assertEquals(NativeBridge.OVERLAY_NODES, Overlay.NODES.bit());
         assertEquals(NativeBridge.OVERLAY_PIVOTS, Overlay.PIVOTS.bit());
-        assertEquals(12, sourcedBy(DebugOverlays.Source.PHYSICS),
-                "les six overlays de M3, colliders, joints et limits de C-34 (ADR-151 D7), et les trois des roues (ADR-159)");
+        assertEquals(NativeBridge.OVERLAY_DEFORM_LATTICE, Overlay.DEFORM_LATTICE.bit());
+        assertEquals(NativeBridge.OVERLAY_DEFORM_HEAT, Overlay.DEFORM_HEAT.bit());
+        assertEquals(NativeBridge.OVERLAY_STRAIN, Overlay.STRAIN.bit());
+        assertEquals(15, sourcedBy(DebugOverlays.Source.PHYSICS),
+                "les six overlays de M3, colliders, joints et limits de C-34 (ADR-151 D7), les trois des roues (ADR-159), et les"
+                        + " trois de la déformation (ADR-249)");
         assertEquals(List.of(Overlay.BONES, Overlay.NODES, Overlay.PIVOTS), java.util.Arrays.stream(Overlay.values())
                         .filter(overlay -> overlay.source() == DebugOverlays.Source.RENDER).toList(),
                 "bones, nodes et pivots, du contexte de rendu (ADR-155, tranche 6b)");
         assertEquals(List.of(Overlay.SOCKETS, Overlay.SENSORS, Overlay.SEATS, Overlay.SUPPORTS, Overlay.FORCES,
-                        Overlay.CLUSTERS, Overlay.TRAJECTORY, Overlay.RAILS, Overlay.LEGS, Overlay.NETWORK, Overlay.LOD, Overlay.CULLING),
+                        Overlay.CLUSTERS, Overlay.TRAJECTORY, Overlay.RAILS, Overlay.LEGS, Overlay.DAMAGE_ZONES, Overlay.SUBZONES,
+                        Overlay.IMPACTS, Overlay.PARTS, Overlay.NETWORK, Overlay.LOD, Overlay.CULLING),
                 java.util.Arrays.stream(Overlay.values())
                         .filter(overlay -> overlay.source() == DebugOverlays.Source.JAVA).toList(),
-                "sockets (ADR-171), sensors (ADR-174), seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10), legs (ADR-219 D9), network, lod et"
+                "sockets (ADR-171), sensors (ADR-174), seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10), legs (ADR-219 D9), damage_zones, subzones, impacts, parts (ADR-249), network, lod et"
                         + " culling, en Java seul, venus en"
                         + " M4 avec C-51 et"
                         + " C-64 (ADR-146 §1, ADR-154)");
-        assertEquals(27, Overlay.values().length);
+        assertEquals(34, Overlay.values().length);
         assertEquals(Overlay.RAILS, Overlay.ofRank(41), "rails, rang 41 au 31.4 (ADR-218 D10)");
         assertEquals(Overlay.LEGS, Overlay.ofRank(42), "legs, rang 42 au 31.4 (ADR-219 D9)");
         assertEquals(Overlay.TRAJECTORY, Overlay.ofRank(40), "trajectory, rang 40 au 31.4 (ADR-212 D8)");

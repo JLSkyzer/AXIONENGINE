@@ -8,9 +8,9 @@
 //! (`name_hash` de DM-03) et sa catégorie. Le texte des noms ne passe pas : un refus rend le rang
 //! de la référence fautive, et Java en tire le chemin JSON et le nom de son message.
 //!
-//! Les noms de mesh, de collider et de région ne s'y trouvent pas. Ni `MeshDesc` (DM-04) ni
-//! `ColliderDesc` (DM-06) ne portent de nom dans l'A3D, et une région peut être générée par C-28
-//! (M6) : leur résolution vient avec leurs systèmes (ADR-156, tranche 1).
+//! Les noms de mesh et de collider ne s'y trouvent pas : ni `MeshDesc` (DM-04) ni `ColliderDesc`
+//! (DM-06) n'en portent dans l'A3D, une part les désigne par leur node. Une région se désigne par
+//! l'empreinte de son nom, dans la section de dommage ([`super::damage`]).
 //!
 //! # Disposition
 //!

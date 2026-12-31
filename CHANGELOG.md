@@ -9,6 +9,8 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Une tôle réparée, ou dont le rebond est fini, ne coûte plus rien à dessiner (recette de M6, amendement A428, INV-16, R-1294, T-1740 à T-1742) : le rendu relisait des zéros à chaque sommet, pour toujours. Et une
+  bosse réparée de loin ne réapparaît plus quand on s'approche. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - L'overlay de debug `network` montre, au-dessus d'un engin, les écarts de déformation que le serveur a corrigés chez ce joueur (recette de M6, amendement A426, §31.4, T-1721). Et une tôle réparée plie de nouveau
   sous la charge posée dessus : le solveur gardait le creux d'avant (ADR-235 D4, T-1736).
 - Deux tôles cabossées ne partagent plus la même place dans la mémoire de la carte graphique (recette de M6, amendement A426, R-1240, T-903, T-1738) : après assez d'engins créés, cabossés et retirés, le pool des
@@ -17,6 +19,7 @@ Definition of Done (PARTIE 37.3).
 - Ce qui est monté sur une tôle la suit chez tous les joueurs (recette de M6, amendement A425, CAP-124, R-1282, T-1718 à T-1720) : le siège, la vue et les repères d'un engin cabossé se déplacent aussi chez le
   client, et le conducteur d'un serveur distant prédit la roue grippée que le serveur grippe. Une région rompue l'est encore après une sauvegarde et chez un joueur arrivé plus tard. Une sauvegarde d'avant se relit ;
   ni ABI, ni protocole ne changent.
+- Les sept overlays de debug du jalon M6 (ADR-249, amendement A427, T-1722 à T-1735) : `deform_lattice`, `deform_heat`, `strain`, `impacts`, `parts`, `damage_zones` et `subzones`, avec `/axion debug <overlay> on|off`. Les trois premiers sont tracés au natif dans le repère de la part de chaque région et marchent aussi chez un client d'un serveur distant ; éteints, ils ne coûtent qu'un test de drapeau. Les trois grilles ne prennent que ce que les autres overlays laissent du budget de segments (A428, T-1739). ABI 89 ; ni protocole, ni sauvegarde ne changent.
 - Les cibles de forme d'un modèle se dessinent (recette de M6, ADR-247, amendement A421, R-1261, R-762, T-956, T-1700 à T-1709) : une *shape key* de Blender, déclarée dans
   `deformation.extras.morphs[]`, prend la forme que l'auteur a modelée à mesure que la tôle s'abîme. Elles se déclaraient sans effet depuis A409. L'import les lit, la section `MORF` du conteneur (1.3) les
   porte, les deux moteurs de rendu les montrent ; `axion-cli inspect` les nomme. Compilateur d'assets 19 : chaque asset se recompile une fois. Ni ABI, ni protocole, ni sauvegarde ne changent.

@@ -389,6 +389,38 @@ def t_import_mesure_archives_b13_and_b16_with_raw_data():
     assert b13["derives"]["octets_par_s_par_assembly_et_joueur"] == [2625.0, 2625.0], b13["derives"]
 
 
+def b25(**plus) -> dict:
+    """Un `b25.json` de deux cas et deux tours, 10 sommets en tout."""
+    def cas(nom, temps, **autres):
+        return {"cas": nom, "conforme": True, "niveau": 0, "noeuds": 0, "residus": 0, "elastique": False,
+                "gpu_ns": [temps, temps], "preparation_ns": [[1, 1, 1], [1, 1, 1]], **autres}
+
+    return {"version": 1, "gpu": "carte", "pilote": "4.5", "jvm": "17", "copies": 2, "sommets_par_copie": 5,
+            "frames_ecartees": 20,
+            "releves": [cas("intacte", [90, 100, 110]), cas("plastique", [140, 150, 160], niveau=1, noeuds=128)], **plus}
+
+
+def t_import_b25_gives_the_cost_of_a_vertex():
+    results = bench.b25_to_results(b25(), commit="abc", date="2026-12-31T00:00:00Z", cpu="c", os_name="windows", cores=8)
+    assert [bench.validate_result(r) for r in results] == [[], []]
+    intacte, plastique = results
+    assert intacte["derives"]["ns_par_sommet_deforme"] == 0
+    assert plastique["derives"] == {"sommets": 10, "ns_par_sommet_deforme": 5.0}, plastique["derives"]
+    assert plastique["runs"] == [{"samples_ns": [140, 150, 160]}] * 2
+    assert plastique["platform"]["gpu"] == "carte" and plastique["parameters"]["noeuds"] == 128
+
+
+def t_import_b25_refuses_a_case_that_read_another_field():
+    releve = b25()
+    releve["releves"][1]["conforme"] = False
+    with tempfile.TemporaryDirectory() as dossier:
+        fichier = pathlib.Path(dossier) / "b25.json"
+        fichier.write_text(json.dumps(releve), encoding="utf-8")
+        root = pathlib.Path(dossier) / "results"
+        assert bench.cmd_import_b25(root, fichier, commit="a", date="2026-12-31T00:00:00Z", cpu="c", os_name="w", cores=1) == 1
+        assert not root.exists(), "un cas refuse n'en laisse archiver aucun"
+
+
 def t_import_mesure_refuses_a_run_without_raw_data():
     sans = releve(8, [1], [1], [1])
     del sans["fins_ns"]

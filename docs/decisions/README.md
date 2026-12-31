@@ -214,6 +214,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
 | [ADR-247](ADR-247.md) | Les cibles de forme d'un modèle : importées, compilées, dessinées | 2026-12-31 | accepté |
+| [ADR-249](ADR-249.md) | Les sept overlays de debug du jalon M6 | 2026-12-31 | accepté |
 | [ADR-225](ADR-225.md) | Une rampe de chenille porte selon la surface qu'elle touche ; le seuil de téléportation suit la vitesse | 2026-12-25 | accepté |
 | [ADR-224](ADR-224.md) | Le disque et le temps du build Rust : ménage quotidien des `target`, symboles réduits en `dev` | 2026-12-25 | accepté par Killian le 2026-12-26 |
 | [ADR-223](ADR-223.md) | Piloter finement : la compensation, le périphérique analogique, les touches qui manquaient | 2026-12-24 | accepté |

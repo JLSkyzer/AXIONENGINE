@@ -267,9 +267,10 @@ class DebugOverlayRendererTest {
                 couleurs.add(DebugOverlayRenderer.colorOf(overlay, 0));
             }
         }
-        assertEquals(20, couleurs.size(),
-                "vingt couleurs distinctes, seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters"
-                        + " (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10) et legs (ADR-219 D9) comprises");
+        // heat et strain partagent la même échelle au niveau 0, damage_zones et subzones la même palette au rang 0.
+        assertEquals(25, couleurs.size(),
+                "vingt-cinq couleurs distinctes, seats (ADR-177), supports (ADR-178), forces (ADR-204 D10), clusters"
+                        + " (ADR-207 D6), trajectory (ADR-212 D8), rails (ADR-218 D10), legs (ADR-219 D9) et ADR-249 comprises");
         assertEquals(
                 DebugOverlayRenderer.STATIC,
                 DebugOverlayRenderer.colorOf(DebugOverlays.Overlay.COLLIDERS, DebugGeometry.BODY_STATIC));
@@ -323,7 +324,7 @@ class DebugOverlayRendererTest {
                 new Matrix4f(),
                 new Matrix3f(),
                 new Vector3f(),
-                new DebugGeometry.Range(1, 1, 14, DebugGeometry.FRAME_BODY, 0, new float[] {0, 0, 0, 1, 0, 0}));
+                new DebugGeometry.Range(1, 1, 20, DebugGeometry.FRAME_BODY, 0, new float[] {0, 0, 0, 1, 0, 0}));
         assertEquals(0, emis);
         assertEquals(0, out.termines);
     }

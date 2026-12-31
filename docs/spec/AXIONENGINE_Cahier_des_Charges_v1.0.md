@@ -4683,7 +4683,7 @@ VARIANTES DE COLLIDER
 - R-1291 : le traitement est **vectorisé** : les nœuds d'une région sont traités par blocs de 4 ou 8 avec `Vec3A`, avec un ordre de réduction fixe (R-511).
 - R-1292 : le traitement est **parallélisé par assembly** (jamais à l'intérieur d'une région, pour préserver le déterminisme d'ordre).
 - R-1293 : seules les **tranches modifiées** (`dirty_slabs`) sont ré-uploadées et ré-évaluées.
-- R-1294 : une assembly sans champ alloué ne consomme **ni mémoire d'arène `DEFORM`, ni temps de simulation de déformation, ni variante de shader déformée**. La portée exacte de cette garantie est donnée en 14.11bis (INV-16).
+- R-1294 : une assembly sans champ alloué ne consomme **ni mémoire d'arène `DEFORM`, ni temps de simulation de déformation, ni variante de shader déformée**. La portée exacte de cette garantie est donnée en 14.11bis (INV-16). **Elle vaut aussi au rendu, après coup** (amendement A428) : une couche élastique ou résiduelle revenue à zéro rend ses places et ne se lit plus ; une région entièrement réparée n'a plus de champ au rendu, et l'assembly plus de variante déformée. Ce que le rendu montrait s'efface même si la réparation a lieu à `Q-0`, pendant un changement de niveau ou champ endormi : une bosse réparée de loin ne réapparaît pas de près.
 - R-1295 : le champ élastique d'une assembly endormie et sans impact récent est **libéré** après `deformation.elastic_release_s` (défaut 5 s), le plastique étant conservé.
 
 ## 14.11bis Modèle de coût : portée exacte des garanties
@@ -6545,12 +6545,26 @@ T-1721 l'overlay `network` dit les écarts de champ que l'instantané du serveur
 T-1736 une tôle réparée sous sa charge plie de nouveau, au même fond ; réparée à moitié, elle garde la moitié de ses creux (A426, ADR-235 D4, R-1180, `ax-physics/src/world/impacts/tests.rs`, `ax-ffi/tests/persist_abi.rs`)
 T-1737 un feu dans l'emprise d'une assembly mais hors de ses colliders n'abîme rien ; sous une pièce, il abîme cette pièce (A426, R-705, R-1181, T-847, GameTest `t1737_UnFeuNAbimeQueCeQuIlTouche`)
 T-1738 le pool des pages du champ ne prête jamais une place déjà prise et compte toutes les autres, quel que soit l'ordre des retours (A426, R-1240, T-903, `DeformStoreTest`)
+T-1739 les grilles de déformation passent après tous les autres overlays, et ce qui ne tient pas se compte (A428, R-2281, `ax-physics/tests/debug.rs`)
+T-1740 l'élastique revenu à zéro ne se lit plus au rendu et rend ses places ; un rebond neuf les reprend (A428, R-1294, `DeformStoreTest`)
+T-1741 une région réparée n'a plus de champ au rendu, ni l'assembly de variante déformée ; une tôle qui ne fait que fléchir se montre (A428, INV-16, R-1294, idem)
+T-1742 ce que le rendu montre s'efface, que la tôle se répare à `Q-0`, change de niveau ou dorme (A428, R-1231, R-1294, `ax-deform/tests/field.rs`)
 T-1650 deux côtés divergés convergent : le champ d'un client qui a reçu d'autres chocs que le serveur se remplace par le sien (T-824,
        `ax-ffi/tests/deform_convergence_abi.rs`)
 T-1651 une rafale de deux plafonds de pages part en deux frames, même si le premier engin change encore (A423, T-913, `DeformStoreTest`)
 T-1652 une page laissée par le plafond part à la frame d'après, même si les pages parties changent encore (A423, T-913, idem)
 T-1653 un coup sur le collider de l'asset entier (`collision.mode`), qu'aucun node ne porte, creuse la tôle de son corps comme avec un
        node collider ; un corps sans tôle n'emprunte pas celle d'un autre (A423, `ax-ffi/tests/porte_frappee.rs`, `impacts.rs`)
+T-1722 `deform_lattice` à plat : la grille au repos et les nœuds ancrés, sans trait (ADR-249, `ax-deform/tests/debug.rs`)
+T-1723 un nœud qui a bougé d'un pas a son trait du repos à sa place ; la lecture ne change rien (idem)
+T-1724 `deform_heat` : niveau 0 à plat, 7 au plafond de la région, huit plages au plus (idem)
+T-1725 `strain` : huit niveaux d'allongement, les cellules déchirées à part (idem)
+T-1726 à travers l'ABI : champs sans corps, repère de part, budget sans plage coupée (`ax-ffi/tests/debug_deform_abi.rs`)
+T-1727 à T-1729 Java : plages en repère de part, couleurs, traînée d'impacts bornée à 256 et 3 s, rien éteint (`DeformOverlaysTest`)
+T-1730 le bloc d'impacts du réseau lu comme le noyau, épinglé octet à octet des deux côtés (`ax-net/tests/impact_golden.rs`, idem)
+T-1731 à T-1733 emprises des parts et des zones, couleurs par étape et par rang (`DeformOverlaysTest`)
+T-1734 les sept overlays de la ligne M6 existent à leur rang (idem)
+T-1735 couleurs, légendes, et assets demandés seulement par les overlays qui s'y placent (`DebugDeformRendererTest`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -8173,12 +8187,13 @@ legs (le pied de chaque patte d'un marcheur, vert s'il porte et orange en l'air,
 ```
 
 - R-2280 : chaque overlay est activable indépendamment ; éteint, il ne produit aucune donnée, ne remplit aucun tampon et n'émet aucun draw call. Le coût résiduel est un test de drapeau par frame, mesuré (T-551).
+- R-2281 : **les overlays du jalon M6** (ADR-249, amendement A427). `deform_lattice`, `deform_heat` et `strain` sont tracés au natif dans l'espace de la part de chaque région (`DebugRange.frame` = 2, rang de la région aux bits 8 à 23 des drapeaux) et posés par Java à la pose dessinée de son node ; `deform_heat` rapporte le déplacement à `max_disp`, `strain` l'allongement relatif à 20 %, en huit niveaux ; `impacts` garde les 3 dernières secondes, au plus 256 ; `parts`, `damage_zones` et `subzones` tracent les emprises à la pose dessinée. Les trois grilles ne prennent que ce que les autres overlays laissent de `max_segments` : une région en compte des milliers, et affamait les joints et les corps (amendement A428). Essais : T-1722 à T-1735, T-1739.
 
 ## 31.5 Reproduction
 
 `axion-cli replay <incident.json>` rejoue une séquence d'entrées et d'impacts hors du jeu, avec le même code natif. `axion-cli deform` applique une séquence d'impacts sur un `.a3d` et exporte le résultat en OBJ pour inspection.
 
-**Tests.** T-700..T-703, T-984 (empreinte vérifiée en mode dev).
+**Tests.** T-700..T-703, T-984 (empreinte vérifiée en mode dev), T-1722..T-1735 (A427).
 
 ---
 
@@ -9719,6 +9734,8 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A424 | 2026-12-31 | recette de M6, T-1621 et deux essais lointains rouges à la CI ; ADR-248 et précisions d'ADR-123, ADR-207 et ADR-235 (choix recommandés, sous l'autonomie donnée par Killian) | 5.7 : R-462 précisée ; 5.23 : FM-22 étendu ; 10.9 : R-1020 précisée ; 12.2 : R-1054 ; 13.5 : R-1180 précisée ; 21.11 : T-1711 à T-1717 | un engin posé sur une tôle la marquait sans fin : la réaction des chenilles lançait un capot de 13 kg à 265 m/s, une pièce coincée tenait la pile éveillée, un corps endormi accumulait des poussées, une charge tenue comptait comme un choc, une pièce tombée dans le vide emportait l'origine du monde ; un engin garé gardait son chunk chargé ; Rapier embarqué P11 ; ni ABI, ni protocole, ni format |
 | A425 | 2026-12-31 | recette de M6, relecture de CAP-124 ; précisions d'ADR-241 et d'ADR-242 (choix recommandés, sous l'autonomie donnée par Killian) | DM-12 : drapeau `RUPTURED` ; 14.10 : R-1282 précisée ; 21.11 : T-1718 à T-1720 ; A.7 : CAP-124 | un client ne lisait jamais ce que la tôle emporte : siège, vue et repère restaient à leur place d'origine chez lui, et le monde prédit du conducteur d'un serveur distant ignorait une roue grippée ; une région rompue redevenait saine après une sauvegarde ; un bit de plus dans l'octet des drapeaux d'un instantané, une sauvegarde d'avant se relit sans lui ; ni ABI, ni protocole |
 | A426 | 2026-12-31 | recette de M6, relecture de ce que le code renvoyait encore à M6 ; précisions d'ADR-235, d'ADR-236 et d'ADR-240 (choix recommandés, sous l'autonomie donnée par Killian) | R-1181 précisée ; 21.11 : T-1721, T-1736 à T-1738 ; M6 : T-829 et T-903 | une tôle réparée ne pliait plus sous la charge qui l'avait enfoncée ; la divergence de champ que le §31.4 demande à l'overlay `network` n'était pas montrée ; aucun feu posé dans le monde n'abîmait un engin ; T-829 et T-903 n'étaient cités par aucun essai, et T-903, écrit, a trouvé que le pool des pages du champ prêtait une place deux fois ; ni ABI, ni protocole, ni sauvegarde |
+| A427 | 2026-12-31 | ADR-249 (recette de M6, C-67, table d'ADR-146 §1 ; choix recommandés, sous l'autonomie donnée par Killian) : les sept overlays du jalon M6 | 31.4 : R-2281, T-1722 à T-1735 | aucun des overlays `damage_zones`, `subzones`, `impacts`, `deform_lattice`, `deform_heat`, `strain`, `parts` n'existait ; frontière : ABI 89 (bits 17 à 19 de `axion_debug_fill`, repère 2 de `DebugRange`) ; ni `DEFN`, ni bloc d'état, ni `SIM_OUT`, ni protocole, ni sauvegarde |
+| A428 | 2026-12-31 | recette de M6, bancs de rendu et banc B-25 ; précisions d'ADR-239 et d'ADR-249 (choix recommandés, sous l'autonomie donnée par Killian) | R-1294 et R-2281 précisées ; 21.11 : T-1739 à T-1742 | une fois le rebond éteint ou la tôle réparée, le rendu gardait ses pages et relisait des zéros pour toujours ; une bosse réparée à `Q-0`, ou champ endormi, serait réapparue ; les grilles des overlays prenaient tout le budget de segments ; le compte d'un overlay éteint restait affiché ; ni ABI, ni protocole, ni sauvegarde |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

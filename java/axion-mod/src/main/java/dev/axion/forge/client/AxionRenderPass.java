@@ -597,6 +597,12 @@ public final class AxionRenderPass {
      */
     public static void setOverlay(DebugOverlays.Overlay overlay, boolean on) {
         OVERLAYS.set(overlay, on);
+        followImpacts();
+    }
+
+    /** ADR-249 : la traînée d'impacts ne garde rien quand son overlay est éteint (R-2280). */
+    private static void followImpacts() {
+        dev.axion.debug.ImpactTrail.SHARED.enable(OVERLAYS.isOn(DebugOverlays.Overlay.IMPACTS));
     }
 
     /**
@@ -620,6 +626,7 @@ public final class AxionRenderPass {
         for (DebugOverlays.Overlay overlay : DebugOverlays.Overlay.values()) {
             OVERLAYS.set(overlay, on);
         }
+        followImpacts();
         if (!on) {
             DEBUG.reset();
         }
@@ -679,6 +686,7 @@ public final class AxionRenderPass {
         if (DEBUG.sensorsDrawn() > 0) {
             counts.merge(DebugOverlays.Overlay.SENSORS.rank(), DEBUG.sensorsDrawn(), Integer::sum);
         }
+        DEBUG.damageDrawn().forEach((overlay, count) -> counts.merge(overlay.rank(), count, Integer::sum));
         return counts;
     }
 
@@ -727,8 +735,8 @@ public final class AxionRenderPass {
             long started = System.nanoTime();
             renderSurfaces(event, true);
             framePrepNanos += System.nanoTime() - started;
-        } else if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES && OVERLAYS.mask() != 0L) {
-            // Éteints, les overlays ne coûtent que ce test (R-2280).
+        } else if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES && (OVERLAYS.mask() != 0L || DEBUG.counted())) {
+            // Éteints, les overlays ne coûtent que ces deux tests (R-2280) ; l'image qui suit l'extinction efface leurs comptes.
             long started = System.nanoTime();
             renderDebug(event);
             framePrepNanos += System.nanoTime() - started;
@@ -959,8 +967,14 @@ public final class AxionRenderPass {
 
     /** Passe DEBUG (§19.10, passe 6) : les overlays allumés, après le reste du niveau. */
     private static void renderDebug(RenderLevelStageEvent event) {
+        DEBUG.beginFrame(OVERLAYS.mask() != 0L);
+        if (OVERLAYS.mask() == 0L) {
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
-        List<RenderBackend.Assembly> assemblies = assemblies(minecraft.level, false);
+        // ADR-249 : la déformation, les parts, les zones et les impacts se placent sur les nodes de l'asset.
+        List<RenderBackend.Assembly> assemblies =
+                assemblies(minecraft.level, DebugDamageDraw.needsAssets(OVERLAYS));
         if (assemblies.isEmpty()) {
             return;
         }
@@ -976,6 +990,25 @@ public final class AxionRenderPass {
                 GlStateCheck.after("DEBUG", before);
             }
         }
+    }
+
+    /**
+     * {@return les régions de déformation de l'asset d'une assembly, ou {@code null} : pas d'asset chargé, ou pas de
+     * région} Ce que les overlays de la déformation placent (ADR-249).
+     */
+    static dev.axion.render.DeformGeometry deformGeometryOf(RenderBackend.Assembly assembly) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        Rig known = assembly.asset() == null || runtime == null ? null : known(runtime, assembly.entity());
+        dev.axion.render.DeformAsset regions =
+                known == null ? null : DeformClient.assetOf(assembly.asset(), () -> known.source().a3d());
+        return regions == null ? null : regions.geometry();
+    }
+
+    /** {@return le parent de chaque node de l'asset d'une assembly, -1 pour une racine, ou {@code null}} */
+    static int[] nodeParentsOf(AxionEntity entity) {
+        AxionRuntime runtime = RuntimeAccess.get();
+        Rig known = runtime == null ? null : known(runtime, entity);
+        return known == null ? null : known.parents();
     }
 
     /**
@@ -1370,6 +1403,7 @@ public final class AxionRenderPass {
         for (DebugOverlays.Overlay overlay : DebugOverlays.Overlay.values()) {
             OVERLAYS.set(overlay, false);
         }
+        followImpacts();
         DEBUG.reset();
         LOGGER.error("AXION : overlays de debug éteints après une erreur", failure);
     }

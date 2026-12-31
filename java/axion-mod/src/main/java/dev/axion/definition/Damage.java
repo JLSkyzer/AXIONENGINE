@@ -368,7 +368,7 @@ public final class Damage {
      * @param region le nom de sa région, {@code null} sans
      * @param index son rang dans {@code damage_zones}
      */
-    record Zone(String name, String node, String part, String parent, float multiplier, float deformMultiplier,
+    public record Zone(String name, String node, String part, String parent, float multiplier, float deformMultiplier,
             String region, int index) {}
 
     /**
@@ -377,7 +377,7 @@ public final class Damage {
      *
      * @param root la definition
      */
-    static List<Zone> zones(JsonObject root) {
+    public static List<Zone> zones(JsonObject root) {
         if (!(root.get("damage_zones") instanceof JsonArray zones)) {
             return List.of();
         }

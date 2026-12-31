@@ -1879,11 +1879,29 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         DamageHub.journal(tick, parts);
         // CAP-15, T-895 : l'énergie que les assemblies encaissent passe par les attaches qui le déclarent.
         transferDamage(tick, impacts);
+        // ADR-249 : ce que l'overlay `impacts` montre sur le serveur intégré ; un seul test quand il est éteint (R-2280).
+        if (dev.axion.debug.ImpactTrail.SHARED.isOn()) {
+            traceImpacts(impacts);
+        }
         // CAP-21 : ce que l'assembly frappée fait à ses occupants, déclaré par sa definition.
         for (dev.axion.physics.ImpactReport impact : impacts.reports()) {
             AxionEntity entity = impact.handleGeneration() == GENERATION ? ledger.entity(impact.handleIndex()) : null;
             if (entity != null) {
                 OccupantImpacts.apply(entity, impact);
+            }
+        }
+    }
+
+    /** Les impacts résolus d'un tick, au point du monde, pour l'overlay {@code impacts}. */
+    private void traceImpacts(dev.axion.physics.ImpactReport.Section impacts) {
+        long now = System.nanoTime();
+        for (dev.axion.physics.ImpactReport impact : impacts.reports()) {
+            AxionEntity entity = impact.handleGeneration() == GENERATION ? ledger.entity(impact.handleIndex()) : null;
+            if (entity != null) {
+                dev.axion.debug.ImpactTrail.SHARED.add(new dev.axion.debug.ImpactTrail.Impact(
+                        entity.level().dimension().location().toString(), 0, dev.axion.debug.ImpactTrail.WORLD,
+                        impact.x(), impact.y(), impact.z(), impact.normalX(), impact.normalY(), impact.normalZ(),
+                        impact.energy(), now));
             }
         }
     }

@@ -5153,6 +5153,8 @@ Chantiers :
           redonne sa rupture après une sauvegarde et chez un client qui arrive plus tard. Huit sabotages, huit tués.
           **Relecture des promesses faites à M6** (A426, T-1721, T-1736, T-1737) : le calque `network` dit les écarts de champ ; une tôle réparée sous sa charge plie de nouveau ; un feu ou un cactus abîme la pièce
           qu'il touche, ce qu'aucun bloc du monde ne faisait. T-829 et T-903 ont leur essai. L'écouteur de réparation, qui refuse ou laisse passer, part à **M7** avec `repair_rule` (ADR-174).
+          **Champ au repos** (A428, T-1739 à T-1742) : l'élastique revenu à zéro et la tôle réparée ne coûtent plus rien au rendu ; une bosse réparée de loin ne réapparaît pas ; les grilles des overlays ne prennent
+          que le reste du budget de segments.
           **Vitesses à l'échelle des distances et état gardé à la sortie de zone** (A420, T-1646 à T-1648) : codé, essais sans jeu verts ; Java seul.
         · Restent : films, mesures au calme, grille D7.
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
