@@ -9,6 +9,8 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Les bancs natifs mesurent à pleine vitesse sous Windows (recette de M6, amendement A436, R-2285, T-1752) : le système ralentissait un banc sans fenêtre, qui rendait le double. Version 2 du harnais Rust : ses
+  mesures ne se comparent pas à celles d'avant. Rien ne change en jeu.
 - Un véhicule cabossé qu'on laisse derrière soi le reste (recette de M6, amendement A435, ADR-241 D15, R-2284, T-1749, T-1750) : quand son tronçon se déchargeait, ses bosses et ses dégâts repartaient à la dernière
   sauvegarde automatique, ou disparaissaient. Le format des sauvegardes ne change pas.
 - Un mod sait qui a posé un véhicule (recette de M6, amendement A435, ADR-241 D7, T-1751) : `assembly.placer()` rend l'identifiant du joueur. AXION n'en tire ni clé, ni propriété.

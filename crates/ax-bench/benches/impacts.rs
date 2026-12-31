@@ -14,6 +14,7 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use std::time::Duration;
 
 fn bench_impacts(c: &mut Criterion) {
+    ax_bench::full_speed::request();
     let mut group = c.benchmark_group("B-18/exterieurs");
     for count in IMPACTS {
         let (mut world, _) = monde(count.div_ceil(16), 0.0, true);

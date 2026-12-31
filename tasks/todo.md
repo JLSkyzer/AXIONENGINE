@@ -5164,7 +5164,9 @@ Chantiers :
           **Un engin laissé derrière soi garde sa tôle** (A435, R-2284, T-1749, T-1750) : un tronçon déchargé rendait le champ et la santé de la dernière sauvegarde automatique ; trouvé en relisant la dette. Rouge sans le correctif (creux de 6,3 cm perdu, santé 57 % revenue à 100 %), vert avec.
           **Le poseur se lit** (A435, T-1751) : `Assembly.placer()`. **Textes périmés** de neuf ADR et de CAP-39 remis au présent. L'élastique provisoire de R-1681 va à M7 avec CAP-131. Douze sabotages d'A432 à A434, douze tués.
           **Physique vendorisée** (P11) : la suite de Rapier passe sur les fichiers modifiés, aucun échec ; ignorés par leurs auteurs : 15 exemples de documentation et 6 essais de durée ou de longue marche, à jouer à la main.
-        · Restent : film de la casse, bancs normatifs (B-18, B-19, B-21, B-24), GameTests complets sur ces lots, dossier de clôture (ADR-250).
+          **Le harnais de bancs mesure à pleine vitesse** (A436, R-2285, T-1752) : Windows bridait un banc sans fenêtre sous la moitié de sa fréquence ; `HARNESS_VERSION` 2. **L'essai de l'énergie attend la
+          prédiction** avant de mettre le contact : un engin garé dort, et le monde prédit s'ouvrait jusqu'à une seconde après, parfois au tick même de la bascule.
+        · Restent : film de la casse, bancs normatifs (B-18, B-19, B-21, B-24), dossier de clôture (ADR-250).
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :
       **Retiré ou laissé au moddeur** : craft et obtention en survie, reprise d'un véhicule posé (API seulement), propriété et clés, atelier, geste de réparation (API et

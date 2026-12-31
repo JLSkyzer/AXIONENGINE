@@ -19,7 +19,10 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// sous la cle [`HARNESS_VERSION_KEY`], ce que documente
 /// `docs/decisions/ADR-111.md`. Une hausse la signale a une comparaison de
 /// non-regression, qui ne doit pas comparer les mesures de deux harnais.
-pub const HARNESS_VERSION: u32 = 1;
+///
+/// 2 : la mesure se prend processeur a pleine vitesse ([`crate::full_speed`],
+/// R-2285) ; sous Windows, une mesure d'avant a pu valoir le double.
+pub const HARNESS_VERSION: u32 = 2;
 
 /// Cle sous laquelle la version du harnais figure dans `config`.
 pub const HARNESS_VERSION_KEY: &str = "harness_version";

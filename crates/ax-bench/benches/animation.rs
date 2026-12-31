@@ -68,6 +68,7 @@ fn library(bones: u32) -> ClipLibrary {
 }
 
 fn bench_animation(c: &mut Criterion) {
+    ax_bench::full_speed::request();
     let mut group = c.benchmark_group("B-05/echantillonnage");
     for bones in BONES {
         let library = library(bones);

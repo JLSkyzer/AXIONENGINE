@@ -63,6 +63,7 @@ fn main() -> ExitCode {
         eprintln!("bench-decomp : a compiler en release (cargo run --release)");
         return ExitCode::from(2);
     }
+    ax_bench::full_speed::request();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = match args.as_slice() {
         [] => None,

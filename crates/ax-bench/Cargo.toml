@@ -10,9 +10,8 @@ authors.workspace = true
 publish.workspace = true
 
 [lints.rust]
-# `deny` et non `forbid` : le crate ne contient aucun bloc `unsafe`, mais
-# `forbid` interdirait a un test d'installer un allocateur compteur pour prouver
-# l'absence d'allocation sur un chemin donne.
+# `deny` et non `forbid` : les seuls blocs `unsafe` sont ceux des allocateurs
+# compteurs et de l'appel systeme de `full_speed`, chacun autorise sur place.
 unsafe_code = "deny"
 missing_docs = "warn"
 
@@ -42,6 +41,10 @@ ax-refit.workspace = true
 ax-jobs.workspace = true
 # ADR-146 §4 : bench-decomp appelle la décomposition (VHACD) comme ax-asset, au même parry3d.
 parry3d.workspace = true
+
+# R-2285 : demander à Windows de ne pas brider le processus qui mesure (SetProcessInformation).
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [dev-dependencies]
 # R-2240 : criterion pour les micro-benchmarks Rust. `default-features = false`

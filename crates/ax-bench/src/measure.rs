@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use crate::result::Run;
+use crate::{full_speed, result::Run};
 
 /// Parametres d'une campagne de mesure (PARTIE 30.3).
 ///
@@ -54,9 +54,9 @@ impl MeasureConfig {
     /// Ce qui a fixé la mesure, tel que R-2231 veut le voir archivé sous `config` : le mode
     /// nommé, la méthode de la PARTIE 30.3 (échauffement, exécutions, durée, plafond) et le
     /// profil de compilation du binaire qui a mesuré — un binaire de debug ne mesure pas le
-    /// même code.
+    /// même code. Y figure aussi si le système bridait le processeur ([`full_speed`], R-2285).
     ///
-    /// Effet : aucun. Thread : quelconque. Coût : négligeable. Échec : aucun.
+    /// Effet : celui de [`full_speed::request`]. Thread : quelconque. Coût : négligeable. Échec : aucun.
     #[must_use]
     pub fn describe(&self, mode: &str) -> BTreeMap<String, serde_json::Value> {
         let millis = |duration: Duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
@@ -77,6 +77,10 @@ impl MeasureConfig {
             "release"
         };
         config.insert("build_profile".to_string(), profile.into());
+        config.insert(
+            full_speed::CPU_THROTTLING_KEY.to_string(),
+            full_speed::request().name().into(),
+        );
         config
     }
 }
@@ -126,10 +130,12 @@ pub fn measure_with_clock(
     runs
 }
 
-/// Mesure une routine sur l'horloge monotone du systeme.
+/// Mesure une routine sur l'horloge monotone du systeme, processeur a pleine
+/// vitesse ([`full_speed::request`]).
 ///
 /// Voir [`measure_with_clock`] pour le deroulement.
 pub fn measure(config: &MeasureConfig, routine: impl FnMut()) -> Vec<Run> {
+    full_speed::request();
     let origin = Instant::now();
     measure_with_clock(config, move || elapsed_ns(&origin), routine)
 }
@@ -262,6 +268,7 @@ mod tests {
             "release"
         };
         assert_eq!(config["build_profile"], profile);
+        assert_eq!(config["cpu_throttling"], full_speed::request().name());
         let normative = MeasureConfig::NORMATIVE.describe("normative");
         assert_eq!(normative["warmup_ms"], 30_000);
         assert_eq!(normative["run_ms"], 60_000);

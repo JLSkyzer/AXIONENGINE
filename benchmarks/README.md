@@ -29,6 +29,9 @@ B-16 (M5, [`docs/mesures/B-13-B-16-serveur-dedie-2026-12-12.md`](../docs/mesures
 - **Micro-benchmarks Java** : `JMH` (R-2240).
 - **Harnais en jeu** : monde déterministe, entrées scriptées, sortie JSON.
 
+Les bancs Rust demandent à Windows de ne pas brider leur processus (R-2285) : sans fenêtre, un banc y tombait sous la moitié de
+la vitesse du processeur au bout de quelques secondes. `config.cpu_throttling` dit la réponse du système.
+
 Tous produisent le même **format de résultat**, le schéma 2, dont la fondation
 commune — modèle, capture de plateforme, statistiques, archivage — est le crate
 [`ax-bench`](../crates/ax-bench). Ce crate refuse d'archiver un résultat dont la

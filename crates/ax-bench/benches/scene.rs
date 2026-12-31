@@ -20,6 +20,7 @@ use criterion::{
 };
 
 fn bench_scene(c: &mut Criterion) {
+    ax_bench::full_speed::request();
     let mut group = c.benchmark_group("B-02/propagation");
     for &count in &NODE_COUNTS {
         let nodes = chain(count);

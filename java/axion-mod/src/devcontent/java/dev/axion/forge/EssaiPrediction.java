@@ -1879,7 +1879,10 @@ public final class EssaiPrediction {
             }
             forcerLeCalage(minecraft);
             boolean estPret = clientPret(minecraft);
-            if (tick == AVANT_L_APPUI && !APPUI_FIXE && !estPret) {
+            // Un engin garé s'endort, et sa correction suivante, qui ouvre le monde prédit, peut tarder d'une seconde : la
+            // bascule attend que la prédiction ait lu la variable d'avant.
+            boolean bascule = tick == BASCULE - 2 && !BASCULER.isEmpty() && !ClientPrediction.predicting();
+            if (!APPUI_FIXE && (tick == AVANT_L_APPUI && !estPret || bascule)) {
                 // L'horloge de l'essai s'arrête : la prédiction tourne et se relève, l'appui attend.
                 if (++attendus > VOLANT_MAX) {
                     echec(minecraft, "client jamais prêt en " + VOLANT_MAX / 20 + " s : prédiction "

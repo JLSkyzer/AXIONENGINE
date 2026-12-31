@@ -19,6 +19,7 @@ use ax_bench::cases::asset::{grid_obj, options, CUBE_OBJ};
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 
 fn bench_asset(c: &mut Criterion) {
+    ax_bench::full_speed::request();
     let cube = CUBE_OBJ.to_string();
     let grid16 = grid_obj(16);
     let grid32 = grid_obj(32);
