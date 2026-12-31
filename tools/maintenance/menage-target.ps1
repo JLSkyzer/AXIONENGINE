@@ -39,7 +39,7 @@
     Motifs (`-like`) des noms de copies de travail. Defaut : `*-wt-*` (donc `depot-wt-*` et `AXIONENGINE-wt-*`).
 
 .PARAMETER FichiersVerrou
-    Fichiers de verrou et de file du lanceur. Defaut : `~\.claude\lancement-*.txt` s'ils existent.
+    Fichiers de verrou et de file du lanceur. Defaut : `D:\verrou-minecraft\lancement-*.txt` s'ils existent.
 
 .PARAMETER LignesVerrou
     Lignes de verrou fournies a la main (le mini PC n'a pas les fichiers du PC fixe).
@@ -180,9 +180,9 @@ if ($racinesValides.Count -eq 0) { Write-Trace 'ERREUR' 'aucune racine utilisabl
 # Verrous du lanceur
 # ----------------------------------------------------------------------------------------------------------------
 if (-not $FichiersVerrou) {
-    $dossierClaude = Join-Path $HOME '.claude'
-    if (Test-Path -LiteralPath $dossierClaude) {
-        $FichiersVerrou = @(Get-ChildItem -LiteralPath $dossierClaude -Filter 'lancement-*.txt' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $dossierVerrou = 'D:\verrou-minecraft'
+    if (Test-Path -LiteralPath $dossierVerrou) {
+        $FichiersVerrou = @(Get-ChildItem -LiteralPath $dossierVerrou -Filter 'lancement-*.txt' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     }
 }
 $lignesVerrouLues = New-Object System.Collections.Generic.List[string]
