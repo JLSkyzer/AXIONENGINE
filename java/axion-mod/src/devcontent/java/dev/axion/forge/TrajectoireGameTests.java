@@ -384,6 +384,7 @@ public final class TrajectoireGameTests {
             java.util.concurrent.CountDownLatch occupes = new java.util.concurrent.CountDownLatch(nombre);
             rendre = libre;
             pris = occupes;
+            guetter(libre);
             for (int i = 0; i < nombre; i++) {
                 fils.execute(() -> {
                     occupes.countDown();
@@ -395,6 +396,46 @@ public final class TrajectoireGameTests {
                     }
                 });
             }
+        }
+
+        /**
+         * Dit au journal où le fil du serveur attend, s'il n'avance plus pendant que les fils sont tenus : ce qu'il attend
+         * d'eux ne viendra pas avant la borne de sûreté, et l'essai échouerait sans dire pourquoi (T-1199 à la CI GitHub,
+         * 119 s sans une ligne, le 2026-12-31). Il ne juge rien et ne rend rien.
+         */
+        private static void guetter(java.util.concurrent.CountDownLatch libre) {
+            Thread serveur = Thread.currentThread();
+            Thread guet = new Thread(() -> {
+                try {
+                    int vu = -1;
+                    while (!libre.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                        net.minecraft.server.MinecraftServer enCours =
+                                net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+                        if (enCours == null) {
+                            return;
+                        }
+                        int tick = enCours.getTickCount();
+                        if (tick == vu) {
+                            // Trois fois : un fil qui attend rend la même pile, un fil qui tourne en rond non.
+                            for (int vue = 1; vue <= 3; vue++) {
+                                StringBuilder pile = new StringBuilder("le fil du serveur n'avance plus, les fils de fond étant tenus (")
+                                        .append(vue).append(" sur 3, ").append(serveur.getState()).append(") :");
+                                for (StackTraceElement ligne : serveur.getStackTrace()) {
+                                    pile.append("\n    ").append(ligne);
+                                }
+                                org.slf4j.LoggerFactory.getLogger("axion.gametest").error(pile.toString());
+                                Thread.sleep(250);
+                            }
+                            return;
+                        }
+                        vu = tick;
+                    }
+                } catch (InterruptedException interrompu) {
+                    Thread.currentThread().interrupt();
+                }
+            }, "axion-guet-fils-occupes");
+            guet.setDaemon(true);
+            guet.start();
         }
 
         /** {@return vrai quand chaque fil du serveur a pris sa tâche} */
