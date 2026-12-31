@@ -26,13 +26,18 @@ ce qui ne retire aucune fonctionnalité (R-514) et ne refuse rien (R-515).
 | Configuration | Empreinte `det_profile` | Vecteurs d'or | Validée |
 |---|---|---|---|
 | `axion-det/2 x86_64-windows-msvc [sse2]` | `0xF537DA73BE55C4C2` | 11 500 / 11 500 | oui |
-| `x86_64-unknown-linux-gnu` | — | pas encore rejoués | **non** |
-| `aarch64-apple-darwin` | — | pas encore rejoués | **non** |
-| `x86_64-apple-darwin` | — | pas encore rejoués | **non** |
+| `axion-det/2 x86_64-linux-gnu [sse2]` | `0xFCFC9C4C3FE6927B` | 11 500 / 11 500 | rejouée, drapeau **non levé** |
+| `axion-det/2 aarch64-macos-none [neon]` | `0x4976093D0505B9A7` | 11 500 / 11 500 | rejouée, drapeau **non levé** |
+| `axion-det/2 x86_64-macos-none [sse2]` | `0x3274C6ACE1ACFE18` | 11 500 / 11 500 | rejouée, drapeau **non levé** |
 | `aarch64-unknown-linux-gnu` | — | **jamais rejoués** | **non** |
 
-La première ligne vient de la suite jouée en local le 2026-12-29. Les trois suivantes attendent la CI, qui rejoue le fichier sur chacune :
-reporter ici l'exécution, puis passer leur drapeau à `true`.
+**Exécutions.** La première ligne vient de la suite jouée en local le 2026-12-29, puis rejouée par la CI. Les trois suivantes viennent du
+[run 52931744869](https://github.com/JLSkyzer/AXIONENGINE/actions/runs/52931744869) sur `0aa8f6ce` (2026-12-31), étape `det-vectors` des quatre jobs
+`platform`.
+
+**Pourquoi les drapeaux restent à `false`.** Killian a décidé le 2026-12-29 que M6 ne dépend d'aucune preuve d'une plateforme à l'autre et que les
+drapeaux du noyau 2 restent tels quels. La preuve est archivée ici ; les lever lui revient. Jusque-là, un serveur et un client Linux, ou macOS, s'échangent
+des instantanés du champ au lieu de le reconstruire (R-514) : rien ne leur est retiré.
 
 ### Noyau 1, archivé
 

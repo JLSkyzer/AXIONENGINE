@@ -6,10 +6,40 @@ use std::process::ExitCode;
 
 use serde_json::Value;
 
+use ax_jobs::{CpuShare, JobBudgets, JobSystem, Side, WorkerPolicy};
+
 use crate::{archive, cli, measure::thin, BenchmarkResult, MeasureConfig, Platform, Run};
 
 /// Échantillons gardés par exécution : un relevé normatif en a jusqu'à un million, soit des dizaines de mégaoctets par cas.
 pub const KEPT_SAMPLES: usize = 5_000;
+
+/// Workers des cas de passage à l'échelle, en plus du thread qui mesure : 1, 2, 4 et 8 threads.
+pub const WORKERS: [u32; 4] = [0, 1, 3, 7];
+
+/// Le pool d'un cas, celui d'un serveur ; aucun pour zéro worker.
+///
+/// # Panics
+///
+/// Si le système refuse de créer les threads.
+#[must_use]
+pub fn pool(workers: u32) -> Option<JobSystem> {
+    (workers > 0).then(|| {
+        let policy = WorkerPolicy {
+            cores: WorkerPolicy::available_cores(),
+            side: Side::Server,
+            max_workers: workers,
+            cpu_share: CpuShare::Fixed(workers),
+            third_party_present: false,
+        };
+        JobSystem::new(&policy, JobBudgets::default()).expect("pool")
+    })
+}
+
+/// Les threads d'un cas : ses workers et celui qui mesure.
+#[must_use]
+pub fn threads(pool: Option<&JobSystem>) -> usize {
+    pool.map_or(1, |jobs| jobs.workers() + 1)
+}
 
 /// Un banc ouvert : ce que chacun de ses cas a en commun.
 #[derive(Debug, Clone)]

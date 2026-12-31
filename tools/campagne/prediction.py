@@ -121,6 +121,8 @@ le verdict ALIMENTATION dit que le contenu prédit suit celui du serveur au mêm
 
 Avec --choc (A415, ADR-240), le buggy d'exemple, contact mis et première passée, percute un mur que le serveur dresse devant lui : le verdict CHOC dit que la
 bosse est dans ce que dessine le client distant, et CHAMP que son champ de déformation est celui du serveur, une fois arrêté.
+Avec --instantanes en plus (A431), le serveur envoie le champ au lieu des chocs, comme à un client hors de la matrice validée ; le verdict MODE
+dit qu'il l'a fait.
 
 Avec --sol-mixte, les roues gauches passent un tronçon sur deux sur de la glace (ADR-180) : les verdicts T-415 et T-416
 valent sur ce sol, et le rapport dit les sections à plusieurs matériaux que le client coupe.
@@ -234,7 +236,8 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
           rails: bool = False, passe: int = 0, charge: int = 0,
           appui_fixe: bool = False, calage: int = 0, ecran: int = 0,
           distances: float = 0.0, citerne: bool = False, train: bool = False, vitesse: float = 0.0,
-          terrain_genere: bool = False, terrain_charge: bool = False, profil: bool = False, choc: bool = False) -> dict[str, str]:
+          terrain_genere: bool = False, terrain_charge: bool = False, profil: bool = False, choc: bool = False,
+          instantanes: bool = False) -> dict[str, str]:
     """Joue un essai à deux processus ; rend le verdict de chaque test, ou lève RuntimeError."""
     SORTIES.mkdir(parents=True, exist_ok=True)
     defaut = ("axion:test/vehicule_reservoir" if energie else "axion:test/vehicule_engrenage" if couplage
@@ -265,7 +268,7 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     nom = f"{vehicule}-{latence}-{gigue}" + (f"-loin{loin}" if loin else "") + (f"-longue{longue}" if longue else "") + ("-eloigne" if eloigne else "") + ("-mixte" if sol_mixte else "") + ("-forces" if forces else "") + ("-remorque" if remorque else "") + (f"-charge{charge}" if charge else "") + ("-appuifixe" if appui_fixe else "") + (
         f"-calage{calage}" if calage else "") + (f"-ecran{ecran}" if ecran else "") + (
         f"-distances{distances:g}" if distances else "") + (
-        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager]) + (f"-vitesse{vitesse:g}" if vitesse else "") + ("-choc" if choc else "") + ("-genere" if terrain_genere and not terrain_charge else "") + ("-tenu" if terrain_charge else "") + (f"-p{passe}" if passe else "")
+        {"": "", "1": "-passager", "temoin": "-passager-temoin"}[passager]) + (f"-vitesse{vitesse:g}" if vitesse else "") + ("-choc" if choc else "") + ("-instantanes" if instantanes else "") + ("-genere" if terrain_genere and not terrain_charge else "") + ("-tenu" if terrain_charge else "") + (f"-p{passe}" if passe else "")
     for fichier in (JOURNAL_SERVEUR, RAPPORT):
         fichier.unlink(missing_ok=True)
     # Un monde neuf : les véhicules d'un essai d'avant, que le journal latéral rend, heurtaient le nouveau à sa pose
@@ -276,6 +279,11 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
     for dossier in (RACINE / ".runs/server/config", ESSAI / "config"):
         for fichier in ("axion-common.toml", "axion-client.toml", "axion-server.toml"):
             (dossier / fichier).unlink(missing_ok=True)
+    if instantanes:
+        # Forge complète le reste du fichier par les défauts.
+        configuration = RACINE / ".runs/server/config/axion-common.toml"
+        configuration.parent.mkdir(parents=True, exist_ok=True)
+        configuration.write_text('[net]\ndeform_replication = "snapshot"\n', encoding="utf-8")
     environnement = dict(os.environ, AXION_ESSAI_PREDICTION="1", AXION_ESSAI_VEHICULE=pose,
                          AXION_ESSAI_LOIN=str(loin), AXION_ESSAI_LONGUE=str(longue))
     # Le client lit le même décalage ; il ne reçoit pas le reste de l'environnement du serveur.
@@ -470,6 +478,11 @@ def essai(latence: int, gigue: int, film: bool = False, recharge: bool = False,
         verdicts["CHAMP"] = (
             f"CHAMP : {'réussi' if serveur_dit and serveur_dit[-1] == client_dit != 'aucun' else 'ÉCHOUÉ'} — empreinte du serveur "
             f"{serveur_dit[-1] if serveur_dit else 'absente du journal'}, du client {client_dit}")
+        attendu = "SNAPSHOT" if instantanes else "RECONSTRUCT"
+        mode = re.findall(r"réplication avec \S+ : (.+)", journal)
+        verdicts["MODE"] = (
+            f"MODE : {'réussi' if mode and mode[-1].startswith(attendu) else 'ÉCHOUÉ'} — {attendu} attendu, "
+            f"{mode[-1].strip() if mode else 'rien au journal du serveur'}")
     if vitesse:
         journal = lire_journal() if JOURNAL_SERVEUR.exists() else ""
         (SORTIES / f"journal-serveur-{nom}.log").write_text(journal, encoding="utf-8")
@@ -621,6 +634,8 @@ def main() -> int:
                         help="véhicule à deux disques couplés (CAP-34) ; T-415, T-416 et le verdict COUPLAGE")
     parser.add_argument("--choc", action="store_true",
                         help="dresser un mur devant le buggy conduit (A415) : la bosse doit arriver au rendu du client distant")
+    parser.add_argument("--instantanes", action="store_true",
+                        help="avec --choc : le serveur envoie le champ par instantanés, jamais les chocs (A431)")
     parser.add_argument("--echelle", type=float, metavar="FACTEUR",
                         help="changer l'échelle du véhicule en pleine conduite (ADR-189) ; seul le verdict ECHELLE compte")
     parser.add_argument("--distances", type=float, default=0.0, metavar="FACTEUR",
@@ -700,6 +715,8 @@ def main() -> int:
         parser.error("--vitesse : de 0 (sans) à 299 792 458 m/s (ADR-211 D1)")
     if (arguments.terrain_genere or arguments.terrain_charge) and not arguments.vitesse:
         parser.error("--terrain-genere et --terrain-charge accompagnent --vitesse")
+    if arguments.instantanes and not arguments.choc:
+        parser.error("--instantanes accompagne --choc")
     if arguments.observateur and not arguments.recharge:
         parser.error("--observateur accompagne --recharge")
     reglages = [tuple(int(x) for x in r.split(":")) for r in (arguments.reglage or ["100:20", "50:20"])]
@@ -717,7 +734,7 @@ def main() -> int:
                              arguments.marcheur or "", arguments.rails, passe if arguments.passes > 1 else 0,
                              arguments.charge, arguments.appui_fixe, arguments.calage, arguments.ecran, arguments.distances,
                              arguments.citerne, arguments.train, arguments.vitesse, arguments.terrain_genere,
-                             arguments.terrain_charge, arguments.profil, arguments.choc)
+                             arguments.terrain_charge, arguments.profil, arguments.choc, arguments.instantanes)
         except RuntimeError as faute:
             print(f"ÉCHEC : {faute}", flush=True)
             bilan.setdefault("passe menée au bout", []).append(False)

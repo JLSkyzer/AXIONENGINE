@@ -41,6 +41,7 @@
 mod granularity;
 mod kind;
 mod metrics;
+mod share;
 mod system;
 mod workers;
 

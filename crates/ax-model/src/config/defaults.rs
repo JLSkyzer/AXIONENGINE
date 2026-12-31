@@ -507,6 +507,9 @@ pub const COMMON: &[ConfigOption] = &[
         .en("Cap on deformation snapshots per second in SNAPSHOT mode, when deterministic reconstruction is not guaranteed (5.12bis)."),
     i("net.divergence_tolerance", 3, 1, 32, "Nombre de divergences d'empreinte tolérées avant bascule de RECONSTRUCT vers SNAPSHOT.")
         .en("Number of digest divergences tolerated before switching from RECONSTRUCT to SNAPSHOT."),
+    // ADR-240, A431 : le chemin que prend un serveur ou un client hors de la matrice validée, joué à volonté.
+    e("net.deform_replication", "auto", &["auto", "snapshot"], "Comment la déformation part vers les joueurs. auto : les chocs, rejoués par le client, quand les deux calculs sont garantis égaux, des instantanés sinon. snapshot : toujours des instantanés, plus lourds, pour ne dépendre d'aucun calcul du client. Vaut pour les connexions suivantes.")
+        .en("How deformation is sent to players. auto: hits, replayed by the client, when both computations are guaranteed equal, snapshots otherwise. snapshot: always snapshots, heavier, so as to depend on no client computation. Applies to later connections."),
     // ADR-174 D2 : la borne des événements de contenu qu'un tick envoie à un joueur.
     i("net.events_per_player_tick", 16, 1, 256, "Événements de contenu qu'un tick du serveur envoie au plus à un joueur ; au-delà, ils ne partent pas, comptés et journalisés.")
         .en("Content events a server tick sends to a player at most; beyond, they are not sent, counted and logged."),

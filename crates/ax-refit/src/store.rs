@@ -4,6 +4,7 @@ use crate::binding::Binding;
 use crate::rest::{RestAssembly, RestCollider};
 use ax_deform::{DeformDefinition, DeformStore};
 use ax_det::Step3;
+use ax_jobs::{JobKind, JobSystem};
 use ax_model::dm::commands::RefitColliders;
 use ax_model::dm::handle::Handle;
 use ax_physics::{DegradationLevel, PreparedBody, RefitShape, SimDriver};
@@ -76,7 +77,7 @@ pub struct RefitReport {
 /// Un collider suivi.
 #[derive(Debug, Default)]
 struct Tracked {
-    binding: Option<Binding>,
+    binding: Option<Arc<Binding>>,
     /// Les pas des nœuds au dernier refit ; vide pour un champ nul.
     then: Vec<Step3>,
     /// Sa forme n'est plus celle de repos.
@@ -152,6 +153,41 @@ impl Attached {
 
 type Key = (u32, u32);
 
+/// Un collider : son assembly, son corps, son rang.
+type Place = (Key, usize, usize);
+
+/// Le tour d'un collider : ce que son champ dit de lui, et sa découpe s'il n'est pas droit.
+#[derive(Debug)]
+struct Turn {
+    place: Place,
+    /// Le pas des nœuds dont il dépend.
+    steps: Vec<Step3>,
+    straight: bool,
+    cut: Option<Cut>,
+    /// La forme découpée ; `None` si rien ne l'a découpé, ou si la découpe a échoué (R-1271).
+    carved: Option<RefitShape>,
+}
+
+/// Ce qu'une découpe lit. Elle ne touche rien d'autre : n'importe quel thread la prend, et le résultat n'en dépend pas (CAP-53).
+#[derive(Debug)]
+struct Cut {
+    binding: Arc<Binding>,
+    definition: Arc<DeformDefinition>,
+    plastic: Arc<Vec<Vec<Step3>>>,
+    threshold: f32,
+}
+
+impl Turn {
+    fn carve(&mut self) {
+        if let Some(cut) = self.cut.take() {
+            let shape = cut
+                .binding
+                .shape(&cut.definition, &cut.plastic, cut.threshold);
+            self.carved = shape.ok();
+        }
+    }
+}
+
 fn key(handle: Handle) -> Key {
     (handle.index, handle.generation)
 }
@@ -164,7 +200,7 @@ pub struct RefitStore {
     /// Les assemblies à regarder au prochain pas, champ bougé ou non.
     fresh: BTreeSet<Key>,
     /// Les colliders qui attendent : assembly, corps, rang.
-    waiting: BTreeSet<(Key, usize, usize)>,
+    waiting: BTreeSet<Place>,
     tick: u64,
     moved: Vec<Handle>,
     plastic: Vec<Vec<Step3>>,
@@ -302,8 +338,17 @@ impl RefitStore {
     }
 
     /// L'étape 12 du pas (R-660) : regarde les assemblies dont le champ a bougé, puis refait les colliders les plus pressés
-    /// dans le budget.
-    pub fn step(&mut self, fields: &mut DeformStore, physics: &mut SimDriver) -> RefitReport {
+    /// dans le budget. Les découpes se partagent entre les workers de `jobs`, et se posent ensuite une à une, dans l'ordre.
+    ///
+    /// # Panics
+    ///
+    /// Si une découpe a paniqué sur un worker (R-310).
+    pub fn step(
+        &mut self,
+        fields: &mut DeformStore,
+        physics: &mut SimDriver,
+        jobs: Option<&JobSystem>,
+    ) -> RefitReport {
         self.tick += 1;
         let limits = self.limits.degraded(physics.degradation_level());
         fields.take_moved(&mut self.moved);
@@ -332,8 +377,15 @@ impl RefitStore {
             0 => usize::MAX,
             some => some,
         };
-        for place in order.into_iter().take(budget) {
-            self.refit(place, fields, physics, limits, &mut report);
+        let mut turns = self.turns(order.into_iter().take(budget), fields, limits.threshold);
+        let count = turns.len();
+        match jobs {
+            Some(jobs) => jobs.share(JobKind::Deform, &mut turns, Turn::carve),
+            None => turns.iter_mut().for_each(Turn::carve),
+        }
+        assert_eq!(turns.len(), count, "une découpe a paniqué");
+        for turn in turns {
+            self.refit(turn, fields.enabled(), physics, limits, &mut report);
         }
         report.pending = u32::try_from(self.waiting.len()).unwrap_or(u32::MAX);
         report.lag = self
@@ -436,7 +488,7 @@ impl RefitStore {
 
     /// Les colliders qui attendent, du plus pressé au moins : la patience épuisée, puis ce qu'un joueur voit, puis l'énergie
     /// reçue depuis le dernier refit, puis l'ancienneté.
-    fn order(&self, physics: &SimDriver) -> Vec<(Key, usize, usize)> {
+    fn order(&self, physics: &SimDriver) -> Vec<Place> {
         let mut seen: Option<(Key, bool)> = None;
         let mut out: Vec<_> = self
             .waiting
@@ -475,39 +527,83 @@ impl RefitStore {
         out.into_iter().map(|(.., place)| place).collect()
     }
 
+    /// Lit le champ des colliders dont c'est le tour : chacun reçoit de quoi se découper sans plus rien demander au magasin.
+    fn turns(
+        &self,
+        places: impl Iterator<Item = Place>,
+        fields: &DeformStore,
+        threshold: f32,
+    ) -> Vec<Turn> {
+        let mut read: BTreeMap<Key, Arc<Vec<Vec<Step3>>>> = BTreeMap::new();
+        places
+            .map(|place| {
+                let (key, body, rank) = place;
+                let plastic = read.entry(key).or_insert_with(|| {
+                    let mut plastic = Vec::new();
+                    if fields
+                        .read_plastic(Handle::new(key.0, key.1), &mut plastic)
+                        .is_none()
+                    {
+                        plastic.clear();
+                    }
+                    Arc::new(plastic)
+                });
+                let mut steps = Vec::new();
+                let binding = self.tracked(key, body, rank).binding.as_ref();
+                if let Some(binding) = binding {
+                    binding.read(plastic, &mut steps);
+                }
+                let straight = steps.iter().all(|step| *step == [0; 3]);
+                let live = self.assemblies[&key].live.as_ref();
+                let definition = live.and_then(|live| live.definition.as_ref());
+                let cut =
+                    binding
+                        .zip(definition)
+                        .filter(|_| !straight)
+                        .map(|(binding, definition)| Cut {
+                            binding: Arc::clone(binding),
+                            definition: Arc::clone(definition),
+                            plastic: Arc::clone(plastic),
+                            threshold,
+                        });
+                Turn {
+                    place,
+                    steps,
+                    straight,
+                    cut,
+                    carved: None,
+                }
+            })
+            .collect()
+    }
+
+    /// Pose la forme d'un collider dont le tour est venu, découpée ou de repos.
     fn refit(
         &mut self,
-        place: (Key, usize, usize),
-        fields: &DeformStore,
+        turn: Turn,
+        deforms: bool,
         physics: &mut SimDriver,
         limits: RefitLimits,
         report: &mut RefitReport,
     ) {
-        let (key, body, rank) = place;
-        self.waiting.remove(&place);
+        let (key, body, rank) = turn.place;
+        self.waiting.remove(&turn.place);
         let handle = Handle::new(key.0, key.1);
-        if fields.read_plastic(handle, &mut self.plastic).is_none() {
-            self.plastic.clear();
-        }
         let attached = self.assemblies.get_mut(&key).expect("assembly suivie");
         let flat = if attached.held {
             attached.flat
         } else {
-            !fields.enabled()
+            !deforms
         };
         let live = attached.live.as_deref_mut().expect("assembly liée");
         let tracked = &mut live.bodies[body][rank];
         tracked.since = None;
         tracked.asked = false;
-        self.steps.clear();
-        if let Some(binding) = &tracked.binding {
-            binding.read(&self.plastic, &mut self.steps);
-        }
-        let straight = self.steps.iter().all(|step| *step == [0; 3]);
+        let straight = turn.straight;
         let rest = &attached.rest.bodies()[body][rank];
         let shapes_only = attached.held && !physics.has_assembly(handle);
-        let mut place = |shape: Result<RefitShape, _>, at_rest: bool| {
-            shape.ok().filter(|shape: &RefitShape| {
+        let mut place = |shape: Option<RefitShape>, at_rest: bool| {
+            shape.filter(|shape| {
                 shapes_only
                     || physics.refit_collider(
                         handle,
@@ -519,29 +615,23 @@ impl RefitStore {
                     )
             })
         };
-        let staged = |own: usize| RefitShape::rest(&rest.stages[own].shape);
+        let staged = |own: usize| RefitShape::rest(&rest.stages[own].shape).ok();
         let mut worn = None;
-        let applied = match (&tracked.binding, &live.definition) {
-            (Some(binding), Some(definition)) if !straight => {
-                let carved = place(
-                    binding.shape(definition, &self.plastic, limits.threshold),
-                    false,
-                );
-                if carved.is_none() {
-                    // R-1271 : la forme d'avant reste, ou celle que l'étape de sa part déclare (R-1275) ; le prochain mouvement du
-                    // champ réessaiera.
-                    report.failed += 1;
-                    worn = tracked.staged;
-                }
-                carved.or_else(|| place(staged(worn?), false))
+        let applied = if straight {
+            worn = tracked.straight_shape(flat);
+            let shape = worn.map_or_else(|| RefitShape::rest(&rest.collider.shape).ok(), staged);
+            let placed = place(shape, worn.is_none());
+            report.failed += u32::from(placed.is_none());
+            placed
+        } else {
+            let carved = place(turn.carved, false);
+            if carved.is_none() {
+                // R-1271 : la forme d'avant reste, ou celle que l'étape de sa part déclare (R-1275) ; le prochain mouvement du
+                // champ réessaiera.
+                report.failed += 1;
+                worn = tracked.staged;
             }
-            _ => {
-                worn = tracked.straight_shape(flat);
-                let shape = worn.map_or_else(|| RefitShape::rest(&rest.collider.shape), staged);
-                let placed = place(shape, worn.is_none());
-                report.failed += u32::from(placed.is_none());
-                placed
-            }
+            carved.or_else(|| place(staged(worn?), false))
         };
         tracked.stale = false;
         let Some(shape) = applied else {
@@ -560,7 +650,7 @@ impl RefitStore {
         } else {
             report.applied += 1;
             if !straight && worn.is_none() {
-                tracked.then.extend_from_slice(&self.steps);
+                tracked.then = turn.steps;
             }
         }
         if live.bodies.iter().flatten().any(|t| t.reshaped) {
@@ -598,7 +688,8 @@ fn bind(attached: &mut Attached, definition: Option<Arc<DeformDefinition>>) {
                     Tracked {
                         binding: definition
                             .as_ref()
-                            .and_then(|definition| Binding::new(rest, definition)),
+                            .and_then(|definition| Binding::new(rest, definition))
+                            .map(Arc::new),
                         reshaped,
                         stale: reshaped,
                         ..Tracked::default()

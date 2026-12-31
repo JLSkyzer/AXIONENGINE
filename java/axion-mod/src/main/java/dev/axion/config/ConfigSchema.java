@@ -1194,6 +1194,14 @@ public final class ConfigSchema {
                     false,
                     "Nombre de divergences d'empreinte tolérées avant bascule de RECONSTRUCT vers SNAPSHOT."),
             new Option(
+                    "net.deform_replication",
+                    Kind.STRING,
+                    "auto",
+                    new Domain(DomainKind.ENUMERATION, 0.0, 0.0, List.of("auto", "snapshot")),
+                    false,
+                    false,
+                    "Comment la déformation part vers les joueurs. auto : les chocs, rejoués par le client, quand les deux calculs sont garantis égaux, des instantanés sinon. snapshot : toujours des instantanés, plus lourds, pour ne dépendre d'aucun calcul du client. Vaut pour les connexions suivantes."),
+            new Option(
                     "net.events_per_player_tick",
                     Kind.INTEGER,
                     16L,

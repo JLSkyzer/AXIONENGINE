@@ -6,6 +6,7 @@ use ax_deform::{
     Clock, DeformDefinition, DeformMaterial, DeformSettings, DeformStore, RegionDef, Serial,
 };
 use ax_det::{DentMaterial, ImpactCodes, QuantizedImpact, Step3};
+use ax_jobs::{CpuShare, JobBudgets, JobSystem, Side, WorkerPolicy};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::commands::RefitColliders;
 use ax_model::dm::damage::part_stage;
@@ -213,7 +214,13 @@ impl Scene {
     }
 
     fn step(&mut self) -> RefitReport {
-        self.refit.step(&mut self.fields, &mut self.physics)
+        self.refit.step(&mut self.fields, &mut self.physics, None)
+    }
+
+    /// Un pas dont les découpes se partagent entre les workers d'un pool.
+    fn step_on(&mut self, jobs: &JobSystem) -> RefitReport {
+        self.refit
+            .step(&mut self.fields, &mut self.physics, Some(jobs))
     }
 
     fn plastic(&self, handle: Handle, region: u16) -> Vec<Step3> {
@@ -296,6 +303,61 @@ fn t856_la_collision_suit_la_tole_au_seuil() {
     // Un joueur est plus large que ce creux : il se pose sur ses bords.
     let own = scene.refit.shapes(CAR).expect("formes de l'instance");
     assert!((feet(own, 0.1, -0.05) - 0.05).abs() < 0.04);
+}
+
+/// T-1743 — les découpes partagées entre des workers donnent les formes d'un seul thread, au bit près, dans le même ordre et sous le
+/// même budget ; une découpe qui échoue n'entraîne pas les autres.
+#[test]
+fn t1743_les_formes_ne_dependent_pas_du_nombre_de_threads() {
+    const HOODS: u32 = 6;
+    let handle = |n: u32| Handle::new(n, 1);
+    let play = |jobs: Option<&JobSystem>, per_tick: usize| {
+        let mut scene = Scene::new(limits(per_tick));
+        let definition = hood();
+        for n in 0..HOODS {
+            let rest = placed(cuboid(HALF), Vec3::ZERO, Quat::IDENTITY);
+            let at = [f64::from(n) * 5.0, 0.0, 0.0];
+            let rest = vec![followed(rest, AT_BODY)];
+            scene.spawn(handle(n), BodyKind::Dynamic, at, rest, &definition);
+        }
+        let mut told = Vec::new();
+        for round in 0..3u32 {
+            for n in 0..HOODS {
+                let x = 0.1 * n as f32 - 0.3 + 0.05 * round as f32;
+                scene.strike(handle(n), 0, x, 0.2 - x, 20_000.0 + 4_000.0 * n as f32);
+            }
+            let report = match jobs {
+                Some(jobs) => scene.step_on(jobs),
+                None => scene.step(),
+            };
+            told.push((report.applied, report.failed, report.pending));
+            // La forme exacte de chaque instance, et ce que le monde physique en lit.
+            told.extend((0..HOODS).map(|n| {
+                let own = scene.refit.shapes(handle(n));
+                (own.map_or(0, |own| own[0].len() as u32), n, round)
+            }));
+        }
+        let shapes: Vec<String> = (0..HOODS)
+            .map(|n| format!("{:?}", scene.refit.shapes(handle(n))))
+            .collect();
+        (told, shapes)
+    };
+    for per_tick in [0, 4] {
+        let alone = play(None, per_tick);
+        assert!(alone.0[0].0 >= 4, "{:?}", alone.0[0]);
+        for workers in [1, 3, 7] {
+            let policy = WorkerPolicy {
+                cores: 8,
+                side: Side::Server,
+                max_workers: workers,
+                cpu_share: CpuShare::Fixed(workers),
+                third_party_present: false,
+            };
+            let jobs = JobSystem::new(&policy, JobBudgets::default()).expect("pool");
+            let shared = play(Some(&jobs), per_tick);
+            assert!(shared == alone, "{workers} workers, budget {per_tick}");
+        }
+    }
 }
 
 /// T-856 — un joueur de 0,6 bloc descend dans un creux à sa taille, jusqu'à la tôle que l'image montre.

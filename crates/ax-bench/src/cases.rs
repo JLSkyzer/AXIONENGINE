@@ -634,6 +634,7 @@ pub mod refit {
         Clock, DeformDefinition, DeformMaterial, DeformSettings, DeformStore, RegionDef, Serial,
     };
     use ax_det::{DentMaterial, DetRng, ImpactCodes, QuantizedImpact};
+    use ax_jobs::JobSystem;
     use ax_math::{Quat, Vec3};
     use ax_model::dm::commands::RefitColliders;
     use ax_model::dm::geometry::WorldTransform;
@@ -749,19 +750,19 @@ pub mod refit {
                 refit,
                 colliders,
             };
-            sheets.tick();
+            sheets.tick(None);
             sheets
         }
 
-        /// Un tick : l'autre champ, et toutes les formes a refaire.
-        pub fn tick(&mut self) -> RefitReport {
+        /// Un tick : l'autre champ, et toutes les formes a refaire, decoupees sur les workers de `jobs`.
+        pub fn tick(&mut self, jobs: Option<&JobSystem>) -> RefitReport {
             self.turn ^= 1;
             for index in 0..self.colliders {
                 self.refit
                     .request(Handle::new(index, 1), RefitColliders::ALL);
             }
             self.refit
-                .step(&mut self.fields[self.turn], &mut self.physics)
+                .step(&mut self.fields[self.turn], &mut self.physics, jobs)
         }
 
         /// Convexes de toutes les formes refaites.
@@ -832,29 +833,31 @@ pub mod refit {
         .expect("impact admis")
     }
 
-    /// Mesure un tick qui refait `colliders` toles ; rend aussi leurs convexes.
+    /// Mesure un tick qui refait `colliders` toles, decoupees sur les workers de `jobs` ; rend aussi leurs convexes.
     #[must_use]
     pub fn measure_refits(
-        colliders: u32,
-        lattice: [u8; 3],
-        impacts: u32,
+        (colliders, lattice, impacts): (u32, [u8; 3], u32),
+        jobs: Option<&JobSystem>,
         config: &MeasureConfig,
     ) -> (Vec<Run>, usize) {
         let mut sheets = Sheets::new(colliders, lattice, impacts);
         let runs = measure(config, || {
-            black_box(sheets.tick());
+            black_box(sheets.tick(jobs));
         });
         (runs, sheets.pieces())
     }
 
     /// Les parametres d'un cas, pour la provenance.
     #[must_use]
-    pub fn parameters(colliders: u32, [x, y, z]: [u8; 3], impacts: u32) -> BTreeMap<String, Value> {
+    pub fn parameters(
+        (colliders, [x, y, z], impacts): (u32, [u8; 3], u32),
+        threads: usize,
+    ) -> BTreeMap<String, Value> {
         [
             ("colliders_per_tick", Value::from(colliders)),
             ("impacts", Value::from(impacts)),
             ("lattice", Value::from(format!("{x}x{y}x{z}"))),
-            ("threads", Value::from(1)),
+            ("threads", Value::from(threads)),
         ]
         .into_iter()
         .map(|(name, value)| (name.to_string(), value))
@@ -864,11 +867,10 @@ pub mod refit {
     /// Cas de non-regression B-21 : un tick au plafond par defaut de refits.
     #[must_use]
     pub fn ci_case(config: &MeasureConfig) -> CiCase {
-        let (colliders, lattice, impacts) = CI;
         CiCase {
             benchmark: "B-21",
-            parameters: parameters(colliders, lattice, impacts),
-            runs: measure_refits(colliders, lattice, impacts, config).0,
+            parameters: parameters(CI, 1),
+            runs: measure_refits(CI, None, config).0,
         }
     }
 }
@@ -1116,7 +1118,7 @@ mod tests {
     fn b21_chaque_tick_refait_toutes_les_toles() {
         let mut sheets = super::refit::Sheets::new(3, [13, 2, 11], 4);
         for _ in 0..4 {
-            let report = sheets.tick();
+            let report = sheets.tick(None);
             assert_eq!((report.applied, report.failed, report.pending), (3, 0, 0));
         }
         assert!(sheets.pieces() > 6);

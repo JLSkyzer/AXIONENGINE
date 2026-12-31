@@ -110,7 +110,8 @@ arrives with the server's answer.
   `net.divergence_tolerance` (3), this machine switches to snapshots for this player.
 - **Two modes.** `RECONSTRUCT` (hits, replayed) when client and server share the same validated deterministic profile; otherwise
   `SNAPSHOT`: only the regions that were hit are sent, at `net.max_deform_snapshots_per_second_fallback` (16). The game is the same, the
-  bandwidth higher. A client without the native library receives the damage stages only.
+  bandwidth higher. A server can force it for everyone with `net.deform_replication = "snapshot"`: worth trying if dents differ from one
+  player to another. A client without the native library receives the damage stages only.
 - **The player's bandwidth** is shared in this order: the correction of the vehicle they drive, movement, stages, hits, snapshots. What
   is held back stays owed; nothing is lost.
 

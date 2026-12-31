@@ -215,6 +215,7 @@ ignored (R-1830).
 | `max_deform_snapshots_per_second` | integer | `4` | `0..` | no | no | Cap on deformation snapshots per second in event-based replication. |
 | `max_deform_snapshots_per_second_fallback` | integer | `16` | `0..` | no | no | Cap on deformation snapshots per second in SNAPSHOT mode, when deterministic reconstruction is not guaranteed (5.12bis). |
 | `divergence_tolerance` | integer | `3` | `1..32` | no | no | Number of digest divergences tolerated before switching from RECONSTRUCT to SNAPSHOT. |
+| `deform_replication` | string | `"auto"` | `auto \| snapshot` | no | no | How deformation is sent to players. auto: hits, replayed by the client, when both computations are guaranteed equal, snapshots otherwise. snapshot: always snapshots, heavier, so as to depend on no client computation. Applies to later connections. |
 | `events_per_player_tick` | integer | `16` | `1..256` | no | no | Content events a server tick sends to a player at most; beyond, they are not sent, counted and logged. |
 | `max_synced_custom_bytes` | integer | `1024` | `16..32768` | no | no | Bytes of a data namespace a mod has sent to clients; a larger write is refused. |
 

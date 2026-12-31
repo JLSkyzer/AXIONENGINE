@@ -257,6 +257,12 @@ class LoginFlowTest {
         connecter(instantane.loginFrames(true), client.session, pair);
         assertEquals(ReplicationMode.RECONSTRUCT, client.session.mode().orElseThrow());
         assertEquals("RECONSTRUCT (empreintes égales, dans la matrice validée)", pair.describe());
+
+        // A431 : le serveur impose les instantanés, même entre deux profils égaux.
+        ServerPeer impose = new ServerPeer(VALIDEE, true);
+        connecter(instantane.loginFrames(true), new Client(VALIDEE).session, impose);
+        assertEquals("SNAPSHOT (imposé par net.deform_replication)", impose.describe());
+        assertEquals(ReplicationMode.SNAPSHOT, impose.mode().orElseThrow());
     }
 
     @Test

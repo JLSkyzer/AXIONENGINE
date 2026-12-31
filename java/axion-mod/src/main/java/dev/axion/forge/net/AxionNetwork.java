@@ -1020,7 +1020,8 @@ public final class AxionNetwork {
         AxionRuntime runtime = RuntimeAccess.get();
         ServerSnapshot snapshot = runtime.netSnapshot();
         DetProfile det = snapshot != null ? snapshot.handshake().det() : runtime.detProfile();
-        ServerPeer created = new ServerPeer(det);
+        ServerPeer created = new ServerPeer(det,
+                "snapshot".equals(runtime.outcome().config().getString("net.deform_replication")));
         ServerPeer raced = attribute.setIfAbsent(created);
         return raced == null ? created : raced;
     }

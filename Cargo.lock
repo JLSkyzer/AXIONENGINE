@@ -213,6 +213,7 @@ version = "1.0.0"
 dependencies = [
  "ax-deform",
  "ax-det",
+ "ax-jobs",
  "ax-math",
  "ax-model",
  "ax-physics",

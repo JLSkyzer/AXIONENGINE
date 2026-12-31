@@ -112,7 +112,8 @@ arrive avec la réponse du serveur.
   journalise et se renvoie ; à `net.divergence_tolerance` (3), cet engin passe par instantanés pour ce joueur.
 - **Deux modes.** `RECONSTRUCT` (les chocs, rejoués) quand le client et le serveur ont le même profil déterministe, validé ; sinon
   `SNAPSHOT` : seules les régions touchées partent, à `net.max_deform_snapshots_per_second_fallback` (16). Le jeu est le même, le débit
-  plus élevé. Un client sans bibliothèque native reçoit les étapes de dommage seules.
+  plus élevé. Un serveur peut l'imposer à tous avec `net.deform_replication = "snapshot"` : à essayer si des bosses diffèrent d'un joueur
+  à l'autre. Un client sans bibliothèque native reçoit les étapes de dommage seules.
 - **Le débit** du joueur se partage dans cet ordre : la correction du véhicule qu'il conduit, le mouvement, les étapes, les chocs, les
   instantanés. Ce qui est retenu reste dû ; rien ne se perd.
 

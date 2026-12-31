@@ -53,6 +53,11 @@ stage_hysteresis = 0.02           # 0.0..0.25
 explosion_internal_occlusion = 0.5# 0.0..1.0
 default_energy_per_point = 200.0  # 0.0..
 default_shear_ratio = 0.6         # 0.0..1.0
+deform_multiplier = 1.0           # 0.0..16.0
+health_multiplier = 1.0           # 0.0..16.0
+tear_multiplier = 1.0             # 0.0..16.0
+log_threshold_energy = 100000.0   # 0.0..1000000000.0
+log_size = 256                    # 16..8192
 
 [struct]
 max_gap = 0.05                    # 0.0..0.5
@@ -155,6 +160,7 @@ digest_interval_ticks = 40        # 0..
 max_deform_snapshots_per_second = 4# 0..
 max_deform_snapshots_per_second_fallback = 16# 0..
 divergence_tolerance = 3          # 1..32
+deform_replication = "auto"       # auto | snapshot
 events_per_player_tick = 16       # 1..256
 max_synced_custom_bytes = 1024    # 16..32768
 

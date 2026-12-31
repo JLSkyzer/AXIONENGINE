@@ -9,6 +9,10 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Un serveur peut envoyer la déformation par instantanés à tout le monde (recette de M6, amendement A431, T-820c) : `net.deform_replication = "snapshot"`, à essayer si des bosses diffèrent d'un joueur à l'autre. Par défaut,
+  `auto` : les chocs quand les deux machines calculent pareil, les instantanés sinon. Le fichier de configuration livré avec le mod montre aussi cinq clés du dommage qu'il avait oubliées.
+- Refaire les formes de collision de plusieurs tôles cabossées dans le même tick se partage entre les cœurs du processeur (recette de M6, amendement A430, R-1273, CAP-53, T-1743), au lieu d'occuper seul le tick du serveur. Le
+  résultat est le même au bit près, quel que soit le nombre de cœurs.
 - Le coût d'une tôle cabossée pour la carte graphique est mesuré, aux cinq niveaux de qualité (recette de M6, amendement A429, R-1297, T-910, T-1435) : intacte ou réparée, elle se dessine au prix
   d'une tôle rigide. Fiche dans `docs/mesures/`, banc `./gradlew runRenderMesureDeformation`. Les bancs natifs de la déformation (B-18, B-19, B-21, B-24) s'archivent tous de la même façon.
 - Une tôle réparée, ou dont le rebond est fini, ne coûte plus rien à dessiner (recette de M6, amendement A428, INV-16, R-1294, T-1740 à T-1742) : le rendu relisait des zéros à chaque sommet, pour toujours. Et une

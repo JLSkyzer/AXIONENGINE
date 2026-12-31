@@ -21,6 +21,8 @@ ax-model.workspace = true
 ax-det.workspace = true
 # C-42 : le champ plastique que la forme suit.
 ax-deform.workspace = true
+# C-12 : la decoupe des colliders se partage entre les workers.
+ax-jobs.workspace = true
 # C-32 : le monde dont on change les formes.
 ax-physics.workspace = true
 # L'enveloppe d'un nuage, ses aretes et ses faces ; le meme `parry3d` que `rapier3d`.

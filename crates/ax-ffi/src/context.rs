@@ -368,7 +368,11 @@ impl Session {
     /// déformation. Rend le nombre de colliders refaits.
     pub(crate) fn step_refit(&mut self) -> u32 {
         let started = Instant::now();
-        let report = self.refit.step(&mut self.deform.store, &mut self.physics);
+        let report = self.refit.step(
+            &mut self.deform.store,
+            &mut self.physics,
+            self.jobs.as_deref(),
+        );
         let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let metrics = &self.metrics;
         metrics

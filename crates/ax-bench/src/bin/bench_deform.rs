@@ -4,18 +4,14 @@
 use std::process::ExitCode;
 
 use ax_bench::cases::deformation::{measure_tick, parameters, RESOLUTION};
-use ax_bench::session::{finish, Session};
+use ax_bench::session::{finish, pool, threads, Session, WORKERS};
 use ax_deform::{DeformLevel, Pool, Serial};
-use ax_jobs::{CpuShare, JobBudgets, JobSystem, Side, WorkerPolicy};
 
 /// Chocs par tick des cas à une assembly : la pente entre les deux est le coût d'un impact.
 const IMPACTS: [u32; 2] = [1, 65];
 
 /// Assemblies du passage à l'échelle, et leurs chocs.
 const CRASH: (u32, u32) = (100, 8);
-
-/// Workers du pool, en plus du thread appelant.
-const WORKERS: [u32; 4] = [0, 1, 3, 7];
 
 fn main() -> ExitCode {
     let session = match Session::open(
@@ -29,21 +25,12 @@ fn main() -> ExitCode {
 
     // Mesure un cas, l'archive et rend son p50, en nanosecondes par tick.
     let case = |variant: String, (assemblies, impacts), level, workers: u32| {
-        let pool = (workers > 0).then(|| {
-            let policy = WorkerPolicy {
-                cores: WorkerPolicy::available_cores(),
-                side: Side::Server,
-                max_workers: workers,
-                cpu_share: CpuShare::Fixed(workers),
-                third_party_present: false,
-            };
-            JobSystem::new(&policy, JobBudgets::default()).expect("pool")
-        });
+        let pool = pool(workers);
         let runs = match &pool {
             Some(jobs) => measure_tick(assemblies, impacts, level, &Pool(jobs), session.config()),
             None => measure_tick(assemblies, impacts, level, &Serial, session.config()),
         };
-        let threads = pool.as_ref().map_or(1, |jobs| jobs.workers() + 1);
+        let threads = threads(pool.as_ref());
         session.record(
             &variant,
             parameters(assemblies, impacts, level, threads),

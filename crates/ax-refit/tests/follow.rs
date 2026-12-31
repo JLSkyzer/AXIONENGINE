@@ -178,13 +178,13 @@ impl Scene {
 
     /// Un pas du refit, puis celui de ce qui suit, que `sink` reçoit à la place du monde physique.
     fn step_into(&mut self, sink: &mut Recorder) -> ax_refit::FollowReport {
-        self.refit.step(&mut self.fields, &mut self.physics);
+        self.refit.step(&mut self.fields, &mut self.physics, None);
         self.follow.step(&mut self.fields, self.refit.moved(), sink)
     }
 
     /// Un pas du refit, puis celui de ce qui suit : l'ordre de l'étape 12.
     fn step(&mut self) -> ax_refit::FollowReport {
-        self.refit.step(&mut self.fields, &mut self.physics);
+        self.refit.step(&mut self.fields, &mut self.physics, None);
         self.follow
             .step(&mut self.fields, self.refit.moved(), &mut self.physics)
     }

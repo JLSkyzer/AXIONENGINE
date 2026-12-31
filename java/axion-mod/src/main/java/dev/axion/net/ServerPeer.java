@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public final class ServerPeer {
 
     private final DetProfile server;
+    private final boolean snapshots;
     private final Fragments.Reassembler replies = new Fragments.Reassembler();
     private final Queue<String> journal = new ConcurrentLinkedQueue<>();
     private volatile ClientHandshake client;
@@ -30,7 +31,16 @@ public final class ServerPeer {
      * @param server empreinte déterministe annoncée par le serveur à ce client
      */
     public ServerPeer(DetProfile server) {
+        this(server, false);
+    }
+
+    /**
+     * @param server empreinte déterministe annoncée par le serveur à ce client
+     * @param snapshots vrai si le serveur impose les instantanés ({@code net.deform_replication = "snapshot"})
+     */
+    public ServerPeer(DetProfile server, boolean snapshots) {
         this.server = server;
+        this.snapshots = snapshots;
     }
 
     /**
@@ -56,8 +66,8 @@ public final class ServerPeer {
             int kind = message[0] & 0xFF;
             if (kind == MessageKinds.CLIENT_HANDSHAKE) {
                 ClientHandshake handshake = ClientHandshake.decode(message);
-                cause = ReplicationMode.cause(server, handshake.det());
-                mode = ReplicationMode.negotiate(server, handshake.det());
+                cause = snapshots ? "imposé par net.deform_replication" : ReplicationMode.cause(server, handshake.det());
+                mode = snapshots ? ReplicationMode.SNAPSHOT : ReplicationMode.negotiate(server, handshake.det());
                 client = handshake;
             } else if (kind == MessageKinds.REGISTRY_ACK) {
                 registry = RegistryAck.decode(message);
