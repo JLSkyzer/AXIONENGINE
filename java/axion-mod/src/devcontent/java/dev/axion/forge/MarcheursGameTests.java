@@ -276,7 +276,7 @@ public final class MarcheursGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(marcheur.simule(), "le marcheur est simulé"))
                 .thenIdle(40)
                 .thenExecute(() -> {
-                    EcouteursDeTest.ecouterPattes(ecoute);
+                    EcouteursDeTest.PATTES.ajouter(ecoute);
                     marcheur.entite.drive(new DriverInput(1.0, 0, 0, 0, 0, 0));
                 })
                 .thenIdle(70)
@@ -289,7 +289,7 @@ public final class MarcheursGameTests {
                 })
                 .thenIdle(60)
                 .thenExecute(() -> {
-                    EcouteursDeTest.oublierPattes(ecoute);
+                    EcouteursDeTest.PATTES.retirer(ecoute);
                     LOGGER.info("AXION essai marcheurs : écouteur : {} pieds posés, {} levés ; vue au trot {}", poses.size(),
                             leves.size(), String.join(" / ", vue[0]));
                     helper.assertTrue(fautes.isEmpty(), "des pieds posés hors de la dalle : " + fautes);

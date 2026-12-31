@@ -3,7 +3,6 @@ package dev.axion.forge;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.attach.AttachResult;
 import dev.axion.api.attach.AttachmentListener;
-import dev.axion.content.ContentRegistry.AttachmentListenerEntry;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -52,7 +51,6 @@ public final class TeleportationGameTests {
         BlockPos ancre = helper.absolutePos(new BlockPos(4, (int) DESSUS_DALLE + 4, 8));
         MinecraftServer serveur = helper.getLevel().getServer();
         List<String> causes = new ArrayList<>();
-        List<AttachmentListenerEntry> avant = AttachmentRuntime.publishedListeners();
         AttachmentListener ecouteur = new AttachmentListener() {
             @Override
             public void detached(Assembly assembly, String socket, java.util.Optional<Assembly> other,
@@ -70,9 +68,7 @@ public final class TeleportationGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(a.hasPhysicalBounds() && b.hasPhysicalBounds(), "simulés"))
                 .thenIdle(10)
                 .thenExecute(() -> {
-                    List<AttachmentListenerEntry> avec = new ArrayList<>(avant);
-                    avec.add(new AttachmentListenerEntry("essai", ecouteur));
-                    AttachmentRuntime.publishListeners(avec);
+                    EcouteursDeTest.ATTACHES.ajouter(ecouteur);
                     AttachResult corde = ForgeAxionApi.view(a).attachments()
                             .attach("avant", ForgeAxionApi.view(b), "arriere", "rope");
                     helper.assertTrue(corde.status() == AttachResult.Status.ATTACHED, "corde : " + corde.message());
@@ -113,7 +109,7 @@ public final class TeleportationGameTests {
                                 "l'ancre est défaite : " + ForgeAxionApi.view(b).attachments().list());
                         helper.assertTrue(causes.contains("teleported"), "cause : " + causes);
                     } finally {
-                        AttachmentRuntime.publishListeners(avant);
+                        EcouteursDeTest.ATTACHES.retirer(ecouteur);
                     }
                     a.discard();
                     b.discard();

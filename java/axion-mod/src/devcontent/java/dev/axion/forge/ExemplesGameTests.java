@@ -84,18 +84,7 @@ public final class ExemplesGameTests {
                 }
             }
         };
-        List<dev.axion.content.ContentRegistry.ListenerEntry<dev.axion.api.assembly.AssemblyListener>> avec =
-                new java.util.ArrayList<>(ContentListeners.assemblyListeners());
-        dev.axion.content.ContentRegistry.ListenerEntry<dev.axion.api.assembly.AssemblyListener> entree =
-                new dev.axion.content.ContentRegistry.ListenerEntry<>("essai", ecoute);
-        avec.add(entree);
-        ContentListeners.publishAssembly(avec);
-        Runnable retirer = () -> {
-            List<dev.axion.content.ContentRegistry.ListenerEntry<dev.axion.api.assembly.AssemblyListener>> restants =
-                    new java.util.ArrayList<>(ContentListeners.assemblyListeners());
-            restants.remove(entree);
-            ContentListeners.publishAssembly(restants);
-        };
+        EcouteursDeTest.ASSEMBLIES.ajouter(ecoute);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(radeau.hasPhysicalBounds(), "le radeau est simulé"))
                 .thenWaitUntil(() -> helper.assertTrue(!vus.isEmpty(), "le radeau touche l'eau"))
@@ -109,13 +98,13 @@ public final class ExemplesGameTests {
                         helper.assertTrue(premier.density() == 1000.0 && premier.immersion() > 0.0,
                                 "dans l'eau : " + premier);
                     } catch (RuntimeException faute) {
-                        retirer.run();
+                        EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
                         throw faute;
                     }
                 })
                 .thenIdle(300)
                 .thenExecute(() -> {
-                    retirer.run();
+                    EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
                     for (int i = 1; i < vus.size(); i++) {
                         helper.assertTrue(vus.get(i).kind() != vus.get(i - 1).kind(),
                                 "entrées et sorties alternent : " + vus);

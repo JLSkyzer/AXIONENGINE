@@ -554,7 +554,7 @@ public final class ActionsGameTests {
                 }
             }
         };
-        EcouteursDeTest.ecouter(ecoute);
+        EcouteursDeTest.EVENEMENTS.ajouter(ecoute);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(capteur.hasPhysicalBounds(), "le capteur est simulé"))
                 .thenExecute(() -> ballon[0] = AssembliesDeTest.poser(helper, "axion:test/ballon",
@@ -581,7 +581,7 @@ public final class ActionsGameTests {
                                 "ce que la porte compte : " + Arrays.toString(capteur.sensorCounts()));
                         helper.assertTrue(vus.equals(attendu), "la porte a dit " + vus + ", attendu " + attendu);
                     } finally {
-                        EcouteursDeTest.oublier(ecoute);
+                        EcouteursDeTest.EVENEMENTS.retirer(ecoute);
                         ballon[0].discard();
                         capteur.discard();
                     }

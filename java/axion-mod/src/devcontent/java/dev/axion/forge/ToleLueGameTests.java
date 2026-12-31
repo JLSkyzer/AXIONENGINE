@@ -1,11 +1,11 @@
 package dev.axion.forge;
 
 import dev.axion.api.assembly.Assembly;
+import dev.axion.api.attach.AttachmentListener;
 import dev.axion.api.damage.DamageListener;
 import dev.axion.api.damage.DamageRecord;
 import dev.axion.api.damage.DeformationView;
 import dev.axion.api.damage.RegionView;
-import dev.axion.content.ContentRegistry;
 import dev.axion.forge.net.JoueurSimule;
 import java.util.ArrayList;
 import java.util.List;
@@ -127,23 +127,22 @@ public final class ToleLueGameTests {
                 new Vec3(12.0, DESSUS_DALLE, 8.0), DROIT);
         List<java.util.UUID> deformees = new ArrayList<>();
         List<DamageRecord> etapes = new ArrayList<>();
-        List<ContentRegistry.ListenerEntry<DamageListener>> avant = ContentListeners.damageListeners();
+        DamageListener ecoute = new DamageListener() {
+            @Override
+            public void deformed(Assembly assembly) {
+                deformees.add(assembly.entity().getUUID());
+            }
+
+            @Override
+            public void stageChanged(Assembly assembly, DamageRecord record) {
+                etapes.add(record);
+            }
+        };
         int[] chocs = new int[1];
         helper.startSequence()
                 .thenIdle(30)
                 .thenExecute(() -> {
-                    ContentListeners.publishDamage(List.of(new ContentRegistry.ListenerEntry<>("essai",
-                            new DamageListener() {
-                                @Override
-                                public void deformed(Assembly assembly) {
-                                    deformees.add(assembly.entity().getUUID());
-                                }
-
-                                @Override
-                                public void stageChanged(Assembly assembly, DamageRecord record) {
-                                    etapes.add(record);
-                                }
-                            })));
+                    EcouteursDeTest.DOMMAGES.ajouter(ecoute);
                     cogner(tole);
                     helper.assertTrue(caisse.hurt(helper.getLevel().damageSources().generic(), 30f), "le coup est retenu");
                 })
@@ -154,7 +153,7 @@ public final class ToleLueGameTests {
                 })
                 .thenIdle(20)
                 .thenExecute(() -> {
-                    ContentListeners.publishDamage(avant);
+                    EcouteursDeTest.DOMMAGES.retirer(ecoute);
                     helper.assertTrue(deformees.contains(tole.getUUID()), "la tôle cognée se dit déformée");
                     helper.assertTrue(deformees.size() == chocs[0], "un redressement n'est pas un choc : " + chocs[0]
                             + " puis " + deformees.size());
@@ -175,34 +174,30 @@ public final class ToleLueGameTests {
         AxionEntity a = AssembliesDeTest.poser(helper, "axion:test/maillon", new Vec3(6.0, DESSUS_DALLE + 0.05, 8.0), DROIT);
         AxionEntity b = AssembliesDeTest.poser(helper, "axion:test/maillon", new Vec3(7.2, DESSUS_DALLE + 0.05, 8.0), DROIT);
         List<String> vus = new ArrayList<>();
-        List<ContentRegistry.AttachmentListenerEntry> avant = AttachmentRuntime.publishedListeners();
+        AttachmentListener ecoute = new AttachmentListener() {
+            @Override
+            public boolean allow(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String kind) {
+                vus.add("allow");
+                return true;
+            }
+
+            @Override
+            public void attached(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String kind) {
+                vus.add("attached");
+            }
+
+            @Override
+            public void restored(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String kind) {
+                vus.add("restored " + socket + " " + otherSocket + " " + kind + " " + other.isPresent());
+            }
+        };
         net.minecraft.nbt.CompoundTag[] sauvegarde = new net.minecraft.nbt.CompoundTag[1];
         helper.startSequence()
                 .thenIdle(20)
                 .thenExecute(() -> {
                     var pose = ForgeAxionApi.view(a).attachments().attach("avant", ForgeAxionApi.view(b), "arriere", "rope");
                     helper.assertTrue(pose.attached(), "attachée : " + pose);
-                    AttachmentRuntime.publishListeners(List.of(new ContentRegistry.AttachmentListenerEntry("essai",
-                            new dev.axion.api.attach.AttachmentListener() {
-                                @Override
-                                public boolean allow(Assembly assembly, String socket, Optional<Assembly> other,
-                                        String otherSocket, String kind) {
-                                    vus.add("allow");
-                                    return true;
-                                }
-
-                                @Override
-                                public void attached(Assembly assembly, String socket, Optional<Assembly> other,
-                                        String otherSocket, String kind) {
-                                    vus.add("attached");
-                                }
-
-                                @Override
-                                public void restored(Assembly assembly, String socket, Optional<Assembly> other,
-                                        String otherSocket, String kind) {
-                                    vus.add("restored " + socket + " " + otherSocket + " " + kind + " " + other.isPresent());
-                                }
-                            })));
+                    EcouteursDeTest.ATTACHES.ajouter(ecoute);
                 })
                 .thenIdle(5)
                 .thenExecute(() -> sauvegarde[0] = AttachesGameTests.decharger(helper, b))
@@ -213,7 +208,7 @@ public final class ToleLueGameTests {
                 })
                 .thenIdle(40)
                 .thenExecute(() -> {
-                    AttachmentRuntime.publishListeners(avant);
+                    EcouteursDeTest.ATTACHES.retirer(ecoute);
                     helper.assertTrue(vus.equals(List.of("restored avant arriere rope true")), "rétablie, une fois : " + vus);
                 })
                 .thenSucceed();

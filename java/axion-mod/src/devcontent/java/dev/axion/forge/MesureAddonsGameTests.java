@@ -72,6 +72,8 @@ public final class MesureAddonsGameTests {
                             dits[0]++;
                         }
                     };
+                    // La mesure compare zéro, un et dix écouteurs : elle remplace la liste entière, et la rend dans le même tick, sans
+                    // qu'un essai voisin puisse s'intercaler. Partout ailleurs, EcouteursDeTest.
                     var avant = ContentListeners.contactListeners();
                     var seul = List.of(new ListenerEntry<ContactListener>("essai", tout));
                     var muet = List.of(new ListenerEntry<ContactListener>("essai", sourd));

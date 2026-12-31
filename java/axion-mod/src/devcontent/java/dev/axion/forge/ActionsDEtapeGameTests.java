@@ -61,7 +61,7 @@ public final class ActionsDEtapeGameTests {
                 }
             }
         };
-        EcouteursDeTest.ecouter(ecoute);
+        EcouteursDeTest.EVENEMENTS.ajouter(ecoute);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
                 .thenIdle(10)
@@ -88,7 +88,7 @@ public final class ActionsDEtapeGameTests {
                         "la part est abîmée : étape " + assembly.partStage(0)))
                 .thenIdle(2)
                 .thenExecute(() -> {
-                    EcouteursDeTest.oublier(ecoute);
+                    EcouteursDeTest.EVENEMENTS.retirer(ecoute);
                     NodeStates etat = assembly.nodeStates();
                     NodeStates.State vue = etat.of(node(assembly, "socle_vue"));
                     helper.assertTrue(vue != null && !vue.hidden(), "show_node : " + vue);

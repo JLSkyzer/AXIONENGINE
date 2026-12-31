@@ -217,7 +217,7 @@ public final class SiegesGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
                 .thenExecute(() -> {
                     dev.axion.api.assembly.Assembly vue = ForgeAxionApi.view(assembly);
-                    EcouteursDeTest.ecouterSieges(ecoute);
+                    EcouteursDeTest.SIEGES.ajouter(ecoute);
                     try {
                         statut(helper, vue.seat("conducteur", a), dev.axion.api.assembly.SeatResult.Status.SEATED,
                                 "a s'assoit au conducteur");
@@ -245,7 +245,7 @@ public final class SiegesGameTests {
                         helper.assertTrue(journal.equals(java.util.List.of("descendu conducteur ejected")),
                                 "journal : " + journal);
                     } finally {
-                        EcouteursDeTest.oublierSieges(ecoute);
+                        EcouteursDeTest.SIEGES.retirer(ecoute);
                         a.stopRiding();
                         b.stopRiding();
                     }

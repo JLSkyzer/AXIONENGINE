@@ -6,7 +6,6 @@ import dev.axion.api.assembly.AssemblyListener;
 import dev.axion.api.assembly.Contact;
 import dev.axion.api.assembly.ContactListener;
 import dev.axion.api.assembly.DriverInputListener;
-import dev.axion.content.ContentRegistry.ListenerEntry;
 import dev.axion.seat.VehicleInput;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -63,15 +62,13 @@ public final class EcouteursDeVieGameTests {
                 vus.add(new Object[] {assembly.entity(), "retirée " + cause});
             }
         };
-        List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(ContentListeners.assemblyListeners());
-        avec.add(new ListenerEntry<>("essai", ecoute));
-        ContentListeners.publishAssembly(avec);
+        EcouteursDeTest.ASSEMBLIES.ajouter(ecoute);
         ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
         AxionEntity assembly;
         try {
             assembly = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 1.0, 4.5), DROIT);
         } catch (RuntimeException refus) {
-            ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
+            EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
             throw refus;
         }
         helper.startSequence()
@@ -81,7 +78,7 @@ public final class EcouteursDeVieGameTests {
                         helper.assertTrue(dits.equals(List.of("ajoutée CREATED")), "à l'apparition : " + dits);
                         assembly.discard();
                     } catch (RuntimeException faute) {
-                        ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
+                        EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
                         throw faute;
                     }
                 })
@@ -100,7 +97,7 @@ public final class EcouteursDeVieGameTests {
                         helper.assertTrue(AssemblyEvents.removalCause(Entity.RemovalReason.CHANGED_DIMENSION)
                                 == AssemblyListener.Cause.LEFT_DIMENSION, "elle change de monde");
                     } finally {
-                        ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
+                        EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
                     }
                 })
                 .thenSucceed();
@@ -143,7 +140,7 @@ public final class EcouteursDeVieGameTests {
                 sourds.add(contact);
             }
         };
-        ajouterEcouteurs(tout, exigeant);
+        EcouteursDeTest.CHOCS.ajouter(tout, exigeant);
         AxionEntity dessous = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE, 4.5), DROIT);
         AxionEntity dessus = AssembliesDeTest.poser(helper, CAISSE, new Vec3(4.5, DESSUS_DALLE + 4.0, 4.5), DROIT);
         // Elle tombe loin d'une face de section : le sol y est fait de deux colliders, et sur leur face commune naît un
@@ -181,7 +178,7 @@ public final class EcouteursDeVieGameTests {
                                                 + ((Contact) vu[1]).point()).toList());
                         helper.assertTrue(sourds.isEmpty(), "l'écouteur exigeant n'a rien reçu : " + sourds.size());
                     } finally {
-                        retirerEcouteurs(tout, exigeant);
+                        EcouteursDeTest.CHOCS.retirer(tout, exigeant);
                         dessous.discard();
                         dessus.discard();
                         seule.discard();
@@ -232,7 +229,7 @@ public final class EcouteursDeVieGameTests {
                 }
             }
         };
-        ajouterEcouteurs(ecoute);
+        EcouteursDeTest.CHOCS.ajouter(ecoute);
         caisse[0] = AssembliesDeTest.poser(helper, CAISSE, new Vec3(x, DESSUS_DALLE + 3.0, z), DROIT);
         String scene = "caisse en " + x + ", " + z + " (relatif), structure en " + origine + ", jointures x " + jointureX
                 + " z " + jointureZ + (bandePosee ? ", bande de pierre" : "");
@@ -246,7 +243,7 @@ public final class EcouteursDeVieGameTests {
                                     + " au point " + contact.point() + ", impulsion " + contact.impulse() + " ; " + scene);
                         }
                     } finally {
-                        retirerEcouteurs(ecoute);
+                        EcouteursDeTest.CHOCS.retirer(ecoute);
                         caisse[0].discard();
                         if (bandePosee) {
                             for (int dz = 0; dz < 16; dz++) {
@@ -269,33 +266,6 @@ public final class EcouteursDeVieGameTests {
             }
         }
         throw new IllegalStateException("aucune place loin d'une face de section depuis " + origine);
-    }
-
-    /**
-     * Ajoute des écouteurs de chocs d'essai à ceux qui sont publiés. Les GameTests d'un lot tournent ensemble : un essai
-     * qui republiait en finissant la liste lue à son départ retirait ceux qu'un autre avait ajoutés entre-temps. Vu le
-     * 2026-12-18 : {@code adr202} part avant {@code adr187} dans le même lot et, en rendant sa liste de départ (vide), retire
-     * ceux d'{@code adr187} avant que ses caisses ne se touchent — « la caisse du dessus a heurté l'autre » ne se voit
-     * plus. Chacun n'ajoute et ne retire que les siens.
-     */
-    private static void ajouterEcouteurs(ContactListener... miens) {
-        List<ListenerEntry<ContactListener>> avec = new ArrayList<>(ContentListeners.contactListeners());
-        for (ContactListener ecouteur : miens) {
-            avec.add(new ListenerEntry<>("essai", ecouteur));
-        }
-        ContentListeners.publishContacts(avec);
-    }
-
-    /** Retire les écouteurs de chocs d'essai qu'{@link #ajouterEcouteurs} a ajoutés, et eux seuls. */
-    private static void retirerEcouteurs(ContactListener... miens) {
-        List<ContactListener> retires = List.of(miens);
-        List<ListenerEntry<ContactListener>> restants = new ArrayList<>();
-        for (ListenerEntry<ContactListener> entree : ContentListeners.contactListeners()) {
-            if (retires.stream().noneMatch(ecouteur -> ecouteur == entree.listener())) {
-                restants.add(entree);
-            }
-        }
-        ContentListeners.publishContacts(restants);
     }
 
     private static Contact contactDe(List<Object[]> recus, Entity assembly, Contact.Kind kind) {
@@ -341,10 +311,7 @@ public final class EcouteursDeVieGameTests {
                 throw new IllegalStateException("écouteur en panne");
             }
         };
-        List<ListenerEntry<DriverInputListener>> avec = new ArrayList<>(ContentListeners.driverInputListeners());
-        avec.add(new ListenerEntry<>("essai", casse));
-        avec.add(new ListenerEntry<>("essai", ecoute));
-        ContentListeners.publishDriverInputs(avec);
+        EcouteursDeTest.CONDUITE.ajouter(casse, ecoute);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds() && assembly.seatingKnown(),
                         "l'assembly est simulée"))
@@ -369,8 +336,7 @@ public final class EcouteursDeVieGameTests {
                         helper.assertTrue(pannes[0] >= 1 && pannes[0] <= 4, "l'écouteur en panne a été appelé : "
                                 + pannes[0]);
                     } finally {
-                        ContentListeners.publishDriverInputs(
-                                EcouteursDeTest.sans(ContentListeners.driverInputListeners(), casse, ecoute));
+                        EcouteursDeTest.CONDUITE.retirer(casse, ecoute);
                         conducteur.stopRiding();
                         assembly.discard();
                     }

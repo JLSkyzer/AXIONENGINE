@@ -134,10 +134,7 @@ public final class AttachesGameTests {
             }
         };
         helper.runAfterDelay(20, () -> {
-            java.util.List<dev.axion.content.ContentRegistry.AttachmentListenerEntry> avant =
-                    AttachmentRuntime.publishedListeners();
-            AttachmentRuntime.publishListeners(java.util.List.of(
-                    new dev.axion.content.ContentRegistry.AttachmentListenerEntry("essai", fautif)));
+            EcouteursDeTest.ATTACHES.ajouter(fautif);
             ContentListeners.limit(2);
             try {
                 attendu(helper, vue(a).attachments().attach("avant", vue(b), "arriere", "rope"),
@@ -153,7 +150,7 @@ public final class AttachesGameTests {
                                 && erreur.modId().equals(java.util.Optional.of("essai"))),
                         "ADR-191 D2 : l'écouteur désactivé se lit par l'API, avec son mod : " + erreurs);
             } finally {
-                AttachmentRuntime.publishListeners(avant);
+                EcouteursDeTest.ATTACHES.retirer(fautif);
                 ContentListeners.limit((int) RuntimeAccess.get().outcome().config().getInt("content.listener_strikes"));
             }
             helper.succeed();

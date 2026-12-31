@@ -2,7 +2,6 @@ package dev.axion.forge;
 
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.AssemblyListener;
-import dev.axion.content.ContentRegistry.ListenerEntry;
 import dev.axion.entity.Causes;
 import dev.axion.lifecycle.AxionRuntime;
 import java.util.ArrayList;
@@ -173,15 +172,13 @@ public final class EchelleDInstanceGameTests {
                 }
             }
         };
-        List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(ContentListeners.assemblyListeners());
-        avec.add(new ListenerEntry<>("essai", ecoute));
-        ContentListeners.publishAssembly(avec);
+        EcouteursDeTest.ASSEMBLIES.ajouter(ecoute);
         AxionEntity assembly;
         try {
             assembly = AssembliesDeTest.poser(
                     helper, "axion:test/echelle/cube_entier", new Vec3(4.5, DESSUS_DALLE + 0.1, 4.5), DROIT);
         } catch (RuntimeException refus) {
-            ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
+            EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
             throw refus;
         }
         soi[0] = assembly.getUUID();
@@ -211,7 +208,7 @@ public final class EchelleDInstanceGameTests {
                         helper.assertTrue(info.stream().anyMatch(ligne -> ligne.contains("variantes d'échelle tenues : "
                                 + "axion:test/echelle/cube_entier#scale=0.5")), "defs info : " + info);
                     } finally {
-                        ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), ecoute));
+                        EcouteursDeTest.ASSEMBLIES.retirer(ecoute);
                         assembly.discard();
                     }
                 })

@@ -4,7 +4,6 @@ import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.CarryListener;
 import dev.axion.api.attach.AttachResult;
 import dev.axion.api.vehicle.DriverInput;
-import dev.axion.content.ContentRegistry.ListenerEntry;
 import dev.axion.entity.BodyFrame;
 import java.util.ArrayList;
 import java.util.List;
@@ -143,9 +142,7 @@ public final class CollisionGameTests {
                         && assembly.carryPoses(0) != null, "l'assembly est simulée"))
                 .thenExecute(() -> {
                     // Ceux des mods et des essais voisins restent publiés ; celui-ci ne suit que son assembly.
-                    List<ListenerEntry<CarryListener>> avec = new ArrayList<>(ContentListeners.carriers());
-                    avec.add(new ListenerEntry<>("essai", ecouteur));
-                    ContentListeners.publishCarry(avec);
+                    EcouteursDeTest.PORTAGE.ajouter(ecouteur);
                     cochon.setNoAi(true);
                     helper.getLevel().addFreshEntity(cochon);
                     cochon.moveTo(assembly.getX(), assembly.getY() + 2.0, assembly.getZ(), 0f, 0f);
@@ -183,7 +180,7 @@ public final class CollisionGameTests {
                     // Il quitte le plateau : un pas dans le vide, loin de lui.
                     cochon.moveTo(assembly.getX(), assembly.getY() + 4.0, assembly.getZ() + 4.0, 0f, 0f);
                     cochon.move(MoverType.SELF, new Vec3(0.0, -0.1, 0.0));
-                    ContentListeners.publishCarry(EcouteursDeTest.sans(ContentListeners.carriers(), ecouteur));
+                    EcouteursDeTest.PORTAGE.retirer(ecouteur);
                     helper.assertTrue(journal.equals(List.of("monte", "descend")), "les écouteurs : " + journal);
                 })
                 .thenIdle(2)

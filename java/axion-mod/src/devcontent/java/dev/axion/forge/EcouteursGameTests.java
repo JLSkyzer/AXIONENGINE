@@ -3,7 +3,6 @@ package dev.axion.forge;
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.InteractionListener;
 import dev.axion.api.assembly.SeatListener;
-import dev.axion.content.ContentRegistry.ListenerEntry;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
@@ -94,12 +93,8 @@ public final class EcouteursGameTests {
         };
         // Le cassé d'abord : son exception ne refuse rien, le suivant juge encore. Ceux des mods restent publiés ; les
         // écouteurs d'essai ne jugent que leur assembly, les GameTests tournant ensemble.
-        List<ListenerEntry<SeatListener>> avecSieges = new ArrayList<>(ContentListeners.seats());
-        avecSieges.add(new ListenerEntry<>("essai", casse));
-        avecSieges.add(new ListenerEntry<>("essai", sieges));
-        List<ListenerEntry<InteractionListener>> avecInteractions = new ArrayList<>(ContentListeners.interactions());
-        avecInteractions.add(new ListenerEntry<>("essai", interactions));
-        ContentListeners.publish(avecSieges, avecInteractions);
+        EcouteursDeTest.SIEGES.ajouter(casse, sieges);
+        EcouteursDeTest.INTERACTIONS.ajouter(interactions);
         ContentListeners.limit(3);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
@@ -131,8 +126,8 @@ public final class EcouteursGameTests {
                         helper.assertTrue(journal.get(journal.size() - 1).startsWith("descendu conducteur"),
                                 "journal : " + journal);
                     } finally {
-                        ContentListeners.publish(EcouteursDeTest.sans(ContentListeners.seats(), casse, sieges),
-                                EcouteursDeTest.sans(ContentListeners.interactions(), interactions));
+                        EcouteursDeTest.SIEGES.retirer(casse, sieges);
+                        EcouteursDeTest.INTERACTIONS.retirer(interactions);
                         ContentListeners.limit(20);
                     }
                 })
@@ -158,7 +153,7 @@ public final class EcouteursGameTests {
                 }
             }
         };
-        EcouteursDeTest.ecouter(ecoute);
+        EcouteursDeTest.EVENEMENTS.ajouter(ecoute);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
                 .thenIdle(20)
@@ -181,7 +176,7 @@ public final class EcouteursGameTests {
                         }
                         helper.assertTrue(refuse, "un événement non déclaré est refusé, en se nommant");
                     } finally {
-                        EcouteursDeTest.oublier(ecoute);
+                        EcouteursDeTest.EVENEMENTS.retirer(ecoute);
                     }
                 })
                 .thenSucceed();
@@ -225,7 +220,7 @@ public final class EcouteursGameTests {
                 }
             }
         };
-        EcouteursDeTest.ecouterSieges(reservation);
+        EcouteursDeTest.SIEGES.ajouter(reservation);
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
                 .thenIdle(20)
@@ -263,7 +258,7 @@ public final class EcouteursGameTests {
                                 "journal : " + journal);
                         joueur.stopRiding();
                     } finally {
-                        EcouteursDeTest.oublierSieges(reservation);
+                        EcouteursDeTest.SIEGES.retirer(reservation);
                     }
                 })
                 .thenSucceed();

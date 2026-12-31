@@ -2,7 +2,6 @@ package dev.axion.forge;
 
 import dev.axion.api.assembly.Assembly;
 import dev.axion.api.assembly.AssemblyListener;
-import dev.axion.content.ContentRegistry.ListenerEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -63,13 +62,11 @@ public final class SortieDesAssembliesGameTests {
         }
 
         void ecouter() {
-            List<ListenerEntry<AssemblyListener>> avec = new ArrayList<>(ContentListeners.assemblyListeners());
-            avec.add(new ListenerEntry<>("essai", this));
-            ContentListeners.publishAssembly(avec);
+            EcouteursDeTest.ASSEMBLIES.ajouter(this);
         }
 
         void finir() {
-            ContentListeners.publishAssembly(EcouteursDeTest.sans(ContentListeners.assemblyListeners(), this));
+            EcouteursDeTest.ASSEMBLIES.retirer(this);
         }
 
         /** {@return ce qui a été dit de cette entité} */

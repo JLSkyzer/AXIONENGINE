@@ -3,7 +3,6 @@ package dev.axion.forge;
 import dev.axion.api.vehicle.Rail;
 import dev.axion.api.vehicle.RailListener;
 import dev.axion.api.vehicle.RailProvider;
-import dev.axion.content.ContentRegistry.ListenerEntry;
 import dev.axion.definition.VehicleExtensions.RailProviderEntry;
 import dev.axion.physics.BogieReport;
 import dev.axion.world.RailProviders;
@@ -376,9 +375,7 @@ public final class RailsGameTests {
                 }
             }
         };
-        List<ListenerEntry<RailListener>> avec = new ArrayList<>(ContentListeners.railListeners());
-        avec.add(new ListenerEntry<>("essai", ecouteur));
-        ContentListeners.publishRails(avec);
+        EcouteursDeTest.RAILS.ajouter(ecouteur);
         helper.startSequence()
                 .thenWaitUntil(() -> surLaVoie(helper, wagon))
                 .thenExecute(() -> {
@@ -387,7 +384,7 @@ public final class RailsGameTests {
                 })
                 .thenIdle(120)
                 .thenExecute(() -> {
-                    ContentListeners.publishRails(EcouteursDeTest.sans(ContentListeners.railListeners(), ecouteur));
+                    EcouteursDeTest.RAILS.retirer(ecouteur);
                     helper.assertTrue(!journal.isEmpty() && journal.get(0).startsWith("pose "), "posé d'abord : " + journal);
                     int lanceur = journal.indexOf("entre boost");
                     int sortie = journal.indexOf("sort boost");
