@@ -74,6 +74,7 @@ pub use rebase::RebaseError;
 mod refit;
 pub use refit::RefitShape;
 mod safe;
+mod seams;
 mod solids;
 pub mod state;
 mod surfaces;
@@ -214,6 +215,8 @@ const PAIR_ASSEMBLY_SHIFT: u32 = 64;
 /// - Les faces enfouies des tuiles en boîtes (C-38, ADR-202) : un point de contact sur la face commune de deux boîtes du
 ///   monde — deux tuiles voisines, deux colliders d'une tuile — est retiré avant le solveur. Posé par
 ///   [`PhysicsWorld::set_world_solids`].
+/// - Les jointures d'un corps fait de plusieurs pièces (ADR-202 D7, [`seams`]) : la même règle, pour la face d'une pièce
+///   qu'une autre du même corps cache. Posé à la création du corps et au refit d'un collider.
 /// - Les surfaces mobiles (ADR-216 D6) : la vitesse d'une surface de commande non nulle, projetée sur le plan de
 ///   contact, devient la vitesse tangentielle relative de ses points. Posé par
 ///   [`PhysicsWorld::attach_moving_surfaces`]. Jamais contre le proxy d'une entité (ADR-216 D7) : son entraînement est
@@ -238,41 +241,17 @@ struct ContactHooks<'a> {
 }
 
 impl PhysicsHooks for ContactHooks<'_> {
-    /// La collision continue juge ses impacts comme les contacts (ADR-202 D4) : une boîte d'une tuile n'arrête pas un
-    /// corps par une face qu'une autre boîte du monde cache. Seules les tuiles en boîtes sont jugées ; tout autre
-    /// collider fixe garde ses impacts.
+    /// La collision continue juge ses impacts comme les contacts (ADR-202 D4, D7) : une boîte d'une tuile n'arrête pas un
+    /// corps par une face qu'une autre boîte du monde cache, ni une pièce d'un engin par celle qu'une autre pièce cache.
+    /// Tout autre collider fixe garde ses impacts.
     ///
     /// Une cible qui se déplace n'arrête que ce qui s'en rapproche (ADR-202 D5) : le balayage la tient pour immobile à sa
     /// pose de fin de pas, et prendrait pour un choc le joueur ou la charge que le véhicule emporte. Un rapprochement d'au
     /// plus [`solids::PROBE`] en un pas ne traverse rien : le solveur de contacts le tient.
     fn axion_keep_sweep_hit(&self, hit: &AxionSweepHit) -> bool {
-        if hit.target_moves {
-            return hit.closing > solids::PROBE;
-        }
-        let Some((section, body)) = self.solids.section_of(hit.target) else {
-            return true;
-        };
-        let (Some(origin), Some(cuboid)) = (
-            hit.bodies.get(body).map(|b| b.position().translation),
-            hit.target_shape.as_cuboid(),
-        ) else {
-            return true;
-        };
-        // Une tuile n'est jamais tournée : la boîte reste alignée sur les axes, à l'origine de sa section près.
-        let centre = hit.target_pose.translation - origin;
-        let corners = |min: Vec3, max: Vec3| [min.x, min.y, min.z, max.x, max.y, max.z];
-        let bounds = |b: &Aabb| corners(b.mins - origin, b.maxs - origin);
-        !self.solids.sweep_buried(
-            section,
-            &solids::SweepImpact {
-                carrier: corners(centre - cuboid.half_extents, centre + cuboid.half_extents),
-                point: hit.point - origin,
-                normal: hit.normal,
-                start: bounds(&hit.start),
-                ahead: bounds(&hit.ahead),
-                reach: hit.reach,
-            },
-        )
+        (!hit.target_moves || hit.closing > solids::PROBE)
+            && !self.sweep_buried(hit)
+            && !seams::sweep_on_seam(self.solids, self.ground_free, hit)
     }
 
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
@@ -303,6 +282,7 @@ impl PhysicsHooks for ContactHooks<'_> {
 
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
         self.drop_buried_contacts(context);
+        seams::drop_seam_contacts(self.solids, self.ground_free, context);
         self.drop_foot_contacts(context);
         // ADR-216 D6 : la vitesse d'une surface mobile, sur les points qui restent.
         surfaces::drop_ground_contacts(self.ground_free, context);
@@ -370,6 +350,34 @@ impl ContactHooks<'_> {
             (contact.anchor1 - foot).length() > FOOT_CONTACT_RADIUS
                 && (contact.anchor2 - foot).length() > FOOT_CONTACT_RADIUS
         });
+    }
+
+    /// Vrai si une boîte d'une tuile arrêterait ce corps par une face qu'une autre boîte du monde cache (ADR-202 D4).
+    fn sweep_buried(&self, hit: &AxionSweepHit) -> bool {
+        let Some((section, body)) = self.solids.section_of(hit.target) else {
+            return false;
+        };
+        let (Some(origin), Some(cuboid)) = (
+            hit.bodies.get(body).map(|b| b.position().translation),
+            hit.target_shape.as_cuboid(),
+        ) else {
+            return false;
+        };
+        // Une tuile n'est jamais tournée : la boîte reste alignée sur les axes, à l'origine de sa section près.
+        let centre = hit.target_pose.translation - origin;
+        let corners = |min: Vec3, max: Vec3| [min.x, min.y, min.z, max.x, max.y, max.z];
+        let bounds = |b: &Aabb| corners(b.mins - origin, b.maxs - origin);
+        self.solids.sweep_buried(
+            section,
+            &solids::SweepImpact {
+                carrier: corners(centre - cuboid.half_extents, centre + cuboid.half_extents),
+                point: hit.point - origin,
+                normal: hit.normal,
+                start: bounds(&hit.start),
+                ahead: bounds(&hit.ahead),
+                reach: hit.reach,
+            },
+        )
     }
 
     /// Retire les points de contact posés sur une face enfouie d'une tuile en boîtes (ADR-202) : la face commune de
@@ -1261,6 +1269,7 @@ impl PhysicsWorld {
                     .insert_with_parent(built, handle, &mut self.inner.bodies);
             self.collider_materials.insert(inserted, collider.material);
         }
+        self.judge_seams(handle);
         // Masse à jour dès la création : recalcul depuis les colliders, sans
         // attendre un pas de simulation (utile aux lectures immédiates de masse).
         if let Some(body) = self.inner.bodies.get_mut(handle) {

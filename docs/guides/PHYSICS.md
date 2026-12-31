@@ -91,13 +91,16 @@ avion rapide ne bute donc pas sur un chunk en retard ; près du sol, la prédict
 
 Un corps ne naît que sur un sol **bâti et à jour** (R-644, ADR-197) : tant que la tuile de sa section, ou d'une
 section qu'il occupe, attend dans la file — cent assemblies posées d'un coup, un sol qui vient de changer —, sa
-création attend son tour. La jauge `axion.world.tiles_pending` dit la longueur de cette file.
+création attend son tour. La jauge `axion.world.tiles_pending` dit la longueur de cette file. Un engin garé à cheval sur
+deux chunks attend de même que le second soit là : il ne naît jamais dans le mur posé à la place d'un chunk qui manque.
 
 Deux tuiles voisines, ou deux colliders d'une même tuile (deux matériaux côte à côte), se touchent par une face que le
 sol cache. Ce n'est pas une surface : un corps posé, roulant ou glissant sur la jointure ne reçoit que le contact du
 dessus, jamais un contact de côté sur la face cachée, quel que soit l'ordre d'arrivée des tuiles (R-645, ADR-202). La
 détection continue suit la même règle : à grande vitesse, un corps posé au sol ne perd aucune part de pas en passant d'une
-tuile à la suivante ; un vrai mur au ras d'une section l'arrête toujours. Un
+tuile à la suivante ; un vrai mur au ras d'une section l'arrête toujours. Les colliders d'un même corps suivent cette
+règle aussi : posés bout à bout, ou à moins de six centimètres l'un de l'autre, ils se longent comme un seul, et une glissière
+en tronçons n'accroche pas. Une fente plus large, une marche, un collider mince posé devant un autre arrêtent toujours. Un
 corps à cheval sur deux tuiles touche les deux, et le solveur résout ces deux contacts dans l'ordre de leurs paires :
 d'un ordre de pose à l'autre, sa pose finale peut différer de moins d'un millimètre.
 

@@ -396,15 +396,16 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // C-38 : son sol d'abord. Les tuiles de ce qu'elle occupe en tête encore en file — absentes, ou tenues mais
         // périmées par une invalidation —, son corps tomberait au travers d'un sol que le natif ignore (essai du
         // 2026-12-08 : cent assemblies posées d'un coup). Elle attend leur tour, remise en file au passage suivant.
+        double[] position = {assembly.getX(), assembly.getY(), assembly.getZ()};
+        Quaternionf saved = assembly.bodyRotation();
+        float[] rotation = {saved.x(), saved.y(), saved.z(), saved.w()};
+        assembly.expectBounds(birthBounds(assembly, summary, definition.id().toString(), position, rotation));
         if (!groundReady.test(assembly)) {
             awaiting.add(assembly);
             return false;
         }
         int index = handleIndexOf(assembly);
         long dimension = DimensionId.of(level.dimension().location().toString());
-        double[] position = {assembly.getX(), assembly.getY(), assembly.getZ()};
-        Quaternionf saved = assembly.bodyRotation();
-        float[] rotation = {saved.x(), saved.y(), saved.z(), saved.w()};
         rootNodes.put(index, summary.rootNode());
         assembly.resetJoints(summary.joints());
         // 22.4, ADR-153 D3, D4 : une assembly lue d'une sauvegarde naît endormie, et l'état que son
@@ -430,6 +431,49 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 assembly.savedEngineRunning(), sensorsOf(assembly, definition), walk));
         ledger.attach(index, assembly);
         return true;
+    }
+
+    /**
+     * {@return la place que les corps d'une assembly prendront, relative à sa position (R-644)} Chacun où sa sauvegarde le
+     * garde, ou à sa pose de repos ; {@code null} si le résumé ne dit pas leur emprise.
+     */
+    private static BodyBounds birthBounds(AxionEntity assembly, DefinitionCompiler.Summary summary, String definitionId,
+            double[] position, float[] rotation) {
+        List<double[]> positions = new ArrayList<>();
+        List<float[]> rotations = new ArrayList<>();
+        dev.axion.definition.BodyRests rests =
+                AxionEntities.bodyRests(definitionId).orElse(dev.axion.definition.BodyRests.NONE);
+        SimCommandStream.Restored restored = assembly.savedState().map(state -> {
+            List<String> nodeNames = AxionEntities.nodeNames(definitionId).orElse(List.of());
+            return StateMatching.match(state, bodyNames(summary.roots(), nodeNames), null, 0, nodeNames, rests).restored();
+        }).orElse(null);
+        if (restored != null) {
+            for (SimCommandStream.RestoredBody body : restored.bodies()) {
+                positions.add(body.position());
+                rotations.add(body.rotation());
+            }
+        } else {
+            positions.add(position);
+            rotations.add(rotation);
+            for (int rank = 1; rank < rests.rests().size(); rank++) {
+                dev.axion.definition.BodyRests.Rest rest = rests.rests().get(rank);
+                double[] moved = rest == null ? null : dev.axion.definition.BodyRests.rotate(rotation, rest.offset());
+                positions.add(moved == null ? null : new double[] {
+                    position[0] + moved[0], position[1] + moved[1], position[2] + moved[2]});
+                rotations.add(rest == null ? rotation
+                        : dev.axion.definition.BodyRests.multiply(rotation, rest.rotation()));
+            }
+        }
+        return BodyBounds.placed(summary.extents(), positions, rotations, position);
+    }
+
+    /** Le nom du node racine de chaque corps autre que le corps racine, dans l'ordre de la definition (ADR-175 D1). */
+    private static List<String> bodyNames(int[] roots, List<String> nodeNames) {
+        List<String> names = new ArrayList<>(roots.length);
+        for (int rootNode : Arrays.copyOfRange(roots, 1, roots.length)) {
+            names.add(StateMatching.nameOf(nodeNames, rootNode));
+        }
+        return names;
     }
 
     /**
@@ -477,10 +521,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // ADR-175 D1, D2 : chaque corps et chaque joint se rapproche par son nom ; ce qui manque se dit (E-7012).
         List<String> nodeNames = held != null ? held.nodeNames()
                 : AxionEntities.nodeNames(definitionId).orElse(List.of());
-        List<String> bodyNames = new ArrayList<>(roots.length);
-        for (int rootNode : Arrays.copyOfRange(roots, 1, roots.length)) {
-            bodyNames.add(StateMatching.nameOf(nodeNames, rootNode));
-        }
+        List<String> bodyNames = bodyNames(roots, nodeNames);
         dev.axion.definition.Definition definition = held != null ? held.definition()
                 : AxionEntities.definitions().get(definitionId).orElse(null);
         StateMatching.Outcome outcome = StateMatching.match(saved, bodyNames,

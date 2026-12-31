@@ -9,6 +9,11 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Un engin fait de plusieurs colliders ne s'accroche plus sur ses propres jointures (recette de M6, amendement A438, ADR-202 D7, R-645, T-1755 à T-1757) : ce qui frôlait son flanc butait sur la face cachée entre
+  deux pièces, le freinait d'un coup et poussait la tôle le long d'elle-même, une bosse que rien ne montrait. Une glissière en tronçons se longe aussi à 90 m/s. Ni ABI, ni protocole, ni sauvegarde ne changent.
+- Un engin garé à cheval sur deux chunks revient où il était (recette de M6, amendement A437, R-644, T-1753, T-1754) : à la réouverture d'un monde, il naissait dans le mur posé à la place du chunk pas encore là, et
+  en était expulsé, déplacé et parfois cabossé. ABI 91 ; ni protocole, ni sauvegarde ne changent.
+- `axion-cli deform` dit pourquoi un impact trop faible ne plie rien (recette de M6, T-1391) : la contrainte donnée est sous la limite d'élasticité de la pièce.
 - Les bancs natifs mesurent à pleine vitesse sous Windows (recette de M6, amendement A436, R-2285, T-1752) : le système ralentissait un banc sans fenêtre, qui rendait le double. Version 2 du harnais Rust : ses
   mesures ne se comparent pas à celles d'avant. Rien ne change en jeu.
 - Un véhicule cabossé qu'on laisse derrière soi le reste (recette de M6, amendement A435, ADR-241 D15, R-2284, T-1749, T-1750) : quand son tronçon se déchargeait, ses bosses et ses dégâts repartaient à la dernière

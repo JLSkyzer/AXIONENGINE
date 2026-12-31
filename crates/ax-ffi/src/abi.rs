@@ -65,6 +65,8 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 91 depuis la place d'un corps avant sa création (R-644, A437) : le résumé d'`axion_definition_compile` finit par l'emprise des
+/// colliders de chaque corps dans son repère, coin minimal puis coin maximal, 24 octets par corps.
 /// 90 depuis la part qui touche une entité (CAP-21, A432) : `PhysicsEvent.data >> 16` d'un contact avec une entité ; les 88 octets
 /// de l'événement ne changent pas ; et depuis la lecture de la tôle (R-2283, A434) : `axion_deform_read` et `axion_deform_field`.
 /// 89 depuis les overlays de la déformation (ADR-249) : `axion_debug_fill` trace `deform_lattice`, `deform_heat` et `strain`
@@ -236,7 +238,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 90;
+pub const AXION_ABI_VERSION: u32 = 91;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2252,6 +2254,11 @@ pub unsafe extern "C" fn axion_definition_compile(
                     nodes: compiled.nodes.clone(),
                     anatomy: compiled.anatomy.clone(),
                     carriers: compiled.carriers.clone(),
+                    extents: compiled
+                        .bodies
+                        .iter()
+                        .map(|body| body.extent().unwrap_or([0.0; 6]))
+                        .collect(),
                 }
                 .write_le(&mut payload);
                 (AXION_OK, Some(compiled))

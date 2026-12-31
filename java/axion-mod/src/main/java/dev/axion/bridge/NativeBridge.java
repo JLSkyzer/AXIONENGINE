@@ -115,7 +115,7 @@ public final class NativeBridge {
      * et le repère de part (2) des plages de {@code DEBUG}. 90 depuis la part qui touche une entité (CAP-21, A432) : les bits
      * hauts de {@code PhysicsEvent.data} d'un contact avec une entité.
      */
-    public static final int EXPECTED_ABI_VERSION = 90;
+    public static final int EXPECTED_ABI_VERSION = 91;
 
     /** Succès. */
     public static final int OK = 0;

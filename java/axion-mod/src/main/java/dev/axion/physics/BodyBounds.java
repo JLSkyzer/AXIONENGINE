@@ -85,6 +85,64 @@ public record BodyBounds(float[] min, float[] max) {
     }
 
     /**
+     * {@return la plus petite boîte alignée sur les axes du monde qui contient celle-ci, tournée autour de son origine}
+     *
+     * @param rotation l'orientation, quaternion unitaire {@code [x, y, z, w]}
+     */
+    public BodyBounds turned(float[] rotation) {
+        float x = rotation[0];
+        float y = rotation[1];
+        float z = rotation[2];
+        float w = rotation[3];
+        float[][] axes = {
+            {1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)},
+            {2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)},
+            {2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)},
+        };
+        float[] low = new float[3];
+        float[] high = new float[3];
+        for (int axis = 0; axis < 3; axis++) {
+            for (int k = 0; k < 3; k++) {
+                float a = axes[axis][k] * min[k];
+                float b = axes[axis][k] * max[k];
+                low[axis] += Math.min(a, b);
+                high[axis] += Math.max(a, b);
+            }
+        }
+        return new BodyBounds(low, high);
+    }
+
+    /**
+     * L'emprise qu'une assembly prendra une fois ses corps posés (R-644), relative à la position de son corps racine : ce
+     * dont il faut le sol avant de les créer.
+     *
+     * @param extents l'emprise de chaque corps dans son repère ({@code DefinitionCompiler.Summary})
+     * @param positions la position monde de chacun, au même rang ; {@code null} pour un corps dont on ne sait pas la place
+     * @param rotations son orientation, quaternion {@code [x, y, z, w]}
+     * @param root la position du corps racine
+     * @return l'union, ou {@code null} si aucun corps n'a d'emprise utilisable
+     */
+    public static BodyBounds placed(java.util.List<BodyBounds> extents, java.util.List<double[]> positions,
+            java.util.List<float[]> rotations, double[] root) {
+        float[] min = {Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY};
+        float[] max = {Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY};
+        for (int rank = 0; rank < Math.min(extents.size(), positions.size()); rank++) {
+            double[] at = positions.get(rank);
+            if (at == null) {
+                continue;
+            }
+            BodyBounds own = extents.get(rank).turned(rotations.get(rank));
+            for (int axis = 0; axis < 3; axis++) {
+                float offset = (float) (at[axis] - root[axis]);
+                min[axis] = Math.min(min[axis], offset + own.min()[axis]);
+                max[axis] = Math.max(max[axis], offset + own.max()[axis]);
+            }
+        }
+        BodyBounds union = new BodyBounds(min, max);
+        return union.isPlausible() ? union : null;
+    }
+
+    /**
      * Décode une emprise depuis un tampon little-endian, à l'octet {@code base}.
      *
      * <p>Lecture absolue, comme {@link BodyState#decode} : la position du tampon n'est pas

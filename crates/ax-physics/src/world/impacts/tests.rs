@@ -1012,3 +1012,102 @@ fn t1343_l_empreinte_est_le_plus_petit_rectangle_et_se_decoupe_au_centre_des_for
     );
     assert!(grand.count <= MAX_SAMPLES && (grand.area - 48.0).abs() < 1.0e-3);
 }
+
+/// Une coque de 12 m le long de `z`, faite des boîtes `pieces` (centre et demi-longueur), qui frôle une pile fixe : son flanc
+/// droit y entre de 3 cm, et la pile dépasse d'un centimètre la jointure de `z = 0`.
+fn coque_contre_une_pile(
+    pieces: &[(f32, f32)],
+    compose: bool,
+    vitesse: f32,
+) -> (Vec<ResolvedImpact>, Vec3) {
+    let mut world = monde(0.0);
+    let sens = vitesse.signum();
+    poser(
+        &mut world,
+        Handle::ABSENT,
+        BodyKind::Static,
+        Vec3::new(4.0 - 0.03 + 1.5, 0.0, sens * (1.5 - 0.01)),
+        Quat::IDENTITY,
+        &boite([1.5, 6.0, 1.5], 1.0, ContactMaterial::default()),
+    );
+    let masse = 400_000.0;
+    let morceau = |(centre, demi): (f32, f32)| BodyCollider {
+        translation: Vec3::new(0.0, 0.0, centre),
+        ..boite(
+            [4.0, 2.0, demi],
+            masse * demi / 6.0,
+            ContactMaterial::default(),
+        )
+    };
+    let colliders: Vec<BodyCollider> = if compose {
+        vec![BodyCollider {
+            shape: Shape::Compound {
+                parts: pieces
+                    .iter()
+                    .map(|&(centre, demi)| crate::CompoundPart {
+                        shape: Shape::Cuboid {
+                            half_extents: [4.0, 2.0, demi],
+                        },
+                        translation: Vec3::new(0.0, 0.0, centre),
+                        rotation: Quat::IDENTITY,
+                    })
+                    .collect(),
+            },
+            density: masse / (8.0 * 4.0 * 2.0 * 6.0),
+            material: ContactMaterial::default(),
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+        }]
+    } else {
+        pieces.iter().copied().map(morceau).collect()
+    };
+    let coque = world
+        .add_assembly(BodyKind::Dynamic, Vec3::ZERO, Quat::IDENTITY, &colliders)
+        .expect("corps valide");
+    world.set_body_identity(coque, VOITURE, 0);
+    lancer(&mut world, coque, Vec3::new(0.0, 0.0, vitesse));
+    let (recus, _) = impacts(&mut world, 10);
+    let apres = world
+        .inner
+        .bodies
+        .get(coque.handle())
+        .expect("corps")
+        .linvel();
+    (recus, apres)
+}
+
+// T-1755 : la jointure de deux colliders d'un engin n'est pas une surface (ADR-202, amendement A438). La pile frôlée ne l'arrête
+// pas, et aucun choc ne pousse sa tôle le long d'elle-même.
+#[test]
+fn t1755_un_flanc_en_plusieurs_colliders_glisse_comme_un_seul() {
+    for vitesse in [3.0f32, -3.0] {
+        let (_, temoin) = coque_contre_une_pile(&[(0.0, 6.0)], false, vitesse);
+        for (nom, pieces, compose) in [
+            ("bout à bout", [(-3.0, 3.0), (3.0, 3.0)], false),
+            (
+                "à 4 cm l'un de l'autre",
+                [(-3.01, 2.99), (3.01, 2.99)],
+                false,
+            ),
+            ("deux morceaux d'une forme", [(-3.0, 3.0), (3.0, 3.0)], true),
+        ] {
+            let (recus, apres) = coque_contre_une_pile(&pieces, compose, vitesse);
+            eprintln!(
+                "{nom} à {vitesse} m/s : {apres}, témoin {temoin}, {} impacts",
+                recus.len()
+            );
+            assert!(
+                (apres.z - temoin.z).abs() < 0.05,
+                "{nom} à {vitesse} m/s : la coque part à {apres}, d'un seul tenant à {temoin}"
+            );
+            for recu in &recus {
+                let normale = recu.desc.normal_local;
+                assert!(
+                    normale[2].abs() < 0.5,
+                    "{nom} à {vitesse} m/s : un choc de {} J pousse la tôle le long du flanc, {normale:?}",
+                    recu.desc.energy
+                );
+            }
+        }
+    }
+}

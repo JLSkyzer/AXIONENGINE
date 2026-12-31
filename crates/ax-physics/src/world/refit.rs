@@ -198,6 +198,8 @@ impl PhysicsWorld {
         self.inner
             .broad_phase
             .set_aabb(&self.inner.integration_parameters, handle, aabb);
+        // Taillé en plusieurs morceaux, le collider a des jointures.
+        self.judge_seams(id.handle());
 
         if dynamic {
             if before.held != after.held {

@@ -645,7 +645,9 @@ pub mod summary_flags {
 /// l'asset — `u32` du nombre, puis par node [`SummaryNode::BYTES`] octets : son parent, son corps, sa
 /// pose de repos dans le repère de ce corps — et, pour chaque corps dans l'ordre de `roots`, le node
 /// porteur de chacun de ses colliders — `u32` du nombre, puis un `u32` par collider : Java pose un
-/// siège et retrouve le node qu'un rayon a touché (ADR-158 D2, D3).
+/// siège et retrouve le node qu'un rayon a touché (ADR-158 D2, D3). Enfin, pour chaque corps dans le même ordre, l'emprise de
+/// ses colliders dans son repère — six `f32`, coin minimal puis coin maximal, nulles si elle ne se calcule pas : la place dont
+/// il faut le sol avant de le créer (R-644).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefinitionSummary {
     /// Node racine de chaque corps, le corps racine d'abord.
@@ -666,6 +668,8 @@ pub struct DefinitionSummary {
     /// Pour chaque corps, le node porteur de chacun de ses colliders, dans l'ordre où le corps les
     /// tient ; [`NONE_U32`] pour le collider de l'asset entier, qu'aucun node ne porte.
     pub carriers: Vec<Vec<u32>>,
+    /// Pour chaque corps, l'emprise de ses colliders dans son repère : coin minimal, coin maximal.
+    pub extents: Vec<[f32; 6]>,
 }
 
 /// Un node de l'asset, tel que le résumé le donne à Java (ADR-158 D3).
@@ -752,6 +756,9 @@ impl DefinitionSummary {
                 out.extend_from_slice(&node.to_le_bytes());
             }
         }
+        for value in self.extents.iter().flatten() {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
     }
 
     /// Relit un résumé qui occupe exactement `bytes` ; `None` s'il est tronqué ou prolongé.
@@ -821,6 +828,14 @@ impl DefinitionSummary {
                     .collect::<Option<Vec<_>>>()?,
             );
         }
+        let mut extents = Vec::with_capacity(roots.len());
+        for _ in 0..roots.len() {
+            let mut extent = [0.0f32; 6];
+            for value in &mut extent {
+                *value = f32::from_bits(take_u32(&mut rest)?);
+            }
+            extents.push(extent);
+        }
         rest.is_empty().then_some(Self {
             roots,
             joint_count,
@@ -830,6 +845,7 @@ impl DefinitionSummary {
             nodes,
             anatomy,
             carriers,
+            extents,
         })
     }
 }
@@ -1407,6 +1423,7 @@ mod tests {
                 },
             ],
             carriers: vec![vec![NONE_U32, 0], vec![1]],
+            extents: vec![[-1.0, 0.0, -2.0, 1.0, 1.5, 2.0], [0.0; 6]],
         };
         let mut bytes = Vec::new();
         summary.write_le(&mut bytes);
@@ -1417,7 +1434,18 @@ mod tests {
         let carriers = (4 + 2 * 4) + (4 + 4);
         assert_eq!(
             bytes.len(),
-            16 + 2 * 4 + avertissements + clips + nodes + anatomy + carriers
+            16 + 2 * 4 + avertissements + clips + nodes + anatomy + carriers + 2 * 24
+        );
+        let emprises = bytes.len() - 2 * 24;
+        assert_eq!(
+            &bytes[emprises + 8..emprises + 12],
+            &(-2.0f32).to_le_bytes(),
+            "le coin minimal du corps racine"
+        );
+        assert_eq!(
+            &bytes[emprises + 12..emprises + 16],
+            &1.0f32.to_le_bytes(),
+            "puis son coin maximal"
         );
         let node = 16 + 2 * 4 + avertissements + clips;
         assert_eq!(

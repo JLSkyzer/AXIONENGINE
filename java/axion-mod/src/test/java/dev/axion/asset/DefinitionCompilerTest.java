@@ -53,8 +53,15 @@ class DefinitionCompilerTest {
                 .putFloat(0f).putFloat(1f).putFloat(0f).putFloat(0f);
         out.putInt(2).putInt(-1).putInt(0);
         out.putInt(1).putInt(1);
+        // R-644 : l'emprise de chaque corps dans son repère, coin minimal puis coin maximal.
+        out.putFloat(-1f).putFloat(0f).putFloat(-2f).putFloat(1f).putFloat(1.5f).putFloat(2f);
+        out.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(0f).putFloat(0f).putFloat(0.25f);
         byte[] payload = Arrays.copyOf(out.array(), out.position());
         DefinitionCompiler.Summary summary = DefinitionCompiler.Summary.read(payload);
+        assertEquals(2, summary.extents().size());
+        assertArrayEquals(new float[] {-1f, 0f, -2f}, summary.extents().get(0).min());
+        assertArrayEquals(new float[] {1f, 1.5f, 2f}, summary.extents().get(0).max());
+        assertArrayEquals(new float[] {0f, 0f, 0.25f}, summary.extents().get(1).max());
         assertArrayEquals(new int[] {0, 4}, summary.roots());
         assertEquals(0, summary.rootNode());
         assertEquals(1, summary.joints());

@@ -399,6 +399,15 @@ fn report(
     if digests.is_empty() {
         lines.push("  champ intact : aucun impact n'a laissé de trace".to_owned());
     }
+    let limit = GENERIC_STEEL.dent.yield_strength;
+    for (rank, impact) in args.impacts.iter().enumerate() {
+        if let Some(stress) = impact.stress.filter(|stress| *stress <= limit) {
+            lines.push(format!(
+                "  impact {} : {stress:.3e} Pa, sous la limite d'élasticité ({limit:.3e} Pa) : il ne plie rien",
+                rank + 1
+            ));
+        }
+    }
     for (rank, digest) in digests {
         let rank = usize::from(*rank);
         if let Some(name) = regions.names.get(rank) {
@@ -768,6 +777,29 @@ mod tests {
         assert!(points.iter().all(|p| p[2] >= -0.2 && p[2] <= 0.0));
         assert_eq!(hit.digests.len(), 1);
         assert_eq!(hit.obj.matches("\nf ").count(), 200);
+    }
+
+    /// T-1391 — une contrainte sous la limite d'élasticité ne plie rien, et la CLI dit pourquoi : l'impact et les deux valeurs.
+    #[test]
+    fn t1391_un_impact_trop_faible_dit_pourquoi_il_ne_plie_rien() {
+        let mut args = request(&[200_000.0, 200_000.0]);
+        args.impacts[1].stress = Some(3.0e5);
+        let forte = run(&args);
+        let dit = |deformed: &Deformed| -> Vec<String> {
+            let mut lines = deformed.lines.clone();
+            lines.retain(|line| line.contains("limite d'élasticité"));
+            lines
+        };
+        let attendu =
+            "  impact 2 : 3.000e5 Pa, sous la limite d'élasticité (2.500e8 Pa) : il ne plie rien";
+        assert_eq!(dit(&forte), [attendu]);
+        assert_eq!(forte.digests.len(), 1);
+
+        args.impacts.remove(0);
+        let faible = run(&args);
+        assert!(faible.digests.is_empty());
+        assert_eq!(dit(&faible), [attendu.replace("impact 2", "impact 1")]);
+        assert!(dit(&run(&request(&[200_000.0]))).is_empty());
     }
 
     /// T-1391 — la même suite donne le même champ que le magasin du jeu nourri des impacts arrondis, d'un coup.

@@ -226,13 +226,14 @@ public final class WorldTileService {
 
     /**
      * {@return vrai si l'abri d'un corps et ce qu'il occupe en tête ont leur tuile, à jour, après le dernier tick, et
-     * qu'aucune n'attend un chunk qu'on fait arriver} Un corps créé sur une section pleine posée faute d'un chunk en
-     * route en serait expulsé à son arrivée.
+     * qu'aucune n'est un mur posé faute de chunk ni n'attend un chunk qu'on fait arriver} Un corps créé dans une section
+     * pleine faute de chunk en serait expulsé, que ce chunk soit en route ou que rien ne le demande encore : un engin garé à
+     * cheval sur deux chunks revient avec le premier (amendement A437).
      *
      * @param body le corps à créer
      */
     public boolean ready(Footprint body) {
-        return planner.ready(body) && !expected(body.host()) && planner.occupiedBy(body).stream().noneMatch(this::expected);
+        return planner.ready(body) && !awaited(body.host()) && planner.occupiedBy(body).stream().noneMatch(this::awaited);
     }
 
     /**
@@ -319,8 +320,9 @@ public final class WorldTileService {
         return stream;
     }
 
-    private boolean expected(SectionKey key) {
-        return waiting.containsKey(Column.of(key)) && source.arriving(key.dimension(), key.x(), key.z());
+    private boolean awaited(SectionKey key) {
+        return walls.contains(key)
+                || waiting.containsKey(Column.of(key)) && source.arriving(key.dimension(), key.x(), key.z());
     }
 
     /** {@return le nombre de sections encore en file après le dernier tick} */

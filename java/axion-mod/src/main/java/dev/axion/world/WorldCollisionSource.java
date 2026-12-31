@@ -67,8 +67,8 @@ public interface WorldCollisionSource {
 
     /**
      * {@return vrai si le chunk de la colonne manque mais qu'on le fait arriver} Un corps à créer sur elle attend qu'il
-     * soit là plutôt que de naître dans la section pleine posée à sa place (R-644) ; un chunk que rien ne fait arriver
-     * ne le retient pas.
+     * soit là plutôt que de naître dans la section posée à sa place, même vide (R-644, R-647) ; un chunk que rien ne fait
+     * arriver ne le retient que si sa section est pleine ({@link #blind}).
      *
      * @param dimension dimension visée
      * @param sectionX index de section sur x

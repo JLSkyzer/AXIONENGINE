@@ -15,7 +15,7 @@ pub use physics_hooks::ActiveHooks;
 pub use physics_hooks::{ContactModificationContext, PairFilterContext, PhysicsHooks};
 // AXION (P8, ADR-202): what the continuous-collision sweep asks before stopping a body.
 #[cfg(feature = "alloc")]
-pub use physics_hooks::AxionSweepHit;
+pub use physics_hooks::{AxionSweepHit, AxionSweptPiece};
 #[cfg(feature = "alloc")]
 pub use physics_pipeline::{PhysicsPipeline, Quarantine};
 #[cfg(feature = "alloc")]

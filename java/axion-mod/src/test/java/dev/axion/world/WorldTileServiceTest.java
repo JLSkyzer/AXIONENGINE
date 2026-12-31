@@ -264,14 +264,49 @@ class WorldTileServiceTest {
         assertEquals(54, source.lectures, "les trois sections de chaque colonne sont rebâties");
     }
 
-    /** Un corps attend le chunk que Minecraft fait arriver ; un chunk que rien ne demande ne le retient pas (R-644). */
+    /** Un corps attend que ce qu'il occupe ne soit plus un mur posé faute de chunk, même si rien ne le demande (R-644, T-1753). */
+    @Test
+    void unCorpsNeNaitPasDansUnMurSansChunk() {
+        boolean[] voisin = {false};
+        WorldCollisionSource source = new WorldCollisionSource() {
+            @Override
+            public boolean available(long dimension, int sectionX, int sectionZ) {
+                return sectionX == 0 || voisin[0];
+            }
+
+            @Override
+            public boolean blind(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return !available(dimension, sectionX, sectionZ);
+            }
+
+            @Override
+            public SectionTile tileOf(long dimension, int sectionX, int sectionY, int sectionZ) {
+                return blind(dimension, sectionX, sectionY, sectionZ) ? new SectionTile(
+                        new CollisionShape.Boxes(new float[][] {{0f, 0f, 0f, 16f, 16f, 16f}}, 3), new float[0][]) : sol(3);
+            }
+        };
+        WorldTileService service = new WorldTileService(new WorldTilePlanner(1, 64), source);
+        SectionKey abri = new SectionKey(0L, 0, 0, 0);
+        Footprint court = new Footprint(abri, new double[] {11.0, 4.0, 7.0, 13.0, 5.0, 9.0}, 0.0);
+        Footprint capot = new Footprint(abri, new double[] {11.0, 4.0, 7.0, 16.5, 5.0, 9.0}, 0.0);
+        service.tick(List.of(capot));
+        assertTrue(service.ready(court), "rien de lui n'est dans la section du voisin");
+        assertFalse(service.ready(capot), "son capot naîtrait dans le mur");
+
+        voisin[0] = true;
+        assertFalse(service.ready(capot), "le chunk est là, le natif tient encore le mur");
+        service.tick(List.of(capot));
+        assertTrue(service.ready(capot), "la vraie tuile a remplacé le mur");
+    }
+
+    /** Un corps attend le chunk que Minecraft fait arriver, même si sa section est vide sans lui (R-644, R-647). */
     @Test
     void unCorpsAttendLeChunkQuiArrive() {
         SourceAChunks source = new SourceAChunks();
         WorldTileService service = new WorldTileService(new WorldTilePlanner(0, 8), source);
         Footprint corps = abri(0, 0, 0).get(0);
         service.tick(abri(0, 0, 0));
-        assertTrue(service.ready(corps), "sans chunk en route, le corps naît comme avant");
+        assertTrue(service.ready(corps), "une section vide sans son chunk, que rien ne demande, ne le retient pas");
 
         source.enRoute = true;
         assertFalse(service.ready(corps), "son chunk arrive : il attend");

@@ -1,5 +1,6 @@
 package dev.axion.asset;
 
+import dev.axion.physics.BodyBounds;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -54,6 +55,8 @@ public interface DefinitionCompiler {
      * @param nodes le node que désigne chaque référence du {@code DEFN}, dans leur ordre ; {@code -1}
      *     pour un clip ou un os (ADR-158 D1)
      * @param anatomy les nodes de l'asset (ADR-158 D3)
+     * @param extents l'emprise des colliders de chaque corps dans son repère, dans l'ordre de {@code roots} : la place dont
+     *     il faut le sol avant de le créer (R-644) ; vide pour un résumé sans, en test
      */
     record Summary(
             int[] roots,
@@ -62,13 +65,15 @@ public interface DefinitionCompiler {
             List<String> warnings,
             AnimClips clips,
             int[] nodes,
-            Anatomy anatomy) {
+            Anatomy anatomy,
+            List<BodyBounds> extents) {
 
         /** Copie les tableaux : un résumé ne change plus. */
         public Summary {
             roots = roots.clone();
             warnings = List.copyOf(warnings);
             nodes = nodes.clone();
+            extents = List.copyOf(extents);
             if (clips == null || anatomy == null) {
                 throw new IllegalArgumentException("clips et nodes requis, AnimClips.NONE et Anatomy.NONE sans");
             }
@@ -86,7 +91,7 @@ public interface DefinitionCompiler {
          */
         public Summary(
                 int[] roots, int joints, boolean serverAnimated, List<String> warnings, AnimClips clips, int[] nodes) {
-            this(roots, joints, serverAnimated, warnings, clips, nodes, Anatomy.NONE);
+            this(roots, joints, serverAnimated, warnings, clips, nodes, Anatomy.NONE, List.of());
         }
 
         /** {@return une copie des nodes racines} */
@@ -114,7 +119,7 @@ public interface DefinitionCompiler {
          * son nom, en une liste d'une ligne ; enfin le
          * nombre de références ({@code u32}) et le node de chacune ({@code u32}, {@code 0xFFFFFFFF}
          * sans) ; puis les nodes de l'asset et les porteurs des colliders de chaque corps
-         * ({@link Anatomy#read}).
+         * ({@link Anatomy#read}) ; enfin l'emprise de chaque corps ({@link BodyBounds}).
          *
          * @param payload la charge d'{@code ASSET_OUT}
          */
@@ -163,10 +168,15 @@ public interface DefinitionCompiler {
                     nodes[i] = in.getInt();
                 }
                 Anatomy anatomy = Anatomy.read(in, bodies);
-                return anatomy == null || in.hasRemaining()
-                        ? null
-                        : new Summary(roots, joints, (flags & 1) != 0, warnings,
-                                new AnimClips(names, tracks, durations, loops), nodes, anatomy);
+                if (anatomy == null || in.remaining() != bodies * BodyBounds.BYTES) {
+                    return null;
+                }
+                List<BodyBounds> extents = new ArrayList<>(bodies);
+                for (int body = 0; body < bodies; body++) {
+                    extents.add(BodyBounds.decode(in, in.position() + body * BodyBounds.BYTES));
+                }
+                return new Summary(roots, joints, (flags & 1) != 0, warnings,
+                        new AnimClips(names, tracks, durations, loops), nodes, anatomy, extents);
             } catch (java.nio.BufferUnderflowException truncated) {
                 return null;
             }

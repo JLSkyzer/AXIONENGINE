@@ -5166,7 +5166,10 @@ Chantiers :
           **Physique vendorisée** (P11) : la suite de Rapier passe sur les fichiers modifiés, aucun échec ; ignorés par leurs auteurs : 15 exemples de documentation et 6 essais de durée ou de longue marche, à jouer à la main.
           **Le harnais de bancs mesure à pleine vitesse** (A436, R-2285, T-1752) : Windows bridait un banc sans fenêtre sous la moitié de sa fréquence ; `HARNESS_VERSION` 2. **L'essai de l'énergie attend la
           prédiction** avant de mettre le contact : un engin garé dort, et le monde prédit s'ouvrait jusqu'à une seconde après, parfois au tick même de la bascule.
-        · Restent : film de la casse, bancs normatifs (B-18, B-19, B-21, B-24), dossier de clôture (ADR-250).
+          **Le film de la casse a trouvé deux défauts**, reproduits en rouge puis corrigés. **Les faces cachées d'un engin** (A438, ADR-202 D7, P12, T-1755 à T-1757) : ce qui frôlait
+          un engin fait de plusieurs colliders butait entre ses pièces et poussait la tôle le long d'elle-même. **La réouverture à cheval sur deux chunks** (A437, R-644, ABI 91, T-1753,
+          T-1754) : l'engin naissait dans le mur posé à la place du chunk voisin. `axion-cli deform` dit pourquoi un impact trop faible ne plie rien.
+        · Restent : retourner les scènes du film que ces défauts faussaient, bancs normatifs (B-18, B-19, B-21, B-24), dossier de clôture (ADR-250).
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :
       **Retiré ou laissé au moddeur** : craft et obtention en survie, reprise d'un véhicule posé (API seulement), propriété et clés, atelier, geste de réparation (API et

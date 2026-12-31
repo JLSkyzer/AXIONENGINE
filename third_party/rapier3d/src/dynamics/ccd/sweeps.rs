@@ -1,6 +1,7 @@
 // Modified for AXION ENGINE (ADR-152, ADR-202, 2026-12-25): a solid impact is submitted to
 // `PhysicsHooks::axion_keep_sweep_hit`, convex piece by convex piece (P8); 2026-12-30: the core of every convex
-// piece is swept too, so that a body already in contact cannot cross what it touches (P10).
+// piece is swept too, so that a body already in contact cannot cross what it touches (P10); 2026-12-31: the hook is
+// told which piece moves, and judges the impacts of a fast collider that carries its flag (P12).
 // See third_party/rapier3d/AXION.md.
 //! Sweep machinery of the continuous-collision pass: fast-collider descriptions,
 //! per-pair time-of-impact casts (proxy sweeps + nonlinear fallback),
@@ -13,7 +14,9 @@ use crate::math::{Pose, Real, Vector};
 use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
 use crate::parry::partitioning::Bvh;
-use crate::pipeline::{ActiveHooks, AxionSweepHit, PairFilterContext, PhysicsHooks};
+use crate::pipeline::{
+    ActiveHooks, AxionSweepHit, AxionSweptPiece, PairFilterContext, PhysicsHooks,
+};
 #[cfg(feature = "dim2")]
 use parry::query::sweep_toi::CORE_FRACTION;
 use parry::query::sweep_toi::{
@@ -176,6 +179,9 @@ struct FastSubShape<'a> {
     local_centroid: Vector,
     /// The piece's smallest extent (inner radius).
     min_extent: Real,
+    /// AXION (P12): the piece, and its rank in the compound.
+    piece: &'a dyn Shape,
+    rank: usize,
 }
 
 /// How the continuous phase sweeps the fast collider's shape.
@@ -221,12 +227,15 @@ impl<'a> FastColliderInfo<'a> {
                 sweep: Sweep::from_poses(start, end, local_com),
                 local_centroid: shape.mass_properties(1.0).local_com,
                 min_extent: shape.ccd_thickness(),
+                piece: shape,
+                rank: 0,
             })
         } else if let TypedShape::Compound(compound) = shape.as_typed_shape() {
             let children: Vec<_> = compound
                 .shapes()
                 .iter()
-                .filter_map(|(child_pose, child_shape)| {
+                .enumerate()
+                .filter_map(|(rank, (child_pose, child_shape))| {
                     let proxy = ToiProxy::from_shape(child_shape.as_ref())?;
                     Some(FastSubShape {
                         proxy,
@@ -237,6 +246,8 @@ impl<'a> FastColliderInfo<'a> {
                         ),
                         local_centroid: child_shape.mass_properties(1.0).local_com,
                         min_extent: child_shape.ccd_thickness(),
+                        piece: child_shape.as_ref(),
+                        rank,
                     })
                 })
                 .collect();
@@ -515,8 +526,10 @@ fn judged_fraction(
     dispatcher: &dyn QueryDispatcher,
     hooks: &dyn PhysicsHooks,
     bodies: &RigidBodySet,
+    colliders: &ColliderSet,
     fast: &FastColliderInfo,
     swept: &SweptPoses,
+    ch1: ColliderHandle,
     ch2: ColliderHandle,
     co2: &Collider,
     rb2: Option<&RigidBody>,
@@ -539,7 +552,7 @@ fn judged_fraction(
 
     let mut refused = false;
     let mut best = max_fraction;
-    for (piece_pose, piece) in pieces {
+    for (rank, (piece_pose, piece)) in pieces.iter().enumerate() {
         let pose = target_pose * *piece_pose;
         // The children of a compound are culled as `sweep_time_of_impact_composite` does; a lone shape has
         // already been selected, with looser bounds.
@@ -547,7 +560,7 @@ fn judged_fraction(
             continue;
         }
         // `slide`: how the point of the moving piece at the impact travels over the whole step.
-        let keep = |point: Vector, normal: Vector, slide: Vector, start, ahead, reach| {
+        let keep = |point: Vector, normal: Vector, slide: Vector, start, ahead, reach, mover_piece| {
             let drift = target_moving.map_or(Vector::ZERO, |rb2| {
                 let before =
                     rb2.pos.position * rb2.pos.next_position.inverse_transform_point(point);
@@ -565,6 +578,11 @@ fn judged_fraction(
                 start,
                 ahead,
                 reach,
+                colliders,
+                target_piece: rank,
+                mover: ch1,
+                mover_piece,
+                slide: slide - drift,
             })
         };
         let subs: &[FastSubShape] = match &fast.kind {
@@ -584,7 +602,14 @@ fn judged_fraction(
                 let on_fast = swept.at(fraction).inverse_transform_point(point);
                 let slide =
                     swept.end.transform_point(on_fast) - swept.start.transform_point(on_fast);
-                if keep(point, normal, slide, start, ahead, 1.25 * linear_slop) {
+                let lone = shape.as_compound().is_none().then(|| AxionSweptPiece {
+                    rank: 0,
+                    shape,
+                    start: swept.start,
+                    impact: swept.at(fraction),
+                    end: swept.end,
+                });
+                if keep(point, normal, slide, start, ahead, 1.25 * linear_slop, lone) {
                     best = fraction;
                 } else {
                     refused = true;
@@ -640,6 +665,13 @@ fn judged_fraction(
                     sub.proxy.compute_aabb(&sub.sweep.transform_at(0.0)),
                     ahead,
                     reach,
+                    Some(AxionSweptPiece {
+                        rank: sub.rank,
+                        shape: sub.piece,
+                        start: sub.sweep.transform_at(0.0),
+                        impact: at_impact,
+                        end: sub.sweep.final_transform(),
+                    }),
                 )
             {
                 best = fraction;
@@ -859,7 +891,9 @@ fn axion_core_fraction(
     dispatcher: &dyn QueryDispatcher,
     hooks: &dyn PhysicsHooks,
     bodies: &RigidBodySet,
+    colliders: &ColliderSet,
     cores: &[AxionCore],
+    ch1: ColliderHandle,
     ch2: ColliderHandle,
     co2: &Collider,
     rb2: Option<&RigidBody>,
@@ -888,7 +922,7 @@ fn axion_core_fraction(
         let swept = ball
             .compute_aabb(&core.start)
             .merged(&ball.compute_aabb(&core.end));
-        for (piece_pose, piece) in pieces {
+        for (rank, (piece_pose, piece)) in pieces.iter().enumerate() {
             let pose = target_pose * *piece_pose;
             let piece_aabb = piece.compute_aabb(&pose).loosened(linear_slop);
             if !swept.intersects(&piece_aabb) {
@@ -926,6 +960,11 @@ fn axion_core_fraction(
                     start: bounds(&core.start),
                     ahead: bounds(&at_impact).merged(&bounds(&core.end)),
                     reach: 1.25 * linear_slop,
+                    colliders,
+                    target_piece: rank,
+                    mover: ch1,
+                    mover_piece: None,
+                    slide: travel,
                 });
                 if !keep {
                     continue;
@@ -1050,20 +1089,21 @@ pub(super) fn sweep_fast_body(
                 is_pseudo,
             );
             // AXION (P8, ADR-202): the hook that removes solver contacts judges the impacts too, and those
-            // with a target that moves, which the sweep holds still at its end-of-step pose.
+            // with a target that moves, which the sweep holds still at its end-of-step pose. As for the contacts, the flag
+            // of either collider is enough (P12).
             let judged = !is_pseudo
                 && (!is_fixed_target(rb2)
-                    || co2
-                        .flags
-                        .active_hooks
+                    || (co1.flags.active_hooks | co2.flags.active_hooks)
                         .contains(ActiveHooks::MODIFY_SOLVER_CONTACTS));
             let cast = match cast {
                 Some(plain) if judged => judged_fraction(
                     dispatcher,
                     hooks,
                     bodies,
+                    colliders,
                     &fast,
                     &swept_poses,
+                    *ch1,
                     ch2,
                     co2,
                     rb2,
@@ -1094,7 +1134,9 @@ pub(super) fn sweep_fast_body(
                     dispatcher,
                     hooks,
                     bodies,
+                    colliders,
                     cores,
+                    *ch1,
                     ch2,
                     co2,
                     rb2,

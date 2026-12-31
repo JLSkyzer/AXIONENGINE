@@ -385,6 +385,50 @@ fn t856_un_joueur_descend_dans_un_creux_a_sa_taille() {
     );
 }
 
+/// T-856 — un toit d'habitacle, un seul collider épais au milieu d'une région bien plus grande que lui : ses pieds y descendent
+/// jusqu'à la tôle que l'image montre, comme sur un capot (relevé au film de la casse, recette de M6).
+#[test]
+fn t856_un_joueur_descend_dans_un_toit_d_un_seul_collider() {
+    const TOP: f32 = 1.48;
+    let mut scene = Scene::new(RefitLimits::default());
+    let cage = region(0, [9, 5, 9], [0.0, 1.02, 0.15], [0.9, 0.48, 1.0]);
+    let cage = Arc::new(DeformDefinition::new(vec![cage]).expect("habitacle"));
+    let roof = placed(
+        cuboid([0.74, 0.24, 0.65]),
+        Vec3::new(0.0, 1.24, 0.25),
+        Quat::IDENTITY,
+    );
+    scene.skin = TOP;
+    let kind = BodyKind::Static;
+    scene.spawn(CAR, kind, [0.0; 3], vec![followed(roof, AT_BODY)], &cage);
+    for x in [-0.4, 0.0, 0.4] {
+        for z in [-0.05, 0.3, 0.65] {
+            scene.strike(CAR, 0, x, z, 60_000.0);
+        }
+    }
+    assert_eq!(scene.step().applied, 1);
+    let plastic = scene.plastic(CAR, 0);
+    let region = &cage.regions()[0];
+    let sheet = |x: f32, z: f32| {
+        TOP + Anchorage::find(region.lattice(), [x, TOP, z]).plastic(region, &plastic)[1]
+    };
+    let floor = (0..=20)
+        .flat_map(|i| (0..=20).map(move |j| (i, j)))
+        .map(|(i, j)| sheet(-0.3 + 0.03 * i as f32, 0.03 * j as f32))
+        .fold(f32::NEG_INFINITY, f32::max);
+    let own = scene.refit.shapes(CAR).expect("formes de l'instance");
+    let pose = [BodyPose {
+        position: DVec3::ZERO,
+        rotation: Quat::IDENTITY,
+    }];
+    let (low, high) = (DVec3::new(-0.3, 2.0, 0.0), DVec3::new(0.3, 3.8, 0.6));
+    let hit = sweep_box(own, &pose, low, high, Vec3::new(0.0, -2.0, 0.0)).expect("un toit");
+    let there = 2.0 - 2.0 * hit.fraction;
+    println!("T-856 : pieds à {there:.4}, tôle à {floor:.4}, toit intact à {TOP}");
+    assert!(floor < TOP - 0.05, "le toit s'enfonce : {floor}");
+    assert!((there - floor).abs() <= 0.04, "{there} contre {floor}");
+}
+
 /// T-855 — jamais un trimesh, au plus 64 convexes, quel que soit le corps ou l'acharnement ; et un corps fixe ou mené se refait.
 #[test]
 fn t855_que_des_convexes_sur_tout_corps() {

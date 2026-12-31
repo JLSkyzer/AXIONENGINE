@@ -90,13 +90,16 @@ fast plane therefore does not hit a late chunk; near the ground, prediction is c
 
 A body is only created on **built, up-to-date** ground (R-644, ADR-197): while the tile of its section, or of a
 section it occupies, waits in the queue — a hundred assemblies placed at once, ground that has just changed — its
-creation waits its turn. The `axion.world.tiles_pending` gauge reports the length of that queue.
+creation waits its turn. The `axion.world.tiles_pending` gauge reports the length of that queue. A vehicle parked across
+two chunks likewise waits for the second one: it is never created inside the wall that stands in for a missing chunk.
 
 Two neighbouring tiles, or two colliders of the same tile (two materials side by side), touch through a face that the
 ground hides. It is not a surface: a body resting, rolling or sliding over the seam only gets the contact from the top,
 never a side contact on the hidden face, whatever order the tiles arrived in (R-645, ADR-202). Continuous
 detection follows the same rule: at high speed, a body resting on the ground loses no part of a step when it moves from one
-tile to the next; a real wall flush with a section still stops it. A body straddling two
+tile to the next; a real wall flush with a section still stops it. The colliders of a single body follow this rule too:
+placed end to end, or less than six centimetres apart, they are slid along as one, and a guard rail made of segments does not
+catch. A wider gap, a step, or a thin collider in front of another still stops things. A body straddling two
 tiles touches both, and the solver resolves those two contacts in the order of their pairs: from one placement order to
 another, its final pose may differ by less than a millimetre.
 

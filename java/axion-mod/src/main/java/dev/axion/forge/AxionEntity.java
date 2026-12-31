@@ -840,6 +840,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private final Quaternionf rotation = new Quaternionf();
 
     /**
+     * Serveur : la place que ses corps prendront à leur création (R-644), relative à la position ; {@code null} tant qu'elle
+     * ne se sait pas.
+     */
+    private dev.axion.physics.BodyBounds birthBounds;
+
+    /**
      * Emprise courante, relative à la position — celle qu'applique {@link #makeBoundingBox}. {@code NaN} :
      * aucune. Nuls pendant la construction d'{@code Entity}, dont le premier {@code setPos} appelle déjà
      * {@link #makeBoundingBox}.
@@ -906,9 +912,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * celle de la sauvegarde.
      */
     Optional<PersistedState> takeSavedState() {
-        PersistedState state = savedState;
+        Optional<PersistedState> state = savedState();
         savedState = null;
-        return Optional.ofNullable(state).map(saved -> saved.movedTo(getX(), getY(), getZ()));
+        return state;
+    }
+
+    /** {@return cet état, laissé en place : ce que {@link #takeSavedState} rendra} */
+    Optional<PersistedState> savedState() {
+        return Optional.ofNullable(savedState).map(saved -> saved.movedTo(getX(), getY(), getZ()));
     }
 
     /**
@@ -6062,6 +6073,26 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         boundsMin.set(min[0], min[1], min[2]);
         boundsMax.set(max[0], max[1], max[2]);
         setBoundingBox(makeBoundingBox());
+    }
+
+    /**
+     * Retient la place que ses corps prendront à leur création (R-644) : la hitbox provisoire n'en couvre qu'un bloc, et le sol
+     * d'un engin garé à cheval sur deux chunks ne serait attendu que sous son centre.
+     *
+     * @param bounds l'emprise, relative à la position ; {@code null} si elle ne se sait pas
+     */
+    void expectBounds(dev.axion.physics.BodyBounds bounds) {
+        birthBounds = bounds;
+    }
+
+    /** {@return ce qu'elle occupe dans le monde} L'emprise de ses corps, celle qu'ils prendront, ou la boîte provisoire. */
+    AABB occupiedBox() {
+        dev.axion.physics.BodyBounds bounds = birthBounds;
+        if (hasPhysicalBounds() || bounds == null) {
+            return getBoundingBox();
+        }
+        return new AABB(getX() + bounds.min()[0], getY() + bounds.min()[1], getZ() + bounds.min()[2],
+                getX() + bounds.max()[0], getY() + bounds.max()[1], getZ() + bounds.max()[2]);
     }
 
     /**

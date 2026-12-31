@@ -215,7 +215,7 @@ public final class WorldTileBridge implements SimCommandProvider {
         return service.ready(footprint(dim, assembly, 0.0));
     }
 
-    /** Ce qu'une assembly occupe : la section qui l'abrite, l'emprise de son corps (R-702) et sa vitesse. */
+    /** Ce qu'une assembly occupe : la section qui l'abrite, l'emprise de ses corps, créés (R-702) ou à créer (R-644), et sa vitesse. */
     private static Footprint footprint(long dim, AxionEntity assembly, double speed) {
         BlockPos pos = assembly.blockPosition();
         SectionKey host =
@@ -224,8 +224,7 @@ public final class WorldTileBridge implements SimCommandProvider {
                         WorldTileGeometry.sectionOfBlock(pos.getX()),
                         WorldTileGeometry.sectionOfBlock(pos.getY()),
                         WorldTileGeometry.sectionOfBlock(pos.getZ()));
-        // L'emprise du corps, ou la hitbox provisoire avant son premier état.
-        AABB box = assembly.getBoundingBox();
+        AABB box = assembly.occupiedBox();
         return new Footprint(host, new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}, speed);
     }
 

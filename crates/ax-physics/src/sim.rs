@@ -32,8 +32,8 @@ use crate::world::vehicles::{
     SurfaceMount, ThrusterMount, VehicleTelemetry, WheelMount, WheelState,
 };
 use crate::world::{
-    AttachEnd, AttachmentSpec, BirthClock, BodyLoad, BodyReports, CellMaterials, PhysicsWorld,
-    RebaseError, RefitShape, WorldCounters,
+    shared_shape_of, AttachEnd, AttachmentSpec, BirthClock, BodyLoad, BodyReports, CellMaterials,
+    PhysicsWorld, RebaseError, RefitShape, WorldCounters,
 };
 use ax_math::{DVec3, FloatingOrigin, Mat3, Quat, Vec3};
 use ax_model::dm::attachments::{Attach, AttachmentFeed};
@@ -62,6 +62,27 @@ pub struct AssemblyBody {
     pub colliders: Vec<BodyCollider>,
     /// Description DM-08 (ADR-130) ; doit être valide.
     pub desc: BodyDesc,
+}
+
+impl AssemblyBody {
+    /// L'emprise de ses colliders dans son propre repère, coin minimal puis coin maximal : la place qu'il demande avant
+    /// d'exister (R-644). `None` sans collider, ou si une forme n'en a pas de finie.
+    #[must_use]
+    pub fn extent(&self) -> Option<[f32; 6]> {
+        let mut union: Option<(Vec3, Vec3)> = None;
+        for collider in &self.colliders {
+            let shape = shared_shape_of(&collider.shape).ok()?;
+            let aabb = shape.compute_aabb(&rapier3d::prelude::Pose::from_parts(
+                collider.translation,
+                collider.rotation,
+            ));
+            union = Some(union.map_or((aabb.mins, aabb.maxs), |(min, max)| {
+                (min.min(aabb.mins), max.max(aabb.maxs))
+            }));
+        }
+        let (min, max) = union.filter(|(min, max)| min.is_finite() && max.is_finite())?;
+        Some([min.x, min.y, min.z, max.x, max.y, max.z])
+    }
 }
 
 /// Un joint d'une assembly, créé avec ses corps (ADR-151 D4, D7).

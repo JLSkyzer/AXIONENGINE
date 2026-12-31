@@ -3,6 +3,7 @@ package dev.axion.physics;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
@@ -15,6 +16,39 @@ import org.junit.jupiter.api.Test;
  * offsets du natif ; si le décodeur lisait ailleurs, ce test échouerait.
  */
 class BodyBoundsTest {
+
+    private static final float[] DROIT = {0f, 0f, 0f, 1f};
+    /** Un quart de tour vers la gauche autour de Y : +Z va vers +X. */
+    private static final float[] QUART = {0f, (float) Math.sqrt(0.5), 0f, (float) Math.sqrt(0.5)};
+
+    /** R-644 : la place d'un engin avant sa création suit son orientation et la pose de chacun de ses corps. */
+    @Test
+    void laPlaceDUnEnginAvantSesCorps() {
+        BodyBounds caisse = new BodyBounds(new float[] {-1f, 0f, -2f}, new float[] {1f, 1.5f, 3f});
+        BodyBounds bras = new BodyBounds(new float[] {0f, 0f, 0f}, new float[] {0.5f, 4f, 0.5f});
+        BodyBounds tournee = caisse.turned(QUART);
+        assertArrayEquals(new float[] {-2f, 0f, -1f}, tournee.min(), 1e-5f);
+        assertArrayEquals(new float[] {3f, 1.5f, 1f}, tournee.max(), 1e-5f);
+
+        double[] racine = {7_600.0, 64.0, 3_800.0};
+        BodyBounds seule = BodyBounds.placed(java.util.List.of(caisse), java.util.List.of(racine),
+                java.util.List.of(DROIT), racine);
+        assertArrayEquals(caisse.min(), seule.min());
+        assertArrayEquals(caisse.max(), seule.max());
+
+        java.util.List<double[]> places = new java.util.ArrayList<>();
+        places.add(racine);
+        places.add(new double[] {7_600.0, 65.5, 3_803.0});
+        BodyBounds deux = BodyBounds.placed(java.util.List.of(caisse, bras), places,
+                java.util.List.of(DROIT, DROIT), racine);
+        assertArrayEquals(new float[] {-1f, 0f, -2f}, deux.min(), 1e-5f);
+        assertArrayEquals(new float[] {1f, 5.5f, 3.5f}, deux.max(), 1e-5f);
+
+        places.set(1, null);
+        assertArrayEquals(caisse.max(), BodyBounds.placed(java.util.List.of(caisse, bras), places,
+                java.util.List.of(DROIT, DROIT), racine).max(), "un corps sans pose de repos ne compte pas");
+        assertNull(BodyBounds.placed(java.util.List.of(), java.util.List.of(racine), java.util.List.of(DROIT), racine));
+    }
 
     @Test
     void tailleFigee() {

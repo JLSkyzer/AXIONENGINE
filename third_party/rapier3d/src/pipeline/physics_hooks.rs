@@ -30,6 +30,21 @@ pub struct PairFilterContext<'a> {
     pub rigid_body2: Option<RigidBodyHandle>,
 }
 
+/// AXION (P12, ADR-202): the convex piece of a fast collider that an impact of the sweep is on. All in world space.
+#[cfg(feature = "alloc")]
+pub struct AxionSweptPiece<'a> {
+    /// Its rank in the compound of the collider, 0 for a lone shape.
+    pub rank: usize,
+    /// The piece.
+    pub shape: &'a dyn Shape,
+    /// Its pose at the start of the sweep.
+    pub start: Pose,
+    /// Its pose at the impact.
+    pub impact: Pose,
+    /// Its pose at the end of the sweep, were nothing to stop it.
+    pub end: Pose,
+}
+
 /// AXION (P8, ADR-202): an impact the continuous-collision sweep is about to stop a body at, given to
 /// [`PhysicsHooks::axion_keep_sweep_hit`]. All in world space.
 #[cfg(feature = "alloc")]
@@ -59,6 +74,17 @@ pub struct AxionSweepHit<'a> {
     /// How far from a surface a piece may start for the sweep to consider it already in contact with
     /// that surface, measured from `start`: such a pair never stops it.
     pub reach: Real,
+    /// AXION (P12): the set of colliders.
+    pub colliders: &'a ColliderSet,
+    /// AXION (P12): the rank of `target_shape` in the compound of `target`, 0 for a lone shape.
+    pub target_piece: usize,
+    /// AXION (P12): the collider that moves.
+    pub mover: ColliderHandle,
+    /// AXION (P12): the piece of `mover` that meets the target. `None` for the core of a piece (P10), and where the
+    /// sweep only knows the whole compound.
+    pub mover_piece: Option<AxionSweptPiece<'a>>,
+    /// AXION (P12): how the point of the moving piece at the impact travels over the whole step, seen from the target.
+    pub slide: Vector,
 }
 
 /// Context given to custom contact modifiers to modify the contacts seen by the constraints solver.

@@ -289,6 +289,8 @@ fn adr156_une_definition_se_compile_s_inscrit_se_refuse_et_se_retire_par_l_abi()
     assert_eq!(resume.flags, summary_flags::SERVER_ANIMATED);
     assert!(resume.warnings.is_empty());
     assert!(resume.nodes.is_empty(), "aucune référence, aucun node");
+    // R-644 : la place de chaque corps avant sa création, ses deux boîtes à leur pose de repos.
+    assert_eq!(resume.extents, [[-0.25, -0.25, -0.25, 2.25, 0.25, 0.25]]);
     // Les clips de l'asset partent avec le résumé : Java les joue sans lire ANIM (tranche 4).
     assert_eq!(
         resume.clips,
