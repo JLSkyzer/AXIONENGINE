@@ -469,6 +469,9 @@ fn t1542_une_region_trop_dechiree_est_rompue() {
     strike_wide(&mut store, 3, 3.0e5, 1.0e10);
     let info = store.info(handle(0), 0).expect("champ");
     assert!(info.torn > 40 && info.ruptured, "{}", info.torn);
+    // T-1746 : un mod le lit aussi.
+    let seen = store.reading(handle(0)).expect("assembly").regions[0];
+    assert_eq!((seen.torn, seen.ruptured), (info.torn, true));
     let found = ruptures(&mut store);
     assert_eq!(found.len(), 1);
     let rupture = found[0];

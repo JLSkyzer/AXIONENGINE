@@ -267,6 +267,62 @@ public final class CollisionGameTests {
     }
 
     /**
+     * T-1744 (CAP-21, A432) : trois cochons, trois parts d'un même corps, un seul choc. {@code test/caisse_parts} ne blesse pas,
+     * sauf par sa part {@code droite}, et ne pousse pas par sa part {@code centre} : le cochon de gauche est poussé sans être
+     * blessé, celui du centre n'est ni l'un ni l'autre, celui de droite est les deux.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 200)
+    public static void t1744_ChaquePartReglesSesDegatsAuxEntites(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity caisse = AssembliesDeTest.poser(helper, "axion:test/caisse_parts",
+                new Vec3(8.0, DESSUS_DALLE + 0.05, 12.0), IDENTITE);
+        // Les trois parts sont à deux blocs l'une de l'autre, sur x.
+        Pig[] cochons = new Pig[3];
+        double[] pousse = new double[3];
+        boolean[] parti = {false};
+        helper.onEachTick(() -> {
+            for (int i = 0; parti[0] && i < cochons.length; i++) {
+                pousse[i] = Math.max(pousse[i], -cochons[i].getDeltaMovement().z);
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(caisse.hasPhysicalBounds(), "la caisse est simulée"))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    for (int i = 0; i < cochons.length; i++) {
+                        cochons[i] = EntityType.PIG.create(helper.getLevel());
+                        cochons[i].setNoAi(true);
+                        Vec3 pose = helper.absoluteVec(new Vec3(6.0 + 2.0 * i, DESSUS_DALLE, 9.0));
+                        cochons[i].moveTo(pose.x, pose.y, pose.z, 0f, 0f);
+                        helper.getLevel().addFreshEntity(cochons[i]);
+                    }
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    parti[0] = true;
+                    dev.axion.api.AxionApi.get().assemblies().byEntity(caisse).orElseThrow().setLinearVelocity(new Vec3(0, 0, -14));
+                })
+                .thenWaitUntil(() -> helper.assertTrue(cochons[2].getHealth() < cochons[2].getMaxHealth(),
+                        "la part droite blesse : " + cochons[2].getHealth()))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    String releve = String.format(java.util.Locale.ROOT, "santés %.1f %.1f %.1f, poussées %.3f %.3f %.3f",
+                            cochons[0].getHealth(), cochons[1].getHealth(), cochons[2].getHealth(), pousse[0], pousse[1],
+                            pousse[2]);
+                    helper.assertTrue(cochons[0].getHealth() == cochons[0].getMaxHealth()
+                            && cochons[1].getHealth() == cochons[1].getMaxHealth(),
+                            "les parts gauche et centre ne blessent pas : " + releve);
+                    helper.assertTrue(pousse[0] > 0.02 && pousse[2] > 0.02, "gauche et droite poussent : " + releve);
+                    helper.assertTrue(pousse[1] < 0.02, "le centre ne pousse pas : " + releve);
+                    for (Pig cochon : cochons) {
+                        cochon.discard();
+                    }
+                    caisse.discard();
+                })
+                .thenSucceed();
+    }
+
+    /**
      * R-614, ADR-123 §7 : un véhicule qui heurte une entité la pousse de sa part du choc, {@code J / (m + m_eff)}. Le
      * cochon, sans IA, garde cette vitesse sans s'en déplacer : on la lit. Une impulsion de paire réduite à un seul de
      * ses points de contact le laissait immobile.

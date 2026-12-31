@@ -1317,6 +1317,28 @@ fn t1339_une_coque_de_60_metres_est_pavee_sans_trou_et_les_coutures_sont_egales_
     );
 }
 
+/// T-1745 (R-2282) : 62 mailles en cinq tuiles n'en font pas autant chacune ; la borne de déplacement est pourtant la même, donc
+/// le pas aussi, et deux tuiles disent le même bord.
+#[test]
+fn t1745_les_tuiles_d_une_piece_ont_la_meme_borne_de_deplacement() {
+    let piece = [piece("coque", [0.0, 0.0, 0.0], [31.0, 7.0, 7.0]).decoupe(31)];
+    let relu = relis(&compile_scene(&piece, maille_d_un_metre()));
+    let regions = &relu.deform.regions;
+    let limits: Vec<f32> = regions
+        .iter()
+        .map(DeformRegionDesc::max_disp_limit)
+        .collect();
+    let smallest = limits.iter().copied().fold(f32::INFINITY, f32::min);
+    assert!(
+        limits.iter().any(|limit| *limit > smallest),
+        "l'essai ne juge rien : {limits:?}"
+    );
+    for region in regions {
+        assert!(region.has(region_flags::TILED));
+        assert_eq!(region.max_disp, smallest);
+    }
+}
+
 /// Chaque couture désigne un nœud de propriétaire à la même position, au bit près.
 fn verifie_les_coutures(relu: &Relu) {
     let regions = &relu.deform.regions;

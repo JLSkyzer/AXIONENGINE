@@ -1250,6 +1250,45 @@
               }
             },
             "additionalProperties": false
+          },
+          "damage": {
+            "type": "object",
+            "properties": {
+              "entities": {
+                "type": "object",
+                "properties": {
+                  "hurt": {
+                    "type": "boolean"
+                  },
+                  "push": {
+                    "type": "boolean"
+                  },
+                  "multiplier": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "additionalProperties": false
+              },
+              "occupants": {
+                "type": "object",
+                "properties": {
+                  "multiplier": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "threshold_speed": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

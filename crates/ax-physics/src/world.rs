@@ -2349,10 +2349,12 @@ impl PhysicsWorld {
     /// le proxy d'une entité, l'autre — l'assembly — passe en `a`, la normale suivant ; en
     /// `b`, `{ index: entité, generation: 0 }`, node et matériau nuls ; et `data` porte le
     /// bit `CONTACT_OTHER_ENTITY`. La génération 0 dit « pas une assembly » (R-111) : un
-    /// lecteur qui ne teste que `is_absent()` n'y voit toujours pas d'assembly.
+    /// lecteur qui ne teste que `is_absent()` n'y voit toujours pas d'assembly. Un contact dit
+    /// aussi la part qui touche ([`event_data::CONTACT_PART_SHIFT`]) ; un capteur, non : ses
+    /// bits hauts portent son rang.
     fn attribute_entity(&self, event: &mut PhysicsEvent, a: ColliderHandle, b: ColliderHandle) {
-        let entity = match (self.proxy_entity(a), self.proxy_entity(b)) {
-            (None, Some(entity)) => entity,
+        let (entity, own) = match (self.proxy_entity(a), self.proxy_entity(b)) {
+            (None, Some(entity)) => (entity, a),
             (Some(entity), None) => {
                 core::mem::swap(&mut event.assembly_a, &mut event.assembly_b);
                 core::mem::swap(&mut event.node_a, &mut event.node_b);
@@ -2360,7 +2362,7 @@ impl PhysicsWorld {
                 if event.normal != [0.0; 3] {
                     event.normal = event.normal.map(|component| -component);
                 }
-                entity
+                (entity, b)
             }
             _ => return,
         };
@@ -2368,6 +2370,14 @@ impl PhysicsWorld {
         event.node_b = 0;
         event.material_b = NO_MATERIAL;
         event.data |= event_data::CONTACT_OTHER_ENTITY;
+        if matches!(
+            event.kind,
+            event_kind::CONTACT_START | event_kind::CONTACT_IMPULSE | event_kind::CONTACT_END
+        ) {
+            if let Some(target) = self.impacts.targets.get(&own) {
+                event.data |= (u32::from(target.part) + 1) << event_data::CONTACT_PART_SHIFT;
+            }
+        }
     }
 
     /// Entité dont `collider` est le proxy, présent ou retiré à la dernière synchronisation.

@@ -362,12 +362,14 @@ La description d'un impact.
 | `DamageRecord` | record | `@Experimental` | Une ligne du journal des gros dégâts : une part qui a absorbé plus que `damage.log_threshold_energy`. |
 | `DamageService` | interface | `@Experimental` | Le dommage vu d'un mod : appliquer un impact à une assembly et en lire le résultat, lire et poser la santé de ses parts, la réparer, relire le journal des gros dégâts. |
 | `DamageTicket` | interface | `@Experimental` | Le résultat à venir d'un impact de `DamageService#apply` : le dommage répond à la fin du tick, une fois les parts réparties. |
+| `DeformationView` | interface | `@Experimental` | La tôle d'une assembly vue d'un mod : où elle est partie, et de quoi la redresser. |
 | `ImpactFlag` | enum | `@Stable` | Nature d'un impact (`ImpactSpec.Builder#flags`). |
 | `ImpactSource` | interface | `@Stable` | Origine d'un impact, portée par un `ImpactSpec`. |
 | `ImpactSpec` | interface | `@Stable` | Description d'un impact physique. |
 | `ImpactSpecFactory` | interface | `@Stable` | Fabrique de constructeurs d'`ImpactSpec`, fournie par l'implémentation. |
 | `PartHit` | record | `@Experimental` | Une part touchée par un impact : son nom dans la definition, l'étape d'avant et d'après, sa santé après, et l'énergie qu'elle a absorbée. |
 | `PartView` | record | `@Experimental` | L'état d'une part d'assembly : son nom dans la definition, sa santé, son étape. |
+| `RegionView` | record | `@Experimental` | Ce qu'une région de tôle montre : la grille de nœuds que les chocs déplacent, et de combien. |
 
 ### `dev.axion.api.diag`
 

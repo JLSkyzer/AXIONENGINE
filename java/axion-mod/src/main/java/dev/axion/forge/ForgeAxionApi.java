@@ -1119,6 +1119,16 @@ public final class ForgeAxionApi implements AxionApi {
         }
 
         @Override
+        public dev.axion.api.damage.DeformationView deformation() {
+            return ForgeDeformationView.of(entity);
+        }
+
+        @Override
+        public java.util.Optional<java.util.UUID> placer() {
+            return serverSide().placer();
+        }
+
+        @Override
         public java.util.List<String> bodies() {
             AuthoritativeThread.require();
             return entity.declaredBodyNames().stream().filter(java.util.Objects::nonNull).toList();

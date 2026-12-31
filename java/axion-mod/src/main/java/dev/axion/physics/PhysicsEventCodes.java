@@ -75,6 +75,9 @@ public final class PhysicsEventCodes {
         /** Contact : l'autre corps est le proxy d'une entité vanilla (ADR-123 §6). */
         public static final int CONTACT_OTHER_ENTITY = 1;
 
+        /** Contact avec une entité : décalage, dans {@code data}, du rang plus un de la part qui la touche ; 0 sans part (CAP-21). */
+        public static final int CONTACT_PART_SHIFT = 16;
+
         /** {@code RECOVERED} : restauré d'un état non fini ou hors du monde (E-2030). */
         public static final int RECOVERED_INVALID_STATE = 2030;
 

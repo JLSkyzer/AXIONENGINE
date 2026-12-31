@@ -1308,6 +1308,7 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
                 }
                 if (result.attached()) {
                     restoreWinchTarget(assembly, record);
+                    tellRestored(assembly, record.socket());
                 } else {
                     waiting = true;
                     if (result.status() == Status.CYCLE || result.status() == Status.CHAIN
@@ -1319,6 +1320,24 @@ public final class AttachmentRuntime implements SimCommandProvider, Consumer<Col
             if (!waiting) {
                 restoring.remove(assembly);
             }
+        }
+    }
+
+    /** ADR-243 D9 : les écouteurs apprennent qu'une attache qu'ils avaient jugée est revenue. */
+    private void tellRestored(AxionEntity assembly, String socket) {
+        Live back = graph.socketLink(assembly.getUUID(), socket).map(link -> live.get(link.id())).orElse(null);
+        if (back == null) {
+            return;
+        }
+        Assembly aView = ForgeAxionApi.view(back.a);
+        Optional<Assembly> bView = back.b == null ? Optional.empty() : Optional.of(ForgeAxionApi.view(back.b));
+        for (ContentRegistry.AttachmentListenerEntry entry : listeners) {
+            ContentListeners.call(entry.listener(), entry.modId(), "l'attache de " + back.aSocket.name() + " rétablie",
+                    () -> {
+                        entry.listener().restored(aView, back.aSocket.name(), bView,
+                                back.bSocket == null ? null : back.bSocket.name(), back.kind);
+                        return null;
+                    }, null);
         }
     }
 

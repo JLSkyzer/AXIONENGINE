@@ -363,12 +363,14 @@ The description of an impact.
 | `DamageRecord` | record | `@Experimental` | One line of the log of heavy damage: tick, dimension, assembly, part, energy, stages, health and author. |
 | `DamageService` | interface | `@Experimental` | A mod's damage: apply an impact to an assembly and read what it did, read and set part health, repair, read the log of heavy damage (CAP-11, ADR-243). |
 | `DamageTicket` | interface | `@Experimental` | The answer to an applied impact, resolved at the end of the tick: its `DamageOutcome`. |
+| `DeformationView` | interface | `@Experimental` | The metal of an assembly: where it went, per part and per region, and how to straighten it. |
 | `ImpactFlag` | enum | `@Stable` | The nature of an impact. |
 | `ImpactSource` | interface | `@Stable` | The origin of an impact. |
 | `ImpactSpec` | interface | `@Stable` | The description of a physical impact. |
 | `ImpactSpecFactory` | interface | `@Stable` | Builds `ImpactSpec` builders; provided by the implementation. |
 | `PartHit` | record | `@Experimental` | One part an impact hit, with its stage before and after, its health and the energy it absorbed. |
 | `PartView` | record | `@Experimental` | The health and stage of one part of an assembly. |
+| `RegionView` | record | `@Experimental` | What one region of metal shows: its grid, how far its nodes went, its torn cells. |
 
 ### `dev.axion.api.diag`
 

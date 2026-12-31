@@ -96,6 +96,38 @@ class DamageTest {
     }
 
     @Test
+    @DisplayName("T-1744 : au schéma 22, une part remplace la règle de son assembly, champ par champ (CAP-21)")
+    void reglesParPart() throws DefinitionException {
+        JsonObject root = voiture();
+        root.addProperty("schema", 22);
+        com.google.gson.JsonArray parts = root.getAsJsonArray("parts");
+        parts.get(0).getAsJsonObject().add("damage", JsonParser.parseString(
+                "{ \"entities\": { \"push\": true }, \"occupants\": { \"multiplier\": 3.0 } }"));
+        JsonObject lue = read(root).root();
+        assertEquals(List.of(new Damage.EntityRule(true, true, 0.5), new Damage.EntityRule(true, false, 0.5)),
+                Damage.partEntities(lue), "le capot pousse, le toit suit la voiture ; decor, sans root_node, n'a pas de rang");
+        assertEquals(List.of(new Damage.OccupantRule(3.0, 6.0), new Damage.OccupantRule(1.0, 6.0)),
+                Damage.partOccupants(lue));
+
+        // Sans règle d'assembly, une part seule déclare la sienne ; les autres laissent le serveur, et leurs occupants tranquilles.
+        root.remove("damage");
+        parts.get(0).getAsJsonObject().add("damage", JsonParser.parseString(
+                "{ \"entities\": { \"hurt\": false, \"multiplier\": 2 }, \"occupants\": {} }"));
+        lue = read(root).root();
+        assertEquals(List.of(new Damage.EntityRule(false, null, 2.0), new Damage.EntityRule(null, null, 1.0)),
+                Damage.partEntities(lue));
+        assertEquals(java.util.Arrays.asList(new Damage.OccupantRule(1.0, 0.0), null), Damage.partOccupants(lue));
+
+        // Une part sans node racine ne porte aucun collider : sa règle se refuse, nommée.
+        parts.get(2).getAsJsonObject().add("damage", new JsonObject());
+        DefinitionException refus = assertThrows(DefinitionException.class, () -> read(root));
+        assertEquals("$.parts[2].damage", refus.path());
+        // Avant le schéma 22, la clé n'existe pas.
+        assertTrue(refus(ancienne -> ancienne.getAsJsonArray("parts").get(0).getAsJsonObject()
+                .add("damage", new JsonObject())).startsWith("$.parts[0]"));
+    }
+
+    @Test
     @DisplayName("T-1378 : la cause axion:damage — le facteur de la plus haute étape déclarée que la part a atteinte (CAP-39)")
     void facteurs() throws DefinitionException {
         Map<Integer, Double> factors = Damage.parameterFactors(read(voiture()).root()).get("capot").get("max_speed");

@@ -887,8 +887,10 @@ class NativeBridgeTest {
         assertEquals(1, impacts.size(), "une entité touchée");
         dev.axion.physics.EntityImpacts.Impact impact = impacts.get(0);
         assertEquals(77, impact.entity());
-        assertEquals(1, impact.assemblyIndex());
-        assertEquals(1, impact.assemblyGeneration());
+        assertEquals(1, impact.contacts().get(0).assemblyIndex());
+        assertEquals(1, impact.contacts().get(0).assemblyGeneration());
+        assertEquals(0, impact.contacts().get(0).part(),
+                "une definition compilée sans part déclarée : la première, à défaut (FM-32, T-1744)");
         double[] poussee = impact.velocityChange(dev.axion.physics.EntityImpacts.massOf(4.0 * 1.0 * 4.0));
         assertTrue(poussee[1] < 0.0, () -> "poussée vers le bas attendue : " + java.util.Arrays.toString(poussee));
         assertTrue(Math.abs(poussee[0]) <= 1.0e-3 * -poussee[1] && Math.abs(poussee[2]) <= 1.0e-3 * -poussee[1],

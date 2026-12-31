@@ -12,6 +12,7 @@
 //! - [`snapshot`] : l'instantané compact (22.3) ;
 //! - [`tear`] : les cellules déchirées, et l'écart de leurs sommets ;
 //! - [`compiled`] : les régions qu'un asset porte, en mètres dans le repère de leur part ;
+//! - [`reading`] : ce qu'une tôle montre à un mod, en mètres ;
 //! - [`debug`] : les traits des overlays `deform_lattice`, `deform_heat` et `strain` ;
 //! - [`surface`] : un sommet et sa normale sous le champ.
 //!
@@ -24,6 +25,7 @@ pub mod debug;
 pub mod level;
 mod pages;
 mod pool;
+pub mod reading;
 pub mod region;
 pub mod snapshot;
 pub mod store;
@@ -34,6 +36,7 @@ pub mod tear;
 pub use compiled::{CompiledError, CompiledRegions};
 pub use level::{DeformLevel, View};
 pub use pool::Pool;
+pub use reading::{AssemblyReading, RegionReading};
 pub use region::{
     DeformDefinition, DeformMaterial, RegionDef, RegionError, RegionPlace, Sample, MAX_NEIGHBOURS,
 };

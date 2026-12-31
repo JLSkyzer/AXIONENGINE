@@ -110,6 +110,9 @@ public final class VehicleItemGameTests {
                     helper.assertTrue(poses.size() == 1, "une assembly attendue : " + poses.size());
                     pose[0] = poses.get(0);
                     helper.assertTrue(VEHICULE.equals(pose[0].definitionId()), pose[0].definitionId());
+                    // T-1751 : un mod lit qui l'a posé.
+                    helper.assertTrue(ForgeAxionApi.view(pose[0]).placer().equals(Optional.of(joueur.getUUID())),
+                            "le poseur : " + ForgeAxionApi.view(pose[0]).placer());
                     Vec3 ici = pose[0].position().subtract(helper.absoluteVec(Vec3.ZERO));
                     helper.assertTrue(Math.abs(ici.x - 4.5) < 0.05 && Math.abs(ici.z - 4.5) < 0.1
                             && Math.abs(ici.y - DESSUS_DALLE) < 0.1, "posé en " + ici);

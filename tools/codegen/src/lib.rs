@@ -204,11 +204,16 @@ pub const EVENT_KINDS: [(&str, u32, &str); 13] = [
 
 /// Sens du champ `data` d'un `PhysicsEvent` selon son genre (ADR-123) : nom, valeur,
 /// description.
-pub const EVENT_DATA: [(&str, u32, &str); 9] = [
+pub const EVENT_DATA: [(&str, u32, &str); 10] = [
     (
         "CONTACT_OTHER_ENTITY",
         event_data::CONTACT_OTHER_ENTITY,
         "Contact : l'autre corps est le proxy d'une entité vanilla (ADR-123 §6).",
+    ),
+    (
+        "CONTACT_PART_SHIFT",
+        event_data::CONTACT_PART_SHIFT,
+        "Contact avec une entité : décalage, dans {@code data}, du rang plus un de la part qui la touche ; 0 sans part (CAP-21).",
     ),
     (
         "RECOVERED_INVALID_STATE",

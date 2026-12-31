@@ -32,7 +32,8 @@ package dev.axion.asset;
  * et celle d'une definition s'y compose (ADR-188 D6) ; 17 — sections {@code DEFM} et {@code STRC}, régions,
  * poids, ancrages et réseau structurel compilés, conteneur A3D 1.2 (C-28, ADR-234) ; 18 — la tôle découpée à la maille du
  * champ, {@code DEFM} disposition 2 (A416, ADR-234 D11) ; 19 — section {@code MORF}, les cibles de forme d'un glTF,
- * conteneur A3D 1.3 (R-1261, ADR-247). À incrémenter des deux côtés à toute modification de
+ * conteneur A3D 1.3 (R-1261, ADR-247) ; 20 — les tuiles d'une grande pièce ont la même borne de déplacement
+ * (A433, R-2282). À incrémenter des deux côtés à toute modification de
  * C-21, C-22, C-23, C-24, C-28 ou C-32 qui change la sortie.
  */
 public final class CompilerVersion {
@@ -43,7 +44,7 @@ public final class CompilerVersion {
      * <p>La CI ({@code tools/ci/check_compiler_version.py}) refuse tout écart
      * entre cette valeur et celle du crate {@code ax-asset}.
      */
-    public static final int CURRENT = 19;
+    public static final int CURRENT = 20;
 
     private CompilerVersion() {
         throw new AssertionError("classe utilitaire, non instanciable");

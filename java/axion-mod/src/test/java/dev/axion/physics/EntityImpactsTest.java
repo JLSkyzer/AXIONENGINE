@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** ADR-123 §7, part Java : ce qu'une assembly fait aux entités vanilla qu'elle heurte (R-614). */
@@ -121,12 +122,46 @@ class EntityImpactsTest {
         // Une entrée par entité, dans l'ordre de son premier contact (R-1020).
         assertEquals(List.of(77, 88), impacts.stream().map(EntityImpacts.Impact::entity).toList());
         EntityImpacts.Impact premier = impacts.get(0);
-        assertEquals(1, premier.assemblyIndex());
-        assertEquals(1, premier.assemblyGeneration());
+        assertEquals(3, premier.contacts().size());
+        assertEquals(1, premier.contacts().get(0).assemblyIndex());
+        assertEquals(1, premier.contacts().get(0).assemblyGeneration());
+        assertEquals(-1, premier.contacts().get(0).part(), "sans definition, aucune part");
         assertEquals(9.0, premier.approachSpeed(), 1e-6);
         assertArrayEquals(
                 new double[] {160.0 / 200.0, 20.0 / 200.0, 0.0}, premier.velocityChange(100.0), 1e-9);
         assertEquals(2.0, impacts.get(1).approachSpeed(), 1e-6);
+    }
+
+    /** Le même contact, venu de la part de rang {@code part}. */
+    private static PhysicsEvent parLaPart(PhysicsEvent event, int part) {
+        return new PhysicsEvent(event.kind(), event.assemblyAIndex(), event.assemblyAGeneration(), event.assemblyBIndex(),
+                event.assemblyBGeneration(), event.nodeA(), event.nodeB(), event.point(), event.normal(), event.impulse(),
+                event.tangentImpulse(), event.relativeVelocity(), event.effectiveMass(), event.materialA(),
+                event.materialB(), event.data() | (part + 1) << PhysicsEventCodes.Data.CONTACT_PART_SHIFT);
+    }
+
+    @Test
+    @DisplayName("T-1744 : chaque contact garde la part qui touche ; la poussée et les dégâts se règlent contact par contact")
+    void chaqueContactSuitLaPartQuiTouche() {
+        EntityImpacts.Impact choc = EntityImpacts.gather(List.of(
+                parLaPart(impulsion(1, 77, 100.0f, VERS_X, 12.0f, 0.0f), 0),
+                parLaPart(impulsion(1, 77, 40.0f, VERS_X, 9.0f, 0.0f), 65),
+                impulsion(1, 77, 5.0f, VERS_X, 10.0f, 0.0f))).get(0);
+        assertEquals(List.of(0, 65, -1), choc.contacts().stream().map(EntityImpacts.Contact::part).toList());
+
+        // La part 0 ne pousse pas : il reste les deux autres contacts.
+        EntityImpacts.Impact pousse = choc.only(contact -> contact.part() != 0);
+        assertEquals(77, pousse.entity());
+        assertEquals(45.0, pousse.exchangedVelocityChange(1.0)[0], 1e-9);
+        assertEquals(145.0, choc.exchangedVelocityChange(1.0)[0], 1e-9, "le choc entier n'a pas changé");
+
+        // Un seul choc : le contact qui blesse le plus, facteur compris, et non le plus rapide.
+        assertEquals(3.0 * EntityImpacts.fallDamage(9.0),
+                choc.damage(contact -> contact.part() == 65 ? 3.0 : 0.5), 1e-9);
+        assertEquals(EntityImpacts.fallDamage(12.0), choc.damage(contact -> 1.0), 1e-9);
+        assertEquals(0.0, choc.damage(contact -> 0.0), "aucune part ne blesse");
+        assertTrue(choc.only(contact -> false).contacts().isEmpty());
+        assertEquals(0.0, choc.only(contact -> false).approachSpeed());
     }
 
     @Test

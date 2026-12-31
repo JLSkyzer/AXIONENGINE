@@ -112,9 +112,10 @@ public final class NativeBridge {
      * plusieurs corps et leurs joints
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5). 89 depuis les overlays de la déformation (ADR-249) : les bits 17 à 19 de {@code axion_debug_fill}
-     * et le repère de part (2) des plages de {@code DEBUG}.
+     * et le repère de part (2) des plages de {@code DEBUG}. 90 depuis la part qui touche une entité (CAP-21, A432) : les bits
+     * hauts de {@code PhysicsEvent.data} d'un contact avec une entité.
      */
-    public static final int EXPECTED_ABI_VERSION = 89;
+    public static final int EXPECTED_ABI_VERSION = 90;
 
     /** Succès. */
     public static final int OK = 0;
@@ -250,6 +251,10 @@ public final class NativeBridge {
     static native int deformReplay(long ctx, int impactCount, long[] out);
 
     static native int deformDigest(long ctx, long assembly, byte[] out);
+
+    static native int deformRead(long ctx, long assembly, byte[] out);
+
+    static native int deformField(long ctx, long assembly, int region, float[] out);
 
     static native int followRead(long ctx, long assembly, int since, byte[] out);
 
@@ -675,6 +680,35 @@ public final class NativeBridge {
     public static int digestDeformation(long ctx, long assembly, byte[] out) {
         CROSSINGS.increment();
         return deformDigest(ctx, assembly, out);
+    }
+
+    /**
+     * Copie ce que la tôle d'une assembly montre (R-2283, ADR-243 D16) : son niveau de qualité et, par région, où elle est partie.
+     * Le bloc est little-endian, décrit par {@code axion_deform_read}.
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param out reçoit le bloc s'il y tient
+     * @return la longueur complète du bloc, ou un code négatif : {@link #E_INVALID_HANDLE} sans région déclarée
+     */
+    public static int readDeformation(long ctx, long assembly, byte[] out) {
+        CROSSINGS.increment();
+        return deformRead(ctx, assembly, out);
+    }
+
+    /**
+     * Copie le déplacement de chaque nœud d'une région (R-2283), trois {@code float} par nœud, en mètres.
+     *
+     * @param ctx jeton de contexte
+     * @param assembly voir {@link #deformAssembly}
+     * @param region le rang de la région
+     * @param out reçoit le champ s'il y tient
+     * @return le nombre de {@code float} du champ, ou un code négatif : {@link #E_INVALID_HANDLE} sans région déclarée, {@link
+     *     #E_INVALID_BUFFER} si l'assembly n'a pas celle-ci
+     */
+    public static int readDeformField(long ctx, long assembly, int region, float[] out) {
+        CROSSINGS.increment();
+        return deformField(ctx, assembly, region, out);
     }
 
     /**

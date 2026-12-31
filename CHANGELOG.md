@@ -9,6 +9,16 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Un véhicule cabossé qu'on laisse derrière soi le reste (recette de M6, amendement A435, ADR-241 D15, R-2284, T-1749, T-1750) : quand son tronçon se déchargeait, ses bosses et ses dégâts repartaient à la dernière
+  sauvegarde automatique, ou disparaissaient. Le format des sauvegardes ne change pas.
+- Un mod sait qui a posé un véhicule (recette de M6, amendement A435, ADR-241 D7, T-1751) : `assembly.placer()` rend l'identifiant du joueur. AXION n'en tire ni clé, ni propriété.
+- Un mod lit et redresse la tôle d'un engin (recette de M6, amendement A434, ADR-243 D16 et D17, R-2283, CAP-11, T-1746 à T-1748) : `assembly.deformation()` dit de combien chaque pièce est enfoncée, et
+  `restore("capot", 0.1f)` la redresse coup par coup. Un écouteur apprend qu'une pièce change d'étape, qu'une tôle vient de plier, qu'une attache est revenue avec son engin. `/axion deform show` liste les régions
+  cabossées, et `reset` se voit tout de suite chez les joueurs, qui gardaient la bosse un moment. Ni protocole, ni sauvegarde ne changent.
+- Une grande coque cabossée à cheval sur deux tuiles de déformation reste d'un seul tenant (recette de M6, amendement A433, R-2282, CAP-128, T-1745) : un choc violent pouvait y laisser un pli net à la jonction.
+  `axion-cli deform` montre la même chose que le jeu. Compilateur 20 : les assets se recompilent au premier lancement ; ni ABI, ni protocole, ni sauvegarde ne changent.
+- Chaque pièce d'un engin règle ce qu'elle fait aux entités (recette de M6, amendement A432, CAP-21, T-1744) : `parts[].damage.entities` et `parts[].damage.occupants`, au schéma de definition 22, remplacent pour une
+  pièce la règle de l'engin. Un pare-buffle blesse trois fois plus, un matelas pousse sans blesser. ABI 90 ; ni protocole, ni sauvegarde ne changent.
 - Un serveur peut envoyer la déformation par instantanés à tout le monde (recette de M6, amendement A431, T-820c) : `net.deform_replication = "snapshot"`, à essayer si des bosses diffèrent d'un joueur à l'autre. Par défaut,
   `auto` : les chocs quand les deux machines calculent pareil, les instantanés sinon. Le fichier de configuration livré avec le mod montre aussi cinq clés du dommage qu'il avait oubliées.
 - Refaire les formes de collision de plusieurs tôles cabossées dans le même tick se partage entre les cœurs du processeur (recette de M6, amendement A430, R-1273, CAP-53, T-1743), au lieu d'occuper seul le tick du serveur. Le

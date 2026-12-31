@@ -150,6 +150,12 @@ registrar.registerDamageListener(new DamageListener() {
 
     @Override
     public void heavyDamage(DamageRecord record) { /* heavy damage, with its author */ }
+
+    @Override
+    public void stageChanged(Assembly assembly, DamageRecord record) { /* a part changes stage, either way */ }
+
+    @Override
+    public void deformed(Assembly assembly) { /* its metal just bent: assembly.deformation() tells where */ }
 });
 ```
 

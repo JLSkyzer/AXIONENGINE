@@ -144,6 +144,8 @@ the wanted cell size, the part is **tiled**: several neighbouring regions, on a 
 
 - Neighbouring tiles share exactly the same nodes on their common face: the seam table lists them, and their positions are **identical bit for bit**
   (compilation and validation both check it). There is no gap and no step at the junction.
+- After an impact the joint stays in one piece: rendering, collisions and whatever is mounted on the sheet all read a shared node from only one of the two
+  tiles. There is nothing to configure. All the tiles of a part share the same `max_disp`, the smallest one in the part.
 - Seam nodes are neither anchored nor stiffened by the border rigidity: a seam is not a border.
 - Every tile of the grid exists, even without a vertex: an impact also lands where the hull is hollow.
 - The number of tiles counts against the region limit (see below).
@@ -194,4 +196,4 @@ The generated breaking values start from a generic steel; capacities are **energ
 
 ## Recompiling
 
-Changing the compiler version recompiles assets: this is the case here (compiler 18, A3D container 1.2, `DEFM` and `STRC` sections).
+Changing the compiler version recompiles assets: this is the case here (compiler 20, A3D container 1.3, `DEFM` and `STRC` sections).

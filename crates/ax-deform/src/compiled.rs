@@ -9,7 +9,7 @@ use crate::region::{
 use ax_asset::a3d::{DecodedGeometry, DeformSection};
 use ax_asset::deform::{world_transforms, Affine};
 use ax_det::Lattice;
-use ax_model::dm::integrity::{region_flags, DeformRegionDesc, StructuralPartDesc};
+use ax_model::dm::integrity::{region_flags, DeformRegionDesc, SeamNodeDesc, StructuralPartDesc};
 use ax_model::dm::scene::NodeDesc;
 
 /// Écart relatif sous lequel les trois axes d'une transformation ont la même échelle.
@@ -75,6 +75,7 @@ pub struct CompiledRegions {
     anchors: Vec<u8>,
     samples: Vec<Vec<Sample>>,
     placements: Vec<Placement>,
+    seams: Vec<SeamNodeDesc>,
 }
 
 impl CompiledRegions {
@@ -119,6 +120,7 @@ impl CompiledRegions {
             anchors: section.anchor_masks,
             samples,
             placements,
+            seams: section.seams,
         })
     }
 
@@ -243,6 +245,7 @@ impl CompiledRegions {
             .collect();
         DeformDefinition::new(regions)
             .and_then(|definition| definition.with_places(places))
+            .and_then(|definition| definition.with_seams(&self.seams))
             .map_err(|error| (0, Some(error)))
     }
 }

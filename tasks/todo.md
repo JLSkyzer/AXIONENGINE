@@ -5121,8 +5121,8 @@ Chantiers :
   - [x] 10. **API, outils, attaches** (Sonnet) : **fait le 2026-12-29** ([ADR-243](../docs/decisions/ADR-243.md), A406, T-1500 à T-1515, T-895, ABI 84 réservée — la version du natif est 85 avec le chantier 6b —, opcodes 169 et 170) : services du dommage (CAP-11) avec ticket, résultat complet et auteur ; écouteur
         qui juge un impact de Java et un facteur par assembly et par tick pour les chocs physiques ; trois multiplicateurs par dimension ; journal des gros dégâts et événements ; `sweep` et `overlap` du monde déformé (CAP-123) ;
         transfert de dommage d'une attache (CAP-15, T-895) ; acteur des attaches et `allowDetach` (D6) ; contact au sol de toute `Assembly` (D5) ; commandes `/axion sim|damage|repair|deform` (pause, pas à pas, budget) ; autorisateur
-        de commandes facultatif ; **plus aucune touche dans le moteur** (`InputProvider`, `VehicleKeys` supprimé, touches dans l'addon témoin ; reste la bascule du diagnostic). **Restent** : surcharge de CAP-21 par part (aucune clé de definition
-        réservée), overlay du dommage (l'état des parts n'est pas répliqué), `DeformationView`, `applyVanilla`, signal « rétablie » des attaches (chantier 8) ; attaches soudées qui acceptent les boucles : pas dans la fiche (chantier 1, M7) ;
+        de commandes facultatif ; **plus aucune touche dans le moteur** (`InputProvider`, `VehicleKeys` supprimé, touches dans l'addon témoin ; reste la bascule du diagnostic). **Soldé le 2026-12-31** : CAP-21 par part (A432),
+        `DeformationView`, étape et tôle déformée dites aux écouteurs, signal « rétablie » (A434) ; `applyVanilla` retiré, `Entity.hurt` fait ce chemin ; overlay : `parts` (ADR-249) ; attaches soudées qui acceptent les boucles : pas dans la fiche (chantier 1, M7) ;
         valeurs de conception (journal 100 000 J, 256 lignes) non mesurées ; **rien joué en jeu**, aucun GameTest
   - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 vert ; T-1311 (GameTest) écrit, **à jouer à la recette de M6**
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
@@ -5131,7 +5131,8 @@ Chantiers :
           (`cb0ffc04`). (2) À 350 m/s sur terrain neuf, l'engin prédit heurtait un chunk en retard : régression du lot « dix avions » (ADR-197 D4), corrigée (A414, T-1610 à T-1613).
           Ce correctif a cassé la prédiction de tout client distant deux heures durant (`53bc2211`, une clé du serveur lue chez le client), réparé (`1c1da249`, T-1614, CI verte sur toutes les plateformes).
           Rejoué : `v350` 4 passes sur 5 (la cinquième porte la signature de la limite acceptée par Killian, R-649), `v350` sur terrain chargé 3 sur 3, `buggy` vert. (3) `marcheur-pilote` : T-415 à 4 ticks sur une passe,
-          rejoué 5 sur 5. **Restent à rejouer** : `v160`, `v250`, `loin`, `eloigne`, `train`, `loin1M`, `echelle`, `recharge`, `energie`, `sol-mixte`.
+          rejoué 5 sur 5. Rejoués verts le 2026-12-31 : `choc`, `buggy`, `v250`, `v160` et `loin`, trois passes sur trois.
+          **Restent à rejouer** : `eloigne`, `train`, `loin1M`, `echelle`, `recharge`, `energie`, `sol-mixte`, et `choc` en instantanés.
         · **Déformation, premier film des chocs** : aucune bosse ne s'affichait, sur aucun véhicule, depuis le chantier 6. Cinq causes, corrigées ensemble (A415, T-1615 à T-1620) : la tôle du contenu ne gardait aucun creux ; une
           seule région se creusait par choc ; les drapeaux « déformé » et « abîmé » n'étaient jamais posés ; le tampon du rendu annonçait zéro octet ; le rendu effaçait le champ d'une assembly sortie du cadre.
           Creux mesurés au natif à 4, 8, 12, 16 et 20 m/s : 1,2, 5,0, 9,1, 12,8 et 16,5 cm au châssis.
@@ -5157,7 +5158,13 @@ Chantiers :
           **Champ au repos** (A428, T-1739 à T-1742) : l'élastique revenu à zéro et la tôle réparée ne coûtent plus rien au rendu ; une bosse réparée de loin ne réapparaît pas ; les grilles des overlays ne prennent
           que le reste du budget de segments.
           **Vitesses à l'échelle des distances et état gardé à la sortie de zone** (A420, T-1646 à T-1648) : codé, essais sans jeu verts ; Java seul.
-        · Restent : films, mesures au calme, grille D7.
+          **Qualité et cœurs** (A430, A431, T-820c, T-1743) : les découpes des colliders cabossés se partagent entre les cœurs ; un serveur peut envoyer la déformation par instantanés à tous.
+          **Dégâts aux entités, par part** (A432, CAP-21, T-1744, ABI 90) ; **coutures des grandes pièces** (A433, CAP-128, R-2282, T-1745, compilateur 20) : écrites depuis A397, personne ne les lisait.
+          **La tôle par l'API** (A434, CAP-11, R-2283, T-1746 à T-1748) : `Assembly.deformation()` lit et redresse, `stageChanged`, `deformed` et `restored` se disent ; `/axion deform reset` prévient les joueurs.
+          **Un engin laissé derrière soi garde sa tôle** (A435, R-2284, T-1749, T-1750) : un tronçon déchargé rendait le champ et la santé de la dernière sauvegarde automatique ; trouvé en relisant la dette. Rouge sans le correctif (creux de 6,3 cm perdu, santé 57 % revenue à 100 %), vert avec.
+          **Le poseur se lit** (A435, T-1751) : `Assembly.placer()`. **Textes périmés** de neuf ADR et de CAP-39 remis au présent. L'élastique provisoire de R-1681 va à M7 avec CAP-131. Douze sabotages d'A432 à A434, douze tués.
+          **Physique vendorisée** (P11) : la suite de Rapier passe sur les fichiers modifiés, aucun échec ; ignorés par leurs auteurs : 15 exemples de documentation et 6 essais de durée ou de longue marche, à jouer à la main.
+        · Restent : film de la casse, bancs normatifs (B-18, B-19, B-21, B-24), GameTests complets sur ces lots, dossier de clôture (ADR-250).
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :
       **Retiré ou laissé au moddeur** : craft et obtention en survie, reprise d'un véhicule posé (API seulement), propriété et clés, atelier, geste de réparation (API et
@@ -5217,11 +5224,11 @@ Chantiers :
       et freins sans effet, huit itérations : 0,0017 et la roue s'endort. **Corrigé dans le moteur** : les corps d'une chaîne à moteur (couplages compris) tiennent au moins huit itérations
       (`PhysicsConfig::motor_chain_iterations`), ôtées au palier 1 de la dégradation ; seuil de 0,02 et assertion intacts ; essais natifs `joint_chain_iterations` (témoin sans correctif
       rouge) et GameTests `t975_laGrandeRoueArreteeNeTremblePas1` à `6`. Non mesuré : le coût sur un monde chargé de chaînes à moteur ; non joués : la suite complète des GameTests et la CI.
-- [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7.
+- [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7. Toutes écrites tenues à l'annexe A.7 au 2026-12-31 ; à relire au dossier de clôture.
 - [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons choisis par AXION selon sa propre logique, jamais avancés ni déplacés pour une demande (Killian, 2026-12-29), à confirmer à l'audit de chaque jalon :
       - D5 : lecture du contact au sol sur toute `Assembly` (pas seulement le genre `vehicle`) → **fait au chantier 10 de M6** (`Assembly#touchingGround`, ADR-243 D13).
       - D6 : `AttachmentListener` (@Experimental) : signal « rétablie » au rechargement, joueur auteur passé à `allow`/`attached`/`detached`,
-        `allow` à la détache → **fait au chantier 10 de M6** (ADR-243 D9 : l'acteur et `allowDetach`) ; le signal « rétablie » reste à faire avec la persistance (chantier 8).
+        `allow` à la détache → **fait au chantier 10 de M6** (ADR-243 D9 : l'acteur et `allowDetach`) ; le signal « rétablie » : fait le 2026-12-31 (`AttachmentListener.restored`, A434).
       - D14 : réveiller les assemblies quand leur gravité change (`setEnvironment`, pose et retrait de zone) → M13, avec le reste de
         l'environnement ; jamais avancé sur demande (règle de Killian, 2026-12-29).
       - D11 (gravité centrée en 1/r², lue par `VehicleView.environment()`), D12 (air par points hauteur/densité, probablement ABI), D13 (plafond de

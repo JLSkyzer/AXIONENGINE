@@ -4,9 +4,16 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -15,7 +22,7 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
  * (CAP-129). {@code test/caisse_epave} déclare, au schéma 20, une caisse à 60 % de santé et un impact de départ de 300 kJ sur
  * son dessus : elle naît abîmée, et son champ se voit dès la première page.
  *
- * <p>Ces essais sont <strong>compilés, pas encore joués</strong> : la recette en jeu du jalon les jouera. Le format, lui, est
+ * <p>Le format, lui, est
  * prouvé sans jeu par {@code FieldBlobTest}, {@code AssemblyTagsFieldTest}, {@code InitialStateTest} et, côté natif, par
  * {@code persist.rs}, {@code persist_abi.rs} et {@code persist_damage_abi.rs}. Contenu de développement, jamais empaqueté
  * (R-1790).
@@ -28,6 +35,28 @@ public final class PersistanceChampGameTests {
     private static final double DESSUS_DALLE = 2.0;
 
     private static final float[] DROIT = {0f, 0f, 0f, 1f};
+
+    /** L'épave dont la caisse est en tôle : son creux se compte en centimètres, celui de l'acier massif en fractions de pas. */
+    private static final String EPAVE_EN_TOLE = "axion:test/epave_tole";
+
+    /** Un tronçon à l'écart des gabarits, que rien d'autre ne tient chargé. */
+    private static final ChunkPos TRONCON = new ChunkPos(7500, 3750);
+
+    /** Ce que le natif sait de la caisse : le creux le plus profond de l'engin, la santé et l'étape. */
+    private record Etat(float creux, float sante, int etape) {
+
+        static Etat de(AxionEntity engin) {
+            float creux = 0f;
+            for (dev.axion.api.damage.RegionView region : ForgeAxionApi.view(engin).deformation().regions()) {
+                creux = Math.max(creux, region.maxDisplacement());
+            }
+            return new Etat(creux, engin.partHealthOf(0), engin.partStage(0));
+        }
+
+        boolean vaut(Etat autre) {
+            return Math.abs(creux - autre.creux) < 1.0e-4f && sante == autre.sante && etape == autre.etape;
+        }
+    }
 
     private PersistanceChampGameTests() {}
 
@@ -105,5 +134,108 @@ public final class PersistanceChampGameTests {
                             && apres.getByteArray(AssemblyTags.DEFORM).length > 0,
                     "le champ se relit et se réécrit");
         });
+    }
+
+    /**
+     * T-1749 (ADR-241 D15, R-2284) : un engin abîmé dont le tronçon se décharge puis se recharge revient avec la tôle et la santé de
+     * son dernier tick, pas celles de la dernière sauvegarde. Minecraft cesse de le suivre avant d'écrire le tronçon : son corps
+     * natif est déjà parti. Redressé puis déchargé encore, il ne retrouve pas la bosse que son NBT portait.
+     */
+    @GameTest(template = "test/plancher", batch = "champ_troncon", timeoutTicks = 2400)
+    public static void t1749_UnTronconDechargeGardeLaTole(GameTestHelper helper) {
+        ServerLevel monde = helper.getLevel().getServer().getLevel(Level.OVERWORLD);
+        AxionEntity[] engin = new AxionEntity[1];
+        Etat[] dernier = new Etat[1];
+        Etat[] parti = new Etat[1];
+        monde.setChunkForced(TRONCON.x, TRONCON.z, true);
+        helper.onEachTick(() -> {
+            if (engin[0] != null && engin[0].simulated() && !engin[0].fieldRestoreWaiting()) {
+                dernier[0] = Etat.de(engin[0]);
+            }
+        });
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(monde.isPositionEntityTicking(TRONCON.getWorldPosition()), "le tronçon est chargé"))
+                .thenExecute(() -> {
+                    int x = TRONCON.getMiddleBlockX();
+                    int z = TRONCON.getMiddleBlockZ();
+                    Vec3 pose = new Vec3(x + 0.5, monde.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 0.05, z + 0.5);
+                    ObservateursDeTest.declarer(monde, pose);
+                    engin[0] = AssembliesDeTest.poser(monde, EPAVE_EN_TOLE, pose, DROIT);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(dernier[0] != null && dernier[0].etape() >= 1 && dernier[0].creux() > 0.005f,
+                        "l'épave est abîmée et creusée : " + dernier[0]))
+                // L'élastique retombe et la caisse s'endort : l'état ne bouge plus.
+                .thenIdle(80)
+                .thenExecute(() -> monde.setChunkForced(TRONCON.x, TRONCON.z, false))
+                .thenWaitUntil(() -> helper.assertTrue(engin[0].getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK,
+                        "le tronçon se décharge : " + engin[0].getRemovalReason()))
+                .thenExecute(() -> {
+                    parti[0] = dernier[0];
+                    monde.setChunkForced(TRONCON.x, TRONCON.z, true);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(revenu(monde, engin), "l'engin revient avec son tronçon"))
+                .thenWaitUntil(() -> helper.assertTrue(parti[0].vaut(Etat.de(engin[0])),
+                        "il est parti avec " + parti[0] + ", il revient avec " + Etat.de(engin[0])))
+                .thenExecute(() -> {
+                    ForgeAxionApi.view(engin[0]).deformation().restore(1f);
+                    helper.assertTrue(!ForgeAxionApi.view(engin[0]).deformation().isDeformed(), "la tôle est redressée");
+                })
+                .thenIdle(5)
+                .thenExecute(() -> monde.setChunkForced(TRONCON.x, TRONCON.z, false))
+                .thenWaitUntil(() -> helper.assertTrue(engin[0].getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK,
+                        "le tronçon se décharge de nouveau : " + engin[0].getRemovalReason()))
+                .thenExecute(() -> monde.setChunkForced(TRONCON.x, TRONCON.z, true))
+                .thenWaitUntil(() -> helper.assertTrue(revenu(monde, engin), "l'engin revient encore"))
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    Etat rendu = Etat.de(engin[0]);
+                    engin[0].discard();
+                    monde.setChunkForced(TRONCON.x, TRONCON.z, false);
+                    helper.assertTrue(rendu.creux() == 0f, "redressée, elle ne se recreuse pas toute seule : " + rendu);
+                    helper.assertTrue(rendu.sante() == parti[0].sante(), "redresser la tôle ne soigne pas : " + rendu + ", " + parti[0]);
+                })
+                .thenSucceed();
+    }
+
+    /** Remplace l'engin déchargé par l'entité que le monde a relue, une fois que le natif a reçu ce qu'elle gardait. */
+    private static boolean revenu(ServerLevel monde, AxionEntity[] engin) {
+        if (monde.getEntity(engin[0].getUUID()) instanceof AxionEntity relu && relu != engin[0]) {
+            engin[0] = relu;
+        }
+        return !engin[0].isRemoved() && engin[0].simulated() && !engin[0].fieldRestoreWaiting();
+    }
+
+    /**
+     * T-1750 (ADR-241 D15, R-2284) : un engin que le monde cesse de suivre sans le décharger — il est sorti de la zone chargée —, puis
+     * suit de nouveau, reçoit un corps neuf avec la tôle et la santé de l'ancien.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 400)
+    public static void t1750_SuiviDeNouveauIlRetrouveSaTole(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.5, DESSUS_DALLE, 4.5));
+        AxionEntity epave = AssembliesDeTest.poser(helper, EPAVE_EN_TOLE, new Vec3(4.5, DESSUS_DALLE, 4.5), DROIT);
+        Etat[] avant = new Etat[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(epave.simulated() && epave.partStage(0) >= 1 && Etat.de(epave).creux() > 0.005f,
+                        "l'épave est abîmée et creusée"))
+                .thenIdle(60)
+                // Ce que Minecraft fait quand il cesse de suivre l'engin, qui existe toujours.
+                .thenExecute(() -> {
+                    avant[0] = Etat.de(epave);
+                    MinecraftForge.EVENT_BUS.post(new EntityLeaveLevelEvent(epave, helper.getLevel()));
+                    helper.assertTrue(!epave.isRemoved() && !epave.simulated(), "il existe, sans corps");
+                })
+                .thenExecute(() -> MinecraftForge.EVENT_BUS.post(new EntityJoinLevelEvent(epave, helper.getLevel())))
+                .thenWaitUntil(() -> helper.assertTrue(epave.simulated() && !epave.fieldRestoreWaiting(), "un corps neuf"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    Etat apres = Etat.de(epave);
+                    helper.assertTrue(avant[0].vaut(apres), "l'ancien corps avait " + avant[0] + ", le neuf " + apres);
+                    // La santé que Java montre a survécu de toute façon : celle du natif se lit dans une sauvegarde.
+                    float native_ = AssemblyTags.extract(epave.saveWithoutId(new CompoundTag())).getCompound(AssemblyTags.PARTS)
+                            .getCompound("caisse").getFloat("health");
+                    helper.assertTrue(Math.abs(native_ - avant[0].sante() * 200f) < 0.01f,
+                            "le natif a repris la santé : " + native_ + " points, " + avant[0]);
+                })
+                .thenSucceed();
     }
 }

@@ -16,7 +16,7 @@ import org.slf4j.Logger;
 
 /**
  * Ce qu'un impact fait à ceux que l'assembly porte (CAP-21, ADR-236 D12) : rien tant que la definition ne déclare pas
- * {@code damage.occupants}. Au-dessus de sa vitesse seuil, chaque occupant vivant subit la courbe de chute de la vitesse
+ * {@code damage.occupants}, pour l'engin ou pour la part frappée (A432). Au-dessus de sa vitesse seuil, chaque occupant vivant subit la courbe de chute de la vitesse
  * relative, multipliée par le facteur de la definition, sous le type de dégâts de collision d'AXION.
  */
 final class OccupantImpacts {
@@ -34,7 +34,7 @@ final class OccupantImpacts {
      * @param impact l'impact de ce tick
      */
     static void apply(AxionEntity assembly, ImpactReport impact) {
-        Damage.OccupantRule rule = assembly.damageOccupants();
+        Damage.OccupantRule rule = assembly.damageOccupants(impact.part());
         // Une entité heurtée relève de EntityImpactEffects ; une charge tenue n'a pas de vitesse (ADR-235 D4).
         if (rule == null || impact.otherEntity() != 0 || !(impact.speed() > rule.thresholdSpeed())) {
             return;

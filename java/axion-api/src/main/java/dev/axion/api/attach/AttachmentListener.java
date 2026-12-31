@@ -105,6 +105,19 @@ public interface AttachmentListener {
     }
 
     /**
+     * Une attache gardée vient d'être rétablie (ADR-243 D9) : une de ses extrémités, déchargée ou relue d'une sauvegarde, est
+     * revenue. Rien ne la rejuge : {@link #allow} l'a déjà fait quand elle a été posée, et {@link #attached} ne se redit pas.
+     * C'est ici qu'un mod retrouve ce qu'il tenait à côté d'elle.
+     *
+     * @param assembly l'assembly d'où elle part
+     * @param socket son socket
+     * @param other l'autre assembly, vide pour un ancrage
+     * @param otherSocket son socket, {@code null} pour un ancrage
+     * @param kind son type
+     */
+    default void restored(Assembly assembly, String socket, Optional<Assembly> other, String otherSocket, String kind) {}
+
+    /**
      * Juge une détache voulue avant qu'elle ait lieu (ADR-243 D9) : le geste d'un joueur, une commande, l'appel de l'API. Une
      * rupture, un désalignement, un aimant éteint ou une extrémité disparue ne se jugent pas : elles ont lieu de toute façon et
      * {@code detached} les apprend. C'est la propriété d'une attache que le mod garde, par cette seule question.

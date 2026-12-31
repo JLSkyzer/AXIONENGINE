@@ -147,6 +147,8 @@ plus de 16 nœuds à la maille voulue, la pièce est **pavée** : plusieurs rég
 
 - Les tuiles voisines partagent exactement les mêmes nœuds sur leur face commune : la table de coutures les liste, et leurs positions sont **identiques
   au bit près** (la compilation et la validation le vérifient). Il n'y a ni fente ni écart à la jonction.
+- Après un choc, la jonction reste d'un seul tenant : le rendu, les collisions et ce qui est monté sur la tôle lisent un nœud commun chez une seule des deux
+  tuiles. Rien à régler. Toutes les tuiles d'une pièce ont le même `max_disp`, le plus petit de la pièce.
 - Les nœuds de couture ne sont ni ancrés ni raidis par la rigidité de bord : une couture n'est pas un bord.
 - Toutes les tuiles de la grille existent, même sans sommet : un impact tombe aussi là où la coque est creuse.
 - Le nombre de tuiles compte dans la limite de régions (voir plus bas).
@@ -199,4 +201,4 @@ matériau (J/m², Pa) par l'**aire** de la jonction, jamais par un volume : une 
 
 ## Recompiler
 
-Changer de version du compilateur recompile les assets : c'est le cas de cette page (compilateur 18, conteneur A3D 1.2, sections `DEFM` et `STRC`).
+Changer de version du compilateur recompile les assets : c'est le cas de cette page (compilateur 20, conteneur A3D 1.3, sections `DEFM` et `STRC`).

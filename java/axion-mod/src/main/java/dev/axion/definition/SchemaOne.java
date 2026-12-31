@@ -421,15 +421,8 @@ final class SchemaOne {
         if (version >= DefinitionRegistry.SCHEMA_NINETEEN) {
             // ADR-236 D12, CAP-21, CAP-39 : ce que le dommage fait aux entités, aux occupants et aux paramètres.
             root.opt("damage", obj()
-                    .opt("entities", obj()
-                            .opt("hurt", bool())
-                            .opt("push", bool())
-                            .opt("multiplier", new Num(0, Damage.MAX_MULTIPLIER, false, false))
-                            .build())
-                    .opt("occupants", obj()
-                            .opt("multiplier", new Num(0, Damage.MAX_MULTIPLIER, false, false))
-                            .opt("threshold_speed", new Num(0, Damage.MAX_SPEED, false, false))
-                            .build())
+                    .opt("entities", entityDamage())
+                    .opt("occupants", occupantDamage())
                     .opt("parameters", new Dict(new TextRule.Refers(NameCategory.PART),
                             new Dict(new TextRule.Free(),
                                     new Dict(new TextRule.OneOf(STAGES),
@@ -1272,7 +1265,31 @@ final class SchemaOne {
                     .opt("heavy", fraction())
                     .build());
         }
+        if (stages) {
+            // CAP-21, A432 : ce que cette part fait aux entités qu'elle heurte, et aux occupants quand elle est frappée.
+            part.opt("damage", obj()
+                    .opt("entities", entityDamage())
+                    .opt("occupants", occupantDamage())
+                    .build());
+        }
         return part.build();
+    }
+
+    /** Ce qu'une assembly, ou une de ses parts, fait aux entités qu'elle heurte (CAP-21). */
+    private static SchemaNode entityDamage() {
+        return obj()
+                .opt("hurt", bool())
+                .opt("push", bool())
+                .opt("multiplier", new Num(0, Damage.MAX_MULTIPLIER, false, false))
+                .build();
+    }
+
+    /** Ce qu'un impact fait à ceux que l'assembly porte (CAP-21). */
+    private static SchemaNode occupantDamage() {
+        return obj()
+                .opt("multiplier", new Num(0, Damage.MAX_MULTIPLIER, false, false))
+                .opt("threshold_speed", new Num(0, Damage.MAX_SPEED, false, false))
+                .build();
     }
 
     /** DM-14 ; capacités strictement positives, comme le validateur d'asset. */

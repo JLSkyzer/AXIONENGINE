@@ -7,7 +7,8 @@ use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::geometry::WorldTransform;
 use ax_physics::{
     event_data, event_kind, BodyCollider, BodyId, BodyKind, CollisionGroups, ContactMaterial,
-    EntityProxy, Handle, PhysicsEvent, ProxyShape, ReservedGroup, Shape, SimDriver, NO_MATERIAL,
+    EntityProxy, Handle, ImpactTarget, PhysicsEvent, ProxyShape, ReservedGroup, Shape, SimDriver,
+    NO_MATERIAL,
 };
 
 /// La bille d'essai : handle (7, 1).
@@ -128,6 +129,71 @@ fn t304_une_assembly_heurte_une_entite_qui_s_identifie_dans_le_contact() {
     );
     // Masse infinie (§10.2) : la bille s'arrête contre l'entité.
     assert!(vitesse_x(&mut driver, corps) < 0.5);
+}
+
+#[test]
+fn t1744_le_contact_d_une_entite_dit_la_part_qui_la_touche() {
+    // CAP-21 : un corps de deux billes, en -1 et en 1 ; les parts 2 et 7. Lancé d'un côté puis de l'autre, il touche
+    // l'entité de ce côté par la bille de ce côté.
+    let choc = |vitesse: f32, parts: Option<[u16; 2]>| {
+        let mut driver = pilote();
+        let bille = |x: f32| BodyCollider {
+            shape: Shape::Ball { radius: 0.5 },
+            density: 1000.0,
+            material: ContactMaterial::default(),
+            translation: Vec3::new(x, 0.0, 0.0),
+            rotation: Quat::IDENTITY,
+        };
+        let corps = driver
+            .create_assembly(
+                0,
+                BILLE,
+                WorldTransform {
+                    position: [0.0; 3],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                },
+                BodyKind::Dynamic,
+                &[bille(-1.0), bille(1.0)],
+            )
+            .expect("deux billes sont valides");
+        if let Some(parts) = parts {
+            let cibles = parts.map(|part| ImpactTarget {
+                part,
+                ..ImpactTarget::default()
+            });
+            assert!(driver
+                .world_mut(0)
+                .unwrap()
+                .set_impact_targets(corps, &cibles));
+        }
+        lancer(&mut driver, corps, vitesse);
+        let mut lus = Vec::new();
+        for _ in 0..20 {
+            let events = tick(
+                &mut driver,
+                vec![entite(41, -3.0, 0.0), entite(42, 3.0, 0.0)],
+            );
+            for kind in [event_kind::CONTACT_START, event_kind::CONTACT_IMPULSE] {
+                lus.extend(du_genre(&events, kind));
+            }
+        }
+        assert!(lus.iter().any(|e| e.kind == event_kind::CONTACT_START));
+        assert!(lus.iter().any(|e| e.kind == event_kind::CONTACT_IMPULSE));
+        assert!(lus
+            .iter()
+            .all(|e| e.data & event_data::CONTACT_OTHER_ENTITY != 0));
+        let premier = lus[0].data >> event_data::CONTACT_PART_SHIFT;
+        assert!(
+            lus.iter()
+                .all(|e| e.data >> event_data::CONTACT_PART_SHIFT == premier),
+            "une seule bille touche : {lus:?}"
+        );
+        premier
+    };
+
+    assert_eq!(choc(5.0, Some([2, 7])), 8, "la bille de droite, part 7");
+    assert_eq!(choc(-5.0, Some([2, 7])), 3, "la bille de gauche, part 2");
+    assert_eq!(choc(5.0, None), 0, "sans definition, aucune part");
 }
 
 #[test]

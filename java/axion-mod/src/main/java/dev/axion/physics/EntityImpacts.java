@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 /**
  * Ce qu'une assembly fait aux entités vanilla qu'elle heurte (R-614, ADR-123 §7), calculé
@@ -132,11 +134,8 @@ public final class EntityImpacts {
             if (!concernsEntity(event) || !isFinite(event)) {
                 continue;
             }
-            impacts.computeIfAbsent(
-                            event.assemblyBIndex(),
-                            entity -> new Impact(
-                                    entity, event.assemblyAIndex(), event.assemblyAGeneration()))
-                    .add(event);
+            impacts.computeIfAbsent(event.assemblyBIndex(), entity -> new Impact(entity, new ArrayList<>()))
+                    .contacts.add(Contact.of(event));
         }
         return List.copyOf(impacts.values());
     }
@@ -151,32 +150,49 @@ public final class EntityImpacts {
                 && Float.isFinite(normal[2]);
     }
 
+    /**
+     * {@return le rang, dans l'ordre du {@code DEFN}, de la part qui touche une entité ; {@code -1} si le natif n'en connaît
+     * pas} (CAP-21)
+     *
+     * @param event un contact avec une entité ({@link #concernsEntity})
+     */
+    public static int partOf(PhysicsEvent event) {
+        return (event.data() >>> PhysicsEventCodes.Data.CONTACT_PART_SHIFT) - 1;
+    }
+
+    /**
+     * Un contact d'une assembly avec une entité.
+     *
+     * @param assemblyIndex index du handle de l'assembly
+     * @param assemblyGeneration génération de ce handle
+     * @param part rang de la part qui touche, {@code -1} sans part connue ({@link #partOf})
+     * @param pushX impulsion normale portée par la normale, en N·s, selon x
+     * @param pushY selon y
+     * @param pushZ selon z
+     * @param effectiveMass masse effective de l'assembly au contact, en kg
+     * @param approachSpeed vitesse d'approche, en m/s ; nulle quand les corps s'éloignent
+     */
+    public record Contact(int assemblyIndex, int assemblyGeneration, int part, double pushX, double pushY, double pushZ,
+            double effectiveMass, double approachSpeed) {
+
+        private static Contact of(PhysicsEvent event) {
+            double impulse = Math.max(0.0, event.impulse());
+            float[] normal = event.normal();
+            return new Contact(event.assemblyAIndex(), event.assemblyAGeneration(), partOf(event), impulse * normal[0],
+                    impulse * normal[1], impulse * normal[2], Math.max(0.0, event.effectiveMass()),
+                    Math.max(0.0, event.relativeVelocity()));
+        }
+    }
+
     /** Ce qu'une entité a reçu des assemblies pendant un tick. */
     public static final class Impact {
 
         private final int entity;
-        private final int assemblyIndex;
-        private final int assemblyGeneration;
-        /** Par contact : {@code J·n} en N·s, puis la masse effective de l'assembly en kg. */
-        private final List<double[]> pushes = new ArrayList<>();
-        private double approachSpeed;
+        private final List<Contact> contacts;
 
-        private Impact(int entity, int assemblyIndex, int assemblyGeneration) {
+        private Impact(int entity, List<Contact> contacts) {
             this.entity = entity;
-            this.assemblyIndex = assemblyIndex;
-            this.assemblyGeneration = assemblyGeneration;
-        }
-
-        private void add(PhysicsEvent event) {
-            double impulse = Math.max(0.0, event.impulse());
-            float[] normal = event.normal();
-            pushes.add(new double[] {
-                impulse * normal[0],
-                impulse * normal[1],
-                impulse * normal[2],
-                Math.max(0.0, event.effectiveMass())
-            });
-            approachSpeed = Math.max(approachSpeed, event.relativeVelocity());
+            this.contacts = contacts;
         }
 
         /** {@return l'identifiant réseau de l'entité touchée} */
@@ -184,19 +200,42 @@ public final class EntityImpacts {
             return entity;
         }
 
-        /** {@return l'index du handle de la première assembly qui l'a touchée} */
-        public int assemblyIndex() {
-            return assemblyIndex;
-        }
-
-        /** {@return la génération du handle de cette assembly} */
-        public int assemblyGeneration() {
-            return assemblyGeneration;
+        /** {@return les contacts du tick, dans l'ordre du natif} */
+        public List<Contact> contacts() {
+            return List.copyOf(contacts);
         }
 
         /** {@return la plus forte vitesse d'approche du tick, en m/s (nulle ou positive)} */
         public double approachSpeed() {
-            return approachSpeed;
+            double fastest = 0.0;
+            for (Contact contact : contacts) {
+                fastest = Math.max(fastest, contact.approachSpeed());
+            }
+            return fastest;
+        }
+
+        /**
+         * {@return ce choc, réduit aux contacts que {@code kept} garde} (CAP-21 : ceux des parts qui poussent)
+         *
+         * @param kept vrai pour un contact gardé
+         */
+        public Impact only(Predicate<Contact> kept) {
+            return new Impact(entity, contacts.stream().filter(kept).toList());
+        }
+
+        /**
+         * {@return les dégâts du choc : le contact qui en fait le plus, chacun selon la courbe de chute ({@link #fallDamage})
+         * multipliée par le facteur de la part qui touche} (CAP-21) Les contacts d'un tick sont un seul choc : ils ne
+         * s'additionnent pas.
+         *
+         * @param factor le facteur d'un contact, nul s'il ne blesse pas
+         */
+        public double damage(ToDoubleFunction<Contact> factor) {
+            double worst = 0.0;
+            for (Contact contact : contacts) {
+                worst = Math.max(worst, fallDamage(contact.approachSpeed()) * factor.applyAsDouble(contact));
+            }
+            return worst;
         }
 
         /**
@@ -208,10 +247,10 @@ public final class EntityImpacts {
         public double[] exchangedVelocityChange(double mass) {
             double entityMass = Math.max(MIN_MASS, mass);
             double[] change = new double[3];
-            for (double[] push : pushes) {
-                change[0] += push[0] / entityMass;
-                change[1] += push[1] / entityMass;
-                change[2] += push[2] / entityMass;
+            for (Contact contact : contacts) {
+                change[0] += contact.pushX() / entityMass;
+                change[1] += contact.pushY() / entityMass;
+                change[2] += contact.pushZ() / entityMass;
             }
             return change;
         }
@@ -226,11 +265,11 @@ public final class EntityImpacts {
         public double[] velocityChange(double mass) {
             double entityMass = Math.max(MIN_MASS, mass);
             double[] change = new double[3];
-            for (double[] push : pushes) {
-                double shared = entityMass + push[3];
-                change[0] += push[0] / shared;
-                change[1] += push[1] / shared;
-                change[2] += push[2] / shared;
+            for (Contact contact : contacts) {
+                double shared = entityMass + contact.effectiveMass();
+                change[0] += contact.pushX() / shared;
+                change[1] += contact.pushY() / shared;
+                change[2] += contact.pushZ() / shared;
             }
             return change;
         }

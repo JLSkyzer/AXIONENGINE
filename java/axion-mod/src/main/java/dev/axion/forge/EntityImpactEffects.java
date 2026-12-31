@@ -2,6 +2,7 @@ package dev.axion.forge;
 
 import com.mojang.logging.LogUtils;
 import dev.axion.AxionMod;
+import dev.axion.definition.Damage;
 import dev.axion.physics.EntityImpacts;
 import dev.axion.physics.PhysicsEvent;
 import dev.axion.physics.SimEventSink;
@@ -26,7 +27,8 @@ import org.slf4j.Logger;
 /**
  * Effets des collisions d'assemblies sur les entités vanilla (R-614, ADR-123 §7) : poussée des
  * entités non joueuses, dégâts {@code axion:collision} aux entités vivantes, chacun selon son
- * réglage serveur ({@code physics.entity_push}, {@code physics.entity_damage}, ANNEXE A.3).
+ * réglage serveur ({@code physics.entity_push}, {@code physics.entity_damage}, ANNEXE A.3), que la definition de l'assembly
+ * remplace, part par part (CAP-21).
  *
  * <p>Le calcul vit dans {@link EntityImpacts}, agnostique et testé ; cette classe résout les
  * entités — dans la dimension de l'assembly qui les a touchées —, pousse selon la masse de leur proxy (ADR-210) et
@@ -80,32 +82,35 @@ public final class EntityImpactEffects implements SimEventSink {
         AuthoritativeThread.require();
         // ADR-187 D2 : les chocs que des mods écoutent, quels que soient les réglages de poussée et de dégâts.
         AssemblyEvents.contacts(assemblies, events);
-        for (EntityImpacts.Impact impact : EntityImpacts.gather(events)) {
-            AxionEntity assembly =
-                    assemblies.assembly(impact.assemblyIndex(), impact.assemblyGeneration());
-            if (assembly == null) {
+        for (EntityImpacts.Impact gathered : EntityImpacts.gather(events)) {
+            EntityImpacts.Impact impact = gathered.only(contact -> assemblyOf(contact) != null);
+            if (impact.contacts().isEmpty()) {
                 continue;
             }
-            // CAP-21 (ADR-236 D12) : la definition règle ce que son assembly fait aux entités ; ce qu'elle ne dit pas suit le
-            // serveur.
-            dev.axion.definition.Damage.EntityRule rule = assembly.damageEntities();
-            boolean pushes = rule.push() != null ? rule.push() : push;
-            boolean hurts = rule.hurt() != null ? rule.hurt() : damage;
-            if (!pushes && !hurts) {
+            // CAP-21 (ADR-236 D12, A432) : chaque contact suit la règle de la part qui touche, à défaut celle de sa definition,
+            // à défaut celle du serveur.
+            EntityImpacts.Impact pushing = impact.only(contact -> declared(ruleOf(contact).push(), push));
+            double amount = impact.damage(contact -> {
+                Damage.EntityRule rule = ruleOf(contact);
+                return declared(rule.hurt(), damage) ? rule.multiplier() : 0.0;
+            });
+            if (pushing.contacts().isEmpty() && !(amount > 0.0)) {
                 continue;
             }
-            Entity target = assembly.level().getEntity(impact.entity());
+            Entity target = assemblyOf(impact.contacts().get(0)).level().getEntity(impact.entity());
             if (target == null || !target.isAlive() || target instanceof AxionEntity) {
                 continue;
             }
             try {
                 // Ce que l'assembly porte est transporté, pas poussé par elle (ADR-210 D4).
                 CarrySupports.Support support = CarrySupports.of(target);
-                if (pushes && !(target instanceof Player) && (support == null || support.assembly() != assembly)) {
-                    pushAway(target, impact);
+                EntityImpacts.Impact free = support == null ? pushing
+                        : pushing.only(contact -> assemblyOf(contact) != support.assembly());
+                if (!(target instanceof Player) && !free.contacts().isEmpty()) {
+                    pushAway(target, free);
                 }
-                if (hurts && target instanceof LivingEntity living) {
-                    hurt(living, impact, rule.multiplier());
+                if (amount > 0.0 && target instanceof LivingEntity living) {
+                    hurt(living, (float) amount);
                 }
             } catch (RuntimeException failure) {
                 // `hurt` passe par les événements Forge des autres mods, que le bus ne protège
@@ -119,6 +124,18 @@ public final class EntityImpactEffects implements SimEventSink {
                 }
             }
         }
+    }
+
+    private AxionEntity assemblyOf(EntityImpacts.Contact contact) {
+        return assemblies.assembly(contact.assemblyIndex(), contact.assemblyGeneration());
+    }
+
+    private Damage.EntityRule ruleOf(EntityImpacts.Contact contact) {
+        return assemblyOf(contact).damageEntities(contact.part());
+    }
+
+    private static boolean declared(Boolean rule, boolean server) {
+        return rule != null ? rule : server;
     }
 
     /** Pousse une entité non joueuse de la vitesse que les contacts du tick lui rendent. */
@@ -139,12 +156,8 @@ public final class EntityImpactEffects implements SimEventSink {
         target.hurtMarked = true;
     }
 
-    /** Blesse une entité vivante selon la courbe de chute, sur sa vitesse d'approche. */
-    private void hurt(LivingEntity target, EntityImpacts.Impact impact, double multiplier) {
-        float amount = (float) (EntityImpacts.fallDamage(impact.approachSpeed()) * multiplier);
-        if (amount <= 0.0f) {
-            return;
-        }
+    /** Blesse une entité vivante sous le type de dégâts des collisions. */
+    private void hurt(LivingEntity target, float amount) {
         Optional<Holder.Reference<DamageType>> type = target.level()
                 .registryAccess()
                 .registryOrThrow(Registries.DAMAGE_TYPE)

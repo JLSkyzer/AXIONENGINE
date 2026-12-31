@@ -5,8 +5,11 @@ use crate::task::units;
 use crate::tear::{cell_count, reach};
 use ax_asset::deform::Affine;
 use ax_det::dent::stiffness_spread;
-use ax_det::{Dent, DentLaw, DentMaterial, ImpactCodes, KernelImpact, Lattice, QuantizedImpact};
-use ax_model::dm::integrity::{region_flags, DeformRegionDesc};
+use ax_det::{
+    dequantize_i8, quantize_i8, Dent, DentLaw, DentMaterial, ImpactCodes, KernelImpact, Lattice,
+    QuantizedImpact, Step3,
+};
+use ax_model::dm::integrity::{region_flags, DeformRegionDesc, SeamNodeDesc};
 use ax_model::dm::physics::PhysicsMaterial;
 
 /// Régions d'une definition au plus : le rang voyage en `u16`, dont la dernière valeur dit « aucune ».
@@ -69,6 +72,8 @@ pub enum RegionError {
     Count,
     /// Des sommets de résidu dont les rangs ne croissent pas, ou une position non finie.
     Samples,
+    /// Une couture hors des régions, ou dont le propriétaire n'est pas de rang plus petit.
+    Seams,
 }
 
 impl core::fmt::Display for RegionError {
@@ -80,6 +85,7 @@ impl core::fmt::Display for RegionError {
             RegionError::Law => "épaisseur, déplacement maximal ou matériau de région hors bornes",
             RegionError::Count => "trop de régions",
             RegionError::Samples => "sommets de résidu incohérents",
+            RegionError::Seams => "table de coutures incohérente",
         })
     }
 }
@@ -281,10 +287,22 @@ pub struct RegionPlace {
 /// Les pièces d'à côté qu'un choc creuse au plus, en plus de celle qu'il frappe et de ses tuiles : les plus touchées.
 pub const MAX_NEIGHBOURS: usize = 32;
 
+/// Un nœud de couture : le même point qu'un nœud d'une tuile de rang plus petit, qui décide pour tous (ADR-234 D3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Seam {
+    node: u16,
+    owner: u16,
+    at: u16,
+}
+
 /// Les régions d'une definition, dans l'ordre de leurs rangs. Partagée par toutes ses assemblies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeformDefinition {
     regions: Vec<RegionDef>,
+    /// Les nœuds de couture de chaque région ; vide sans pavage.
+    seams: Vec<Vec<Seam>>,
+    /// Pour chaque propriétaire, les tuiles qui lui en empruntent, et les tranches où elles le font.
+    borrowers: Vec<Vec<(u16, u32)>>,
     /// La place de chaque région ; vide quand personne ne les a dites. Une région sans place n'a pas de voisine.
     places: Vec<Option<RegionPlace>>,
 }
@@ -301,8 +319,88 @@ impl DeformDefinition {
         }
         Ok(Self {
             regions,
+            seams: Vec::new(),
+            borrowers: Vec::new(),
             places: Vec::new(),
         })
+    }
+
+    /// Dit quels nœuds de deux tuiles sont le même point (R-2282). Chaque tuile applique les chocs pour elle, et ramène pour elle ses
+    /// cellules retournées : au même point, deux tuiles peuvent alors différer. Ce qui **lit** le champ — le rendu, les
+    /// colliders, ce qui est monté sur la tôle — prend la valeur du propriétaire ; le champ autoritatif, son empreinte et sa
+    /// sauvegarde ne changent pas.
+    ///
+    /// # Erreurs
+    ///
+    /// [`RegionError::Seams`] si un nœud est hors de sa région, ou si un propriétaire n'est pas de rang plus petit.
+    pub fn with_seams(mut self, table: &[SeamNodeDesc]) -> Result<Self, RegionError> {
+        if table.is_empty() {
+            return Ok(self);
+        }
+        self.seams = vec![Vec::new(); self.regions.len()];
+        self.borrowers = vec![Vec::new(); self.regions.len()];
+        for seam in table {
+            let has = |region: u16, node: u16| {
+                let region = self.regions.get(usize::from(region));
+                region.is_some_and(|region| usize::from(node) < region.lattice.node_count())
+            };
+            if seam.owner_region >= seam.region
+                || !has(seam.region, seam.node)
+                || !has(seam.owner_region, seam.owner_node)
+            {
+                return Err(RegionError::Seams);
+            }
+            let rank = usize::from(seam.region);
+            self.seams[rank].push(Seam {
+                node: seam.node,
+                owner: seam.owner_region,
+                at: seam.owner_node,
+            });
+            let [x, y, _] = self.regions[rank].lattice.res().map(u16::from);
+            let slab = 1 << (seam.node / (x * y));
+            let borrowers = &mut self.borrowers[usize::from(seam.owner_region)];
+            match borrowers.iter_mut().find(|(tile, _)| *tile == seam.region) {
+                Some((_, slabs)) => *slabs |= slab,
+                None => borrowers.push((seam.region, slab)),
+            }
+        }
+        Ok(self)
+    }
+
+    /// Les tuiles qui lisent un nœud chez `owner`, et leurs tranches où elles le font.
+    pub(crate) fn borrowers(&self, owner: usize) -> &[(u16, u32)] {
+        self.borrowers.get(owner).map_or(&[], Vec::as_slice)
+    }
+
+    /// Vrai si un nœud de couture de `region` a bougé chez son propriétaire. `owner` rend le pas d'un nœud d'une autre région.
+    pub(crate) fn borrows(&self, region: usize, owner: impl Fn(usize, usize) -> Step3) -> bool {
+        self.seams.get(region).is_some_and(|seams| {
+            seams
+                .iter()
+                .any(|seam| owner(usize::from(seam.owner), usize::from(seam.at)) != [0; 3])
+        })
+    }
+
+    /// Pose aux nœuds de couture de `region` le déplacement de leur propriétaire, au pas de `region`.
+    pub(crate) fn stitch(
+        &self,
+        region: usize,
+        nodes: &mut [Step3],
+        owner: impl Fn(usize, usize) -> Step3,
+    ) {
+        let Some(seams) = self.seams.get(region) else {
+            return;
+        };
+        let to = self.regions[region].law.step();
+        for seam in seams {
+            let from = self.regions[usize::from(seam.owner)].law.step();
+            let steps = owner(usize::from(seam.owner), usize::from(seam.at));
+            nodes[usize::from(seam.node)] = if from == to {
+                steps
+            } else {
+                steps.map(|c| quantize_i8(dequantize_i8(c, from), to))
+            };
+        }
     }
 
     /// Dit où sont les régions, une place par région : un choc creuse alors aussi les pièces d'à côté ([`copies`](Self::copies)).
@@ -383,12 +481,21 @@ impl DeformDefinition {
         }
         // Les plus touchées d'abord, le plus petit rang à égalité.
         beside.sort_by(|a, b| b.0.total_cmp(&a.0));
-        out.extend(
-            beside
-                .into_iter()
-                .take(MAX_NEIGHBOURS)
-                .map(|(_, seen)| seen),
-        );
+        let mut pieces = Vec::new();
+        out.extend(beside.into_iter().filter_map(|(_, seen)| {
+            let rank = usize::from(seen.codes().region);
+            let region = &self.regions[rank];
+            // Les tuiles d'une pièce vont ensemble : en laisser une ouvrirait sa couture.
+            let alone = (region.flags & region_flags::TILED == 0).then_some(rank);
+            let piece = (region.part, region.root_node, alone);
+            if !pieces.contains(&piece) {
+                if pieces.len() == MAX_NEIGHBOURS {
+                    return None;
+                }
+                pieces.push(piece);
+            }
+            Some(seen)
+        }));
         out
     }
 

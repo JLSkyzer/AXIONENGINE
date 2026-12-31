@@ -153,6 +153,12 @@ registrar.registerDamageListener(new DamageListener() {
 
     @Override
     public void heavyDamage(DamageRecord record) { /* un gros dégât, avec son auteur */ }
+
+    @Override
+    public void stageChanged(Assembly assembly, DamageRecord record) { /* une part change d'étape, dans un sens ou l'autre */ }
+
+    @Override
+    public void deformed(Assembly assembly) { /* sa tôle vient de plier : assembly.deformation() dit où */ }
 });
 ```
 

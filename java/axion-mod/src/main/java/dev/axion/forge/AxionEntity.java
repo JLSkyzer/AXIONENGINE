@@ -3154,6 +3154,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     private Definition damageRulesOf;
     private dev.axion.definition.Damage.EntityRule entityRule;
     private dev.axion.definition.Damage.OccupantRule occupantRule;
+    private List<dev.axion.definition.Damage.EntityRule> partEntityRules = List.of();
+    private List<dev.axion.definition.Damage.OccupantRule> partOccupantRules = List.of();
     private List<String> damagedPartNames = List.of();
     private Map<String, Map<String, Map<Integer, Double>>> parameterFactors = Map.of();
 
@@ -3166,29 +3168,40 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (definition == null) {
             entityRule = new dev.axion.definition.Damage.EntityRule(null, null, 1.0);
             occupantRule = null;
+            partEntityRules = List.of();
+            partOccupantRules = List.of();
             damagedPartNames = List.of();
             parameterFactors = Map.of();
             return;
         }
         entityRule = dev.axion.definition.Damage.entitiesOrDefault(definition.root());
         occupantRule = dev.axion.definition.Damage.occupants(definition.root());
+        partEntityRules = dev.axion.definition.Damage.partEntities(definition.root());
+        partOccupantRules = dev.axion.definition.Damage.partOccupants(definition.root());
         damagedPartNames = dev.axion.definition.Damage.partNames(definition.root());
         parameterFactors = dev.axion.definition.Damage.parameterFactors(definition.root());
     }
 
     /**
-     * {@return ce que l'assembly fait aux entités vivantes qu'elle heurte (CAP-21, ADR-236 D12)} Chaque champ absent laisse le
-     * réglage du serveur.
+     * {@return ce que l'assembly fait aux entités que cette part heurte (CAP-21, ADR-236 D12, A432)} Ce que la part ne dit pas
+     * suit la règle de l'assembly ; chaque champ absent laisse le réglage du serveur.
+     *
+     * @param part le rang de la part du {@code DEFN} ; hors de ses parts, la règle de l'assembly
      */
-    public dev.axion.definition.Damage.EntityRule damageEntities() {
+    public dev.axion.definition.Damage.EntityRule damageEntities(int part) {
         readDamageRules();
-        return entityRule;
+        return part >= 0 && part < partEntityRules.size() ? partEntityRules.get(part) : entityRule;
     }
 
-    /** {@return ce que l'assembly fait à ceux qu'elle porte (CAP-21), {@code null} sans règle déclarée} */
-    public dev.axion.definition.Damage.OccupantRule damageOccupants() {
+    /**
+     * {@return ce que l'assembly fait à ceux qu'elle porte quand cette part est frappée (CAP-21, A432), {@code null} sans règle
+     * déclarée}
+     *
+     * @param part le rang de la part du {@code DEFN} ; hors de ses parts, la règle de l'assembly
+     */
+    public dev.axion.definition.Damage.OccupantRule damageOccupants(int part) {
         readDamageRules();
-        return occupantRule;
+        return part >= 0 && part < partOccupantRules.size() ? partOccupantRules.get(part) : occupantRule;
     }
 
     /** Le tick de jeu où le natif a reçu l'état de dommage gardé ; ses rapports ne rejouent pas les actions d'étape. */
@@ -3380,10 +3393,12 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
      * {@code axion:damage} des paramètres (CAP-39) puis les actions des étapes franchies (D12).
      *
      * @param reports les parts dont la santé a changé ce tick
+     * @return ceux dont l'étape a changé, hors relecture d'une sauvegarde
      */
-    void applyPartDamage(List<dev.axion.physics.PartDamageReport> reports) {
+    List<dev.axion.physics.PartDamageReport> applyPartDamage(List<dev.axion.physics.PartDamageReport> reports) {
         readDamageRules();
         List<int[]> changes = new ArrayList<>();
+        List<dev.axion.physics.PartDamageReport> told = new ArrayList<>();
         for (dev.axion.physics.PartDamageReport report : reports) {
             if (report.part() < 0 || report.part() >= dev.axion.definition.Damage.MAX_ZONES) {
                 continue;
@@ -3400,12 +3415,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
                     && level().getGameTime() - fieldRestoredAt <= 1;
             if (report.from() != report.to() && !restored) {
                 changes.add(new int[] {report.part(), report.from(), report.to()});
+                told.add(report);
             }
         }
         if (!changes.isEmpty()) {
             syncDamageParameters();
         }
         runStageChanges(changes);
+        return told;
     }
 
     /** Pose la cause {@code axion:damage} des paramètres que {@code damage.parameters} nomme (CAP-39, ADR-236 D12). */
@@ -7646,6 +7663,41 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         }
     }
 
+    /**
+     * Le monde cesse de la suivre, et son corps natif va partir avec son champ et l'état de ses parts : ils passent dans son NBT, tels
+     * que le natif les a encore (ADR-241 D15, R-2284). Un tronçon qui se décharge perd ses entités <em>avant</em> que Minecraft les
+     * écrive : sans cela, la sauvegarde rendrait la tôle de la fois d'avant. Suivie de nouveau sans avoir été déchargée, elle les
+     * rend au corps suivant. Une reliure ne passe pas par ici : {@link #rebind} vient de tout relire, par les noms neufs.
+     */
+    void keepFieldForNextBody() {
+        if (inert || !simulated) {
+            return;
+        }
+        saveField();
+        fieldRestorePending = FieldSaves.pending(stored);
+    }
+
+    /**
+     * Écrit dans le NBT le champ de déformation et l'état de dommage par nom de part, lus au natif, et les sièges qu'une étape a
+     * condamnés, par nom (ADR-241). Le corps absent, le NBT garde le champ qu'il portait.
+     */
+    private void saveField() {
+        if (simulated && !level().isClientSide()) {
+            FieldSaves.save(this, stored);
+        }
+        Seating seating = seating();
+        if (seating != null) {
+            List<String> names = seating.seats().stream().map(Seating.Seat::name).toList();
+            List<String> off = new ArrayList<>();
+            for (int seat = disabledSeats.nextSetBit(0); seat >= 0; seat = disabledSeats.nextSetBit(seat + 1)) {
+                if (seat < names.size()) {
+                    off.add(names.get(seat));
+                }
+            }
+            AssemblyTags.putSeatsOff(stored, off, names);
+        }
+    }
+
     /** Son corps natif est retiré (fin de suivi) : jusqu'à son prochain état, ses corps n'existent plus. */
     void forgetSimulation() {
         simulated = false;
@@ -9377,23 +9429,8 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
             AssemblyTags.putAttachments(stored, attachmentRecords);
         }
-        // ADR-241 : le champ de déformation et l'état de dommage par nom de part, lus au natif ; le corps absent, le NBT garde ce
-        // qu'il portait. Les sièges qu'une étape a condamnés, par nom.
-        if (!inert && simulated && !level().isClientSide()) {
-            FieldSaves.save(this, stored);
-        }
         if (!inert) {
-            Seating seating = seating();
-            if (seating != null) {
-                List<String> names = seating.seats().stream().map(Seating.Seat::name).toList();
-                List<String> off = new ArrayList<>();
-                for (int seat = disabledSeats.nextSetBit(0); seat >= 0; seat = disabledSeats.nextSetBit(seat + 1)) {
-                    if (seat < names.size()) {
-                        off.add(names.get(seat));
-                    }
-                }
-                AssemblyTags.putSeatsOff(stored, off, names);
-            }
+            saveField();
         }
         AssemblyTags.restore(stored, tag);
         // 22.5.2 : chaque sauvegarde part aussi au journal latéral, filet de sécurité si vanilla perd l'entité.

@@ -669,6 +669,31 @@ public interface Assembly {
     }
 
     /**
+     * {@return sa tôle, telle qu'elle est à cet instant (ADR-243 D16) : où elle est partie, par part et par région, et de quoi la
+     * redresser} Vide de régions si sa definition n'en a pas, ou chez un client qui n'a pas encore reçu son champ.
+     *
+     * <p>Thread : autoritatif au serveur (R-1755) ; le thread principal chez un client, en lecture seule.
+     *
+     * @throws IllegalStateException au serveur, hors du thread autoritatif
+     */
+    default dev.axion.api.damage.DeformationView deformation() {
+        throw new UnsupportedOperationException("deformation : cette assembly ne montre pas sa tôle");
+    }
+
+    /**
+     * {@return l'identifiant du joueur qui a posé cette assembly, par l'objet ou par {@code /axion spawn} (ADR-241 D7) ; vide si
+     * personne ne l'a posée : un mod, une commande sans joueur, le monde} Le poseur, rien d'autre : AXION n'en tire ni clé, ni
+     * propriété, ni droit ; un mod qui en veut les bâtit dessus. Sauvegardé avec l'assembly.
+     *
+     * <p>Thread : autoritatif uniquement (R-1755).
+     *
+     * @throws IllegalStateException chez un client, qui ne le reçoit pas
+     */
+    default java.util.Optional<UUID> placer() {
+        throw new UnsupportedOperationException("placer : cette assembly ne dit pas qui l'a posée");
+    }
+
+    /**
      * {@return les noms des corps que la definition déclare dans {@code bodies}, dans leur ordre (ADR-204 D7)} Une copie ;
      * un corps sans nom n'y est pas, et ne se vise que comme corps racine. Vide pour une definition qui ne déclare pas de
      * corps : l'assembly n'en a qu'un, le corps racine.

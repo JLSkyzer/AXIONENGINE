@@ -197,7 +197,8 @@ Il voit chaque attache du serveur, celles d'un joueur comme celles d'un autre mo
 **l'acteur** (`Optional<Entity>`) : le joueur qui a fait le geste ou la commande qui défait ou pose l'attache, vide pour l'API, un
 chargement ou une rupture. `allowDetach(…, actor)` juge une **détache voulue** (geste, commande, API) et peut la refuser : c'est
 ainsi qu'un mod garde la propriété d'une attache. Une rupture, un désalignement, un aimant éteint ou une extrémité disparue ne se jugent
-pas, elles ont lieu de toute façon. Les anciennes méthodes sans acteur continuent d'être appelées. Une exception est journalisée en
+pas, elles ont lieu de toute façon. `restored(…)` dit une attache gardée qui revient, son engin rechargé ou relu d'une sauvegarde :
+elle n'est pas rejugée, et `attached` ne se redit pas. Les anciennes méthodes sans acteur continuent d'être appelées. Une exception est journalisée en
 nommant ton mod et ne refuse rien ; `content.listener_strikes` exceptions de suite (20) désactivent l'écouteur pour la
 session (`E-1012`).
 

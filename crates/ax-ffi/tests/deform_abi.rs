@@ -15,10 +15,11 @@ use ax_model::dm::integrity::DeformRegionDesc;
 use ax_model::dm::physics::PhysicsMaterial;
 use axion_native::abi::{
     axion_buffer_acquire, axion_buffer_release, axion_deform_apply, axion_deform_digest,
-    axion_deform_repair, axion_deform_replay, axion_deform_snapshot_apply,
-    axion_deform_snapshot_write, axion_init, axion_last_error, axion_sim_cancel, axion_sim_collect,
-    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AXION_E_DEFORM_IMPACT,
-    AXION_E_INVALID_BUFFER, AXION_E_INVALID_HANDLE, AXION_OK, AXION_SIDE_CLIENT,
+    axion_deform_field, axion_deform_read, axion_deform_repair, axion_deform_replay,
+    axion_deform_snapshot_apply, axion_deform_snapshot_write, axion_init, axion_last_error,
+    axion_sim_cancel, axion_sim_collect, axion_sim_submit, AxionBufferInfo, AxionCollectResult,
+    AXION_DEFORM_READ_RUPTURED, AXION_E_DEFORM_IMPACT, AXION_E_INVALID_BUFFER,
+    AXION_E_INVALID_HANDLE, AXION_OK, AXION_SIDE_CLIENT,
 };
 use axion_native::context;
 
@@ -219,6 +220,76 @@ fn digest(ctx: u64, handle: Handle) -> Vec<u8> {
     out
 }
 
+/// Ce qu'une région montre à travers la frontière : ses drapeaux, ses nœuds par axe, moyen, maximal, déformation relative.
+type Shown = (u8, [u8; 3], [f32; 3]);
+
+/// Le niveau et les régions que rend `axion_deform_read`.
+fn read(ctx: u64, handle: Handle) -> (u32, Vec<Shown>) {
+    let mut length = 0;
+    // SAFETY: capacité nulle, `length` est local.
+    let code =
+        unsafe { axion_deform_read(ctx, raw(handle), std::ptr::null_mut(), 0, &raw mut length) };
+    assert_eq!(code, AXION_OK);
+    let (mut out, mut written) = (vec![0u8; length], 0);
+    // SAFETY: `out` a la capacité annoncée, `written` est local.
+    let code =
+        unsafe { axion_deform_read(ctx, raw(handle), out.as_mut_ptr(), length, &raw mut written) };
+    assert_eq!((code, written), (AXION_OK, length));
+    let word = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
+    let (count, level) = (word(0), word(4));
+    let mut at = 8;
+    let regions = (0..count)
+        .map(|_| {
+            let name = usize::from(u16::from_le_bytes([out[at + 6], out[at + 7]]));
+            let shown = (
+                out[at + 5],
+                [out[at + 2], out[at + 3], out[at + 4]],
+                [12, 16, 20].map(|c| f32::from_bits(word(at + c))),
+            );
+            assert_eq!(word(at + 8), 0, "rien ne se déchire ici");
+            at += 24 + name;
+            shown
+        })
+        .collect();
+    assert_eq!(at, length);
+    (level, regions)
+}
+
+/// Le plus grand déplacement que rend `axion_deform_field`, et le nombre de `f32` de la région.
+fn field(ctx: u64, handle: Handle, region: u32) -> (usize, f32) {
+    let mut length = 0;
+    // SAFETY: capacité nulle, `length` est local.
+    let code = unsafe {
+        axion_deform_field(
+            ctx,
+            raw(handle),
+            region,
+            std::ptr::null_mut(),
+            0,
+            &raw mut length,
+        )
+    };
+    assert_eq!(code, AXION_OK);
+    let mut out = vec![0.0f32; length];
+    // SAFETY: `out` a la capacité annoncée, `length` est local.
+    let code = unsafe {
+        axion_deform_field(
+            ctx,
+            raw(handle),
+            region,
+            out.as_mut_ptr(),
+            out.len(),
+            &raw mut length,
+        )
+    };
+    assert_eq!((code, length), (AXION_OK, out.len()));
+    let largest = out
+        .chunks_exact(3)
+        .map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
+        .fold(0.0, f32::max);
+    (out.len(), largest)
+}
+
 fn last_error(ctx: u64) -> String {
     let (mut out, mut length) = (vec![0u8; 512], 0);
     // SAFETY: `out` a la capacité annoncée, `length` est local.
@@ -246,6 +317,9 @@ fn t1397_le_champ_traverse_la_frontiere() {
         ],
     );
     assert!(digest(ctx, SERVED).is_empty(), "intacte : pas d'empreinte");
+    // T-1747 : intacte, la tôle se lit à zéro.
+    let intact = read(ctx, SERVED).1;
+    assert!(intact.iter().all(|r| r.0 == 0 && r.2 == [0.0; 3]));
 
     // Une région au matériau absent : refusée en le disant, le tick a eu lieu et l'assembly n'a pas de champ.
     tick(ctx, &[(opcode::SET_DEFORM_REGIONS, regions(UNKNOWN, 0, 9))]);
@@ -290,6 +364,53 @@ fn t1397_le_champ_traverse_la_frontiere() {
     let reference = digest(ctx, SERVED);
     assert!(!reference.is_empty());
     assert_eq!(digest(ctx, REPLAYED), reference);
+
+    // T-1747 : ce que la tôle montre, le même des deux côtés, et le même que son champ nœud par nœud.
+    let (level, regions) = read(ctx, SERVED);
+    assert!(level <= 4);
+    assert_eq!(regions.len(), 2);
+    for (rank, (flags, res, [mean, max, strain])) in (0u32..).zip(&regions) {
+        // 4 GPa passent la rupture du métal : surchargée, la région a cédé sans se déchirer (R-1282, R-1283).
+        assert_eq!(*flags, AXION_DEFORM_READ_RUPTURED);
+        let nodes: usize = res.iter().map(|r| usize::from(*r)).product();
+        let (floats, largest) = field(ctx, SERVED, rank);
+        assert_eq!(floats, nodes * 3);
+        assert_eq!(*max, largest);
+        assert!(*max > 0.0 && *mean > 0.0 && mean < max && *strain > 0.0);
+    }
+    let mut length = 0;
+    // SAFETY: capacité nulle, `length` est local.
+    unsafe {
+        let none = std::ptr::null_mut();
+        assert_eq!(
+            axion_deform_read(ctx, raw(UNKNOWN), none, 0, &raw mut length),
+            AXION_E_INVALID_HANDLE
+        );
+        assert_eq!(
+            axion_deform_field(
+                ctx,
+                raw(UNKNOWN),
+                0,
+                std::ptr::null_mut(),
+                0,
+                &raw mut length
+            ),
+            AXION_E_INVALID_HANDLE
+        );
+        for absent in [2, 70_000] {
+            assert_eq!(
+                axion_deform_field(
+                    ctx,
+                    raw(SERVED),
+                    absent,
+                    std::ptr::null_mut(),
+                    0,
+                    &raw mut length
+                ),
+                AXION_E_INVALID_BUFFER
+            );
+        }
+    }
 
     // Un tableau trop court : la longueur, et rien d'écrit.
     let (mut short, mut length) = ([0xAAu8; 2], 0);
@@ -362,6 +483,11 @@ fn t1397_le_champ_traverse_la_frontiere() {
     assert_eq!(repair(RESTORED, 0, 1.0), AXION_OK);
     let partly = digest(ctx, RESTORED);
     assert!(!partly.is_empty() && partly != served);
+    // T-1747 : la région redressée à plat n'est plus rompue, l'autre l'est encore.
+    let straightened = read(ctx, RESTORED).1;
+    assert_eq!(straightened[0].0, 0);
+    assert_eq!(straightened[0].2, [0.0; 3]);
+    assert_eq!(straightened[1].0, AXION_DEFORM_READ_RUPTURED);
     assert_eq!(repair(RESTORED, u32::MAX, 1.0), AXION_OK);
     assert!(digest(ctx, RESTORED).is_empty());
     assert_eq!(repair(RESTORED, u32::MAX, 0.0), AXION_E_INVALID_BUFFER);

@@ -162,6 +162,20 @@ moteur ajoute la cause `axion:damage` (`base × (produit − 1)`), que `paramete
 **absent par défaut** : ceux qu'elle porte ne souffrent que si la definition le dit. Au-dessus de `threshold_speed` (m/s, vitesse relative d'un impact), chaque occupant
 vivant subit la courbe de chute de cette vitesse, multipliée par `multiplier`.
 
+Au schéma 22, une **part** peut avoir ses propres règles, sous les mêmes noms :
+
+```json
+"parts": [
+  { "name": "pare_buffle", "root_node": "pare_buffle", "damage": { "entities":  { "hurt": true, "multiplier": 3.0 } } },
+  { "name": "matelas",     "root_node": "matelas",     "damage": { "entities":  { "hurt": false, "push": true } } },
+  { "name": "portiere",    "root_node": "portiere",    "damage": { "occupants": { "multiplier": 2.0 } } }
+]
+```
+
+Ce que la part écrit **remplace** la règle de l'assembly pour ses propres contacts ; ce qu'elle n'écrit pas la suit. `entities` vaut quand cette part touche une entité,
+`occupants` quand cette part est frappée. Si plusieurs parts touchent la même entité au même tick, elle est poussée par toutes celles qui poussent et blessée une fois,
+par celle qui blesse le plus. Un collider qui n'est sous aucune part compte pour la première, comme pour les dégâts ; une part sans `root_node` ne peut pas avoir de règle.
+
 ### Les coups de Minecraft
 
 Tout ce qui appelle `hurt` sur une assembly — épée, flèche, explosion, feu, lave — devient un impact. Le **type de dégâts** décide du profil, dans
@@ -229,6 +243,33 @@ Une exception d'un écouteur est journalisée en nommant le mod et ne refuse rie
 un impact) ; `repair(assembly)` rend toute leur santé aux parts. Ce qu'une réparation coûte n'est **pas** dans le moteur : le mod fait payer à sa façon, puis appelle.
 `/axion repair <cible> [<pièce>]` est la même chose en commande, sans coût.
 
+### Lire et redresser la tôle
+
+La santé et la forme sont deux choses : une pièce soignée reste cabossée tant que personne ne la redresse. `assembly.deformation()` rend la tôle telle qu'elle est à cet instant :
+
+```java
+DeformationView tole = assembly.deformation();
+if (tole.maxDisplacement("capot") > 0.05f) {      // plus de 5 cm
+    tole.restore("capot", 0.1f);                  // un coup de marteau : un dixième de ce qui reste
+}
+for (RegionView region : tole.regions()) {        // une grande pièce en a plusieurs : coque.t0, coque.t1…
+    log(region.part() + " : " + region.maxDisplacement() + " m, " + region.tornCells() + " cellules déchirées");
+}
+```
+
+- La vue est un **instantané** : ses mesures ne bougent plus. Reprends-en une pour voir la suite, y compris après `restore`.
+- `restore(part, 1f)` efface la bosse, `restore(1f)` toutes. Au serveur seulement ; les joueurs la voient au même moment. Ce que cela coûte est l'affaire de ton mod.
+- Chez un client, la vue lit le champ qu'il a reçu et montre ; elle est vide avant.
+- `sampleField(region)` copie le déplacement de chaque nœud, en mètres : pour un outil, pas pour chaque tick.
+- Une part que l'assembly n'a pas est une erreur, dont le message cite celles qu'elle a. Une part sans tôle rend 0.
+
+`/axion deform <cible> show` liste les régions cabossées, `reset` les redresse toutes.
+
+### Apprendre qu'une pièce s'abîme
+
+`DamageListener#stageChanged(assembly, record)` dit chaque part qui change d'étape, abîmée ou réparée, quelle que soit l'énergie. `DamageListener#deformed(assembly)` dit, une fois par tick au plus, que des chocs ont
+déformé une tôle ; `assembly.deformation()` dit où.
+
 ### Le journal des gros dégâts
 
 Un dommage d'au moins `damage.log_threshold_energy` (100 000 J par défaut, une valeur de conception) en une part et un tick entre au journal (`damage.log_size` lignes, 256 par défaut,
@@ -282,9 +323,10 @@ l'étape qu'elles avaient, ses sièges condamnés toujours condamnés. Rien n'es
   une résolution plus basse** pour tenir une limite.
 - **L'énergie encaissée se garde en entier**, au-delà de 65 504 J.
 - **Un choc encore en file** au moment d'écrire est réparti d'abord : il est dans la sauvegarde.
+- **Un véhicule qu'on laisse derrière soi** garde son dernier état : quand son tronçon se décharge, ce qui s'écrit est la tôle et la santé de cet instant, pas celles de la sauvegarde automatique d'avant.
 - **La taille** d'une assembly est plafonnée par `persistence.max_bytes_per_assembly` (512 Kio par défaut, `0` : sans plafond). Au-delà, l'écriture se fait **en
   entier** et le dit une fois (`E-1750`) : rien n'est tronqué.
-- **Le poseur** d'un véhicule (le joueur qui l'a posé, par l'objet ou `/axion spawn`) est enregistré. Le poseur seulement : ni clé, ni propriété.
+- **Le poseur** d'un véhicule (le joueur qui l'a posé, par l'objet ou `/axion spawn`) est enregistré. Le poseur seulement : ni clé, ni propriété. Un mod le lit au serveur par `assembly.placer()`.
 - **Le journal de secours** vit dans le dossier du monde, `<monde>/axion/journal`, et suit le monde : restaurer une sauvegarde plus ancienne rend le journal d'alors, et
   ne ressuscite aucun véhicule posé depuis. Un ancien journal sous `<gameDir>/axion/world/` n'est plus lu : copiez son contenu dans le nouveau dossier, ou supprimez-le.
 

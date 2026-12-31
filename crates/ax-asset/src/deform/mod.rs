@@ -464,6 +464,16 @@ pub(crate) fn compile_deformation(
         }
     }
 
+    // Les tuiles d'une pièce n'ont pas toutes autant de mailles : elles prennent la plus petite borne de déplacement, pour que
+    // deux tuiles aient le même pas et disent le même bord à leur couture (R-2282).
+    let mut shared = vec![f32::INFINITY; groups.len()];
+    for ((group, _), region) in flat.iter().zip(&regions) {
+        shared[*group] = shared[*group].min(region.max_disp);
+    }
+    for ((group, _), region) in flat.iter().zip(&mut regions) {
+        region.max_disp = shared[*group];
+    }
+
     // La tôle découpée : elle vient après tout ce qui se décide sur la géométrie de l'auteur, et n'en change rien.
     let cells: Vec<Option<Cell>> = plans
         .iter()

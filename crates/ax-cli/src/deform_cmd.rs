@@ -199,18 +199,7 @@ pub fn deform(bytes: &[u8], limits: A3dLimits, args: &DeformArgs) -> Result<Defo
         }
     };
     let definition = &regions.definition;
-    let mut store = DeformStore::new(DeformSettings {
-        enabled: true,
-        max_bytes: usize::MAX,
-        max_assembly_bytes: usize::MAX,
-        max_deformed: usize::MAX,
-        max_residuals: 0,
-        elastic_release_s: 0.0,
-        tear: args.tear,
-        tear_max_share: tear_max_share(),
-        shown: false,
-        record: false,
-    });
+    let mut store = DeformStore::new(settings(args.tear));
     let handle = Handle::new(0, 1);
     store.declare(handle, Arc::clone(definition), Clock::Simulation);
     for (rank, impact) in args.impacts.iter().enumerate() {
@@ -240,14 +229,7 @@ pub fn deform(bytes: &[u8], limits: A3dLimits, args: &DeformArgs) -> Result<Defo
         store.step(Clock::Simulation, 0.0, None, &Serial);
     }
 
-    let fields: Vec<(Vec<Step3>, Vec<u8>)> = (0..definition.regions().len() as u16)
-        .map(|region| {
-            (
-                store.plastic(handle, region).unwrap_or_default(),
-                store.torn(handle, region),
-            )
-        })
-        .collect();
+    let fields = shown_fields(&store, handle, definition);
 
     // Une face est déchirée si ses trois sommets sont d'une même région et que la cellule de son milieu l'est.
     let materials = &decoded.materials;
@@ -506,6 +488,43 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// Un magasin sans plafond, qui ne garde que le plastique.
+fn settings(tear: bool) -> DeformSettings {
+    DeformSettings {
+        enabled: true,
+        max_bytes: usize::MAX,
+        max_assembly_bytes: usize::MAX,
+        max_deformed: usize::MAX,
+        max_residuals: 0,
+        elastic_release_s: 0.0,
+        tear,
+        tear_max_share: tear_max_share(),
+        shown: false,
+        record: false,
+    }
+}
+
+/// Le champ de chaque région et ses cellules déchirées, tels que le jeu les dessine : un nœud de couture sous son propriétaire
+/// (R-2282). L'empreinte, elle, reste celle du champ autoritatif.
+fn shown_fields(
+    store: &DeformStore,
+    handle: Handle,
+    definition: &DeformDefinition,
+) -> Vec<(Vec<Step3>, Vec<u8>)> {
+    let mut plastic = Vec::new();
+    store.read_plastic(handle, &mut plastic);
+    plastic.resize_with(definition.regions().len(), Vec::new);
+    plastic
+        .into_iter()
+        .zip(definition.regions())
+        .enumerate()
+        .map(|(rank, (mut nodes, region))| {
+            nodes.resize(region.lattice().node_count(), [0; 3]);
+            (nodes, store.torn(handle, rank as u16))
+        })
+        .collect()
+}
+
 /// Une région sur la boîte des sommets, sans ancrage.
 fn region_around(corners: &[Corner], args: &DeformArgs) -> Result<RegionDef, CliError> {
     let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -671,6 +690,7 @@ mod tests {
     use super::*;
     use crate::compile_cmd::{compile_source, options};
     use ax_asset::import::SourceFormat;
+    use ax_model::dm::integrity::SeamNodeDesc;
 
     /// Une plaque de `side × side` carrés de 10 cm, dans le plan XY, face à +Z.
     fn plate(side: u32) -> Vec<u8> {
@@ -853,6 +873,89 @@ mod tests {
 
     fn deformed(args: &DeformArgs) -> Deformed {
         deform(&pair(), A3dLimits::new(1 << 24), args).expect("déformée")
+    }
+
+    /// T-1745 (R-830, R-2282) — la commande montre ce que le jeu dessine : à la couture de deux tuiles, le nœud du propriétaire,
+    /// et non ce que chaque tuile a gardé pour elle.
+    #[test]
+    fn t1745_la_cli_lit_les_coutures_recousues() {
+        const RES: [u8; 3] = [9, 5, 9];
+        let tile = |x: f32| {
+            let nodes: u32 = RES.iter().map(|r| u32::from(*r)).product();
+            let desc = DeformRegionDesc {
+                name_hash: 1,
+                root_node: 0,
+                part: 0,
+                res: RES,
+                flags: region_flags::TILED,
+                obb_center: [x, 0.0, 0.0],
+                obb_half: [1.0, 0.5, 1.0],
+                obb_rot: [0.0, 0.0, 0.0, 1.0],
+                thickness: 0.002,
+                max_disp: 0.4,
+                anchor_mask_offset: 0,
+                node_count: nodes,
+                hull_binding_offset: 0,
+                hull_binding_count: 0,
+                material: 0,
+                _pad: 0,
+            };
+            RegionDef::new(
+                &desc,
+                &GENERIC_STEEL,
+                &vec![0; (nodes as usize).div_ceil(8)],
+            )
+            .expect("tuile")
+        };
+        // La face commune : x au bout de la première tuile, x = 0 chez la seconde.
+        let row = usize::from(RES[0]);
+        let shared: Vec<(usize, usize)> = (0..usize::from(RES[1]) * usize::from(RES[2]))
+            .map(|line| (line * row + row - 1, line * row))
+            .collect();
+        let seams: Vec<SeamNodeDesc> = shared
+            .iter()
+            .map(|(owner, node)| SeamNodeDesc {
+                region: 1,
+                node: *node as u16,
+                owner_region: 0,
+                owner_node: *owner as u16,
+            })
+            .collect();
+        let definition = DeformDefinition::new(vec![tile(0.0), tile(2.0)])
+            .and_then(|definition| definition.with_seams(&seams))
+            .expect("definition");
+        let definition = Arc::new(definition);
+        let mut store = DeformStore::new(settings(false));
+        let handle = Handle::new(0, 1);
+        store.declare(handle, Arc::clone(&definition), Clock::Simulation);
+        let hit = ImpactArgs {
+            point: [0.95, 0.5, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            energy: 4.0e6,
+            radius: 0.4,
+            stress: None,
+        };
+        // Mis en attente sur la première tuile seulement, comme si la mémoire de la seconde avait manqué.
+        let impact = QuantizedImpact::from_desc(&desc(&hit, 0)).expect("impact");
+        assert!(store.queue(handle, impact));
+        store.step(Clock::Simulation, 0.0, None, &Serial);
+
+        let gap = |fields: [&[Step3]; 2]| {
+            let regions = definition.regions();
+            shared
+                .iter()
+                .map(|(owner, node)| {
+                    let a = plastic_displacement(&regions[0], fields[0], *owner);
+                    let b = plastic_displacement(&regions[1], fields[1], *node);
+                    length(core::array::from_fn(|c| a[c] - b[c]))
+                })
+                .fold(0.0, f32::max)
+        };
+        let raw = [0, 1].map(|region| store.plastic(handle, region).expect("région"));
+        let apart = gap([&raw[0], &raw[1]]);
+        assert!(apart > 0.01, "le choc doit séparer les bords : {apart} m");
+        let shown = shown_fields(&store, handle, &definition);
+        assert_eq!(gap([&shown[0].0, &shown[1].0]), 0.0);
     }
 
     /// T-1549 — les régions compilées servent : un choc ne marque que la plus proche ; une dimension demandée revient à la

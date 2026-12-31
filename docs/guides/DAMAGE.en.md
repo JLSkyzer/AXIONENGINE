@@ -160,6 +160,20 @@ the `axion:damage` cause (`base × (product − 1)`), which `parameters()` and t
 default**: those it carries only suffer if the definition says so. Above `threshold_speed` (m/s, relative speed of an impact), each living occupant takes the fall
 curve of that speed, times `multiplier`.
 
+From schema 22, a **part** can have rules of its own, under the same names:
+
+```json
+"parts": [
+  { "name": "bull_bar", "root_node": "bull_bar", "damage": { "entities":  { "hurt": true, "multiplier": 3.0 } } },
+  { "name": "mattress", "root_node": "mattress", "damage": { "entities":  { "hurt": false, "push": true } } },
+  { "name": "door",     "root_node": "door",     "damage": { "occupants": { "multiplier": 2.0 } } }
+]
+```
+
+What the part writes **replaces** the assembly's rule for its own contacts; what it leaves out follows it. `entities` applies when this part touches an entity,
+`occupants` when this part is hit. When several parts touch the same entity in one tick, it is pushed by all those that push, and hurt once, by the one that hurts the
+most. A collider under no part counts as the first one, as it does for damage; a part without a `root_node` cannot have a rule.
+
 ### Minecraft damage
 
 Anything that calls `hurt` on an assembly — sword, arrow, explosion, fire, lava — becomes an impact. The **damage type** picks the profile, in
@@ -226,6 +240,33 @@ A listener's exception is logged naming the mod and refuses nothing; `content.li
 impact); `repair(assembly)` gives all parts their full health. What a repair costs is **not** in the engine: the mod charges in its own way, then calls.
 `/axion repair <target> [<part>]` is the same as a command, at no cost.
 
+### Reading and straightening the metal
+
+Health and shape are two things: a healed part stays dented until someone straightens it. `assembly.deformation()` returns the metal as it is right now:
+
+```java
+DeformationView metal = assembly.deformation();
+if (metal.maxDisplacement("capot") > 0.05f) {     // more than 5 cm
+    metal.restore("capot", 0.1f);                 // one hammer blow: a tenth of what is left
+}
+for (RegionView region : metal.regions()) {       // a large part has several: coque.t0, coque.t1…
+    log(region.part() + ": " + region.maxDisplacement() + " m, " + region.tornCells() + " torn cells");
+}
+```
+
+- The view is a **snapshot**: its measures no longer move. Take another one to see what follows, `restore` included.
+- `restore(part, 1f)` erases the dent, `restore(1f)` all of them. On the server only; players see it at the same moment. What it costs is up to your mod.
+- On a client, the view reads the field it received and shows; it is empty before that.
+- `sampleField(region)` copies the displacement of every node, in metres: for a tool, not for every tick.
+- A part the assembly does not have is an error whose message names the ones it has. A part without metal returns 0.
+
+`/axion deform <target> show` lists the dented regions, `reset` straightens them all.
+
+### Learning that a part is damaged
+
+`DamageListener#stageChanged(assembly, record)` tells every part that changes stage, damaged or repaired, whatever the energy. `DamageListener#deformed(assembly)` tells, once per tick at most, that impacts have
+deformed the metal; `assembly.deformation()` tells where.
+
 ### The log of heavy damage
 
 Damage of at least `damage.log_threshold_energy` (100,000 J by default, a design value) on one part in one tick enters the log (`damage.log_size` lines, 256 by default, most recent
@@ -278,9 +319,10 @@ the stage they had, its condemned seats still condemned. Nothing is replayed: st
   resolution** to fit a limit.
 - **Absorbed energy is kept in full**, beyond 65,504 J.
 - **A shock still queued** when writing is distributed first: it is in the save.
+- **A vehicle left behind** keeps its latest state: when its chunk unloads, what is written is the metal and the health of that moment, not those of the previous autosave.
 - **The size** of an assembly is capped by `persistence.max_bytes_per_assembly` (512 KiB by default, `0`: no cap). Beyond it, the write is made **in full**
   and says so once (`E-1750`): nothing is truncated.
-- **The placer** of a vehicle (the player who placed it, by the item or `/axion spawn`) is recorded. The placer only: no key, no ownership.
+- **The placer** of a vehicle (the player who placed it, by the item or `/axion spawn`) is recorded. The placer only: no key, no ownership. A mod reads it on the server with `assembly.placer()`.
 - **The recovery journal** lives in the world folder, `<world>/axion/journal`, and follows the world: restoring an older backup gives back that day's journal and
   resurrects no vehicle placed since. An old journal under `<gameDir>/axion/world/` is no longer read: copy its content into the new folder, or delete it.
 

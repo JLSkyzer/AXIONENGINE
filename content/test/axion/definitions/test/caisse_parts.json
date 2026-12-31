@@ -1,0 +1,23 @@
+{
+  "schema": 22,
+  "asset": "axion:models/test/siege.gltf",
+  "kind": "rigid_object",
+  "parts": [
+    { "name": "gauche", "root_node": "siege_g", "material": "axion:steel" },
+    {
+      "name": "centre",
+      "root_node": "caisse",
+      "material": "axion:steel",
+      "damage": { "entities": { "push": false } }
+    },
+    {
+      "name": "droite",
+      "root_node": "porte_d",
+      "material": "axion:steel",
+      "damage": { "entities": { "hurt": true } }
+    }
+  ],
+  "damage": {
+    "entities": { "hurt": false, "push": true }
+  }
+}

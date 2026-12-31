@@ -439,6 +439,23 @@ impl Scratch {
     }
 }
 
+/// Recoud les champs de toutes les tuiles. Un propriétaire a un rang plus petit et n'emprunte pas le nœud qu'il prête : l'ordre des
+/// rangs suffit.
+fn stitch_all(definition: &DeformDefinition, fields: &mut [Vec<Step3>]) {
+    for rank in 1..fields.len() {
+        let (owners, rest) = fields.split_at_mut(rank);
+        let owner = |r: usize, n: usize| owners[r].get(n).copied().unwrap_or_default();
+        let nodes = &mut rest[0];
+        if nodes.is_empty() {
+            if !definition.borrows(rank, owner) {
+                continue;
+            }
+            nodes.resize(definition.regions()[rank].lattice.node_count(), [0; 3]);
+        }
+        definition.stitch(rank, nodes, owner);
+    }
+}
+
 /// Pages qu'une région d'instantané peut prendre.
 fn blob_pages(blob: &RegionBlob) -> usize {
     blob.nodes.len().div_ceil(PLASTIC_PER_PAGE) + usize::from(!blob.torn.is_empty())
@@ -446,6 +463,12 @@ fn blob_pages(blob: &RegionBlob) -> usize {
 
 fn key(handle: Handle) -> (u32, u32) {
     (handle.index, handle.generation)
+}
+
+/// Le pas plastique d'un nœud, zéro sans champ.
+fn step_of(fields: &[Option<Box<Field>>], arena: &PageArena, region: usize, node: usize) -> Step3 {
+    let field = fields.get(region).and_then(Option::as_deref);
+    field.map_or([0; 3], |field| field.plastic.step_at(arena, node))
 }
 
 impl DeformStore {
@@ -567,6 +590,13 @@ impl DeformStore {
         assembly.level = level;
         self.relevel(key, from, level.unwrap_or(self.level));
         true
+    }
+
+    /// Le niveau auquel une assembly se tient, le sien ou celui de toutes ; `None` si elle est inconnue.
+    #[must_use]
+    pub fn level_of(&self, handle: Handle) -> Option<DeformLevel> {
+        let assembly = self.assemblies.get(key(handle))?;
+        Some(assembly.level.unwrap_or(self.level))
     }
 
     /// Passe une assembly d'un niveau à l'autre : les couches que le nouveau n'a pas se rendent, la vue se refait. Le
@@ -1027,6 +1057,11 @@ impl DeformStore {
             self.stats.inverted_cells += u64::from(work.inverted + work.elastic_inverted);
         }
         if moved {
+            for work in &task.work[..task.used] {
+                if work.dirty_slabs != 0 {
+                    self.mark_borrowers(assembly, work.region);
+                }
+            }
             self.mark_moved(key, assembly);
         }
         self.settle_assembly(key, assembly, task.dt);
@@ -1036,14 +1071,21 @@ impl DeformStore {
     /// parmi celles qui ont du travail ou des pages à montrer.
     fn settle_assembly(&mut self, key: (u32, u32), assembly: &mut Assembly, dt: f32) {
         let was = assembly.deformed();
+        let definition = Arc::clone(&assembly.definition);
         let shown = self.settings.shown;
         let release = self.settings.elastic_release_s;
         let mut working = !assembly.queue.is_empty();
         let mut showing = false;
-        for slot in &mut assembly.fields {
+        for rank in 0..assembly.fields.len() {
+            let (owners, rest) = assembly.fields.split_at_mut(rank);
+            let slot = &mut rest[0];
             let Some(field) = slot else { continue };
             field.quiet += dt;
-            let empty = field.plastic.held() == 0 && field.torn.held() == 0 && !field.elastic_live;
+            // Une tuile plate qui montre la couture de sa voisine garde son champ.
+            let empty = field.plastic.held() == 0
+                && field.torn.held() == 0
+                && !field.elastic_live
+                && !(shown && definition.borrows(rank, |r, n| step_of(owners, &self.arena, r, n)));
             if empty && field.quiet >= release && field.shown.any() {
                 // Vidée quand rien ne se montrait (`Q-0`) : ses zéros partent avant qu'elle soit rendue.
                 field.release_transients(&mut self.arena);
@@ -1343,6 +1385,28 @@ impl DeformStore {
         }
     }
 
+    /// Fait réécrire la couture des tuiles qui lisent des nœuds chez `owner`, dont le champ vient de changer (R-2282).
+    fn mark_borrowers(&self, assembly: &mut Assembly, owner: usize) {
+        if !self.settings.shown {
+            return;
+        }
+        let level = assembly.level.unwrap_or(self.level);
+        let definition = Arc::clone(&assembly.definition);
+        for (tile, slabs) in definition.borrowers(owner) {
+            let rank = usize::from(*tile);
+            let borrows =
+                definition.borrows(rank, |r, n| step_of(&assembly.fields, &self.arena, r, n));
+            let Some(slot) = assembly.fields.get_mut(rank) else {
+                continue;
+            };
+            // Sans bosse à elle, une tuile n'a pas de champ : elle en prend un, vide, pour montrer la couture.
+            if slot.is_some() || borrows {
+                let field = slot.get_or_insert_with(Box::default);
+                field.mark_plastic(&definition.regions()[rank], level, *slabs);
+            }
+        }
+    }
+
     fn mark_moved(&mut self, key: (u32, u32), assembly: &mut Assembly) {
         if !core::mem::replace(&mut assembly.moved, true) {
             self.moved.push(Handle::new(key.0, key.1));
@@ -1356,7 +1420,7 @@ impl DeformStore {
     }
 
     /// Lit le champ plastique de chaque région dans `out`, au rang de la région : un vecteur vide pour celle dont aucun nœud
-    /// n'a bougé. Rend l'énergie absorbée depuis l'origine, toutes régions réunies ; `None` si l'assembly est inconnue. Les
+    /// n'a bougé, coutures recousues (R-2282). Rend l'énergie absorbée depuis l'origine, toutes régions réunies ; `None` si l'assembly est inconnue. Les
     /// vecteurs de `out` resservent d'un appel à l'autre.
     pub fn read_plastic(&self, handle: Handle, out: &mut Vec<Vec<Step3>>) -> Option<f32> {
         let assembly = self.assemblies.get(key(handle))?;
@@ -1368,6 +1432,7 @@ impl DeformStore {
                     out[usize::from(blob.region)] = blob.nodes;
                 }
             }
+            stitch_all(&assembly.definition, out);
             return Some(dormant.kept.iter().map(|kept| kept.energy).sum());
         }
         let mut energy = 0.0;
@@ -1380,6 +1445,7 @@ impl DeformStore {
                 field.plastic.load_steps(&self.arena, &mut out[rank]);
             }
         }
+        stitch_all(&assembly.definition, out);
         Some(energy)
     }
 
@@ -1670,6 +1736,9 @@ impl DeformStore {
             }
         }
         self.deformed += usize::from(!was && assembly.deformed());
+        for rank in 0..assembly.fields.len() {
+            self.mark_borrowers(assembly, rank);
+        }
         self.mark_moved(key, assembly);
         self.settle_assembly(key, assembly, 0.0);
         Ok(())
@@ -1777,6 +1846,11 @@ impl DeformStore {
             field.flags &= !field_flags::SATURATED;
             changed += 1;
         }
+        if changed > 0 {
+            for rank in 0..assembly.fields.len() {
+                self.mark_borrowers(assembly, rank);
+            }
+        }
         changed
     }
 
@@ -1859,14 +1933,16 @@ impl DeformStore {
         let share = residual_share(&self.settings, &definition);
         let scratch = &mut self.scratch;
         let mut written = 0;
-        for (rank, field) in assembly.fields.iter_mut().enumerate() {
-            let Some(field) = field.as_mut().filter(|f| f.pending != [0; 3]) else {
+        for rank in 0..assembly.fields.len() {
+            let (owners, rest) = assembly.fields.split_at_mut(rank);
+            let Some(field) = rest[0].as_mut().filter(|f| f.pending != [0; 3]) else {
                 continue;
             };
+            let owner = |r: usize, n: usize| step_of(owners, &self.arena, r, n);
             let region = &definition.regions()[rank];
             // `Q-0` n'écrit rien : le rendu garde ce qu'il avait, qu'il ne montre pas. Sauf une tôle redevenue droite : son
             // champ va être rendu, et plus rien ne dirait au rendu d'effacer la bosse qu'il remontrerait de retour.
-            let straight = field.plastic.held() == 0;
+            let straight = field.plastic.held() == 0 && !definition.borrows(rank, owner);
             let Some(res) =
                 effective_res(region.lattice.res(), level).or(field.shown.res.filter(|_| straight))
             else {
@@ -1876,6 +1952,7 @@ impl DeformStore {
             let nodes = region.lattice.node_count();
             scratch.plastic.resize(nodes, [0; 3]);
             field.plastic.load_steps(&self.arena, &mut scratch.plastic);
+            definition.stitch(rank, &mut scratch.plastic, owner);
             scratch
                 .elastic
                 .resize(if level.elastic() { nodes } else { 0 }, [0.0; 3]);

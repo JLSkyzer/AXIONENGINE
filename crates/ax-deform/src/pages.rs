@@ -105,6 +105,15 @@ impl PlasticLayer {
         });
     }
 
+    /// Lit un seul nœud.
+    pub fn step_at(&self, arena: &PageArena, node: usize) -> Step3 {
+        self.0[node / PLASTIC_PER_PAGE].map_or([0; 3], |id| {
+            let page = arena.page(id).expect("page tenue par ce champ");
+            let raw = &page[node % PLASTIC_PER_PAGE * 4..];
+            [raw[0] as i8, raw[1] as i8, raw[2] as i8]
+        })
+    }
+
     /// Écrit les nœuds.
     pub fn store_steps(
         &mut self,

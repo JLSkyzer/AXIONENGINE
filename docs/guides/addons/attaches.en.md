@@ -197,7 +197,8 @@ registrar.registerAttachmentListener(new AttachmentListener() {
 It sees every attachment of the server, a player's as well as another mod's. All three methods have a form with
 the **actor** (`Optional<Entity>`): the player whose gesture or command places or removes the attachment, empty for the API, a load or
 a break. `allowDetach(…, actor)` judges a **deliberate detach** (gesture, command, API) and may refuse it: this is how a mod keeps ownership of an
-attachment. A break, a misalignment, a magnet switched off or a missing end are not judged, they happen anyway. The old methods without an actor are
+attachment. A break, a misalignment, a magnet switched off or a missing end are not judged, they happen anyway. `restored(…)` tells a kept attachment
+that comes back, its assembly reloaded or read from a save: it is not judged again, and `attached` is not repeated. The old methods without an actor are
 still called. An exception is logged naming your mod
 and refuses nothing; `content.listener_strikes` consecutive exceptions (20) disable the listener for the session
 (`E-1012`).

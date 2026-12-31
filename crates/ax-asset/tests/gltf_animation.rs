@@ -297,7 +297,7 @@ fn le_bras_compile_porte_skel_et_anim() {
     let octets = compile_gltf(&bras()).expect("compilation");
     let fichier = A3dFile::open(&octets, A3dLimits::new(1 << 24)).expect("conteneur");
     assert_eq!(fichier.header().compiler_version, COMPILER_VERSION);
-    assert_eq!(COMPILER_VERSION, 19);
+    assert_eq!(COMPILER_VERSION, 20);
 
     let (importe, _) = importe(&bras());
     let skel = fichier

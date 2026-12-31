@@ -469,6 +469,10 @@ pub mod event_data {
     /// vanilla — `assembly_b` vaut alors `{ index: identifiant réseau de l'entité,
     /// generation: 0 }`, `node_b` et `material_b` valent 0.
     pub const CONTACT_OTHER_ENTITY: u32 = 1 << 0;
+    /// Contact avec une entité (`CONTACT_*` et [`CONTACT_OTHER_ENTITY`]) : `data >> CONTACT_PART_SHIFT` est le rang, plus un,
+    /// de la part de `assembly_a` qui la touche (CAP-21) — celle que le dommage retient pour ce collider, la première à
+    /// défaut (FM-32) ; 0 sans definition compilée.
+    pub const CONTACT_PART_SHIFT: u32 = 16;
     /// `RECOVERED` : code de l'erreur dont le corps a été restauré — `E-2030`, état non fini
     /// ou hors du monde (FM-20).
     pub const RECOVERED_INVALID_STATE: u32 = 2030;

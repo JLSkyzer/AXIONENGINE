@@ -90,15 +90,20 @@ public final class Damage {
      * @param root la definition
      */
     public static List<String> partNames(JsonObject root) {
-        List<String> names = new java.util.ArrayList<>();
-        if (root.get("parts") instanceof com.google.gson.JsonArray parts) {
+        return ranked(root).stream().map(part -> part.get("name").getAsString()).toList();
+    }
+
+    /** Les parts dans l'ordre de leur rang au {@code DEFN} : celles qui nomment un node racine. */
+    private static List<JsonObject> ranked(JsonObject root) {
+        List<JsonObject> found = new ArrayList<>();
+        if (root.get("parts") instanceof JsonArray parts) {
             for (JsonElement element : parts) {
                 if (element instanceof JsonObject part && part.get("root_node") != null && part.get("name") != null) {
-                    names.add(part.get("name").getAsString());
+                    found.add(part);
                 }
             }
         }
-        return names;
+        return found;
     }
 
     /**
@@ -210,6 +215,53 @@ public final class Damage {
         return new OccupantRule(number(declared, "multiplier", 1.0), number(declared, "threshold_speed", 0.0));
     }
 
+    /**
+     * {@return ce que chaque part fait aux entités qu'elle heurte, dans l'ordre des rangs du {@code DEFN} (CAP-21, A432)} Un
+     * champ que {@code parts[].damage.entities} ne dit pas suit {@link #entitiesOrDefault}.
+     *
+     * @param root la definition
+     */
+    public static List<EntityRule> partEntities(JsonObject root) {
+        EntityRule whole = entitiesOrDefault(root);
+        List<EntityRule> rules = new ArrayList<>();
+        for (JsonObject part : ranked(root)) {
+            JsonObject declared = partRule(part, "entities");
+            if (declared == null) {
+                rules.add(whole);
+                continue;
+            }
+            Boolean hurt = flag(declared, "hurt");
+            Boolean push = flag(declared, "push");
+            rules.add(new EntityRule(hurt != null ? hurt : whole.hurt(), push != null ? push : whole.push(),
+                    number(declared, "multiplier", whole.multiplier())));
+        }
+        return rules;
+    }
+
+    /**
+     * {@return ce que subissent les occupants quand chaque part est frappée, dans l'ordre des rangs du {@code DEFN} (CAP-21,
+     * A432) ; {@code null} pour une part qui ne leur fait rien} Un champ que {@code parts[].damage.occupants} ne dit pas suit
+     * {@link #occupants}.
+     *
+     * @param root la definition
+     */
+    public static List<OccupantRule> partOccupants(JsonObject root) {
+        OccupantRule whole = occupants(root);
+        List<OccupantRule> rules = new ArrayList<>();
+        for (JsonObject part : ranked(root)) {
+            JsonObject declared = partRule(part, "occupants");
+            rules.add(declared == null ? whole
+                    : new OccupantRule(number(declared, "multiplier", whole != null ? whole.multiplier() : 1.0),
+                            number(declared, "threshold_speed", whole != null ? whole.thresholdSpeed() : 0.0)));
+        }
+        return rules;
+    }
+
+    private static JsonObject partRule(JsonObject part, String kind) {
+        return part.get("damage") instanceof JsonObject damage && damage.get(kind) instanceof JsonObject declared
+                ? declared : null;
+    }
+
     private static Boolean flag(JsonObject declared, String name) {
         return declared.get(name) instanceof JsonPrimitive value && value.isBoolean() ? value.getAsBoolean() : null;
     }
@@ -280,6 +332,10 @@ public final class Damage {
     static void check(JsonObject root, BiConsumer<String, String> fault) {
         if (root.get("parts") instanceof JsonArray parts) {
             for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i) instanceof JsonObject part && part.has("damage") && !part.has("root_node")) {
+                    fault.accept("$.parts[" + i + "].damage",
+                            "une part sans root_node ne porte aucun collider : sa règle ne s'appliquerait jamais");
+                }
                 if (parts.get(i) instanceof JsonObject part && part.get("stages") instanceof JsonObject) {
                     Stages stages = stages(part);
                     if (!stages.ordered()) {

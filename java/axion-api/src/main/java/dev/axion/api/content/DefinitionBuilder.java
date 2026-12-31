@@ -6133,6 +6133,118 @@ public final class DefinitionBuilder {
         }
     }
 
+    /** {@code parts[].damage.entities}. */
+    @Experimental
+    public static final class PartDamageEntities {
+
+        private final Map<String, Object> values;
+
+        private PartDamageEntities(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code parts[].damage.entities.hurt}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamageEntities hurt(boolean value) {
+            values.put("hurt", value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].damage.entities.multiplier} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamageEntities multiplier(double value) {
+            values.put("multiplier", value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].damage.entities.push}.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamageEntities push(boolean value) {
+            values.put("push", value);
+            return this;
+        }
+    }
+
+    /** {@code parts[].damage.occupants}. */
+    @Experimental
+    public static final class PartDamageOccupants {
+
+        private final Map<String, Object> values;
+
+        private PartDamageOccupants(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code parts[].damage.occupants.multiplier} : au moins 0 ; au plus 100.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamageOccupants multiplier(double value) {
+            values.put("multiplier", value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].damage.occupants.threshold_speed} : au moins 0 ; au plus 1000.
+         *
+         * @param value la valeur
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamageOccupants thresholdSpeed(double value) {
+            values.put("threshold_speed", value);
+            return this;
+        }
+    }
+
+    /** {@code parts[].damage}. */
+    @Experimental
+    public static final class PartDamage {
+
+        private final Map<String, Object> values;
+
+        private PartDamage(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * {@code parts[].damage.entities}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamage entities(Consumer<PartDamageEntities> config) {
+            Map<String, Object> nested = object(values, "entities");
+            Objects.requireNonNull(config, "config").accept(new PartDamageEntities(nested));
+            return this;
+        }
+
+        /**
+         * {@code parts[].damage.occupants}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public PartDamage occupants(Consumer<PartDamageOccupants> config) {
+            Map<String, Object> nested = object(values, "occupants");
+            Objects.requireNonNull(config, "config").accept(new PartDamageOccupants(nested));
+            return this;
+        }
+    }
+
     /** {@code parts[].meshes}. */
     @Experimental
     public static final class PartMeshes {
@@ -6289,6 +6401,18 @@ public final class DefinitionBuilder {
          */
         public Part custom(String key, Object value) {
             object(values, "custom").put(Objects.requireNonNull(key, "key"), value);
+            return this;
+        }
+
+        /**
+         * {@code parts[].damage}.
+         *
+         * @param config règle l'objet ; rappelée, elle complète le même
+         * @return ce réglage, pour enchaîner
+         */
+        public Part damage(Consumer<PartDamage> config) {
+            Map<String, Object> nested = object(values, "damage");
+            Objects.requireNonNull(config, "config").accept(new PartDamage(nested));
             return this;
         }
 

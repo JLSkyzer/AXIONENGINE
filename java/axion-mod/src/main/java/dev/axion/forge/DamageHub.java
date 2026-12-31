@@ -179,6 +179,33 @@ final class DamageHub {
         }
     }
 
+    /** Ce qu'un rapport du natif dit d'une part, avec les mots de l'API. */
+    private static DamageRecord record(long tick, AxionEntity entity, PartDamageReport report) {
+        return new DamageRecord(tick, entity.level().dimension().location().toString(), entity.getUUID(),
+                entity.definitionId(), entity.partNameOf(report.part()), report.energy(), report.from(), report.to(),
+                report.health(), uuidOf(entity, report.author()));
+    }
+
+    /**
+     * Dit aux écouteurs les parts qui viennent de changer d'étape (ADR-243 D17).
+     *
+     * @param tick le tick
+     * @param entity l'assembly
+     * @param reports les rapports des parts dont l'étape a changé ce tick
+     */
+    static void stagesChanged(long tick, AxionEntity entity, List<PartDamageReport> reports) {
+        List<ListenerEntry<DamageListener>> listeners = ContentListeners.damageListeners();
+        if (reports.isEmpty() || listeners.isEmpty()) {
+            return;
+        }
+        Assembly view = ForgeAxionApi.view(entity);
+        for (PartDamageReport report : reports) {
+            DamageRecord record = record(tick, entity, report);
+            ContentListeners.notify(listeners, listener -> listener.stageChanged(view, record),
+                    "l'étape de la part " + record.part());
+        }
+    }
+
     /**
      * Note les gros dégâts du tick : le journal, le journal du serveur, et les écouteurs.
      *
@@ -192,9 +219,7 @@ final class DamageHub {
                 if (!JOURNAL.heavy(report.energy())) {
                     continue;
                 }
-                DamageRecord record = new DamageRecord(tick, entity.level().dimension().location().toString(),
-                        entity.getUUID(), entity.definitionId(), entity.partNameOf(report.part()), report.energy(),
-                        report.from(), report.to(), report.health(), uuidOf(entity, report.author()));
+                DamageRecord record = record(tick, entity, report);
                 JOURNAL.add(record);
                 LOGGER.info("AXION : gros dégât au tick {} : {} ({}) part {} {} J, étape {} -> {}, santé {}{}", tick,
                         record.assembly(), record.definition(), record.part(), Math.round(record.energy()),

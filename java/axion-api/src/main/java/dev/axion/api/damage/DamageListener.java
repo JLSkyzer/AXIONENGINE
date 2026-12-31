@@ -62,4 +62,22 @@ public interface DamageListener {
      * @param record ce qui s'est passé
      */
     default void heavyDamage(DamageRecord record) {}
+
+    /**
+     * Une part vient de changer d'étape (ADR-243 D17) : abîmée par un impact, quelle que soit son énergie, ou rendue à une étape
+     * d'avant par une réparation. Appelé une fois ses actions d'étape jouées ; la relecture d'une sauvegarde ne le dit pas.
+     *
+     * @param assembly l'assembly
+     * @param record la part, les étapes avant et après, sa santé, l'énergie qu'elle a absorbée ce tick (0 pour une réparation) et
+     *     l'auteur
+     */
+    default void stageChanged(Assembly assembly, DamageRecord record) {}
+
+    /**
+     * Des chocs viennent de déformer la tôle d'une assembly (ADR-243 D17) : une fois par assembly et par tick, quel que soit leur
+     * nombre. {@link Assembly#deformation()} dit où. Une réparation n'est pas un choc : elle ne le dit pas.
+     *
+     * @param assembly l'assembly
+     */
+    default void deformed(Assembly assembly) {}
 }

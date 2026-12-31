@@ -74,7 +74,8 @@ use core::fmt;
 /// chaque node sa part, chaque mesh sa région dominante, et un sommet que rien ne déforme garde un poids nul. 18 — la tôle
 /// découpée (A416, ADR-234 D11) : un mesh déformable trop grossier pour sa maille a une version découpée, que désigne `DEFM`,
 /// disposition 2. 19 — la section `MORF` (R-1261, ADR-247) : les cibles de forme d'un glTF ; le conteneur passe en 1.3.
-pub const COMPILER_VERSION: u32 = 19;
+/// 20 — les tuiles d'une grande pièce ont la même borne de déplacement (A433, R-2282).
+pub const COMPILER_VERSION: u32 = 20;
 
 /// Empreinte FNV-1a 64 bits d'une source, champ `source_hash` de l'en-tête A3D.
 ///

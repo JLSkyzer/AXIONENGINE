@@ -149,6 +149,10 @@ fn chaque_code_d_evenement_figure_dans_la_classe_java() {
         event_data::CONTACT_OTHER_ENTITY
     )));
     assert!(java.contains(&format!(
+        "int CONTACT_PART_SHIFT = {};",
+        event_data::CONTACT_PART_SHIFT
+    )));
+    assert!(java.contains(&format!(
         "int RECOVERED_INVALID_STATE = {};",
         event_data::RECOVERED_INVALID_STATE
     )));

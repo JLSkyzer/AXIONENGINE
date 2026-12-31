@@ -237,6 +237,15 @@ final class DamageCommands {
             return 0;
         }
         int flags = entity.bodyFlags();
+        for (dev.axion.api.damage.RegionView region : ForgeDeformationView.of(entity).regions()) {
+            if (region.isDeformed()) {
+                say(source, String.format(java.util.Locale.ROOT,
+                        "%s (part %s) : %.1f cm au plus, %.1f cm en moyenne, déformation relative %.2f%s", region.name(),
+                        region.part(), region.maxDisplacement() * 100f, region.meanDisplacement() * 100f,
+                        region.maxStrain(), region.tornCells() == 0 ? "" : ", " + region.tornCells()
+                                + " cellules déchirées" + (region.ruptured() ? ", rompue" : "")));
+            }
+        }
         return say(source, "déformée : " + ((flags & dev.axion.physics.BodyStateFlags.DEFORMED) != 0 ? "oui" : "non")
                 + ", endommagée : " + ((flags & dev.axion.physics.BodyStateFlags.DAMAGED) != 0 ? "oui" : "non"));
     }
@@ -250,8 +259,7 @@ final class DamageCommands {
             source.sendFailure(Component.literal("AXION : pas de simulation native"));
             return 0;
         }
-        int code = NativeBridge.repairDeformation(runtime.outcome().context(), NativeBridge.deformAssembly(
-                AssemblyRuntime.handleIndexOf(entity), AssemblyRuntime.GENERATION), NativeBridge.ALL_PARTS, 1f);
+        int code = ForgeDeformationView.straighten(entity, NativeBridge.ALL_PARTS, 1f);
         if (code != NativeBridge.OK) {
             source.sendFailure(Component.literal("AXION : la déformation n'a pas été effacée (code " + code
                     + ") ; l'assembly n'a peut-être pas de région déclarée"));

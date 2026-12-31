@@ -1642,6 +1642,9 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
         // quand on la suit de nouveau et que le natif l'a recréée (ADR-171, 8e). Son état aussi (ADR-153 D3).
         if (!removed) {
             assembly.keepStateForNextBody();
+            if (untracked) {
+                assembly.keepFieldForNextBody();
+            }
             assembly.carrySensors();
         }
         assembly.forgetSimulation();
@@ -1869,7 +1872,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                 parts.computeIfAbsent(entity, key -> new ArrayList<>()).add(report);
             }
         }
-        parts.forEach(AxionEntity::applyPartDamage);
+        parts.forEach((entity, reports) -> DamageHub.stagesChanged(tick, entity, entity.applyPartDamage(reports)));
         // ADR-243 D5, D7 : les tickets que ce tick résout, puis ce qu'il y a de gros dans le journal.
         if (!tracked.isEmpty()) {
             Map<AxionEntity, List<DamageIntake.Hit>> resolving = new LinkedHashMap<>(tracked);
@@ -1909,9 +1912,20 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     @Override
     public void applyDeformNet(long tick, List<dev.axion.physics.DeformNetBlock> blocks) {
         AuthoritativeThread.require();
+        Set<AxionEntity> struck = new java.util.LinkedHashSet<>();
         for (dev.axion.physics.DeformNetBlock block : blocks) {
-            if (block.handleGeneration() == GENERATION && ledger.entity(block.handleIndex()) != null) {
+            AxionEntity entity = block.handleGeneration() == GENERATION ? ledger.entity(block.handleIndex()) : null;
+            if (entity != null) {
                 dev.axion.forge.net.AxionNetwork.queueImpacts(block);
+                struck.add(entity);
+            }
+        }
+        // ADR-243 D17 : une fois par assembly, quel que soit le nombre de chocs et de régions.
+        if (!ContentListeners.damageListeners().isEmpty()) {
+            for (AxionEntity entity : struck) {
+                dev.axion.api.assembly.Assembly view = ForgeAxionApi.view(entity);
+                ContentListeners.notify(ContentListeners.damageListeners(), listener -> listener.deformed(view),
+                        "une tôle déformée");
             }
         }
     }

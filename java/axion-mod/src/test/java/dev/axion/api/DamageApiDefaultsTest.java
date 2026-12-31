@@ -12,6 +12,8 @@ import dev.axion.api.damage.DamageListener;
 import dev.axion.api.damage.DamageOutcome;
 import dev.axion.api.damage.DamageService;
 import dev.axion.api.damage.DamageTicket;
+import dev.axion.api.damage.DeformationView;
+import dev.axion.api.damage.RegionView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -30,6 +32,28 @@ class DamageApiDefaultsTest {
         assertFalse(listener.judgesPhysicalImpacts());
         assertEquals(1.0f, listener.physicalFactor(VUE));
         listener.impact((DamageEvent) null);
+        listener.stageChanged(VUE, null);
+        listener.deformed(VUE);
+    }
+
+    @Test
+    @DisplayName("T-1747 : une assembly qui ne montre pas sa tôle le dit ; les défauts d'une vue se tirent de ses régions")
+    void vueDeLaTole() {
+        assertThrows(UnsupportedOperationException.class, VUE::deformation);
+        assertThrows(UnsupportedOperationException.class, VUE::placer);
+        assertFalse(vue(List.of()).isDeformed());
+        RegionView intacte = new RegionView("a", "capot", 2, 3, 4, 0f, 0f, 0f, 0, false);
+        assertEquals(24, intacte.nodes());
+        assertFalse(vue(List.of(intacte)).isDeformed());
+        RegionView dechiree = new RegionView("b", "capot", 2, 2, 2, 0f, 0f, 0f, 1, false);
+        assertTrue(vue(List.of(intacte, dechiree)).isDeformed(), "une cellule déchirée suffit");
+        assertEquals(2, vue(List.of(intacte, dechiree)).regionCount());
+    }
+
+    private static DeformationView vue(List<RegionView> regions) {
+        return (DeformationView) java.lang.reflect.Proxy.newProxyInstance(DeformationView.class.getClassLoader(),
+                new Class<?>[] {DeformationView.class}, (proxy, method, args) -> method.isDefault()
+                        ? java.lang.reflect.InvocationHandler.invokeDefault(proxy, method, args) : regions);
     }
 
     @Test
@@ -71,6 +95,7 @@ class DamageApiDefaultsTest {
         };
         assertFalse(ancien.allow(VUE, "s", Optional.empty(), null, "rope", Optional.empty()));
         ancien.attached(VUE, "s", Optional.empty(), null, "rope", Optional.empty());
+        ancien.restored(VUE, "s", Optional.empty(), null, "rope");
         ancien.detached(VUE, "s", Optional.empty(), null, "broken", Optional.empty());
         assertEquals(List.of("allow rope", "attached rope", "detached broken"), vus);
         assertTrue(ancien.allowDetach(VUE, "s", Optional.empty(), null, Optional.empty()),

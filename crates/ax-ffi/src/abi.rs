@@ -65,6 +65,8 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 90 depuis la part qui touche une entité (CAP-21, A432) : `PhysicsEvent.data >> 16` d'un contact avec une entité ; les 88 octets
+/// de l'événement ne changent pas ; et depuis la lecture de la tôle (R-2283, A434) : `axion_deform_read` et `axion_deform_field`.
 /// 89 depuis les overlays de la déformation (ADR-249) : `axion_debug_fill` trace `deform_lattice`, `deform_heat` et `strain`
 /// (bits 17 à 19) en plages au repère de part (`DebugRange.frame` = 2, la région dans les drapeaux) ; ni tampon, ni schéma de
 /// `DEBUG`, ni opcode n'y changent.
@@ -234,7 +236,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 89;
+pub const AXION_ABI_VERSION: u32 = 90;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -1391,6 +1393,135 @@ pub unsafe extern "C" fn axion_deform_digest(
                 if bytes.len() <= capacity {
                     // SAFETY: `out` couvre `capacity` octets, contrat de l'appel ; les deux zones sont disjointes.
                     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+                }
+                AXION_OK
+            }
+            Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Taille de l'en-tête du bloc de `axion_deform_read`, en octets.
+pub const AXION_DEFORM_READ_HEADER_BYTES: usize = 8;
+
+/// Taille d'une région du bloc de `axion_deform_read`, son nom non compris, en octets.
+pub const AXION_DEFORM_READ_REGION_BYTES: usize = 24;
+
+/// Le bit d'une région du bloc de `axion_deform_read` qui dit qu'elle a cédé (R-1282).
+pub const AXION_DEFORM_READ_RUPTURED: u8 = 1;
+
+/// Écrit ce que la tôle d'une assembly montre (R-2283, ADR-243 D16) : par région, où elle est partie, plastique et élastique
+/// ensemble. Le bloc est little-endian :
+///
+/// ```text
+/// en-tête  8 o : régions u32 ; niveau de qualité u32, de 0 à 4
+/// région  24 o : part u16 ; nœuds par axe u8 × 3 ; drapeaux u8 (bit 0 : rompue) ; octets du nom u16 ; cellules déchirées u32 ;
+///                déplacement moyen f32 et maximal f32, en mètres ; plus grande déformation relative d'une arête f32
+/// puis le nom de la région, en UTF-8 ; vide pour des régions venues d'une commande
+/// ```
+///
+/// `out_len` reçoit toujours la longueur complète ; rien n'est écrit si `capacity` ne suffit pas. Un champ endormi se lit sans se
+/// réveiller. Rend `E-2001` si l'assembly n'a pas de région déclarée.
+///
+/// # Safety
+///
+/// `out` doit pointer sur `capacity` octets accessibles en écriture, `out_len` sur un `usize` accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_read(
+    ctx: u64,
+    assembly: u64,
+    out: *mut u8,
+    capacity: usize,
+    out_len: *mut usize,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_len.is_null() || (out.is_null() && capacity != 0) {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let outcome = context::with(ctx, false, |session| {
+            let handle = assembly_of(assembly);
+            let deform = session.deform();
+            let reading = deform.store.reading(handle).ok_or(AXION_E_INVALID_HANDLE)?;
+            let names = deform.source(handle).map(|source| source.compiled.names());
+            let mut bytes = Vec::with_capacity(
+                AXION_DEFORM_READ_HEADER_BYTES
+                    + reading.regions.len() * (AXION_DEFORM_READ_REGION_BYTES + 16),
+            );
+            bytes.extend_from_slice(&(reading.regions.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&(reading.level as u32).to_le_bytes());
+            for (rank, region) in reading.regions.iter().enumerate() {
+                let name = names
+                    .and_then(|names| names.get(rank))
+                    .map_or("", String::as_str);
+                let length = u16::try_from(name.len()).map_err(|_| AXION_E_INVALID_BUFFER)?;
+                bytes.extend_from_slice(&region.part.to_le_bytes());
+                bytes.extend_from_slice(&region.res);
+                bytes.push(u8::from(region.ruptured) * AXION_DEFORM_READ_RUPTURED);
+                bytes.extend_from_slice(&length.to_le_bytes());
+                bytes.extend_from_slice(&region.torn.to_le_bytes());
+                for value in [region.mean, region.max, region.strain] {
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                bytes.extend_from_slice(name.as_bytes());
+            }
+            Ok(bytes)
+        });
+        match outcome {
+            Ok(Ok(bytes)) => {
+                // SAFETY: `out_len` non nul, écarté ci-dessus ; accessible en écriture, contrat de l'appel.
+                unsafe { out_len.write(bytes.len()) };
+                if bytes.len() <= capacity {
+                    // SAFETY: `out` couvre `capacity` octets, contrat de l'appel ; les deux zones sont disjointes.
+                    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+                }
+                AXION_OK
+            }
+            Ok(Err(code)) | Err(code) => code,
+        }
+    })
+}
+
+/// Copie le déplacement de chaque nœud d'une région (R-2283) : trois `f32` par nœud, en mètres dans le repère de sa part, dans
+/// l'ordre de la grille — `x` d'abord, puis `y`, puis `z`.
+///
+/// `out_len` reçoit toujours le nombre de `f32` ; rien n'est écrit si `capacity`, en `f32` aussi, ne suffit pas. Rend `E-2001` si
+/// l'assembly n'a pas de région déclarée, `E-2002` si elle n'a pas celle-ci.
+///
+/// # Safety
+///
+/// `out` doit pointer sur `capacity` `f32` accessibles en écriture, `out_len` sur un `usize` accessible en écriture.
+#[no_mangle]
+pub unsafe extern "C" fn axion_deform_field(
+    ctx: u64,
+    assembly: u64,
+    region: u32,
+    out: *mut f32,
+    capacity: usize,
+    out_len: *mut usize,
+) -> i32 {
+    shielded(Some(ctx), || {
+        if out_len.is_null() || (out.is_null() && capacity != 0) {
+            return AXION_E_INVALID_BUFFER;
+        }
+        let outcome = context::with(ctx, false, |session| {
+            let handle = assembly_of(assembly);
+            let store = &session.deform().store;
+            if store.region_count(handle).is_none() {
+                return Err(AXION_E_INVALID_HANDLE);
+            }
+            u16::try_from(region)
+                .ok()
+                .and_then(|region| store.displacement(handle, region))
+                .ok_or(AXION_E_INVALID_BUFFER)
+        });
+        match outcome {
+            Ok(Ok(moved)) => {
+                let flat = moved.as_flattened();
+                // SAFETY: `out_len` non nul, écarté ci-dessus ; accessible en écriture, contrat de l'appel.
+                unsafe { out_len.write(flat.len()) };
+                if flat.len() <= capacity {
+                    // SAFETY: `out` couvre `capacity` `f32`, contrat de l'appel ; les deux zones sont disjointes.
+                    unsafe { std::ptr::copy_nonoverlapping(flat.as_ptr(), out, flat.len()) };
                 }
                 AXION_OK
             }

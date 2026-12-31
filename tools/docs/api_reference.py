@@ -162,6 +162,8 @@ ANGLAIS = {
     "damage/DamageOutcome": "What an impact did: the status, energy in, absorbed and remaining, whether it went through and where it left, the parts it hit and its author.",
     "damage/PartHit": "One part an impact hit, with its stage before and after, its health and the energy it absorbed.",
     "damage/PartView": "The health and stage of one part of an assembly.",
+    "damage/DeformationView": "The metal of an assembly: where it went, per part and per region, and how to straighten it.",
+    "damage/RegionView": "What one region of metal shows: its grid, how far its nodes went, its torn cells.",
     "damage/DamageRecord": "One line of the log of heavy damage: tick, dimension, assembly, part, energy, stages, health and author.",
     "diag/Diagnostics": "What the engine says about itself: its recent errors and its metrics.",
     "diag/ErrorReport": "An error AXION logged.",
