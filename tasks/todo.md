@@ -5236,7 +5236,7 @@ Chantiers :
       et freins sans effet, huit itérations : 0,0017 et la roue s'endort. **Corrigé dans le moteur** : les corps d'une chaîne à moteur (couplages compris) tiennent au moins huit itérations
       (`PhysicsConfig::motor_chain_iterations`), ôtées au palier 1 de la dégradation ; seuil de 0,02 et assertion intacts ; essais natifs `joint_chain_iterations` (témoin sans correctif
       rouge) et GameTests `t975_laGrandeRoueArreteeNeTremblePas1` à `6`. Non mesuré : le coût sur un monde chargé de chaînes à moteur ; non joués : la suite complète des GameTests et la CI.
-- [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons à confirmer par Killian). CAP-131 va en M7. Toutes écrites tenues à l'annexe A.7 au 2026-12-31 ; à relire au dossier de clôture.
+- [ ] Capacités de M6 : CAP-21 ; parts de CAP-11, 15, 36, 38, 39, 40, 53 ; CAP-123 à CAP-130 (jalons confirmés par Killian le 2026-12-31, A444). CAP-131 va en M7. Toutes écrites tenues à l'annexe A.7 au 2026-12-31 ; à relire au dossier de clôture.
 - [ ] **Demandes d'une session d'usage (2026-12-29), évaluées, aucune livrée** — jalons choisis par AXION selon sa propre logique, jamais avancés ni déplacés pour une demande (Killian, 2026-12-29), à confirmer à l'audit de chaque jalon :
       - D5 : lecture du contact au sol sur toute `Assembly` (pas seulement le genre `vehicle`) → **fait au chantier 10 de M6** (`Assembly#touchingGround`, ADR-243 D13).
       - D6 : `AttachmentListener` (@Experimental) : signal « rétablie » au rechargement, joueur auteur passé à `allow`/`attached`/`detached`,
@@ -5277,7 +5277,7 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
       · **`[EFFORT MAX]`** sur tout le jalon, prévenir avant de commencer
 - [ ] **M7** Structure, rupture, détachement, réparation — C-43, C-44, C-46
       · à trancher à l'audit d'ouverture : le sort d'une pièce tombée dans le vide (éveillée et suivie sans fin aujourd'hui) ; `max_strain` et `fracture_energy` des matériaux ; le capot qui cède
-      · **à affecter** (dans aucun jalon) : `axion-cli replay` et `debug.record_incidents` (C-74, R-2160, CDC 28.6), dont l'option existe et n'enregistre rien ; proposé pour M11 (durcissement)
+      · `axion-cli replay` et `debug.record_incidents` (C-74, R-2160, CDC 28.6), dont l'option existe et n'enregistre rien : à M11 (Killian, 2026-12-31, A444)
 - [ ] **M8** Particules unifiées — C-36
 - [ ] **M9** Rendu avancé — C-69, C-80..C-83, C-75, C-47
       · **CAP-59** : l'addon Blender (C-75) naît pilotable par un agent via un plugin MCP (BlenderMCP ou autre) —
