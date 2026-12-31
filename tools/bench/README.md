@@ -55,7 +55,8 @@ python tools/bench/bench.py import-b25 <b25.json> --commit SHA --date ISO --cpu 
   référence (R-2252).
 
 - **`import-b25`** — convertit le `b25.json` de `./gradlew runRenderMesureDeformation` en résultats **B-25** (coût GPU d'un
-  sommet déformé), un par cas : plaque intacte, plastique, résidus, élastique, région fine, réparée. Le coût est l'écart à la
+  sommet déformé), un par cas : plaque rigide, intacte, cabossée de `Q-0` à `Q-4` sur deux finesses de région, pendant le rebond,
+  réparée. Un premier tour, de chauffe, n'est pas gardé. Le coût est l'écart à la
   plaque intacte, rapporté aux sommets dessinés. Un cas dont le champ n'est pas celui qu'il devait lire est refusé (R-2231).
 
 ## Benchmarks paramétrés et facettes

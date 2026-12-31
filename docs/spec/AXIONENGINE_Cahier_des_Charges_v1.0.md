@@ -4705,8 +4705,11 @@ portent sur les trois premiers, jamais sur le quatrième.
   assembly intacte. Aucune formulation du document ne DOIT laisser entendre que
   le rendu d'un mesh déformé est gratuit.
 - R-1297 : le coût 4 est **réel, mesuré et budgété**. Il est comptabilisé dans le
-  budget de frame, mesuré par B-25 séparément pour les chemins UBO, TBO et
-  compute, et gradué par le niveau de qualité et le LOD de déformation.
+  budget de frame, mesuré par B-25 à chaque niveau de qualité et pour chaque
+  chemin GPU qui existe, et gradué par le niveau de qualité et le LOD de
+  déformation. Aujourd'hui un seul chemin existe, les nœuds dans un TBO et les
+  régions dans un UBO ; le chemin compute (H-05) se mesurera avec lui
+  (ADR-239, amendement A429).
 - R-1298 : le coût 3 est payé une fois par asset, indépendamment du nombre
   d'instances et de leur état, et il est nul si l'auteur a désactivé la
   déformation à la compilation (`deformation.enabled: false`, R-872).
@@ -5724,7 +5727,8 @@ T-907  chemin indirect (GL 4.3) visuellement identique au chemin instancié
 T-908  skinning + déformation combinés corrects (comparaison CPU)
 T-909  overlay de lattice de déformation
 T-910  variante non déformée : coût GPU par sommet mesuré identique à celui d'un
-       asset non déformable équivalent (B-25), et lectures de champ à zéro
+       asset non déformable équivalent (B-25), et lectures de champ à zéro ;
+       jugé en jeu par le banc, contre l'écart d'un tour à l'autre (A429)
 T-911  8 lectures TBO par sommet déformé (compteur d'instrumentation)
 T-912  pages dirty seules uploadées
 T-913  plafond de pages par frame respecté, écart d'une frame au plus
@@ -6386,7 +6390,7 @@ T-1431 morph targets : plafond, sélection dans l'ordre, poids tenu dans [0, 1] 
 T-1432 la variante non déformée du shader ne contient aucune lecture ni uniforme de champ ; la déformée en lit huit par couche (A402, R-1242, R-1241, T-910, T-911, `DeformShaderTest`)
 T-1433 `SKINNING_DEFORMATION` déclarée disponible aux deux backends, avec son repli (A402, R-1493, `RenderCapabilitiesTest`)
 T-1434 la déformation CPU du backend vanilla suit la référence du shader, à l'octet près (A402, R-1243, T-908, `DeformFallbackTest`)
-T-1435 réservé : le banc B-25 en jeu (A402, R-1297) ; non pris ici, sans contenu déformable ni alimentation du magasin (ADR-239, « Pas dans ce chantier »)
+T-1435 le banc B-25 en jeu mesure une tôle cabossée à chaque niveau de qualité, et refuse un cas dont le champ montré n'est pas celui qu'il annonce (A402, A429, R-1297, R-2243, `./gradlew runRenderMesureDeformation`)
 T-1440 instantané version 2 : le masque des cellules déchirées fait l'aller-retour, un masque faux est refusé sans rien changer (A403, 22.3, `ax-deform`)
 T-1441 `DEFORM_NET` rend à la récolte les impacts appliqués, un bloc par assembly et par région, 64 au plus, un rang déjà vu non transmis (A403, R-1675, R-1676, `deform_net_abi`)
 T-1442 un client tient un champ sans corps : mêmes blocs, même empreinte, même forme pour qui marche dessus ; il survit au corps que le monde prédit crée et retire (A403, R-1274, CAP-123, T-821, idem)
@@ -8094,7 +8098,7 @@ graines fixes pour tout PRNG de test
 | **B-22** | **Propagation structurelle et détachement** | coût par détachement, par taille de composante |
 | **B-23** | **Réseau de déformation** | octets par impact, par instantané, trafic vs nombre d'impacts |
 | **B-24** | **Persistance de déformation** | octets écrits, temps de sérialisation et de restauration |
-| **B-25** | **Déformation GPU** | coût par sommet déformé, chemins UBO/TBO/compute |
+| **B-25** | **Déformation GPU** | coût par sommet déformé, par niveau de qualité et par chemin GPU existant |
 | **B-26** | **Décalques et usure** | coût de la passe, par décalque |
 | **B-27** | **Ombres AXION** | coût de la passe, par résolution et par instance |
 | **B-28** | **Occlusion logicielle** | coût de rastérisation, taux de rejet |
@@ -9736,6 +9740,7 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A426 | 2026-12-31 | recette de M6, relecture de ce que le code renvoyait encore à M6 ; précisions d'ADR-235, d'ADR-236 et d'ADR-240 (choix recommandés, sous l'autonomie donnée par Killian) | R-1181 précisée ; 21.11 : T-1721, T-1736 à T-1738 ; M6 : T-829 et T-903 | une tôle réparée ne pliait plus sous la charge qui l'avait enfoncée ; la divergence de champ que le §31.4 demande à l'overlay `network` n'était pas montrée ; aucun feu posé dans le monde n'abîmait un engin ; T-829 et T-903 n'étaient cités par aucun essai, et T-903, écrit, a trouvé que le pool des pages du champ prêtait une place deux fois ; ni ABI, ni protocole, ni sauvegarde |
 | A427 | 2026-12-31 | ADR-249 (recette de M6, C-67, table d'ADR-146 §1 ; choix recommandés, sous l'autonomie donnée par Killian) : les sept overlays du jalon M6 | 31.4 : R-2281, T-1722 à T-1735 | aucun des overlays `damage_zones`, `subzones`, `impacts`, `deform_lattice`, `deform_heat`, `strain`, `parts` n'existait ; frontière : ABI 89 (bits 17 à 19 de `axion_debug_fill`, repère 2 de `DebugRange`) ; ni `DEFN`, ni bloc d'état, ni `SIM_OUT`, ni protocole, ni sauvegarde |
 | A428 | 2026-12-31 | recette de M6, bancs de rendu et banc B-25 ; précisions d'ADR-239 et d'ADR-249 (choix recommandés, sous l'autonomie donnée par Killian) | R-1294 et R-2281 précisées ; 21.11 : T-1739 à T-1742 | une fois le rebond éteint ou la tôle réparée, le rendu gardait ses pages et relisait des zéros pour toujours ; une bosse réparée à `Q-0`, ou champ endormi, serait réapparue ; les grilles des overlays prenaient tout le budget de segments ; le compte d'un overlay éteint restait affiché ; ni ABI, ni protocole, ni sauvegarde |
+| A429 | 2026-12-31 | recette de M6, bancs de la déformation ; précision d'ADR-239 (choix recommandés, sous l'autonomie donnée par Killian) | R-1297 et B-25 : un seul chemin GPU existe, mesuré à chaque niveau ; T-910 et T-1435 tenus par le banc en jeu | B-25 n'avait jamais été joué : une tôle intacte coûte ce que coûte une tôle rigide, une tôle cabossée coûte ses lectures ; mesures dans `docs/mesures/` ; ni ABI, ni protocole, ni sauvegarde |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

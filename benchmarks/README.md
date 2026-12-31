@@ -16,7 +16,9 @@ matériel il a été pris, et `config.reference_hardware` vaut `false` tant que 
 documenté (R-2252). Les chiffres publiés (README, notes de version) viendront de mesures sur ce matériel, pas d'une
 exécution sur un poste de développement.
 
-Archivés aujourd'hui, tous sur un poste de développement (AMD Ryzen 7 5800X) : B-08 (M2/M3, ADR-133 D2), B-04
+Archivés aujourd'hui, sur le mini PC de développement (AMD Ryzen 7 PRO 6850U, GPU intégré) : B-25
+(M6, [`docs/mesures/B-25-cout-gpu-tole-deformee-2026-12-31.md`](../docs/mesures/B-25-cout-gpu-tole-deformee-2026-12-31.md)).
+Et sur un poste de développement (AMD Ryzen 7 5800X) : B-08 (M2/M3, ADR-133 D2), B-04
 (M5, [`docs/mesures/B-04-cent-vehicules-2026-12-12.md`](../docs/mesures/B-04-cent-vehicules-2026-12-12.md)), B-13 et
 B-16 (M5, [`docs/mesures/B-13-B-16-serveur-dedie-2026-12-12.md`](../docs/mesures/B-13-B-16-serveur-dedie-2026-12-12.md)).
 
@@ -62,6 +64,8 @@ pas encore, et n'inscrit aucun benchmark vide.
 |---|---|---|
 | B-04 (véhicules simultanés, pas natif) | `ax-bench`, binaire `bench-vehicles` | `cargo run --release -p ax-bench --bin bench-vehicles -- --normative --out benchmarks/results --commit <sha> --date <UTC> --cpu "<modèle>"` |
 | B-13 (octets réseau par tick) et B-16 (fin de tick du serveur) | banc en jeu `MesurePerformance`, par `tools/campagne/mesure.py --banc` | `bench.py import-mesure` range les courses (voir [`tools/bench/README.md`](../tools/bench/README.md)) |
+| B-25 (coût GPU d'une tôle déformée) | banc de rendu en jeu, `./gradlew runRenderMesureDeformation` | `bench.py import-b25` (voir [`tools/bench/README.md`](../tools/bench/README.md)) |
+| B-18 (impacts), B-19 (déformation), B-21 (refit de collider), B-24 (sauvegarde du champ) | `ax-bench`, binaires `bench-impacts`, `bench-deform`, `bench-refit`, `bench-persist` | les mêmes options que `bench-vehicles` |
 | B-02, B-08, B-09 | `criterion`, `bench-ci` | `tools/bench/README.md` |
 
-Ceux qui visent le rendu, l'animation, les particules ou la déformation attendent l'existence de ces composants.
+Ceux qui visent les particules, les décalques ou le détachement attendent l'existence de ces composants.

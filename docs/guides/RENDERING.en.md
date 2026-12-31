@@ -146,8 +146,10 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
   native backend draws deformable meshes at rest and says so in the log.
 - **Metrics**: `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,
   `deform_pool_full`, `deform_gpu_bytes`, `vanilla_deformed_vertices`, `vanilla_deformed_capped`, `morphed_assemblies`,
-  `morph_gpu_bytes`. The GPU cost of the variant
-  is measured in game by bench B-25, not measured yet.
+  `morph_gpu_bytes`.
+- **Cost**: a deformable, intact panel is drawn at the price of a rigid one, and a repaired panel goes back to it. A dented panel costs
+  the graphics card reads per vertex, the same whether the lattice is fine or not; residuals (`Q-3` and above) add some. What counts is
+  therefore the number of vertices on screen. The bench `./gradlew runRenderMesureDeformation` (B-25) measures it on your machine.
 
 ## Quality
 

@@ -149,8 +149,10 @@ la géométrie reste partagée entre les instances (R-1240), et seules les **pag
   et `GL_MAX_UNIFORM_BLOCK_SIZE` de 64 Kio), le natif dessine les meshes déformables au repos et le dit au journal.
 - **Mesures** : `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,
   `deform_pool_full`, `deform_gpu_bytes`, `vanilla_deformed_vertices`, `vanilla_deformed_capped`, `morphed_assemblies`,
-  `morph_gpu_bytes`. Le coût GPU de la variante
-  se mesure en jeu au banc B-25, non mesuré à ce jour.
+  `morph_gpu_bytes`.
+- **Coût** : une tôle déformable et intacte se dessine au prix d'une tôle rigide, et une tôle réparée y revient. Une tôle cabossée
+  coûte à la carte graphique des lectures par sommet, les mêmes que la grille soit fine ou non ; les résidus (`Q-3` et au-dessus) en
+  ajoutent. C'est donc le nombre de sommets à l'image qui compte. Le banc `./gradlew runRenderMesureDeformation` (B-25) le mesure sur ta machine.
 
 ## Qualité
 

@@ -9,6 +9,8 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Le coût d'une tôle cabossée pour la carte graphique est mesuré, aux cinq niveaux de qualité (recette de M6, amendement A429, R-1297, T-910, T-1435) : intacte ou réparée, elle se dessine au prix
+  d'une tôle rigide. Fiche dans `docs/mesures/`, banc `./gradlew runRenderMesureDeformation`. Les bancs natifs de la déformation (B-18, B-19, B-21, B-24) s'archivent tous de la même façon.
 - Une tôle réparée, ou dont le rebond est fini, ne coûte plus rien à dessiner (recette de M6, amendement A428, INV-16, R-1294, T-1740 à T-1742) : le rendu relisait des zéros à chaque sommet, pour toujours. Et une
   bosse réparée de loin ne réapparaît plus quand on s'approche. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - L'overlay de debug `network` montre, au-dessus d'un engin, les écarts de déformation que le serveur a corrigés chez ce joueur (recette de M6, amendement A426, §31.4, T-1721). Et une tôle réparée plie de nouveau

@@ -5148,7 +5148,8 @@ Chantiers :
           **Raideur, élasticité, file de pages, collider d'asset entier** (A423) : deux clés de matériau jamais lues le sont, les pages du champ ne s'affament plus, une porte sans collider propre se creuse.
           **Écrasement** (A424, ADR-248, R-1054, T-1711 à T-1717) : une plaque légère sous un engin ne se creuse plus sans fin, n'est plus éjectée par une chenille et passe toute la charge à ce qui la porte ; une pièce
           coincée s'endort (FM-22 étendu) ; une pièce tombée dans le vide n'emporte plus l'origine de l'assembly ; un engin garé laisse son chunk se décharger. Suite native : 2 409 essais verts.
-          **Couverture des essais de M6** (relevé du 2026-12-31) : reste B-25 (T-1435 réservé). Reportés à M7 par le CDC : la réparation de 808b, la rupture de 838, `break_joint`, `detach_part` et `spawn_debris` de 845.
+          **B-25 joué** (A429, T-910, T-1435) : une tôle intacte ou réparée se dessine au prix d'une tôle rigide ; fiche `docs/mesures/B-25-cout-gpu-tole-deformee-2026-12-31.md`.
+          **Couverture des essais de M6** (relevé du 2026-12-31) : complète. Reportés à M7 par le CDC : la réparation de 808b, la rupture de 838, `break_joint`, `detach_part` et `spawn_debris` de 845.
           **Ce que la tôle emporte, chez tous** (A425) : siège, vue et repère d'un engin cabossé se déplacent aussi chez un client, le conducteur d'un serveur distant prédit une roue grippée, une région rompue
           redonne sa rupture après une sauvegarde et chez un client qui arrive plus tard. Huit sabotages, huit tués.
           **Relecture des promesses faites à M6** (A426, T-1721, T-1736, T-1737) : le calque `network` dit les écarts de champ ; une tôle réparée sous sa charge plie de nouveau ; un feu ou un cactus abîme la pièce
