@@ -104,6 +104,7 @@ pub mod scene {
 pub mod impacts {
     use super::{BTreeMap, CiCase, Value};
     use crate::measure::{measure, MeasureConfig};
+    use crate::result::Run;
     use ax_math::{Quat, Vec3};
     use ax_model::dm::damage::PartDamageDesc;
     use ax_model::dm::impact::{ExternalImpact, ImpactOrigin};
@@ -236,23 +237,81 @@ pub mod impacts {
         world
     }
 
+    /// Un tick qui résout `count` impacts extérieurs, sans gravité ni contact ; avec `damage`, la chaîne de C-35 les répartit
+    /// aussi.
+    #[must_use]
+    pub fn measure_external(count: u32, damage: bool, config: &MeasureConfig) -> Vec<Run> {
+        let mut world = if damage {
+            monde_dommage(count.div_ceil(16))
+        } else {
+            monde(count.div_ceil(16), 0.0, true).0
+        };
+        let impacts = exterieurs(count);
+        measure(config, || {
+            for impact in &impacts {
+                world.queue_external_impact(*impact);
+            }
+            world.advance(TICK);
+            assert_eq!(black_box(world.take_impacts()).0.len(), count as usize);
+            if damage {
+                assert_eq!(black_box(world.take_damage()).1.processed, count);
+            }
+        })
+    }
+
+    /// Les paramètres d'un cas de [`measure_external`], pour la provenance.
+    #[must_use]
+    pub fn external_parameters(count: u32, damage: bool) -> BTreeMap<String, Value> {
+        [
+            ("impacts", Value::from(count)),
+            ("dommage", Value::from(damage)),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
+    }
+
+    /// Le coup alterné qui garde chaque caisse éveillée et en glissement.
+    pub fn pousser(world: &mut PhysicsWorld, ids: &[BodyId], sens: f32) {
+        for id in ids {
+            world.apply_impulse(*id, Vec3::new(sens * 2000.0, 0.0, 0.0), Vec3::ZERO, true);
+        }
+    }
+
+    /// Un tick de `boxes` caisses qui glissent sur le sol, solveur éteint ou allumé.
+    #[must_use]
+    pub fn measure_contacts(boxes: u32, enabled: bool, config: &MeasureConfig) -> Vec<Run> {
+        let (mut world, ids) = monde(boxes, -9.81, enabled);
+        let mut sens = 1.0f32;
+        measure(config, || {
+            sens = -sens;
+            pousser(&mut world, &ids, sens);
+            world.advance(TICK);
+            black_box(world.take_impacts());
+        })
+    }
+
+    /// Les paramètres d'un cas de [`measure_contacts`], pour la provenance.
+    #[must_use]
+    pub fn contact_parameters(boxes: u32, enabled: bool) -> BTreeMap<String, Value> {
+        [
+            ("caisses", Value::from(boxes)),
+            ("solveur", Value::from(enabled)),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
+    }
+
     /// Cas de non-régression B-18 : un tick qui résout [`CI_IMPACTS`] impacts, sans gravité ni contact.
     #[must_use]
     pub fn ci_case(config: &MeasureConfig) -> CiCase {
-        let (mut world, _) = monde(CI_IMPACTS.div_ceil(16), 0.0, true);
-        let impacts = exterieurs(CI_IMPACTS);
         let mut parameters = BTreeMap::new();
         parameters.insert("impacts".to_string(), Value::from(CI_IMPACTS));
         CiCase {
             benchmark: "B-18",
             parameters,
-            runs: measure(config, || {
-                for impact in &impacts {
-                    world.queue_external_impact(*impact);
-                }
-                world.advance(TICK);
-                assert_eq!(black_box(world.take_impacts()).0.len(), CI_IMPACTS as usize);
-            }),
+            runs: measure_external(CI_IMPACTS, false, config),
         }
     }
 }

@@ -21,6 +21,7 @@ pub mod peak_bytes;
 pub mod r501;
 pub mod regress;
 pub mod result;
+pub mod session;
 pub mod stats;
 
 pub use archive::{archive, platform_slug, to_json, validate, ArchiveError};

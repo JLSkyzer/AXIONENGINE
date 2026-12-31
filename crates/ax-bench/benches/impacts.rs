@@ -8,8 +8,7 @@
 // peut pas porter de documentation de notre part.
 #![allow(missing_docs)]
 
-use ax_bench::cases::impacts::{exterieurs, monde, monde_dommage, CAISSES, IMPACTS, TICK};
-use ax_math::Vec3;
+use ax_bench::cases::impacts::{exterieurs, monde, monde_dommage, pousser, CAISSES, IMPACTS, TICK};
 use ax_physics::Stage;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::time::Duration;
@@ -70,16 +69,8 @@ fn bench_impacts(c: &mut Criterion) {
             group.bench_function(BenchmarkId::new(nom, count), |b| {
                 let mut sens = 1.0f32;
                 b.iter(|| {
-                    // Un coup alterné garde chaque caisse éveillée et en glissement.
                     sens = -sens;
-                    for id in &ids {
-                        world.apply_impulse(
-                            *id,
-                            Vec3::new(sens * 2000.0, 0.0, 0.0),
-                            Vec3::ZERO,
-                            true,
-                        );
-                    }
+                    pousser(&mut world, &ids, sens);
                     world.advance(TICK);
                     black_box(world.take_impacts());
                 });

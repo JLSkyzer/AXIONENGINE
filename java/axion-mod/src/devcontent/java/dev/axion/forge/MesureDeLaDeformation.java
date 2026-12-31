@@ -50,6 +50,8 @@ final class MesureDeLaDeformation {
     private static final float COUP = 2.0e3f;
     /** Le retour élastique dure {@code deformation.elastic_release_s}, 5 s ; une seconde de marge. */
     private static final int TICKS_DU_RETOUR = 6 * 20;
+    /** Le niveau demandé par une image part au natif au tick suivant ; quelques-uns de marge. */
+    private static final int TICKS_DU_NIVEAU = 10;
 
     private static final float[] FACE_AU_NORD = {0f, 0f, 0f, 1f};
     private static final float[] FACE_A_L_EST = {0f, 0.70710678f, 0f, 0.70710678f};
@@ -75,15 +77,24 @@ final class MesureDeLaDeformation {
         }
     }
 
-    /** Ce qu'on mesure : une rangée, et l'état du champ que le rendu doit y lire. */
+    /**
+     * Ce qu'on mesure : une rangée, et l'état du champ que le rendu doit y lire. La même bosse à chaque niveau de qualité
+     * (R-2243), sur les deux finesses de région ; {@code Q3_REBOND}, pendant le retour élastique ; {@code REPAREE}, la même plaque
+     * redressée.
+     */
     private enum Cas {
         RIGIDE(Rangee.RIGIDE, 0, false, false),
         INTACTE(Rangee.INTACTE, 0, false, false),
-        PLASTIQUE(Rangee.CABOSSEE, 1, false, false),
-        RESIDUS(Rangee.CABOSSEE, 3, false, true),
-        ELASTIQUE(Rangee.CABOSSEE, 3, true, true),
-        FINE_PLASTIQUE(Rangee.FINE, 1, false, false),
-        FINE_RESIDUS(Rangee.FINE, 3, false, true),
+        Q0(Rangee.CABOSSEE, 0, false, false),
+        Q1(Rangee.CABOSSEE, 1, false, false),
+        Q2(Rangee.CABOSSEE, 2, false, false),
+        Q3(Rangee.CABOSSEE, 3, false, true),
+        Q3_REBOND(Rangee.CABOSSEE, 3, true, true),
+        Q4(Rangee.CABOSSEE, 4, false, true),
+        FINE_Q1(Rangee.FINE, 1, false, false),
+        FINE_Q2(Rangee.FINE, 2, false, false),
+        FINE_Q3(Rangee.FINE, 3, false, true),
+        FINE_Q4(Rangee.FINE, 4, false, true),
         REPAREE(Rangee.CABOSSEE, 0, false, false);
 
         private final Rangee rangee;
@@ -118,9 +129,8 @@ final class MesureDeLaDeformation {
                 && AxionRenderPass.lastFrame().withAsset() == AxionRenderPass.lastFrame().assemblies()
                 && Arrays.stream(Rangee.values()).allMatch(rangee -> rangee.posees.stream()
                         .allMatch(plaque -> mc.level.getEntity(plaque.getId()) != null)));
-        regler(QualityLevel.HIGH);
         // Une première passe non mesurée : les variantes du shader se compilent à la demande, la variante de base dessine d'ici là.
-        cogner(Rangee.CABOSSEE, Rangee.FINE);
+        cogner(Rangee.FINE, Rangee.CABOSSEE);
         for (Rangee rangee : Rangee.values()) {
             regarder(rangee);
             BancDeRendu.pendant("les variantes de la rangée " + rangee, 20);
@@ -130,23 +140,32 @@ final class MesureDeLaDeformation {
             return stats != null && stats.pending() == 0;
         });
         reparer(Rangee.CABOSSEE, Rangee.FINE);
-        for (int tour = 1; tour <= TOURS; tour++) {
-            mesurer(Cas.RIGIDE);
-            mesurer(Cas.INTACTE);
-            regler(QualityLevel.HIGH);
-            cogner(Rangee.CABOSSEE, Rangee.FINE);
-            BancDeRendu.pendant("le coup reçu", 5);
-            mesurer(Cas.ELASTIQUE);
+        // Le tour 0 est de chauffe, entier et non retenu : le GPU n'y a pas encore pris sa fréquence.
+        for (int tour = 0; tour <= TOURS; tour++) {
+            boolean retenu = tour > 0;
+            mesurer(Cas.RIGIDE, retenu);
+            mesurer(Cas.INTACTE, retenu);
+            cogner(Rangee.FINE, Rangee.CABOSSEE);
+            mesurer(Cas.Q3_REBOND, retenu);
             BancDeRendu.pendant("le retour élastique", TICKS_DU_RETOUR);
-            mesurer(Cas.RESIDUS);
-            mesurer(Cas.FINE_RESIDUS);
+            mesurer(Cas.Q3, retenu);
+            mesurer(Cas.FINE_Q3, retenu);
+            // Les niveaux descendent ensuite : les résidus ne survivent pas sous Q-3 et ne se reconstruisent pas.
+            regler(QualityLevel.ULTRA);
+            mesurer(Cas.Q4, retenu);
+            mesurer(Cas.FINE_Q4, retenu);
+            regler(QualityLevel.MEDIUM);
+            mesurer(Cas.Q2, retenu);
+            mesurer(Cas.FINE_Q2, retenu);
             regler(QualityLevel.LOW);
-            BancDeRendu.pendant("le niveau bas", 20);
-            mesurer(Cas.PLASTIQUE);
-            mesurer(Cas.FINE_PLASTIQUE);
+            mesurer(Cas.Q1, retenu);
+            mesurer(Cas.FINE_Q1, retenu);
+            regler(QualityLevel.OFF);
+            mesurer(Cas.Q0, retenu);
             // Chaque tour repart de plaques droites : sur une tôle déjà saturée, un coup de plus ne laisse aucun résidu.
+            regler(QualityLevel.LOW);
             reparer(Rangee.CABOSSEE, Rangee.FINE);
-            mesurer(Cas.REPAREE);
+            mesurer(Cas.REPAREE, retenu);
         }
         BancDeRendu.une("rendre la qualité de la déformation", mc -> AxionRenderPass.quality().auto(QualitySubsystem.DEFORMATION));
         BancDeRendu.une("juger B-25", mc -> juger(rapport, BancDeRendu.dossier(mc).resolve("b25.json")));
@@ -174,7 +193,16 @@ final class MesureDeLaDeformation {
         BancDeRendu.une("regarder la rangée " + rangee, mc -> BancDeRendu.viser(rangee.lacet, 10f));
     }
 
+    /**
+     * Frappe des rangées au niveau haut, chacune regardée avant : le niveau d'un engin suit l'image, et un choc reçu hors de
+     * l'image se joue au dernier niveau connu, sans rebond ni résidus. La dernière rangée reste regardée.
+     */
     private static void cogner(Rangee... rangees) {
+        regler(QualityLevel.HIGH);
+        for (Rangee rangee : rangees) {
+            regarder(rangee);
+            BancDeRendu.pendant("le niveau haut de la rangée " + rangee, TICKS_DU_NIVEAU);
+        }
         BancDeRendu.serveur("cogner les plaques", s -> {
             for (Rangee rangee : rangees) {
                 float[] normale = rangee.x == 0 ? new float[] {1f, 0f, 0f} : new float[] {0f, 0f, 1f};
@@ -205,8 +233,9 @@ final class MesureDeLaDeformation {
                 .noneMatch(plaque -> mc.level.getEntity(plaque.getId()) instanceof AxionEntity vue && ReleveDeformation.tient(vue)));
     }
 
-    private static void mesurer(Cas cas) {
+    private static void mesurer(Cas cas, boolean retenu) {
         regarder(cas.rangee);
+        BancDeRendu.pendant("le niveau et les pages de la rangée " + cas.rangee, TICKS_DU_NIVEAU);
         long[] gpu = new long[FRAMES];
         long[] preparation = new long[FRAMES];
         int[] vues = {0};
@@ -219,10 +248,11 @@ final class MesureDeLaDeformation {
             if (rang < FRAMES - 1) {
                 return false;
             }
-            releverLEtat(mc, cas);
-            cas.gpu.add(gpu.clone());
-            cas.preparation.add(preparation.clone());
-            vues[0] = 0;
+            if (retenu) {
+                releverLEtat(mc, cas);
+                cas.gpu.add(gpu.clone());
+                cas.preparation.add(preparation.clone());
+            }
             return true;
         });
     }

@@ -118,7 +118,12 @@ path = "src/bin/bench_refit.rs"
 name = "bench-persist"
 path = "src/bin/bench_persist.rs"
 
-# B-18 : solveur d'impacts, impacts par seconde et cout par impact (PARTIE 30.2).
+# B-18 : solveur d'impacts, impacts par seconde et cout par impact (PARTIE 30.2) ; le binaire archive, le bench criterion isole
+# les etapes.
+[[bin]]
+name = "bench-impacts"
+path = "src/bin/bench_impacts.rs"
+
 [[bench]]
 name = "impacts"
 harness = false

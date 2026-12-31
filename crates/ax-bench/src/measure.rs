@@ -134,6 +134,17 @@ pub fn measure(config: &MeasureConfig, routine: impl FnMut()) -> Vec<Run> {
     measure_with_clock(config, move || elapsed_ns(&origin), routine)
 }
 
+/// Ramène chaque exécution à `kept` échantillons au plus, pris à intervalle régulier, le premier compris. Rend l'intervalle, le
+/// même pour toutes : combien d'échantillons mesurés chacun de ceux qui restent représente.
+pub fn thin(runs: &mut [Run], kept: usize) -> usize {
+    let longest = runs.iter().map(|run| run.samples_ns.len()).max();
+    let step = longest.unwrap_or(0).div_ceil(kept.max(1)).max(1);
+    for run in runs {
+        run.samples_ns = run.samples_ns.iter().copied().step_by(step).collect();
+    }
+    step
+}
+
 /// Nanosecondes d'une duree, saturees a `u64::MAX` (une duree de benchmark n'en
 /// approche jamais).
 fn duration_ns(d: Duration) -> u64 {
@@ -202,6 +213,22 @@ mod tests {
         for run in &runs {
             assert_eq!(run.samples_ns.len(), 8);
         }
+    }
+
+    #[test]
+    fn t_thinning_keeps_one_sample_in_step_from_the_first() {
+        let run = |samples: core::ops::Range<u64>| Run {
+            samples_ns: samples.collect(),
+        };
+        let mut runs = [run(0..10), run(20..24), run(0..0)];
+        assert_eq!(thin(&mut runs, 4), 3);
+        assert_eq!(runs[0].samples_ns, [0, 3, 6, 9]);
+        assert_eq!(runs[1].samples_ns, [20, 23]);
+        assert!(runs[2].samples_ns.is_empty());
+        let mut short = [run(0..4)];
+        assert_eq!(thin(&mut short, 4), 1);
+        assert_eq!(short[0].samples_ns, [0, 1, 2, 3]);
+        assert_eq!(thin(&mut [], 4), 1);
     }
 
     #[test]
