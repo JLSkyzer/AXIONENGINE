@@ -5142,9 +5142,11 @@ Chantiers :
           désormais. Au natif, la glissière garde 3,5 cm au dessin à 6 m/s, 6,9 à 12 et 7,7 à 20.
           Le capot du buggy reste plat : il est soudé sur tout son pourtour, et un bord soudé ne bouge pas (CDC 5.21). Le capot qui cède vient avec les ruptures (M7).
           **Ce que M6 devait aux jalons d'avant** (A418, T-1633 à T-1635) : une animation `stage:` n'était jamais tirée, la qualité de la déformation ne se réglait pas, le budget GPU ne comptait pas le champ. Fait.
-          **Clés de definition acceptées et jamais lues** (relevé du 2026-12-31, lot A419 à faire) : `deformation.enabled` et `min_quality`, drapeau de part `no_deform`, `parts[].meshes`, `hide_when_destroyed`,
-          `parts[].collider_variants`. Une clé qui attend M7 ou M8 doit se dire au chargement, et un essai doit relever toute clé que rien ne lit.
+          **Clés de definition acceptées et jamais lues** (A419, T-1636 à T-1644) : `deformation.enabled`, `min_quality` et `extras.bones`, drapeaux `no_deform` et `hide_when_destroyed`, `parts[].meshes` et
+          `parts[].collider_variants` s'exécutent (ABI 88, `DEFN` 17, schéma 22). Une clé qui attend M7, M8 ou M9 se dit au chargement, et T-1643 refuse toute clé que rien ne lit.
+          **Reste de R-1261** : les morph targets se déclarent et ne se rendent pas ; ni l'import glTF ni l'asset compilé ne portent leurs déplacements de sommets. Lot à part dans M6.
           **Couverture des essais de M6** (relevé du 2026-12-31) : absents T-842 et B-25 ; partiels T-845, T-826, T-908, T-895, T-847, T-824, B-24, T-910, T-493, T-950, T-810b, T-913, T-851 (avec A419).
+          **Vitesses à l'échelle des distances et état gardé à la sortie de zone** (A420, T-1646 à T-1648) : codé, essais sans jeu verts ; Java seul.
         · Restent : films, mesures au calme, grille D7.
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :

@@ -91,7 +91,8 @@ bones per vertex, and is placed at the assembly's root:
   rest, counted by `axion.render.skinned_capped`. Forced to `off`, it skins on the CPU like the vanilla
   backend, under the same vertex cap, into a vertex buffer of its own: one draw per mesh and per instance,
   with no instancing;
-- **vanilla backend**: on the CPU, when vertices are emitted, each mesh once per frame (R-742).
+- **vanilla backend**: on the CPU, when vertices are emitted, each mesh once per frame (R-742). An intact part
+  only counts the vertices of the model; those of the cut sheet are added once it is damaged.
   `render.vanilla_max_skinned_vertices` (50,000 per frame) caps the skinned vertices, nearest instances
   first; the others stay at rest, counted by `axion.render.vanilla_skinned_capped`.
 
@@ -118,11 +119,14 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
 - **Level**: `quality.deformation` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) caps the global level; apparent size
   lowers it per assembly (14.7: 200, 80, 30 and 10 pixels, 10 % hysteresis), **never below `Q-1`**: the plastic stays
   visible at any distance (R-1250). At `Q-0` the field is held but not shown, and the damage-stage mesh variants carry the
-  effect (R-1232). `auto` takes the level the installation proposes (`deformation.quality`), otherwise the highest, and the
+  effect (R-1232; `parts[].meshes`, see [Showing damage without deforming](DAMAGE.en.md#showing-damage-without-deforming)).
+  A part the field cannot show uses them at every level. `deformation.min_quality` raises a definition's floor, unless the
+  player sets a level or turns deformation off. `auto` takes the level the installation proposes (`deformation.quality`), otherwise the highest, and the
   quality governor lowers it under load, never below `Q-1`. `/axion deform quality [<level>|auto]` sets it for the session.
 - **Bones and morphs** (R-1260 to R-1262): procedural tracks read `region.<name>.{mean_disp, max_disp, max_strain,
   version}` and `deform.<part>.{mean_disp, max_disp, max_strain}`, computed on the held field, and drive the bones of an
-  existing skeleton. No extra GPU cost over an already skinned mesh. Morph targets load only if declared, under
+  existing skeleton (`deformation.extras.bones[]` at schema 22 writes them in fewer words). No extra GPU cost over an already
+  skinned mesh. Morph targets load only if declared, under
   `render.max_morph_targets_per_asset` (8); their format is written in the definition at **schema 22**
   (`deformation.extras.morphs[]`, see "Declaring morph targets" in
   [the deformation compiler guide](DEFORMATION_COMPILER.en.md) and [ADR-246](../decisions/ADR-246.md)). Rendering the targets themselves (moving the vertices) is still to do.

@@ -895,6 +895,10 @@ monotonic. A car on the road therefore runs at its real speed, and the same craf
 covering fewer blocks as it leaves the ground. The pull-back follows the swept path: it never pushes
 a collider through. An attached group (ADR-171) is judged and moved as a whole.
 
+What looks **ahead** of the craft also counts in blocks (amendment A420): the chunk corridor of a piloted vehicle, the stop in front of
+terrain that is not ready, the wait in front of a chunk the world does not track. At 3,000 m/s and scale 100 it covers 30 blocks per
+second, and that is the pace the server loads and watches. The speeds the API returns stay real, in m/s.
+
 "Everything" means **everything in the dimension** (clarification of 2026-12-17, amendment A178):
 
 - the neighbours in **every cluster**: two craft 500 blocks apart are in two clusters, and with

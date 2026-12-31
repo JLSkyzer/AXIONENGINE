@@ -27,6 +27,8 @@ public final class EnginSansPiloteGameTests {
     static final String LOT_RAPIDE = "a389_engin_sans_pilote";
     static final String LOT_NIVEAU = "a389_niveau_du_couloir";
     static final String LOT_REDIT = "a391_vitesse_redite";
+    static final String LOT_SORTIE = "a420_sortie_de_zone";
+    static final String LOT_ALLURE = "a420_allure";
 
     private static final String VEHICULE = "axion:test/vehicule";
     private static final int DEPART_X = 40_008;
@@ -173,6 +175,84 @@ public final class EnginSansPiloteGameTests {
                     scene.finir();
                     helper.assertTrue(perdus[0] == 0, "le monde l'a toujours suivi : perdu " + perdus[0] + " ticks");
                     helper.assertTrue(tenus[0] > 1, "il a attendu le terrain, sinon l'essai ne juge rien : " + tenus[0]);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1647 : un engin que rien ne fait suivre quitte la zone où le monde suit ses entités ; son corps part pendant la pose de son
+     * état, et ce qu'il garde pour le suivant est cet état-là, pas celui du tick d'avant (A420, ADR-153 D3), et il ne se dit
+     * plus simulé : il n'a plus de corps.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_SORTIE, timeoutTicks = 1200)
+    public static void t1647_SortiDeLaZoneSuivieIlGardeSonDernierEtat(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 190_008, 1, 0);
+        helper.startSequence()
+                .thenWaitUntil(scene::departPret)
+                .thenExecute(() -> scene.poser("a420_sortie"))
+                .thenWaitUntil(scene::simules)
+                .thenExecute(() -> ForgeAxionApi.view(scene.engins[0]).setLinearVelocity(new Vec3(RAPIDE, 0, 0)))
+                .thenWaitUntil(() -> helper.assertTrue(scene.monde.getEntity(scene.engins[0].getId()) == null,
+                        "il sort de la zone suivie : " + scene.fait(0) + " blocs"))
+                .thenExecute(() -> {
+                    AxionEntity engin = scene.engins[0];
+                    boolean simule = engin.simulated();
+                    Vec3 lue = engin.currentVelocity(false);
+                    float[] rapportee = engin.persistedState().linear();
+                    net.minecraft.nbt.CompoundTag garde = new net.minecraft.nbt.CompoundTag();
+                    engin.addAdditionalSaveData(garde);
+                    float[] gardee = PersistedState.read(garde).map(PersistedState::linear).orElse(new float[3]);
+                    scene.finir();
+                    helper.assertTrue(rapportee[0] > 1f && rapportee[1] < 0f,
+                            "lancé et en chute, sinon l'essai ne juge rien : " + java.util.Arrays.toString(rapportee));
+                    helper.assertTrue(!simule && lue.equals(Vec3.ZERO), "sans corps, il n'est plus simulé : " + lue);
+                    helper.assertTrue(java.util.Arrays.equals(gardee, rapportee), "le dernier état rapporté est gardé : "
+                            + java.util.Arrays.toString(gardee) + ", rapporté " + java.util.Arrays.toString(rapportee));
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1648 : à l'échelle 100, le couloir d'un engin à 300 m/s est celui des 3 blocs par seconde qu'il fait (A420, ADR-207 D5,
+     * R-646), et non des 3 000 blocs que dix secondes à 300 m/s feraient sans échelle.
+     */
+    @GameTest(template = "test/plancher", batch = LOT_ALLURE, timeoutTicks = 1200)
+    public static void t1648_ALEchelleSonCouloirSeCompteEnBlocs(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 200_008, 1, 0);
+        long dimension = DimensionId.of(scene.monde.dimension().location().toString());
+        int[] avance = {Integer.MIN_VALUE};
+        double[] pire = {Double.POSITIVE_INFINITY};
+        helper.startSequence()
+                .thenWaitUntil(scene::departPret)
+                .thenExecute(() -> scene.poser("a420_allure"))
+                .thenWaitUntil(scene::simules)
+                .thenExecute(() -> ForgeAxionApi.view(scene.engins[0]).setDistanceScale(new dev.axion.api.physics.DistanceScale(
+                        100, dev.axion.api.physics.DistanceScale.Axes.HORIZONTAL, 1, 2), "axion:essai_a420"))
+                .thenWaitUntil(() -> {
+                    scene.conduire(0.0);
+                    helper.assertTrue(scene.engins[0].distanceScale() == 100.0, "à l'échelle : " + scene.engins[0].distanceScale());
+                })
+                .thenExecute(() -> helper.assertTrue(
+                        ForgeAxionApi.view(scene.engins[0]).requestTrajectoryLoading(TICKS * 2), "accordé"))
+                .thenExecuteFor(20, () -> {
+                    AxionEntity engin = scene.engins[0];
+                    ForgeAxionApi.view(engin).setLinearVelocity(new Vec3(RAPIDE, HAUTEUR - engin.getY(), 0));
+                })
+                .thenExecuteFor(20, () -> {
+                    AxionEntity engin = scene.engins[0];
+                    pire[0] = Math.min(pire[0], engin.currentVelocity(false).x);
+                    for (Column colonne : TrajectoryRuntime.current().held()) {
+                        if (colonne.dimension() == dimension && Math.abs(colonne.z() - engin.chunkPosition().z) < 4) {
+                            avance[0] = Math.max(avance[0], colonne.x() - engin.chunkPosition().x);
+                        }
+                    }
+                    ForgeAxionApi.view(engin).setLinearVelocity(new Vec3(RAPIDE, HAUTEUR - engin.getY(), 0));
+                })
+                .thenExecute(() -> {
+                    scene.finir();
+                    helper.assertTrue(pire[0] > 100.0, "il va vite, sinon l'essai ne juge rien : " + pire[0] + " m/s");
+                    // 3 blocs par seconde sur l'horizon de 10 s, plus l'emprise et la marge : trois chunks.
+                    helper.assertTrue(avance[0] >= 1 && avance[0] <= 4, "le couloir va " + avance[0] + " chunks devant");
                 })
                 .thenSucceed();
     }

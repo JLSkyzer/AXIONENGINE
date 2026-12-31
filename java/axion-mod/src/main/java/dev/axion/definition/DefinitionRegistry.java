@@ -303,6 +303,7 @@ public final class DefinitionRegistry {
             handlerWarnings(definition, rules.extensions(), warnings);
             renderWarnings(definition, warnings);
             animationWarnings(definition, warnings);
+            deformationWarnings(definition, warnings);
         }
         SortedMap<String, List<String>> ignored = new TreeMap<>();
         for (Definition definition : accepted.values()) {
@@ -386,6 +387,21 @@ public final class DefinitionRegistry {
                         + " l'animation ne mène pas le joint");
             }
         }
+    }
+
+    /**
+     * Ce qu'une definition écrit de sa casse et qui n'agira pas : un collider ou un mesh d'étape à un schéma qui ne les exécute pas,
+     * ou sans santé (R-1232, R-1275), les os pilotés par le champ avant le schéma 22 (R-1260), et toute clé qu'un jalon à venir
+     * livrera ({@link DeferredKeys}).
+     */
+    private static void deformationWarnings(Definition definition, List<String> warnings) {
+        String at = definition.location() + " — ";
+        PartVariants.warn(definition.root(), (path, reason) -> warnings.add(at + path + " : " + reason));
+        if (!PartVariants.executed(definition.root()) && DeformBones.any(definition.root())) {
+            warnings.add(at + "$.deformation.extras.bones : le schéma " + DeformBones.FIRST_SCHEMA
+                    + " l'exécute (R-1260) ; à ce schéma, sans effet");
+        }
+        DeferredKeys.warnings(definition.root()).forEach(line -> warnings.add(at + line));
     }
 
     /**

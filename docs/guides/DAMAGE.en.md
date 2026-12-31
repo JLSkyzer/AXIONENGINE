@@ -107,6 +107,36 @@ Entering a stage plays its actions in this order: `set_variable`, `emit_event`, 
 `disable_seat`, `play_animation`. A part that skips several stages plays the ones it crossed, in order; a repair plays only the stage it lands on. `break_joint`,
 `detach_part` and `spawn_debris` belong to M7: schema 19 refuses them, by name.
 
+### Showing damage without deforming
+
+Not everything bends: a window, a headlight, a wooden crate, or anything at all for a player who turned deformation off (`Q-0`). A part then says what it **shows** and what
+it **collides with** at each stage, using **nodes** of the model (schema 22):
+
+```json
+"parts": [ {
+  "name": "headlight", "root_node": "headlight", "health": 40, "flags": ["no_deform"],
+  "meshes": { "intact": "headlight_new", "damaged": "headlight_cracked", "destroyed": "headlight_broken" },
+  "collider_variants": { "DESTROYED": "headlight_broken_hull" }
+} ]
+```
+
+- `meshes`: only one of the nodes is drawn at a time. `damaged` serves from stage `DAMAGED`, `destroyed` from `DESTROYED`. A variant you leave out (or `null`) falls back to the least
+  damaged one you wrote. Put the three nodes **side by side**: a variant placed under `intact` would hide with it, and loading tells you so.
+- A part **that deforms** shows its dent, not `damaged`: only `destroyed` replaces it. `damaged` serves it at `Q-0`, or when the server deforms nothing.
+- `collider_variants`: from `SCRATCHED`, `DAMAGED`, `HEAVY` or `DESTROYED` on, the collider of the named node replaces the part's. A stage you leave out keeps the last one reached; once
+  repaired, the part takes its own back. It only serves what does not deform, and as a fallback when the metal is too crumpled to be recut. The node must be on the same body as
+  the part; its collider never acts before its stage.
+- The `hide_when_destroyed` flag makes the part disappear once destroyed (every schema). Its collider stays: give it a smaller `collider_variants.DESTROYED` if needed.
+- A part without `health` never changes stage: loading says so if it declares one of these keys.
+- Before schema 22, `meshes` and `collider_variants` are read with no effect, and loading says so.
+
+For a freer effect, `on_part_stage` (above) hides, shows or swaps any node.
+
+### What is accepted but waits for another milestone
+
+A definition may already write `structural_links`, `on_detach`, `repair_rule`, `detach_threshold`, `structural_capacity`, `repair_item` and the flags `detachable`, `critical`,
+`structural`, `internal`, `repairable`, `spawns_debris` (M7), `particles` (M8) or `wear` (M9). Nothing runs them yet: loading names them, one line per milestone.
+
 ### What a stage does to parameters
 
 ```json
@@ -308,8 +338,7 @@ pressure under a sphere, the print is a shallow cap (at most half the radius), a
 
 - The conversion values (`damage.energy_per_health_point`, `damage.default_energy_per_point`, the `energy_per_damage_point` of the example files) are **design values, to
   be tuned by eye**: none is measured.
-- Part health and stages are saved, but not yet sent to clients: the `axion:damage` cause exists on the server only (work item 7 of M6). The GameTests that
-  reload a saved world are written and compiled, **not yet played**.
+- Part health and stages are saved, and travel to the clients ([Networking](NETWORKING.en.md)).
 - The field of a resting wreck is not compressed yet: it no longer counts toward `budgets.max_deformed_assemblies`, but keeps its memory (work item 12).
 - A zone that only designates a region resolves against the regions of the asset; if the asset has no such region, the definition is refused and says so.
 - `DETACHED` is reached by nothing in M6.

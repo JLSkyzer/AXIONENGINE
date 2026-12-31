@@ -557,45 +557,32 @@ final class NativeGlBackend implements RenderBackend {
                 boolean skinned = mesh.has(GeometryTransfer.MESH_SKINNED)
                         && assembly.palette() != RenderPrepCodec.NO_PALETTE;
                 // ADR-192 D3 : au CPU (Q-0), les sommets portés par les os vont au flux de la passe.
-                int streamed = mesh.has(GeometryTransfer.MESH_SKINNED) && assembly.skin() != null
-                        ? skinStream.add(assembly.skin(), asset.mesh(), draw.mesh())
-                        : NOT_STREAMED;
-                boolean carried = skinned || streamed != NOT_STREAMED;
+                boolean streams = mesh.has(GeometryTransfer.MESH_SKINNED) && assembly.skin() != null;
+                boolean carried = skinned || streams;
+                DeformAsset.Draw field = deformed == null ? null
+                        : deformed.asset().draw(draw.mesh(), draw.node(), draw.nodeFlags(), carried);
+                DeformAsset.Kind kind = deformed == null ? DeformAsset.Kind.NONE
+                        : DeformAsset.kind(field, deformed.block(), asset.torn(draw.mesh()) != null);
+                // ADR-234 D11 : une pièce abîmée se dessine découpée à la maille du champ, sur les mêmes sommets ; son rang,
+                // qui dit son matériau, reste celui de l'auteur.
+                int shown = kind == DeformAsset.Kind.NONE ? draw.mesh() : deformed.asset().drawn(draw.mesh());
+                int streamed = streams ? skinStream.add(assembly.skin(), asset.mesh(), shown) : NOT_STREAMED;
                 AssemblyPlacement at = carried ? root : bodies.at(draw);
                 Quaternionf q = at.rotation();
                 float[] rows = InstanceLayout.modelRows(
                         at.x() - camera.x, at.y() - camera.y, at.z() - camera.z,
                         q.x(), q.y(), q.z(), q.w(), carried ? SKINNED_REST : bodies.model(draw));
-                DeformPart deform = deformed == null ? null
-                        : deformPart(deformed, placed, draw, mesh, gpu, carried, streamed,
-                                asset.torn(draw.mesh()) != null);
-                // ADR-234 D11 : une pièce abîmée se dessine découpée à la maille du champ, sur les mêmes sommets ; son rang,
-                // qui dit son matériau, reste celui de l'auteur.
-                GeometryTransfer.Mesh shown = deform == null ? mesh
-                        : asset.mesh().meshes().get(deformed.asset().drawn(draw.mesh()));
-                parts.add(new Part(asset, gpu, shown, draw.mesh(), look, rows, at.light(),
+                // R-1242, T-910 : sans champ montré, le dessin prend la variante sans déformation. gl_VertexID est le rang du
+                // sommet plus la base du dessin ; le résidu s'adresse au rang dans l'asset.
+                DeformPart deform = kind == DeformAsset.Kind.NONE ? null
+                        : new DeformPart(kind, field, placed.page(), placed.offset(),
+                                mesh.vertexOffset() - (streams ? streamed : gpu.baseVertex(mesh)));
+                parts.add(new Part(asset, gpu, asset.mesh().meshes().get(shown), draw.mesh(), look, rows, at.light(),
                         skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed,
                         deform));
             }
         }
         return parts;
-    }
-
-    /**
-     * {@return la déformation d'un dessin, ou {@code null} : son mesh ne touche aucune région à champ montré, et il se
-     * dessine avec la variante sans déformation (R-1242, T-910)}
-     */
-    private static DeformPart deformPart(DeformClient.Prepared prepared, DeformRegionTable.Placement placed,
-            GeometryTransfer.Draw draw, GeometryTransfer.Mesh mesh, NativeMeshes.GpuAsset gpu, boolean carried,
-            int streamed, boolean tornMaterial) {
-        DeformAsset.Draw drawn = prepared.asset().draw(draw.mesh(), draw.node(), draw.nodeFlags(), carried);
-        DeformAsset.Kind kind = DeformAsset.kind(drawn, prepared.block(), tornMaterial);
-        if (kind == DeformAsset.Kind.NONE) {
-            return null;
-        }
-        // gl_VertexID est le rang du sommet plus la base du dessin ; le résidu s'adresse au rang dans l'asset.
-        int base = streamed != NOT_STREAMED ? streamed : gpu.baseVertex(mesh);
-        return new DeformPart(kind, drawn, placed.page(), placed.offset(), mesh.vertexOffset() - base);
     }
 
     /** {@return la distance au carré, de la caméra au centre d'un mesh posé (R-1580)} */

@@ -45,4 +45,5 @@ pub mod scene;
 pub mod state;
 pub mod surfaces;
 pub mod tracks;
+pub mod variants;
 pub mod vehicle;

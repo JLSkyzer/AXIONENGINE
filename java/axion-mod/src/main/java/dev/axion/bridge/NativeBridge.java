@@ -31,7 +31,8 @@ public final class NativeBridge {
      *
      * <p>R-260 : elle est comparée à {@link #nativeAbiVersion()} avant tout
      * autre appel, et un écart fait basculer en {@code DISABLED} avec
-     * {@code E-1002}. 86 depuis ce qui suit la tôle (CAP-124, ADR-242) : {@link #readFollow}, {@code DEFN} 16 et le drapeau {@code JAMMED}
+     * {@code E-1002}. 88 depuis les colliders de rechange d'une part et la definition qui ne se déforme pas (R-595, R-1275) :
+     * {@code DEFN} 17, et l'étape avec ses drapeaux dans {@code REFIT_COLLIDERS} (161). 86 depuis ce qui suit la tôle (CAP-124, ADR-242) : {@link #readFollow}, {@code DEFN} 16 et le drapeau {@code JAMMED}
      * d'une roue. 85 depuis le drapeau des sommets déchirés (ADR-246, C-68) : {@code DEFORM_OUT} au schéma 2, l'octet 7 d'une entrée
      * de résidu porte {@code TORN}. 82 depuis la collision déformée (C-45, ADR-238) : {@link #collideBox(long, int, int, long, int, double[],
      * int, double[], double[])}, l'opcode {@code REFIT_COLLIDERS} (161) et {@code refit_count}, qui se remplit. 80 depuis le champ de déformation (C-42, ADR-237) : IF-04, {@code DEFORM_IN} et les opcodes
@@ -112,7 +113,7 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5).
      */
-    public static final int EXPECTED_ABI_VERSION = 87;
+    public static final int EXPECTED_ABI_VERSION = 88;
 
     /** Succès. */
     public static final int OK = 0;

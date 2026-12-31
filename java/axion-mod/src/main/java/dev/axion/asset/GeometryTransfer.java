@@ -141,6 +141,9 @@ public final class GeometryTransfer {
     private final int verticesAt;
     private final int indicesAt;
 
+    /** Pour chaque mesh, les sommets que ses triangles atteignent depuis le premier de sa plage. */
+    private final int[] reached;
+
     private GeometryTransfer(
             List<Mesh> meshes,
             float[] meshBounds,
@@ -164,6 +167,13 @@ public final class GeometryTransfer {
         this.raw = raw;
         this.verticesAt = verticesAt;
         this.indicesAt = indicesAt;
+        this.reached = new int[meshes.size()];
+        for (int rank = 0; rank < reached.length; rank++) {
+            Mesh mesh = meshes.get(rank);
+            for (int at = mesh.indexOffset(); at < mesh.indexOffset() + mesh.indexCount(); at++) {
+                reached[rank] = Math.max(reached[rank], indices[at] + 1);
+            }
+        }
     }
 
     /**
@@ -284,6 +294,17 @@ public final class GeometryTransfer {
         float[] box = new float[6];
         System.arraycopy(meshBounds, mesh * 6, box, 0, 6);
         return box;
+    }
+
+    /**
+     * {@return les sommets que les triangles d'un mesh atteignent, comptés depuis le premier de sa plage} Les meshes d'une
+     * même plage n'en atteignent pas autant : les sommets de la version découpée (ADR-234 D11) suivent ceux de l'auteur, dont
+     * la liste s'arrête avant eux. C'est ce qu'un calcul par sommet, au CPU, doit à un dessin.
+     *
+     * @param mesh rang du mesh
+     */
+    public int reachedVertices(int mesh) {
+        return reached[mesh];
     }
 
     /** {@return les meshes, dans l'ordre du transfert} */

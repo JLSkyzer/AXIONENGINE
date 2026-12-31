@@ -2011,21 +2011,26 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     state.linearVelocity());
             // ADR-207 D5 : l'échelle effective des distances de son ensemble, au dernier tick.
             entity.setDistanceScale(state.distanceScale());
+            // L'orientation et le mouvement avant la position : la poser peut sortir l'entité de la zone que le monde suit, et
+            // son corps part alors aussitôt, l'état que l'entité retient rendu au suivant (ADR-153 D3, amendement A420).
+            float[] q = state.rotation();
+            entity.setBodyRotation(q[0], q[1], q[2], q[3]);
+            float[] v = state.linearVelocity();
+            entity.takeMotion(v, state.angularVelocity(), (state.flags() & BodyStateFlags.SLEEPING) != 0,
+                    (state.flags() & BodyStateFlags.SUSPENDED) != 0);
             double[] p = state.position();
             // Position autoritaire du natif (coords monde recomposées par l'origine flottante).
             // Appliquée en fin de tick, elle prime sur toute position vanilla.
             entity.setPos(p[0], p[1], p[2]);
-            float[] q = state.rotation();
-            entity.setBodyRotation(q[0], q[1], q[2], q[3]);
-            float[] v = state.linearVelocity();
-            speeds.put(state.handleIndex(), Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]));
+            if (ledger.entity(handle) == entity) {
+                speeds.put(handle, Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]));
+            }
             if (withBounds) {
                 applyBounds(entity, BodyBounds.union(states, bounds, own, p));
             }
             // ADR-150 D6 : l'état que les snapshots portent, une fois position, orientation et emprise
             // posées.
-            entity.updateNetState(v, state.angularVelocity(), (state.flags() & BodyStateFlags.SLEEPING) != 0,
-                    (state.flags() & BodyStateFlags.SUSPENDED) != 0);
+            entity.updateNetState(v, state.angularVelocity());
             // R-649 : hors de la zone où ses entités tournent, elle emmène elle-même ses passagers.
             entity.carryPassengersWithoutTick();
         }

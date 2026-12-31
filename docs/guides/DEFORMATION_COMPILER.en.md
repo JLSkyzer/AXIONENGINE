@@ -50,7 +50,7 @@ Annotations do not *enable* anything: they **tune**. All of them live in `extras
 | `part` | names the part the node belongs to (its children carry it too, until another part); without it, the node's name |
 | `deform_region` | tunes the node's region: `name`, `resolution` (three integers from 2 to 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` or `volume`), `allow_tear` (`true`: the sheet may tear) |
 | `deform_weight_group` | the vertex group of the weights: the custom glTF attribute of the same name, in capitals (`_DEFORM` for `deform`) |
-| `no_deform` | `true`: the part stays rigid, with no region and no weight |
+| `no_deform` | `true`: the part stays rigid, with no region and no weight (the definition can say it too, without touching the model: see below) |
 | `structural_links` | list of objects `{ "to": "other_part", "kind": "hinge", "capacity": …, "tensile": …, "shear": …, "torque": …, "propagation": … }` |
 
 A declared link is **never recomputed**: what you do not write (for instance `torque`) is estimated, what you write is kept as is. The kinds are
@@ -82,6 +82,32 @@ takes `deformation.tear_enabled = true`, and quality `Q-3` or higher to see it.
   Many exporters drop a material nothing uses: put it on a small hidden face. In game, a triangle whose three vertices are torn takes that material (textures, factors, normals) at `Q-3` and above; its vertex colour, blend mode and emission stay those of `sheet` ([ADR-246](../decisions/ADR-246.md)).
 - When too many cells are torn (`tear_max_cells_per_region`, 8% by default), the region counts as broken. Detaching the part will come with structural damage.
 - To try it without recompiling: `axion-cli deform … --tear`.
+
+### Setting deformation in the definition
+
+The model says what *can* deform; the definition says what deforms **in it**, without recompiling the asset. These keys work in every schema:
+
+| Key | What it does |
+|---|---|
+| `deformation.enabled: false` | nothing deforms, neither the picture nor the collision; health and damage stages stay whole |
+| `parts[].flags: ["no_deform"]` | this part stays rigid; a hit it takes still dents its neighbours |
+| `deformation.min_quality` (`low` to `ultra`) | neither distance nor load takes deformation below this level; a level the player sets wins |
+
+What does not deform can change its looks and its collider with its stages: see [Showing damage without deforming](DAMAGE.en.md#showing-damage-without-deforming).
+
+### Turning a bone with the dent (schema 22)
+
+A bone of the skeleton can follow a statistic of the field: a whole door that warps, a chassis that twists.
+
+```json
+"deformation": { "extras": { "bones": [
+  { "bone": "door_bend", "driven_by": "region.door.max_disp", "axis": "z", "scale": 0.8, "max_angle": 0.35 }
+] } }
+```
+
+- `driven_by`: a source from the list below (`region.…` or `deform.…`). `axis`: `x`, `y` or `z`, in the bone's frame.
+- The angle is the statistic times `scale`, in radians, held between `-max_angle` and `max_angle`. 64 bones at most, one per bone and axis.
+- It is a rotation `procedural` track written in fewer words; if you declare one on the same bone and axis, yours is used.
 
 ### Declaring morph targets (schema 22)
 

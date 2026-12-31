@@ -47,18 +47,21 @@ import java.util.function.ToIntFunction;
  * suivi             : si {@link #FLAG_FOLLOW} (ADR-242 D3), voir {@link Follow} : nodes u16, drapeaux u16, gain de traînée f32,
  *                     plafond f32, 4 o à zéro, puis le rang de la référence de chaque node (u32)
  * joints menés      : si {@link #FLAG_JOINT_DRIVES} (ADR-242 D8) : entrées u16, 2 o à zéro, puis le rang du joint (u16) et 2 o à zéro
+ * rechanges         : si {@link #FLAG_VARIANTS} (R-1275), voir {@link PartVariants} : entrées u16, 2 o à zéro, puis, pour chaque
+ *                     collider de rechange, 8 o : rang de la référence de son node u32, part u16, étape u8, 0
  * </pre>
  */
 public final class DefinitionEncoder {
 
     /**
-     * Version du format : 16 depuis les sections de ce que la tôle emporte et des joints qu'une animation mène, à la fin
+     * Version du format : 17 depuis les colliders de rechange, à la fin, la part rigide et la definition qui ne se déforme pas
+     * (R-595, R-1275), 16 depuis les sections de ce que la tôle emporte et des joints qu'une animation mène, à la fin
      * (ADR-242 D3, D8), 15 depuis la section de dommage, à la fin (ADR-236 D6), 14 depuis les parts de véhicule, 12 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6), 11 depuis la section des surfaces mobiles, à la fin (ADR-216 D5), 10 depuis la section chenilles (ADR-217), et les rails puis les pattes d'un marcheur en fin de
      * section véhicule (ADR-218, ADR-219), 9 depuis l'équilibre d'un deux-roues (ADR-215), 8 depuis le véhicule
      * sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
      * (ADR-188 D3), 3 depuis les correcteurs de la section véhicule (ADR-159, tranche 3).
      */
-    public static final int VERSION = 16;
+    public static final int VERSION = 17;
 
     /** Taille de l'en-tête, en octets. */
     public static final int HEADER_BYTES = 36 + 2 * BodyDescription.WIRE_BYTES;
@@ -96,6 +99,12 @@ public final class DefinitionEncoder {
     /** Une section {@code JOINT_DRIVES} suit {@code FOLLOW} (ADR-242 D8) : les joints qu'une animation mène (R-932). */
     static final int FLAG_JOINT_DRIVES = 64;
 
+    /** La definition ne se déforme pas ({@code deformation.enabled: false}, R-595) : son dommage compte, sa tôle ne bouge pas. */
+    static final int FLAG_NO_DEFORMATION = 128;
+
+    /** Une section {@code VARIANTS} termine le DEFN (R-1275) : les colliders de rechange des parts. */
+    static final int FLAG_VARIANTS = 256;
+
     /** Taille d'une zone de dommage, en octets. */
     public static final int DAMAGE_ZONE_BYTES = 32;
 
@@ -104,6 +113,9 @@ public final class DefinitionEncoder {
 
     /** La part porte au moins une région de déformation (R-623). */
     static final int PART_DEFORMABLE = 1;
+
+    /** La part reste rigide ({@code no_deform}, R-595) : ses régions, s'il y en a, ne reçoivent rien. */
+    static final int PART_RIGID = 2;
 
     /** Catégorie d'une référence à un node. */
     static final int CATEGORY_NODE = 0;
@@ -272,6 +284,9 @@ public final class DefinitionEncoder {
         // ADR-236 D6 : le rang de chaque part dans le DEFN, qui saute les parts sans root_node, et sa déclaration.
         Map<String, Integer> partRanks = new HashMap<>();
         List<JsonObject> partDeclarations = new ArrayList<>();
+        // R-595 : la definition qui ne se déforme pas, les parts rigides ; R-1275 : les colliders de rechange, par part puis étape.
+        boolean deforms = DeformRules.enabled(root);
+        List<PartVariants.Spare> spares = new ArrayList<>();
         if (root.get("parts") instanceof JsonArray declared) {
             for (int i = 0; i < declared.size(); i++) {
                 if (!(declared.get(i) instanceof JsonObject part)) {
@@ -285,9 +300,10 @@ public final class DefinitionEncoder {
                 int material = part.get("material") instanceof JsonPrimitive name
                         ? materialIndex.applyAsInt(name.getAsString())
                         : NONE_U16;
-                int flags = part.get("deform_regions") instanceof JsonArray regions && !regions.isEmpty()
-                        ? PART_DEFORMABLE
-                        : 0;
+                boolean rigid = DeformRules.rigid(part);
+                boolean regions = part.get("deform_regions") instanceof JsonArray named && !named.isEmpty();
+                int flags = (deforms && !rigid && regions ? PART_DEFORMABLE : 0) | (rigid ? PART_RIGID : 0);
+                spares.addAll(PartVariants.of(root, i, parts.size(), byPath));
                 if (part.get("name") instanceof JsonPrimitive partName) {
                     partRanks.put(partName.getAsString(), parts.size());
                 }
@@ -317,13 +333,15 @@ public final class DefinitionEncoder {
                 + (surfaces ? MovingSurfaces.size(root) : 0)
                 + (damage ? 4 + zones.size() * DAMAGE_ZONE_BYTES + parts.size() * DAMAGE_PART_BYTES : 0)
                 + (followed.isEmpty() ? 0 : Follow.size(followed.size()))
-                + (driven.isEmpty() ? 0 : Follow.drivesSize(driven.size()));
+                + (driven.isEmpty() ? 0 : Follow.drivesSize(driven.size()))
+                + (spares.isEmpty() ? 0 : PartVariants.size(spares.size()));
         ByteBuffer out = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
         out.put("DEFN".getBytes(StandardCharsets.US_ASCII));
         out.putShort((short) VERSION);
         out.putShort((short) ((selfCollision ? FLAG_SELF_COLLISION : 0) | (vehicle ? FLAG_VEHICLE : 0)
                 | (tracked ? FLAG_TRACKS : 0) | (surfaces ? FLAG_MOVING_SURFACES : 0) | (damage ? FLAG_DAMAGE : 0)
-                | (followed.isEmpty() ? 0 : FLAG_FOLLOW) | (driven.isEmpty() ? 0 : FLAG_JOINT_DRIVES)));
+                | (followed.isEmpty() ? 0 : FLAG_FOLLOW) | (driven.isEmpty() ? 0 : FLAG_JOINT_DRIVES)
+                | (deforms ? 0 : FLAG_NO_DEFORMATION) | (spares.isEmpty() ? 0 : FLAG_VARIANTS)));
         out.putInt(groups.membership(root));
         out.putInt(groups.filter(root));
         out.putFloat(physics.mass());
@@ -389,6 +407,9 @@ public final class DefinitionEncoder {
         }
         if (!driven.isEmpty()) {
             Follow.writeDrives(driven, out);
+        }
+        if (!spares.isEmpty()) {
+            PartVariants.write(spares, out);
         }
         return new Encoded(out.array(), references);
     }

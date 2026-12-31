@@ -1235,6 +1235,10 @@ final class SchemaOne {
 
     /** DM-11. */
     private static SchemaNode part(int version) {
+        // R-1232, R-1275 : au schéma 22, ce qu'une part montre et heurte à chaque étape est un node de l'asset, que le natif
+        // résout ; avant, ces clés se lisent sans s'exécuter (PartVariants.warn).
+        boolean stages = version >= PartVariants.FIRST_SCHEMA;
+        SchemaNode shown = new Nullable(refers(stages ? NameCategory.NODE : NameCategory.MESH));
         ObjBuilder part = obj()
                 .req("name", declares(NameCategory.PART))
                 .opt("root_node", refers(NameCategory.NODE))
@@ -1246,15 +1250,15 @@ final class SchemaOne {
                 // C-22 : masse de part dans [0.001, 1e6] kg, comme ax-model.
                 .opt("mass", new Num(0.001, 1e6, false, false))
                 .opt("meshes", obj()
-                        .opt("intact", new Nullable(refers(NameCategory.MESH)))
-                        .opt("damaged", new Nullable(refers(NameCategory.MESH)))
-                        .opt("destroyed", new Nullable(refers(NameCategory.MESH)))
+                        .opt("intact", shown)
+                        .opt("damaged", shown)
+                        .opt("destroyed", shown)
                         .build())
                 .opt("flags", list(oneOf("detachable", "critical", "hide_when_destroyed",
                         "structural", "internal", "no_deform", "repairable", "spawns_debris")))
                 .opt("deform_regions", list(refers(NameCategory.REGION)))
-                .opt("collider_variants", new Dict(new TextRule.OneOf(STAGES),
-                        refers(NameCategory.COLLIDER), Integer.MAX_VALUE))
+                .opt("collider_variants", new Dict(new TextRule.OneOf(stages ? PartVariants.COLLIDER_STAGES : STAGES),
+                        refers(stages ? NameCategory.NODE : NameCategory.COLLIDER), Integer.MAX_VALUE))
                 .opt("repair_item", id());
         if (version >= 10) {
             // ADR-190 D4 : les sections d'extension d'une pièce, libres comme celles de la racine.
@@ -1323,13 +1327,23 @@ final class SchemaOne {
         }
         return deformation
                 .opt("extras", obj()
-                        .opt("bones", list(obj()
-                                .opt("bone", refers(NameCategory.BONE))
-                                .opt("driven_by", text())
-                                .opt("axis", text())
-                                .opt("scale", number())
-                                .opt("max_angle", number())
-                                .build()))
+                        .opt("bones", version >= DeformBones.FIRST_SCHEMA
+                                // R-1260 : au schéma 22, l'os, la statistique du champ et l'axe sont dits ; leur sens se juge
+                                // avec la definition (DeformBones.check).
+                                ? cap(obj()
+                                        .req("bone", refers(NameCategory.BONE))
+                                        .req("driven_by", new Text(new TextRule.Source(version)))
+                                        .req("axis", oneOf("x", "y", "z"))
+                                        .opt("scale", number())
+                                        .opt("max_angle", new Num(0, Math.PI, true, false))
+                                        .build(), DeformBones.MAX)
+                                : list(obj()
+                                        .opt("bone", refers(NameCategory.BONE))
+                                        .opt("driven_by", text())
+                                        .opt("axis", text())
+                                        .opt("scale", number())
+                                        .opt("max_angle", number())
+                                        .build()))
                         .opt("morphs", version >= DefinitionRegistry.SCHEMA_TWENTY_TWO
                                 // ADR-246 : la cible, la statistique qui la pilote et la courbe de son poids sont dites ;
                                 // leur sens (famille de la source, abscisses croissantes, noms uniques) et la présence de

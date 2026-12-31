@@ -126,7 +126,8 @@ public final class Follow {
         }
         for (JsonElement part : parts) {
             if (part instanceof JsonObject declared && declared.get("root_node") != null
-                    && declared.get("deform_regions") instanceof JsonArray regions && !regions.isEmpty()) {
+                    && declared.get("deform_regions") instanceof JsonArray regions && !regions.isEmpty()
+                    && !DeformRules.rigid(declared)) {
                 return true;
             }
         }

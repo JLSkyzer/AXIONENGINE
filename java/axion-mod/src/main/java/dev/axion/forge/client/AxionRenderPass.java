@@ -807,6 +807,9 @@ public final class AxionRenderPass {
         List<dev.axion.render.DeformAsset> regions = new ArrayList<>(size);
         float[] distances = new float[size];
         float[] pixels = new float[size];
+        int[] floors = new int[size];
+        // R-840 : un niveau que le joueur ou un mod impose l'emporte sur celui que demande une definition.
+        boolean imposed = QUALITY.forced(QualitySubsystem.DEFORMATION).isPresent();
         float height = minecraft.getWindow().getHeight();
         float focal = Math.abs(RenderSystem.getProjectionMatrix().m11());
         for (int rank = 0; rank < size; rank++) {
@@ -815,6 +818,7 @@ public final class AxionRenderPass {
             entities.add(entity);
             Rig known = assembly.asset() == null || runtime == null ? null : known(runtime, entity);
             regions.add(known == null ? null : DeformClient.assetOf(assembly.asset(), () -> known.source().a3d()));
+            floors[rank] = known == null || imposed ? 0 : known.deformFloor();
             Vec3 center = entity.getBoundingBox().getCenter();
             float distance = (float) center.distanceTo(camera);
             float radius = (float) (0.5 * Math.sqrt(entity.getBoundingBox().getXsize() * entity.getBoundingBox().getXsize()
@@ -830,7 +834,7 @@ public final class AxionRenderPass {
             }
         }
         DeformClient.prepare(entities, regions, distances, pixels, present, backend instanceof VanillaConsumerBackend,
-                QUALITY.level(QualitySubsystem.DEFORMATION).value());
+                QUALITY.level(QualitySubsystem.DEFORMATION).value(), floors);
         QUALITY.deformationShown(DeformClient.shown() > 0);
     }
 
@@ -1251,7 +1255,9 @@ public final class AxionRenderPass {
         for (int rank = 0; rank < retained.length; rank++) {
             RenderBackend.Assembly assembly = kept[candidates[retained[rank]]];
             if (bones[rank] != null) {
-                vertices[rank] = CpuSkinning.vertices(assembly.asset(), assembly.draws());
+                // Le champ montré est celui de la frame d'avant : la déformation se prépare une fois le tri fait.
+                vertices[rank] = CpuSkinning.vertices(assembly.asset(), assembly.draws(),
+                        mesh -> DeformClient.drawnMesh(assembly.entity(), mesh));
             }
         }
         boolean[] admitted = CpuSkinning.admit(vertices, outcome.distances(), vanillaMaxSkinnedVertices);
@@ -1569,7 +1575,10 @@ public final class AxionRenderPass {
         Rig known = known(runtime, assembly.entity());
         // ADR-213 D8 : les nodes de masque d'eau ne se dessinent jamais ; ils n'écrivent que la profondeur.
         boolean[] waterMask = known == null ? null : known.waterMask();
-        if (((pose == null || pose.looks() == null) && states.states().isEmpty() && !masking && waterMask == null)) {
+        boolean[] stages = known == null || known.stages() == null ? null
+                : known.stages().hidden(assembly.entity()::partStage, deformLevel(assembly.entity()));
+        if (((pose == null || pose.looks() == null) && states.states().isEmpty() && !masking && waterMask == null
+                && stages == null)) {
             return null;
         }
         if (known == null || known.parents() == null) {
@@ -1580,7 +1589,19 @@ public final class AxionRenderPass {
             nodes.add(draw.node());
         }
         return NodeLooks.ofDraws(known.parents(), pose, states,
-                dev.axion.render.WaterMaskNodes.hidden(masking ? known.details() : null, waterMask), nodes);
+                dev.axion.render.WaterMaskNodes.hidden(
+                        dev.axion.render.WaterMaskNodes.hidden(masking ? known.details() : null, waterMask), stages), nodes);
+    }
+
+    /**
+     * {@return le niveau de déformation qui choisit les variantes de mesh de l'assembly (R-1232)} Celui de sa dernière image, la
+     * frame le décide après l'apparence ; 0 quand le serveur ne déforme rien : aucun champ ne montrerait son dommage.
+     */
+    private static int deformLevel(AxionEntity assembly) {
+        net.minecraft.client.multiplayer.ClientPacketListener listener = Minecraft.getInstance().getConnection();
+        dev.axion.net.ServerHandshake server = listener == null ? null
+                : dev.axion.forge.net.AxionNetwork.clientServer(listener.getConnection());
+        return server != null && !server.deformationEnabled() ? 0 : DeformClient.lastLevel(assembly);
     }
 
     /**
@@ -1644,19 +1665,34 @@ public final class AxionRenderPass {
             known = new Rig(source, rootNode < 0 ? null : new BodyRig(nodes, rootNode), tracks, weights,
                     NodeLooks.parents(nodes), DetailNodes.of(definition.root(), AssemblyBodies.names(nodes)),
                     DefinitionRender.of(definition.root()),
-                    dev.axion.render.WaterMaskNodes.of(definition.root(), AssemblyBodies.names(nodes)), links);
+                    dev.axion.render.WaterMaskNodes.of(definition.root(), AssemblyBodies.names(nodes)), links,
+                    stageMeshes(definition, source.a3d(), nodes, note -> LOGGER.warn("AXION : {} — {}", key, note)),
+                    dev.axion.definition.DeformRules.floor(definition.root()));
             RIGS.put(key, known);
         }
         return known;
     }
 
+    /** {@return ce que les parts d'une definition montrent selon leur étape de dommage, ou {@code null} : rien n'en dépend} */
+    private static dev.axion.render.StageMeshes stageMeshes(Definition definition, byte[] a3d, byte[] nodes,
+            java.util.function.Consumer<String> note) {
+        if (nodes == null || !dev.axion.render.StageMeshes.declared(definition.root())) {
+            return null;
+        }
+        return dev.axion.render.StageMeshes.of(definition.root(), AssemblyBodies.names(nodes), NodeLooks.parents(nodes),
+                dev.axion.render.DeformGeometry.parse(A3dSections.section(a3d, "DEFM"), A3dSections.section(a3d, "STRC"), nodes),
+                note);
+    }
+
     /**
      * Les corps d'une definition, ses pistes procédurales, le poids piloté de ses couches (ADR-174 D4), le parent de
      * chaque nœud de son asset (ADR-163 D3), ses nodes de détail (ADR-192 D3, {@code null} sans), sa distance et son
-     * biais de dessin (R-1785), et le conteneur compilé dont ils viennent.
+     * biais de dessin (R-1785), ce que ses parts montrent selon leur étape (R-1232, {@code null} sans), le niveau de déformation
+     * sous lequel elle ne descend pas (R-1250), et le conteneur compilé dont ils viennent.
      */
     private record Rig(AssetRegistry.Published source, BodyRig rig, ProceduralTracks tracks, LayerWeights weights,
-            int[] parents, boolean[] details, DefinitionRender render, boolean[] waterMask, TrackLinks links) {}
+            int[] parents, boolean[] details, DefinitionRender render, boolean[] waterMask, TrackLinks links,
+            dev.axion.render.StageMeshes stages, int deformFloor) {}
 
     /**
      * Rechargement des ressources du client (R-752) : maillages, textures et ressources GPU du backend

@@ -14,6 +14,43 @@ use crate::result::{BenchmarkResult, Platform, HARNESS_VERSION_KEY};
 /// Seuil de regression sur le p95 (R-2251) : au-dela, la fusion est bloquee.
 pub const REGRESSION_TOLERANCE: f64 = 0.20;
 
+/// Clé de `config` : la dernière hausse expliquée que le code mesuré connaît, `key` d'une entrée de [`EXPLAINED`].
+pub const EXPLAINED_KEY: &str = "explained_regression";
+
+/// Une hausse du p95 que le projet explique (R-2251 : « jusqu'à explication documentée »).
+///
+/// Elle vaut **une fois** : un résultat porte la clé de la dernière explication de son benchmark, et une hausse n'est
+/// acceptée que contre une référence qui ne la connaissait pas. Le résultat accepté devient la référence ; la hausse
+/// suivante bloque comme avant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Explained {
+    /// Le benchmark.
+    pub benchmark: &'static str,
+    /// L'amendement qui l'explique ; il change à chaque explication du même benchmark.
+    pub key: &'static str,
+    /// La plus grande hausse relative qu'elle couvre : au-delà, le reste est inexpliqué et bloque.
+    pub up_to: f64,
+    /// Pourquoi le travail mesuré a grandi, en une phrase, avec ce qui a été mesuré.
+    pub reason: &'static str,
+}
+
+/// Les hausses expliquées, la dernière de chaque benchmark seulement.
+pub const EXPLAINED: &[Explained] = &[Explained {
+    benchmark: "B-09",
+    key: "A416",
+    up_to: 3.0,
+    reason: "la tôle découpée ajoute 21 049 triangles aux 450 de la grille du banc, et le conteneur passe de 17 à 176 Ko : \
+             la compilation écrit et compresse dix fois plus de géométrie, une fois par asset",
+}];
+
+/// La dernière hausse expliquée d'un benchmark.
+///
+/// Effet : aucun. Thread : quelconque. Cout : constant.
+#[must_use]
+pub fn explained(benchmark: &str) -> Option<&'static Explained> {
+    EXPLAINED.iter().find(|entry| entry.benchmark == benchmark)
+}
+
 /// Verdict d'une comparaison de non-regression.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Regression {
@@ -31,6 +68,13 @@ pub enum Regression {
     Regressed {
         /// Variation relative du p95.
         ratio: f64,
+    },
+    /// Hausse au-delà du seuil, que [`EXPLAINED`] explique et que la reference ne connaissait pas : ne bloque pas.
+    Explained {
+        /// Variation relative du p95.
+        ratio: f64,
+        /// L'explication, telle qu'elle est documentée.
+        reason: &'static str,
     },
 }
 
@@ -59,10 +103,20 @@ pub fn compare_p95(current: &BenchmarkResult, baseline: &BenchmarkResult) -> Reg
         return Regression::NoBaseline;
     }
     let ratio = (current.stats.p95_ns as f64 - base as f64) / base as f64;
-    if ratio > REGRESSION_TOLERANCE {
-        Regression::Regressed { ratio }
-    } else {
-        Regression::Ok { ratio }
+    if ratio <= REGRESSION_TOLERANCE {
+        return Regression::Ok { ratio };
+    }
+    match explained(&current.benchmark) {
+        Some(entry)
+            if ratio <= entry.up_to
+                && baseline.config.get(EXPLAINED_KEY) != Some(&entry.key.into()) =>
+        {
+            Regression::Explained {
+                ratio,
+                reason: entry.reason,
+            }
+        }
+        _ => Regression::Regressed { ratio },
     }
 }
 
@@ -168,6 +222,63 @@ mod tests {
             serde_json::Value::from(999),
         );
         assert_eq!(compare_p95(&now, &base), Regression::NoBaseline);
+    }
+
+    #[test]
+    fn t_une_hausse_expliquee_passe_une_fois_et_jusqu_a_sa_borne() {
+        let entry = &EXPLAINED[0];
+        let named = |p95: u64| {
+            let mut r = result(&[p95; 100]);
+            r.benchmark = entry.benchmark.to_string();
+            r.config.insert(EXPLAINED_KEY.to_string(), entry.key.into());
+            r
+        };
+        let mut before = named(100);
+        before.config.remove(EXPLAINED_KEY);
+        let covered = 100 + (entry.up_to * 100.0) as u64;
+
+        // Contre une référence d'avant : dite, non bloquante. Au-delà de la borne, le reste est inexpliqué.
+        let verdict = compare_p95(&named(covered), &before);
+        assert!(!verdict.blocks_merge());
+        assert!(matches!(verdict, Regression::Explained { .. }));
+        assert!(compare_p95(&named(covered + 1), &before).blocks_merge());
+        // La référence la connaît : la même hausse bloque de nouveau, et une explication plus ancienne n'en excuse pas une neuve.
+        assert!(compare_p95(&named(covered), &named(100)).blocks_merge());
+        before.config.insert(EXPLAINED_KEY.to_string(), "A1".into());
+        assert!(!compare_p95(&named(covered), &before).blocks_merge());
+        // Un autre benchmark n'en profite pas.
+        assert!(compare_p95(&result(&[130; 100]), &result(&[100; 100])).blocks_merge());
+    }
+
+    #[test]
+    fn t_chaque_resultat_porte_l_explication_de_son_benchmark() {
+        for entry in EXPLAINED {
+            assert_eq!(
+                EXPLAINED
+                    .iter()
+                    .filter(|other| other.benchmark == entry.benchmark)
+                    .count(),
+                1,
+                "une seule explication par benchmark, la dernière : {}",
+                entry.benchmark
+            );
+            assert!(entry.up_to > REGRESSION_TOLERANCE && !entry.reason.is_empty());
+            let platform = Platform::detect();
+            let measured = BenchmarkResult::new(
+                entry.benchmark,
+                "commit",
+                "date",
+                platform,
+                BTreeMap::new(),
+                BTreeMap::new(),
+                vec![Run {
+                    samples_ns: vec![1],
+                }],
+            )
+            .unwrap();
+            assert_eq!(measured.config.get(EXPLAINED_KEY), Some(&entry.key.into()));
+        }
+        assert!(!result(&[1]).config.contains_key(EXPLAINED_KEY));
     }
 
     #[test]

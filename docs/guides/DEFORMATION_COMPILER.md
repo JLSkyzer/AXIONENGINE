@@ -51,7 +51,7 @@ Les annotations ne servent pas à *activer* : elles servent à **régler**. Tout
 | `part` | nomme la pièce à laquelle le node appartient (les enfants la portent aussi, jusqu'à une autre pièce) ; sans elle, c'est le nom du node |
 | `deform_region` | règle la région du node : `name`, `resolution` (trois entiers de 2 à 16), `thickness` (m), `max_disp` (m), `anchor_faces` (`-x`, `+x`, `-y`, `+y`, `-z`, `+z`), `mode` (`shell` ou `volume`), `allow_tear` (`true` : la tôle peut se déchirer) |
 | `deform_weight_group` | groupe de sommets des poids : l'attribut glTF personnalisé du même nom, en majuscules (`_DEFORM` pour `deform`) |
-| `no_deform` | `true` : la pièce reste rigide, sans région ni poids |
+| `no_deform` | `true` : la pièce reste rigide, sans région ni poids (la definition peut aussi le dire, sans toucher au modèle : voir plus bas) |
 | `structural_links` | liste d'objets `{ "to": "autre_pièce", "kind": "hinge", "capacity": …, "tensile": …, "shear": …, "torque": …, "propagation": … }` |
 
 Une liaison déclarée n'est **jamais recalculée** : ce que tu n'écris pas (par exemple `torque`) est estimé, ce que tu écris est gardé tel quel. Les natures
@@ -84,6 +84,32 @@ frappe. Il faut aussi `deformation.tear_enabled = true`, et une qualité `Q-3` o
 - Quand trop de cellules sont déchirées (`tear_max_cells_per_region`, 8 % par défaut), la région est comptée comme rompue. Le détachement de la pièce viendra
   avec le dommage structurel.
 - Pour essayer sans recompiler : `axion-cli deform … --tear`.
+
+### Régler la déformation dans la definition
+
+Le modèle dit ce qui *peut* se déformer ; la definition dit ce qui se déforme **chez elle**, sans recompiler l'asset. Ces clés valent à tous les schémas :
+
+| Clé | Ce qu'elle fait |
+|---|---|
+| `deformation.enabled: false` | rien ne se déforme, ni l'image ni la collision ; la santé et les étapes de dommage restent entières |
+| `parts[].flags: ["no_deform"]` | cette part reste rigide ; un choc qu'elle prend creuse quand même ses voisines |
+| `deformation.min_quality` (`low` à `ultra`) | ni la distance ni une surcharge ne font descendre la déformation sous ce niveau ; un niveau que le joueur impose l'emporte |
+
+Ce qui ne se déforme pas peut changer d'apparence et de collider avec ses étapes : voir [Montrer le dommage sans déformer](DAMAGE.md#montrer-le-dommage-sans-déformer).
+
+### Faire tourner un os avec la bosse (schéma 22)
+
+Un os du squelette peut suivre une statistique du champ : une porte entière qui se voile, un châssis qui se vrille.
+
+```json
+"deformation": { "extras": { "bones": [
+  { "bone": "porte_pli", "driven_by": "region.porte.max_disp", "axis": "z", "scale": 0.8, "max_angle": 0.35 }
+] } }
+```
+
+- `driven_by` : une source de la liste ci-dessous (`region.…` ou `deform.…`). `axis` : `x`, `y` ou `z`, dans le repère de l'os.
+- L'angle vaut la statistique fois `scale`, en radians, tenu entre `-max_angle` et `max_angle`. 64 os au plus, un seul par os et par axe.
+- C'est une piste `procedural` de rotation écrite en moins de mots ; si tu en déclares une sur le même os et le même axe, c'est elle qui sert.
 
 ### Déclarer des morph targets (schéma 22)
 

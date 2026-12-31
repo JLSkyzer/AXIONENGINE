@@ -373,7 +373,9 @@ final class VanillaConsumerBackend implements RenderBackend {
         // Les sommets du repos, ou ceux que la palette a portés : ces derniers commencent au premier du mesh.
         Vertices vertices = new Vertices(mesh.positions(), mesh.normals(), 0, mesh.uvs());
         if (part.skinned()) {
-            CpuSkinning.Skinned skinned = part.assembly().skin().mesh(mesh, part.draw().mesh());
+            // Abîmé, le mesh se dessine découpé : ses sommets ajoutés suivent les os eux aussi.
+            CpuSkinning.Skinned skinned = part.assembly().skin().mesh(mesh,
+                    DeformClient.drawnMesh(part.assembly().entity(), part.draw().mesh()));
             vertices = new Vertices(skinned.positions(), skinned.normals(), base, mesh.uvs());
         }
         // C-68, R-1243 : le champ de déformation, après le skinning (R-792), sur le CPU et dans la limite que

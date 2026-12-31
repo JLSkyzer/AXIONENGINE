@@ -284,6 +284,45 @@ impl Skeleton {
             .collect()
     }
 
+    /// Pose un collider dans le repère de son corps par la pose de son node composée avec la sienne, sa forme mise à l'échelle de
+    /// cette chaîne ; sans node, il va au corps racine tel quel. `None` sur une chaîne rompue, ou pour une forme qu'un corps
+    /// dynamique ne porte pas (INV-13).
+    fn place(
+        &self,
+        node: Option<usize>,
+        collider: &ColliderDesc,
+        points: &[[f32; 3]],
+        children: &[ColliderDesc],
+    ) -> Option<PlacedShape> {
+        let shape = Shape::from_collider_shape(&collider.shape, points, children).ok()?;
+        let local_scale = uniform_scale(&collider.local)?;
+        let local_translation = Vec3::from_array(collider.local.translation);
+        let local_rotation = Quat::from_array(collider.local.rotation);
+        let (body, translation, rotation, scale) = match node {
+            None => (0, local_translation, local_rotation, local_scale),
+            Some(node) => {
+                let pose = (*self.poses.get(node)?)?;
+                let in_asset = pose.translation + pose.rotation * (local_translation * pose.scale);
+                let body = self.owner[node];
+                let (translation, rotation) =
+                    self.frames[body].local(in_asset, pose.rotation * local_rotation);
+                (body, translation, rotation, pose.scale * local_scale)
+            }
+        };
+        #[allow(clippy::float_cmp)] // une échelle exactement unitaire laisse la forme telle quelle
+        let shape = if scale == 1.0 {
+            shape
+        } else {
+            shape.scaled(scale)
+        };
+        Some(PlacedShape {
+            body,
+            translation,
+            rotation,
+            shape,
+        })
+    }
+
     /// `None` si un parent suit son enfant, ou si une racine de corps est hors de la table ou
     /// sur une chaîne rompue.
     fn new(entries: &[AssemblyBodyEntry], nodes: &[NodeDesc]) -> Option<Self> {
@@ -327,6 +366,40 @@ impl Skeleton {
     }
 }
 
+/// Un collider posé dans le repère de son corps.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlacedShape {
+    /// Le rang de son corps.
+    pub body: usize,
+    /// Sa position dans ce corps.
+    pub translation: Vec3,
+    /// Son orientation dans ce corps.
+    pub rotation: Quat,
+    /// Sa forme, à l'échelle.
+    pub shape: Shape,
+}
+
+/// Pose des colliders de rechange (R-1275) comme [`layout`] pose les autres, sans les donner à un corps : `spares` dit, pour chacun,
+/// son node et son rang dans `colliders`. `None` pour un collider qui ne se pose pas.
+pub(crate) fn place_spares(
+    entries: &[AssemblyBodyEntry],
+    nodes: &[NodeDesc],
+    colliders: &[ColliderDesc],
+    points: &[[f32; 3]],
+    children: &[ColliderDesc],
+    spares: impl Iterator<Item = (u32, u32)>,
+) -> Vec<Option<PlacedShape>> {
+    let skeleton = Skeleton::new(entries, nodes);
+    spares
+        .map(|(node, collider)| {
+            let desc = colliders.get(collider as usize)?;
+            skeleton
+                .as_ref()?
+                .place(Some(node as usize), desc, points, children)
+        })
+        .collect()
+}
+
 /// Range les colliders en corps (ADR-151 D2). Un collider de node est posé dans le repère de
 /// son corps par la pose de son node composée avec la sienne, sa forme mise à l'échelle de
 /// cette chaîne ; un collider qu'aucun node ne porte (le collider de l'asset entier) va au
@@ -357,27 +430,12 @@ fn layout(
     let mut placed: Vec<Vec<BodyCollider>> = vec![Vec::new(); entries.len()];
     let mut placement = Vec::with_capacity(colliders.len());
     for (index, collider) in colliders.iter().enumerate() {
-        let shape = Shape::from_collider_shape(&collider.shape, points, children).ok()?;
-        let local_scale = uniform_scale(&collider.local)?;
-        let local_translation = Vec3::from_array(collider.local.translation);
-        let local_rotation = Quat::from_array(collider.local.rotation);
-        let (rank, translation, rotation, scale) = match carrier[index] {
-            None => (0, local_translation, local_rotation, local_scale),
-            Some(node) => {
-                let pose = skeleton.poses[node]?;
-                let in_asset = pose.translation + pose.rotation * (local_translation * pose.scale);
-                let rank = skeleton.owner[node];
-                let (translation, rotation) =
-                    skeleton.frames[rank].local(in_asset, pose.rotation * local_rotation);
-                (rank, translation, rotation, pose.scale * local_scale)
-            }
-        };
-        #[allow(clippy::float_cmp)] // une échelle exactement unitaire laisse la forme telle quelle
-        let shape = if scale == 1.0 {
-            shape
-        } else {
-            shape.scaled(scale)
-        };
+        let PlacedShape {
+            body: rank,
+            translation,
+            rotation,
+            shape,
+        } = skeleton.place(carrier[index], collider, points, children)?;
         placement.push(Placement {
             body: rank,
             index: placed[rank].len(),

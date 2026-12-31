@@ -88,7 +88,7 @@ class BalanceTest {
     @Test
     @DisplayName("ADR-215 : depuis le DEFN 9, l'en-tête le dit au rang 174, l'enregistrement de 32 octets termine la section")
     void section() throws DefinitionException {
-        assertEquals(16, DefinitionEncoder.VERSION, "14 depuis le sillage (ADR-214 D8), 13 depuis les températures (D6), 12 depuis la commande et l'énergie des pattes (ADR-219 tranche 6), 11 depuis les profils des surfaces (ADR-214) et les surfaces mobiles"
+        assertEquals(17, DefinitionEncoder.VERSION, "14 depuis le sillage (ADR-214 D8), 13 depuis les températures (D6), 12 depuis la commande et l'énergie des pattes (ADR-219 tranche 6), 11 depuis les profils des surfaces (ADR-214) et les surfaces mobiles"
                 + " (ADR-216), 10 depuis les chenilles, les rails et les pattes");
         assertEquals(32, VehicleSpec.BALANCE_BYTES);
         Definition sans = lire(moto(16, ROUES));

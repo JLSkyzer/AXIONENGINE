@@ -140,8 +140,52 @@ class CpuSkinningTest {
                 new RenderAsset(geometry, materials, MeshLooks.of(geometry, materials).looks(), Map.of());
         List<GeometryTransfer.Draw> draws = geometry.draws();
 
-        assertEquals(3, CpuSkinning.vertices(asset, List.of(draws.get(0), draws.get(0), draws.get(1), draws.get(2))));
-        assertEquals(0, CpuSkinning.vertices(asset, List.of(draws.get(1))));
+        assertEquals(3, CpuSkinning.vertices(asset,
+                List.of(draws.get(0), draws.get(0), draws.get(1), draws.get(2)), mesh -> mesh));
+        assertEquals(0, CpuSkinning.vertices(asset, List.of(draws.get(1)), mesh -> mesh));
+    }
+
+    /**
+     * Un mesh skinné et sa version découpée, sur une même plage de six sommets : l'auteur en dessine trois, la découpe
+     * les six.
+     */
+    private static GeometryTransfer refined() {
+        TestGeometry.Mesh skinned = TestGeometry.white(0, GeometryTransfer.MESH_SKINNED);
+        byte[] bytes = TestGeometry.bytes(skinned, skinned);
+        ByteBuffer out = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        int source = GeometryTransfer.HEADER_BYTES;
+        int split = source + GeometryTransfer.MESH_BYTES;
+        out.putInt(source + 4, 6);
+        out.putInt(split, 0).putInt(split + 4, 6);
+        int indices = split + GeometryTransfer.MESH_BYTES + 6 * GeometryTransfer.VERTEX_BYTES;
+        out.putInt(indices + 4 * Integer.BYTES, 4).putInt(indices + 5 * Integer.BYTES, 5);
+        return GeometryTransfer.parse(bytes);
+    }
+
+    @Test
+    @DisplayName("T-1645 : intact, un mesh skinné au CPU ne paie que les sommets de l'auteur ; abîmé, ceux de sa découpe")
+    void unMeshIntactNePaiePasSaDecoupe() {
+        GeometryTransfer geometry = refined();
+        MaterialTransfer materials = table(List.of(material()), EMBEDDED);
+        RenderAsset asset =
+                new RenderAsset(geometry, materials, MeshLooks.of(geometry, materials).looks(), Map.of());
+        List<GeometryTransfer.Draw> drawn = List.of(geometry.draws().get(0));
+
+        assertEquals(6, geometry.meshes().get(0).vertexCount(), "les deux listes partagent leur plage");
+        assertEquals(3, CpuSkinning.vertices(asset, drawn, mesh -> mesh));
+        assertEquals(6, CpuSkinning.vertices(asset, drawn, mesh -> 1), "découpé, il dessine les six");
+
+        CpuSkinning skin = new CpuSkinning(PALETTE);
+        assertEquals(3 * GeometryTransfer.VERTEX_BYTES, skin.vertexBlock(geometry, 0).length);
+        assertEquals(6 * GeometryTransfer.VERTEX_BYTES, skin.vertexBlock(geometry, 1).length);
+        assertArrayEquals(skin.vertexBlock(geometry, 0),
+                Arrays.copyOf(skin.vertexBlock(geometry, 1), 3 * GeometryTransfer.VERTEX_BYTES),
+                "les sommets de l'auteur sont les mêmes dans l'une et l'autre");
+        float[] intact = skin.mesh(geometry, 0).positions();
+        float[] split = skin.mesh(geometry, 1).positions();
+        assertEquals(split.length, intact.length, "la déformation au CPU lit toute la plage");
+        assertArrayEquals(Arrays.copyOf(split, 9), Arrays.copyOf(intact, 9));
+        assertArrayEquals(new float[] {2, 2, 3, 2, 3, 3, 2, 4, 3}, Arrays.copyOfRange(split, 9, 18), EPSILON);
     }
 
     @Test

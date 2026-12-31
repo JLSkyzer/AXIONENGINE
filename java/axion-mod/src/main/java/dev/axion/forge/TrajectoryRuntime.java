@@ -377,11 +377,12 @@ public final class TrajectoryRuntime {
                 return;
             }
             Vec3 velocity = assembly.currentVelocity(false);
+            Vec3 pace = pace(assembly, level, velocity);
             AABB box = assembly.getBoundingBox();
             dev.axion.world.WorldTilePlanner.SectionKey wall = dev.axion.world.TerrainGuard.blocking(
                     DimensionId.of(level.dimension().location().toString()),
                     new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ},
-                    velocity.x, velocity.y, velocity.z,
+                    pace.x, pace.y, pace.z,
                     (x, y, z) -> level.getChunkSource().getChunkNow(x, z) == null
                             && unloaded.section(level, x, y, z) == dev.axion.world.UnloadedSections.Reason.SOLID);
             if (wall == null) {
@@ -434,10 +435,14 @@ public final class TrajectoryRuntime {
             }
             alive.add(id);
             Hold hold = before != null ? asked(before, level) : new Hold(velocities(assembly, level), !stopped.contains(assembly));
-            boolean blocked = eligible(assembly) && hold.group().stream().anyMatch(member ->
-                    level.getEntity(member.assembly()) instanceof AxionEntity entity
-                            && dev.axion.world.TerrainGuard.leavesFollowed(entity.getX(), entity.getZ(),
-                                    member.linear().x, member.linear().z, (x, z) -> follows(level, x, z)));
+            boolean blocked = eligible(assembly) && hold.group().stream().anyMatch(member -> {
+                if (!(level.getEntity(member.assembly()) instanceof AxionEntity entity)) {
+                    return false;
+                }
+                Vec3 pace = pace(entity, level, member.linear());
+                return dev.axion.world.TerrainGuard.leavesFollowed(entity.getX(), entity.getZ(), pace.x, pace.z,
+                        (x, z) -> follows(level, x, z));
+            });
             if (!blocked) {
                 if (before != null) {
                     kept.remove(id);
@@ -565,13 +570,41 @@ public final class TrajectoryRuntime {
         return new Vec3(v[0], v[1], v[2]);
     }
 
+    /**
+     * {@return l'allure d'une assembly à cette vitesse, en blocs par seconde} ({@link dev.axion.world.BlockPace}, amendement
+     * A420) L'échelle est celle que le natif a appliquée au dernier tick à son ensemble (ADR-207 D5) ; la verticale ne se
+     * divise que si le réglage de chaque membre porte sur les trois axes.
+     */
+    private static Vec3 pace(AxionEntity assembly, ServerLevel level, Vec3 velocity) {
+        double scale = assembly.distanceScale();
+        if (!(scale > 1)) {
+            return velocity;
+        }
+        boolean vertical = scalesHeight(assembly, level);
+        AttachmentRuntime attachments = AttachmentRuntime.current();
+        if (vertical && attachments != null) {
+            for (UUID member : attachments.ensemble(assembly)) {
+                vertical &= !(level.getEntity(member) instanceof AxionEntity other) || scalesHeight(other, level);
+            }
+        }
+        double[] pace = dev.axion.world.BlockPace.of(velocity.x, velocity.y, velocity.z, scale, vertical);
+        return new Vec3(pace[0], pace[1], pace[2]);
+    }
+
+    /** {@return vrai si l'échelle qui vaut pour cette assembly, la sienne ou celle de sa dimension, divise aussi la verticale} */
+    private static boolean scalesHeight(AxionEntity assembly, ServerLevel level) {
+        return assembly.ownDistanceScale()
+                .orElseGet(() -> dev.axion.api.AxionApi.get().physics().distanceScale(level).scale())
+                .axes() == dev.axion.api.physics.DistanceScale.Axes.ALL;
+    }
+
     /** La course d'un véhicule à ses vitesses du dernier pas. */
     static Course course(AxionEntity vehicle) {
         return course(vehicle, vehicle.currentVelocity(false), vehicle.currentVelocity(true).y);
     }
 
     /**
-     * La course d'un véhicule : sa pose, les vitesses données, et ce que son ensemble occupe, en largeur et en
+     * La course d'un véhicule : sa pose, son allure aux vitesses données, et ce que son ensemble occupe, en largeur et en
      * hauteur.
      */
     private static Course course(AxionEntity vehicle, Vec3 velocity, double yawRate) {
@@ -597,8 +630,9 @@ public final class TrajectoryRuntime {
         for (Entity passenger : vehicle.getIndirectPassengers()) {
             aboard |= passenger instanceof net.minecraft.world.entity.player.Player;
         }
-        return new Course(DimensionId.of(level.dimension().location().toString()), x, y, z, velocity.x, velocity.y,
-                velocity.z, yawRate, reach, halfHeight, aboard, null, !aboard);
+        Vec3 pace = pace(vehicle, level, velocity);
+        return new Course(DimensionId.of(level.dimension().location().toString()), x, y, z, pace.x, pace.y, pace.z,
+                yawRate, reach, halfHeight, aboard, null, !aboard);
     }
 
     /**

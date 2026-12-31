@@ -183,6 +183,15 @@ public final class SimCommandStream {
     /** Octets de la charge de {@code SET_IMPACT_AUTHOR}. */
     public static final int SET_IMPACT_AUTHOR_BYTES = 16;
 
+    /** Opcode {@code REFIT_COLLIDERS} (ADR-238, R-1275). */
+    public static final int OP_REFIT_COLLIDERS = 161;
+    /** Octets de la charge de {@code REFIT_COLLIDERS}. */
+    public static final int REFIT_COLLIDERS_BYTES = 12;
+    /** Drapeau de {@code REFIT_COLLIDERS} : l'étape de la part est donnée. */
+    public static final int REFIT_STAGED = 1;
+    /** Drapeau de {@code REFIT_COLLIDERS} : le serveur ne déforme rien, un champ à plat laisse la place aux colliders de rechange. */
+    public static final int REFIT_FLAT = 2;
+
     /** Opcode {@code SET_PART_HEALTH} (ADR-236 D8). */
     public static final int OP_SET_PART_HEALTH = 145;
     /** Octets de la charge de {@code SET_PART_HEALTH}. */
@@ -2256,6 +2265,31 @@ public final class SimCommandStream {
         command.putShort((short) part);
         command.putShort((short) (all ? PART_HEALTH_ALL : 0));
         command.putFloat(health);
+        commands.add(command.array());
+        return this;
+    }
+
+    /**
+     * Ajoute une commande {@code REFIT_COLLIDERS} (R-1275) : l'étape qu'un serveur distant donne à une part, dont ce client choisit le
+     * collider de rechange comme lui. Le serveur, lui, la lit de son propre dommage.
+     *
+     * @param handleIndex rang du handle d'assembly
+     * @param handleGeneration génération du handle
+     * @param part le rang de la part dans le {@code DEFN}
+     * @param stage son étape, au rang de {@code Damage.STAGES}
+     * @param flat vrai si le serveur ne déforme rien
+     * @return {@code this}, pour chaîner
+     */
+    public SimCommandStream refitColliders(int handleIndex, int handleGeneration, int part, int stage, boolean flat) {
+        if (part < 0 || part >= 0xFFFF || stage < 0 || stage > 0xFF) {
+            throw new IllegalArgumentException("part ou étape hors bornes : " + part + ", " + stage);
+        }
+        ByteBuffer command = beginCommand(OP_REFIT_COLLIDERS, REFIT_COLLIDERS_BYTES);
+        command.putInt(handleIndex);
+        command.putInt(handleGeneration);
+        command.putShort((short) part);
+        command.put((byte) stage);
+        command.put((byte) (REFIT_STAGED | (flat ? REFIT_FLAT : 0)));
         commands.add(command.array());
         return this;
     }

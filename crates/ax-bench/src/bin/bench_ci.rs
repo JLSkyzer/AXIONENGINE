@@ -125,6 +125,10 @@ fn report(benchmark: &str, result: &BenchmarkResult, verdict: Regression) {
                 ratio * 100.0
             );
         }
+        Regression::Explained { ratio, reason } => println!(
+            "  p95 {:+.1} % vs reference — expliquée (R-2251, ADR-142) : {reason}",
+            ratio * 100.0
+        ),
     }
 }
 

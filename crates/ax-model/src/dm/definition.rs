@@ -30,6 +30,9 @@
 //! TracksDesc                                  si `TRACKS` : voir [`super::tracks`] (ADR-217)
 //! MovingSurfacesDesc                          si `MOVING_SURFACES` : voir [`super::surfaces`] (ADR-216 D5)
 //! DamageDesc                                  si `DAMAGE` : voir [`super::damage`] (ADR-236 D6)
+//! FollowDesc                                  si `FOLLOW` : voir [`super::follow`] (ADR-242 D3)
+//! JointDrivesDesc                             si `JOINT_DRIVES` : voir [`super::follow`] (ADR-242 D8)
+//! VariantsDesc                                si `VARIANTS` : voir [`super::variants`] (R-1275)
 //! ```
 
 use super::commands::{AssemblyBodyEntry, MAX_ASSEMBLY_BODIES};
@@ -40,16 +43,17 @@ use super::physics::BodyDesc;
 use super::scene::{NONE_U16, NONE_U32};
 use super::surfaces::MovingSurfacesDesc;
 use super::tracks::TracksDesc;
+use super::variants::VariantsDesc;
 use super::vehicle::VehicleDesc;
 
 /// Signature d'un `DEFN`.
 pub const DEFN_MAGIC: [u8; 4] = *b"DEFN";
 
-/// Version du format : 16 depuis les sections « ce qui suit la tôle » et « joints menés », à la fin (ADR-242 D3, D8) ; 15 depuis la section de dommage, après les surfaces mobiles (ADR-236 D6, drapeau `DAMAGE`) ; 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
+/// Version du format : 17 depuis la section des colliders de rechange, à la fin (R-1275), la definition qui ne se déforme pas (drapeau `NO_DEFORMATION`) et la part rigide (`part_flags::RIGID`, R-595) ; 16 depuis les sections « ce qui suit la tôle » et « joints menés », à la fin (ADR-242 D3, D8) ; 15 depuis la section de dommage, après les surfaces mobiles (ADR-236 D6, drapeau `DAMAGE`) ; 14 depuis la section du sillage, après celle des températures (ADR-214 D8) ; 13 depuis la section des températures du moteur et des propulseurs, après les enveloppes de la section véhicule (ADR-214 D6) ; 12 depuis l'en-tête des pattes à 48 octets, l'attitude, la hauteur, la force et la réserve d'un marcheur (ADR-219, tranche 6) ; 11 depuis le profil des surfaces portantes à incidence en fin de section véhicule (ADR-214 D4) et la section des surfaces mobiles, à la fin (ADR-216 D5, drapeau `MOVING_SURFACES`) ; 10 depuis la section chenilles, après la section véhicule (ADR-217, drapeau `TRACKS`), les rails puis les pattes d'un véhicule en fin de section véhicule (ADR-218, ADR-219) ; 9 depuis l'équilibre d'un deux-roues en fin de section véhicule (ADR-215), 8 depuis le véhicule sans roue et ses propulseurs (ADR-204 D3), 7 depuis les couplages de joints
 /// (ADR-188 D3), 6 depuis le prolongateur d'autonomie (ADR-182 D4), 5 depuis les moteurs électriques (D3), 4 depuis les 4 réserves d'énergie (D1), 3 depuis
 /// l'antipatinage et le contrôle de stabilité de la section véhicule (ADR-159, tranche 3), 2 depuis la section
 /// véhicule (tranche 1).
-pub const DEFN_VERSION: u16 = 16;
+pub const DEFN_VERSION: u16 = 17;
 
 /// Drapeaux de [`DefinitionHeader`], champ `flags`.
 pub mod definition_flags {
@@ -68,9 +72,20 @@ pub mod definition_flags {
     pub const FOLLOW: u16 = 1 << 5;
     /// Une section des joints menés par une animation termine le `DEFN`, après `FOLLOW` (R-932, ADR-242 D8).
     pub const JOINT_DRIVES: u16 = 1 << 6;
+    /// L'assembly ne se déforme pas, quelles que soient les régions de son asset (`deformation.enabled: false`, R-595).
+    pub const NO_DEFORMATION: u16 = 1 << 7;
+    /// Une section des colliders de rechange termine le `DEFN`, après `JOINT_DRIVES` (R-1275).
+    pub const VARIANTS: u16 = 1 << 8;
     /// Tous les drapeaux connus.
-    pub const ALL: u16 =
-        SELF_COLLISION | VEHICLE | TRACKS | MOVING_SURFACES | DAMAGE | FOLLOW | JOINT_DRIVES;
+    pub const ALL: u16 = SELF_COLLISION
+        | VEHICLE
+        | TRACKS
+        | MOVING_SURFACES
+        | DAMAGE
+        | FOLLOW
+        | JOINT_DRIVES
+        | NO_DEFORMATION
+        | VARIANTS;
 }
 
 /// Catégorie d'une [`DefinitionRef`] : la table de l'asset où son nom se résout.
@@ -93,8 +108,10 @@ pub mod part_flags {
     /// La part porte au moins une région de déformation : ses colliders sont `REFITTABLE` sur un
     /// corps dynamique (R-623).
     pub const DEFORMABLE: u16 = 1 << 0;
+    /// La part est rigide (`no_deform`, R-595) : les régions que l'asset lui donne ne se creusent pas.
+    pub const RIGID: u16 = 1 << 1;
     /// Tous les drapeaux connus.
-    pub const ALL: u16 = DEFORMABLE;
+    pub const ALL: u16 = DEFORMABLE | RIGID;
 }
 
 /// En-tête d'un `DEFN`.
@@ -299,6 +316,8 @@ pub struct Definition {
     pub follow: Option<FollowDesc>,
     /// Les joints dont une animation mène le moteur, s'il en déclare (R-932, ADR-242 D8).
     pub joint_drives: Option<JointDrivesDesc>,
+    /// Les colliders de rechange de ses parts, si elle en déclare (R-1275).
+    pub variants: Option<VariantsDesc>,
 }
 
 impl Definition {
@@ -323,7 +342,8 @@ impl Definition {
                         | definition_flags::MOVING_SURFACES
                         | definition_flags::DAMAGE
                         | definition_flags::FOLLOW
-                        | definition_flags::JOINT_DRIVES);
+                        | definition_flags::JOINT_DRIVES
+                        | definition_flags::VARIANTS);
                 if self.vehicle.is_some() {
                     flags |= definition_flags::VEHICLE;
                 }
@@ -341,6 +361,9 @@ impl Definition {
                 }
                 if self.joint_drives.is_some() {
                     flags |= definition_flags::JOINT_DRIVES;
+                }
+                if self.variants.is_some() {
+                    flags |= definition_flags::VARIANTS;
                 }
                 flags
             },
@@ -383,6 +406,9 @@ impl Definition {
         }
         if let Some(drives) = &self.joint_drives {
             drives.write_le(out);
+        }
+        if let Some(variants) = &self.variants {
+            variants.write_le(out);
         }
     }
 
@@ -566,6 +592,14 @@ impl Definition {
         } else {
             None
         };
+        // R-1275 : les colliders de rechange, à la toute fin ; un node par étape et par part.
+        let variants = if header.flags & definition_flags::VARIANTS != 0 {
+            let (variants, size) = VariantsDesc::read_le(&bytes[at..], parts.len(), node_ref)?;
+            at += size;
+            Some(variants)
+        } else {
+            None
+        };
 
         if at != bytes.len() {
             return Err(DefnError::Trailing);
@@ -584,6 +618,7 @@ impl Definition {
             damage,
             follow,
             joint_drives,
+            variants,
         })
     }
 }
@@ -951,6 +986,7 @@ mod tests {
             damage: None,
             follow: None,
             joint_drives: None,
+            variants: None,
         }
     }
 
@@ -1043,6 +1079,61 @@ mod tests {
         assert_eq!(
             seule.header.flags,
             definition_flags::SELF_COLLISION | definition_flags::FOLLOW
+        );
+    }
+
+    /// T-1637 — les colliders de rechange s'écrivent en dernier et se relisent ; une entrée fautive se nomme (R-1275).
+    #[test]
+    fn t1637_la_section_des_colliders_de_rechange_se_relit() {
+        use crate::dm::damage::part_stage;
+        use crate::dm::variants::{ColliderVariant, VariantsDesc};
+        let entree = |node, part, stage| ColliderVariant { node, part, stage };
+        let avec = |entries: Vec<ColliderVariant>| {
+            let mut definition = porte();
+            definition.joint_drives = Some(JointDrivesDesc { joints: vec![0] });
+            definition.variants = Some(VariantsDesc { entries });
+            octets(&definition)
+        };
+        let justes = vec![
+            entree(0, 0, part_stage::DAMAGED),
+            entree(0, 0, part_stage::DESTROYED),
+        ];
+        let bytes = avec(justes.clone());
+        let relue = Definition::read_le(&bytes).expect("lisible");
+        assert_eq!(relue.variants.as_ref().expect("section").entries, justes);
+        assert_eq!(
+            octets(&relue),
+            bytes,
+            "l'aller-retour se juge sur les octets"
+        );
+        assert_eq!(
+            relue.header.flags,
+            definition_flags::SELF_COLLISION
+                | definition_flags::JOINT_DRIVES
+                | definition_flags::VARIANTS
+        );
+        for (entries, field) in [
+            (vec![], "variants"),
+            (vec![entree(1, 0, part_stage::HEAVY)], "variants.node"),
+            (vec![entree(0, 1, part_stage::HEAVY)], "variants.part"),
+            (vec![entree(0, 0, part_stage::INTACT)], "variants.stage"),
+            (vec![entree(0, 0, part_stage::DETACHED)], "variants.stage"),
+            (vec![entree(0, 0, part_stage::HEAVY); 2], "variants.stage"),
+        ] {
+            assert_eq!(
+                Definition::read_le(&avec(entries)).err(),
+                Some(DefnError::Field(field))
+            );
+        }
+        let mut sale = bytes.clone();
+        *sale.last_mut().expect("octets") = 1;
+        assert_eq!(
+            Definition::read_le(&sale).err(),
+            Some(DefnError::Field("variants.reserved"))
+        );
+        assert_eq!(
+            Definition::read_le(&bytes[..bytes.len() - 1]).err(),
+            Some(DefnError::Truncated)
         );
     }
 
@@ -1206,8 +1297,8 @@ mod tests {
         magic[0] = b'X';
         assert_eq!(Definition::read_le(&magic), Err(DefnError::Magic));
         let mut version = bytes;
-        version[4] = 17;
-        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(17)));
+        version[4] = 18;
+        assert_eq!(Definition::read_le(&version), Err(DefnError::Version(18)));
     }
 
     #[test]
@@ -1274,7 +1365,7 @@ mod tests {
     #[test]
     fn des_drapeaux_inconnus_sont_refuses() {
         let mut entete = porte();
-        entete.header.flags = 1 << 7;
+        entete.header.flags = 1 << 9;
         assert_eq!(
             Definition::read_le(&octets(&entete)),
             Err(DefnError::Field("flags"))

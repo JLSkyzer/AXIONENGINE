@@ -4,6 +4,7 @@ import dev.axion.bootstrap.BootstrapOutcome;
 import dev.axion.bridge.BufferKinds;
 import dev.axion.bridge.NativeBridge;
 import dev.axion.definition.Definition;
+import dev.axion.definition.PartVariants;
 import dev.axion.definition.PhysicsMaterialTable;
 import dev.axion.forge.AxionEntity;
 import dev.axion.forge.DeformFields;
@@ -55,6 +56,19 @@ final class ClientDeformation {
     private static final Map<Integer, Long> HELD = new HashMap<>();
 
     private static final Map<Integer, Integer> REFUSALS = new HashMap<>();
+
+    /** Les engins tenus dont des parts ont un collider de rechange (R-1275), par identifiant réseau. */
+    private static final Map<Integer, Spares> SPARES = new HashMap<>();
+
+    /**
+     * Les parts d'un engin qui changent de collider avec leur étape.
+     *
+     * @param parts leurs rangs dans le {@code DEFN}
+     * @param told l'état des parts déjà dit au natif : son identité vaut numéro de version ({@code PartStates.shared}) ;
+     *     {@code null}, toutes intactes, comme un champ qui vient de naître
+     */
+    private record Spares(int[] parts, int[] told) {}
+
     private static DeformInbox inbox = new DeformInbox(PredictedWorld.GENERATION);
     private static byte[] scratch = new byte[1024];
     private static long ticks;
@@ -105,7 +119,8 @@ final class ClientDeformation {
             }
         }
         long context = outcome.context();
-        List<AxionEntity> held = hold(runtime, context, (ClientLevel) player.level(), server.tears());
+        List<AxionEntity> held = hold(runtime, context, (ClientLevel) player.level(), server.tears(),
+                !server.deformationEnabled());
         if (held.isEmpty()) {
             return;
         }
@@ -122,10 +137,11 @@ final class ClientDeformation {
     }
 
     /** Tient le champ de chaque assembly suivie dont la definition est compilée ; rend celles qui l'ont. */
-    private static List<AxionEntity> hold(AxionRuntime runtime, long context, ClientLevel level, boolean tears) {
+    private static List<AxionEntity> hold(AxionRuntime runtime, long context, ClientLevel level, boolean tears, boolean flat) {
         List<AxionEntity> out = new ArrayList<>();
         SimCommandStream commands = new SimCommandStream();
         Map<Integer, Long> fresh = new HashMap<>();
+        Map<Integer, Spares> told = new HashMap<>();
         Set<Integer> seen = new HashSet<>();
         for (Entity entity : level.entitiesForRendering()) {
             if (!(entity instanceof AxionEntity assembly) || assembly.isRemoved()) {
@@ -141,10 +157,21 @@ final class ClientDeformation {
             if (before == null || before != definition.hash()) {
                 fresh.put(assembly.getId(), definition.hash());
                 commands.holdDeformation(assembly.getId(), PredictedWorld.GENERATION, definition.hash(), tears);
+                told.put(assembly.getId(), new Spares(PartVariants.parts(definition.root()), null));
+            }
+            // R-1275 : l'étape de chaque part à rechange, quand le serveur l'a changée ; un champ neuf les croit intactes.
+            Spares spares = told.getOrDefault(assembly.getId(), SPARES.get(assembly.getId()));
+            int[] states = assembly.partStates().shared();
+            if (spares != null && spares.parts().length > 0 && states != spares.told()) {
+                for (int part : spares.parts()) {
+                    commands.refitColliders(assembly.getId(), PredictedWorld.GENERATION, part, assembly.partStage(part), flat);
+                }
+                told.put(assembly.getId(), new Spares(spares.parts(), states));
             }
         }
         HELD.keySet().stream().filter(id -> !seen.contains(id)).toList().forEach(id -> {
             HELD.remove(id);
+            SPARES.remove(id);
             commands.holdDeformation(id, PredictedWorld.GENERATION, 0L, false);
         });
         // ADR-246 : le niveau et la distance que le rendu demande ; en solo, c'est le tick du serveur qui les porte.
@@ -162,6 +189,7 @@ final class ClientDeformation {
             }
             return List.of();
         }
+        SPARES.putAll(told);
         fresh.forEach((id, hash) -> {
             // Un champ refait sur une autre definition naît à plat : le serveur le renvoie.
             if (HELD.put(id, hash) != null) {
@@ -286,6 +314,7 @@ final class ClientDeformation {
             send(outcome.context(), commands);
         }
         HELD.clear();
+        SPARES.clear();
         REFUSALS.clear();
         inbox = new DeformInbox(PredictedWorld.GENERATION);
         ticks = 0;

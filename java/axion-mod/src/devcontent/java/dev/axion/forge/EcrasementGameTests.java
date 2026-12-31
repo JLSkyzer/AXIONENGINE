@@ -41,6 +41,22 @@ public final class EcrasementGameTests {
      */
     @GameTest(template = "test/plancher_16", timeoutTicks = 900)
     public static void unEnginChenilleEcraseUnBuggyPuisLeCreuxSArrete(GameTestHelper helper) {
+        ecraser(helper, 0.0);
+    }
+
+    /** T-1621, posé un peu de côté : deux échantillons de chenille tombent autrement dans les mailles de la tôle (T-1710). */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    public static void unEnginChenilleEcraseUnBuggyDeCotePuisLeCreuxSArrete(GameTestHelper helper) {
+        ecraser(helper, 0.07);
+    }
+
+    /** T-1621, plus de côté encore. */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 900)
+    public static void unEnginChenilleEcraseUnBuggyPlusDeCotePuisLeCreuxSArrete(GameTestHelper helper) {
+        ecraser(helper, 0.16);
+    }
+
+    private static void ecraser(GameTestHelper helper, double decalage) {
         ObservateursDeTest.declarer(helper, CENTRE);
         AxionEntity buggy = AssembliesDeTest.poser(helper, "axion:example/buggy", CENTRE, EN_TRAVERS);
         AxionEntity[] tombereau = {null};
@@ -49,7 +65,7 @@ public final class EcrasementGameTests {
         int[] changements = {0};
         helper.runAfterDelay(40, () -> {
             helper.assertTrue(empreinte(buggy).length == 0, "posé sur ses roues, le buggy est intact");
-            tombereau[0] = AssembliesDeTest.poser(helper, "axion:example/crawler_dumper", CENTRE.add(0.0, HAUTEUR, 0.0), DROIT);
+            tombereau[0] = AssembliesDeTest.poser(helper, "axion:example/crawler_dumper", CENTRE.add(decalage, HAUTEUR, decalage / 2), DROIT);
         });
         helper.onEachTick(() -> {
             if (tombereau[0] == null) {
@@ -70,7 +86,8 @@ public final class EcrasementGameTests {
                     + " marques, la dernière il y a " + sansChangement[0] + " tick(s)");
             double garde = tombereau[0].getY() - helper.absoluteVec(CENTRE).y;
             helper.assertTrue(garde > 0.4, "le tombereau est resté sur le buggy : " + garde + " m au-dessus de la dalle");
-            LOGGER.info("[essai] écrasement : {} marques, tombereau à {} m de la dalle", changements[0], garde);
+            LOGGER.info("[essai] écrasement à {} m du centre : {} marques, tombereau à {} m de la dalle", decalage, changements[0],
+                    garde);
         });
     }
 

@@ -104,6 +104,15 @@ class DeformLodTest {
     }
 
     @Test
+    @DisplayName("T-1644 : le plancher d'une definition relève la distance et le budget, jamais une déformation éteinte (R-1250)")
+    void definitionFloor() {
+        assertEquals(3, DeformLod.floored(1, 1, 3), "ni la distance ni le budget ne descendent sous le plancher");
+        assertEquals(4, DeformLod.floored(4, 4, 2), "il ne plafonne rien");
+        assertEquals(2, DeformLod.floored(2, 4, 0), "sans plancher");
+        assertEquals(0, DeformLod.floored(0, 0, 4), "éteinte, elle le reste");
+    }
+
+    @Test
     @DisplayName("T-1428 : la taille apparente : le diamètre projeté sur la hauteur de la fenêtre ; dedans, l'infini")
     void projectedSize() {
         // 1080 px, fov 70° : focal = 1 / tan(35°) ; sphère de rayon 1 m à 10 m.

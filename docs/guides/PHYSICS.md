@@ -911,6 +911,10 @@ parcourir moins de blocs à mesure qu'il s'éloigne du sol. Le recul suit le che
 fait jamais pénétrer un collider. Un ensemble attaché (ADR-171) se juge et se déplace d'un seul
 tenant.
 
+Ce qui regarde **devant** l'engin compte aussi en blocs (amendement A420) : le couloir de chunks d'un véhicule piloté, l'arrêt devant
+un terrain qui n'est pas prêt, l'attente devant un chunk que le monde ne suit pas. À 3 000 m/s et à l'échelle 100, il avance de 30 blocs
+par seconde, et c'est cette allure que le serveur charge et surveille. Les vitesses que l'API rend restent réelles, en m/s.
+
 « Tout », c'est **tout ce qui est dans la dimension** (précision du 2026-12-17, amendement A178) :
 
 - les voisins de **toutes les grappes** : deux engins à 500 blocs l'un de l'autre sont dans deux grappes, et

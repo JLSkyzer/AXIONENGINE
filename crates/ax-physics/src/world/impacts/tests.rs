@@ -518,6 +518,16 @@ fn t1348_les_bornes_se_comptent_et_le_malforme_se_rejette() {
 
 /// Une caisse très molle au sol et un poids au pied étroit posé dessus ; rend les impacts de la caisse, tick par tick.
 fn presse(masse: f32, ticks: usize, deja: f32, vitesse: f32) -> Vec<Vec<ResolvedImpact>> {
+    presses(&[(0.0, 0.0, masse)], ticks, deja, vitesse)
+}
+
+/// La même caisse sous plusieurs poids au pied étroit : la place de chacun sur elle, et sa masse.
+fn presses(
+    poids: &[(f32, f32, f32)],
+    ticks: usize,
+    deja: f32,
+    vitesse: f32,
+) -> Vec<Vec<ResolvedImpact>> {
     let mut world = monde(-10.0);
     matieres(&mut world);
     world.impacts.settings.crush_speed = vitesse;
@@ -537,14 +547,16 @@ fn presse(masse: f32, ticks: usize, deja: f32, vitesse: f32) -> Vec<Vec<Resolved
         Quat::IDENTITY,
         &boite([1.0, 0.5, 1.0], 4000.0, en(TRES_MOU)),
     );
-    poser(
-        &mut world,
-        AUTRE,
-        BodyKind::Dynamic,
-        Vec3::new(0.0, 1.5, 0.0),
-        Quat::IDENTITY,
-        &boite([0.05, 0.5, 0.05], masse, en(DUR)),
-    );
+    for (rang, (x, z, masse)) in poids.iter().enumerate() {
+        poser(
+            &mut world,
+            Handle::new(AUTRE.index + rang as u32, 1),
+            BodyKind::Dynamic,
+            Vec3::new(*x, 1.5, *z),
+            Quat::IDENTITY,
+            &boite([0.05, 0.5, 0.05], *masse, en(DUR)),
+        );
+    }
     if deja > 0.0 {
         world.seed_dent(
             VOITURE,
@@ -594,6 +606,81 @@ fn t1349_une_charge_tenue_enfonce_jusqu_a_l_equilibre_puis_plus_rien() {
     // Une charge que le pied porte déjà n'enfonce rien ; un creux déjà là non plus.
     assert!(presse(500.0, 60, 0.0, 0.5).iter().all(Vec::is_empty));
     assert!(presse(3000.0, 60, 0.2, 0.5).iter().all(Vec::is_empty));
+}
+
+/// Deux pieds dans la même maille : chacun a son creux, et le moins chargé s'arrête aussi. Le registre n'en gardait qu'un par maille, le
+/// plus profond : l'autre charge se croyait toujours sur une tôle neuve et la recreusait à chaque tick.
+#[test]
+fn t1710_deux_charges_dans_la_meme_maille_s_arretent_toutes_les_deux() {
+    for masses in [[3000.0, 1500.0], [1500.0, 3000.0], [3000.0, 3000.0]] {
+        let places = [0.06, 0.19];
+        let ticks = presses(
+            &[(places[0], 0.1, masses[0]), (places[1], 0.1, masses[1])],
+            200,
+            0.0,
+            0.5,
+        );
+        let dernier = ticks
+            .iter()
+            .rposition(|tick| !tick.is_empty())
+            .expect("écrasé");
+        assert!(dernier < 40, "{masses:?} kg : encore au tick {dernier}");
+        // Ce que les deux charges ont donné est ce que chacune, seule, aurait donné.
+        let energie = |ticks: &[Vec<ResolvedImpact>]| -> f32 {
+            ticks.iter().flatten().map(|i| i.desc.energy).sum()
+        };
+        let seules: f32 = masses
+            .iter()
+            .map(|masse| energie(&presse(*masse, 200, 0.0, 0.5)))
+            .sum();
+        let ensemble = energie(&ticks);
+        assert!(
+            (ensemble - seules).abs() < 0.25 * seules,
+            "{masses:?} kg : {ensemble} J ensemble, {seules} J séparément"
+        );
+    }
+}
+
+/// Le registre ne perd aucun creux qu'un autre ne couvre pas, d'où que vienne le plus profond, et reste borné.
+#[test]
+fn t1710_le_registre_garde_chaque_creux_qu_un_autre_ne_couvre_pas() {
+    let maille = (0, NO_INDEX, [0; 3]);
+    let creux = |x: f32, depth: f32| Dent {
+        point: Vec3::new(x, 0.0, 0.0),
+        radius: 0.05,
+        depth,
+    };
+    for ordre in [[(0.0, 0.1), (0.15, 0.02)], [(0.15, 0.02), (0.0, 0.1)]] {
+        let mut state = AssemblyImpacts::default();
+        for (x, depth) in ordre {
+            state.keep_dent(maille, creux(x, depth));
+        }
+        for (x, depth) in ordre {
+            assert_eq!(state.dent_at(maille, Vec3::new(x, 0.0, 0.0)), depth);
+        }
+        // Un creux plus large les couvre tous deux : il reste seul.
+        state.keep_dent(
+            maille,
+            Dent {
+                radius: 100.0,
+                ..creux(0.05, 0.2)
+            },
+        );
+        assert_eq!(state.dents[&maille].len(), 1);
+        // Un creux déjà couvert n'ajoute rien.
+        state.keep_dent(maille, creux(0.1, 0.1));
+        assert_eq!(state.dents[&maille].len(), 1);
+    }
+    let mut state = AssemblyImpacts::default();
+    for rang in 0..MAX_DENTS + 10 {
+        state.keep_dent(maille, creux(rang as f32, 0.01 + rang as f32 * 1.0e-5));
+    }
+    assert_eq!(state.dents[&maille].len(), MAX_DENTS);
+    assert_eq!(
+        state.dent_at(maille, Vec3::ZERO),
+        0.0,
+        "le moins profond est parti"
+    );
 }
 
 #[test]

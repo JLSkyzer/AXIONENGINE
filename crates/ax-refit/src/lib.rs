@@ -12,10 +12,13 @@
 //! - [`follow`] : ce qui est monté sur la tôle la suit — sockets, sièges, vues, roues, propulseurs, surfaces —, et les
 //!   ruptures que le champ signale (CAP-124, ADR-242).
 //!
+//! Là où rien ne se déforme, et quand une découpe échoue, l'étape de dommage d'une part choisit la forme de rechange que sa
+//! definition déclare (R-1275).
+//!
 //! Une assembly intacte n'a ni forme propre ni calcul : elle partage celles de sa definition (INV-16). Une assembly redevenue
 //! droite les reprend.
 //!
-//! Exigences : R-1270..R-1273, R-652, R-970. Essais : T-855..T-858, T-1400..T-1419.
+//! Exigences : R-1270..R-1275, R-652, R-970. Essais : T-855..T-858, T-1400..T-1419.
 
 mod binding;
 mod carve;
@@ -27,5 +30,5 @@ pub use follow::{
     FollowEffects, FollowLimits, FollowNode, FollowReading, FollowReport, FollowRest, FollowSink,
     FollowStore, RuptureNote,
 };
-pub use rest::{RestAssembly, RestCollider, RestPart};
+pub use rest::{RestAssembly, RestCollider, RestPart, StageShape};
 pub use store::{RefitLimits, RefitReport, RefitStore};

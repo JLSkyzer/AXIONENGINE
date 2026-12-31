@@ -41,8 +41,8 @@ use ax_model::budgets::Budget;
 use ax_model::dm::animation::AnimCommand;
 use ax_model::dm::attachments::AttachmentReport;
 use ax_model::dm::commands::{
-    create_assembly_flags, opcode, restored_joint_flags, AnimateAssembly, CreateAssembly,
-    RefitColliders,
+    create_assembly_flags, opcode, refit_flags, restored_joint_flags, AnimateAssembly,
+    CreateAssembly, RefitColliders,
 };
 use ax_model::dm::damage::PartDamageReport;
 use ax_model::dm::debug::{debug_flags, encode_debug_payload, overlay};
@@ -65,6 +65,10 @@ use ax_physics::{
 
 /// Version de l'ABI.
 ///
+/// 88 depuis les clés de dommage que la definition écrivait sans effet (A419, R-595, R-1275) : `DEFN` version 17 — les colliders de
+/// rechange des parts (section `VARIANTS`, 4 octets puis 8 par collider), la definition qui ne se déforme pas (`NO_DEFORMATION`), la
+/// part rigide (`part_flags::RIGID`) — et l'étape de la part dans `REFIT_COLLIDERS` (toujours 12 octets : l'étape et ses drapeaux
+/// prennent ses deux octets réservés) ; ni bloc d'état, ni `SIM_OUT` n'y changent.
 /// 87 depuis le régime de l'arbre des propulseurs (A412, ADR-204 D3) : `rpm` dans `ThrusterReport`, un `i16` en pas de deux
 /// tours par minute pris sur ses deux octets réservés, et `SIM_OUT` au schéma 27. Ni opcode, ni `DEFN`, ni bloc d'état n'y
 /// changent.
@@ -227,7 +231,7 @@ use ax_physics::{
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
 /// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 87;
+pub const AXION_ABI_VERSION: u32 = 88;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -2761,6 +2765,14 @@ fn submit_commands(session: &mut context::Session, command_count: u32, impact_co
             opcode::REFIT_COLLIDERS if payload.len() == RefitColliders::BYTES => {
                 if let Some(handle) = read_handle_at(payload, 0) {
                     let part = u16::from_le_bytes([payload[8], payload[9]]);
+                    let (stage, flags) = (payload[10], payload[11]);
+                    // Un client dit l'étape qu'il tient du serveur, et si ce serveur déforme (R-1275).
+                    if flags & refit_flags::STAGED != 0 && part != RefitColliders::ALL {
+                        session.refit().stage(handle, part, stage);
+                        session
+                            .refit()
+                            .flatten(handle, flags & refit_flags::FLAT != 0);
+                    }
                     session.refit().request(handle, part);
                 }
             }
@@ -2774,7 +2786,7 @@ fn submit_commands(session: &mut context::Session, command_count: u32, impact_co
 }
 
 /// Tient le champ d'une assembly d'un serveur distant, avec les régions de sa definition (ADR-240 D1) ; l'empreinte `0` le rend.
-/// Une definition absente, ou qui ne se déforme pas, ne tient rien et n'est pas une erreur.
+/// Une definition absente, ou dont rien ne se déforme ni ne change de collider, ne tient rien et n'est pas une erreur.
 fn hold_field(
     session: &mut context::Session,
     handle: Handle,
@@ -2783,14 +2795,20 @@ fn hold_field(
 ) -> Result<(), RegionsError> {
     let compiled = session
         .definition(definition)
-        .and_then(|compiled| Some((compiled.regions.clone()?, compiled.rest.clone())));
-    let Some((regions, rest)) = compiled else {
-        if session.deform().release(handle) {
-            session.refit().detach(handle);
+        .map(|compiled| (compiled.regions.clone(), compiled.rest.clone()));
+    let (regions, rest) = compiled.unwrap_or((None, None));
+    // Sans région, le client ne tient que les colliders de rechange, qui suivent l'étape des parts (R-1275).
+    let rest = rest.filter(|rest| regions.is_some() || rest.staged());
+    match (&regions, &rest) {
+        (Some(regions), _) => session.deform().hold(handle, definition, regions, tears)?,
+        (None, Some(_)) => session.deform().hold_bare(handle, definition),
+        (None, None) => {
+            if session.deform().release(handle) {
+                session.refit().detach(handle);
+            }
+            return Ok(());
         }
-        return Ok(());
-    };
-    session.deform().hold(handle, definition, &regions, tears)?;
+    }
     match rest {
         Some(rest) => session.refit().hold(handle, rest),
         None => session.refit().detach(handle),
@@ -3455,7 +3473,9 @@ pub unsafe extern "C" fn axion_sim_collect(
             session.step_deformation(Clock::Simulation, SERVER_TICK_DT);
             // Une part qui change d'étape de dommage fait refaire ses colliders au plus tôt, sous le budget (ADR-238 : même
             // sous le seuil de déplacement).
-            for (assembly, part) in session.physics().stage_changes() {
+            // Elle appelle aussi le collider de rechange que la definition y déclare (R-1275).
+            for (assembly, part, stage) in session.physics().stage_changes() {
+                session.refit().stage(assembly, part, stage);
                 session.refit().request(assembly, part);
             }
             // Étape 12 : la collision suit le champ (C-45, ADR-238).

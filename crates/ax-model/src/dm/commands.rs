@@ -2607,8 +2607,20 @@ pub struct RefitColliders {
     pub handle: Handle,
     /// La part ; [`RefitColliders::ALL`], toutes.
     pub part: u16,
-    /// Nul.
-    pub reserved: u16,
+    /// L'étape de dommage de la part ([`super::damage::part_stage`]), chez un client qui la tient du serveur (R-1275) ; `0` sans.
+    pub stage: u8,
+    /// Voir [`refit_flags`].
+    pub flags: u8,
+}
+
+/// Drapeaux de [`RefitColliders`].
+pub mod refit_flags {
+    /// `stage` est donnée ; sans lui, elle ne change pas.
+    pub const STAGED: u8 = 1 << 0;
+    /// Le serveur ne déforme rien (`deformation.enabled`, lu chez lui) : un champ à plat laisse la place aux colliders de rechange.
+    pub const FLAT: u8 = 1 << 1;
+    /// Tous les drapeaux connus.
+    pub const ALL: u8 = STAGED | FLAT;
 }
 
 impl RefitColliders {

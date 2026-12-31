@@ -179,6 +179,7 @@ fn definition() -> Vec<u8> {
         damage: None,
         follow: None,
         joint_drives: None,
+        variants: None,
     }
     .write_le(&mut bytes);
     bytes

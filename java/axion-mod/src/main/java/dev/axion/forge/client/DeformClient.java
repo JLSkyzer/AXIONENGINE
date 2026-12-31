@@ -60,6 +60,9 @@ final class DeformClient {
     /** Le niveau que le gouverneur de qualité tient, de 0 à 4 : la distance le réduit, assembly par assembly (R-1250). */
     private static int globalLevel = 4;
 
+    /** Le niveau de chaque assembly à sa dernière image préparée, par index de handle : ses variantes de mesh le lisent (R-1232). */
+    private static final Map<Integer, Integer> LEVELS = new HashMap<>();
+
     /** {@code render.max_deform_pages_per_frame}. */
     private static int pagesPerFrame = 256;
 
@@ -197,6 +200,14 @@ final class DeformClient {
         return prepared == null ? -1 : prepared.level();
     }
 
+    /**
+     * {@return le niveau de déformation de l'assembly à sa dernière image, de 0 à 4} Celui du gouverneur tant qu'elle n'en a pas
+     * eu : une assembly qui apparaît ne montre pas un instant la variante d'un niveau qu'elle n'a pas.
+     */
+    static int lastLevel(AxionEntity entity) {
+        return LEVELS.getOrDefault(AssemblyRuntime.handleIndexOf(entity), globalLevel);
+    }
+
     /** {@return la déformation d'une assembly à cette frame, ou {@code null} : aucun champ, tout se dessine non déformé} */
     static Prepared preparedFor(AxionEntity entity) {
         return PREPARED.get(entity);
@@ -234,11 +245,22 @@ final class DeformClient {
      *     que ce qui change : oublier une assembly dès qu'elle sort du cadre effaçait sa bosse pour toujours (A415)
      * @param cpu vrai pour le backend vanilla : ce que le plafond admet se calcule
      * @param governed le niveau que le gouverneur tient à cette image, de 0 à 4
+     * @param floors le niveau sous lequel la definition de chaque assembly ne descend pas ({@code deformation.min_quality}), de 0
+     *     à 4 ; 0 quand un niveau est imposé, ce choix l'emporte (R-840)
      */
     static void prepare(List<AxionEntity> assemblies, List<DeformAsset> assets, float[] distances, float[] pixels,
-            Set<Integer> present, boolean cpu, int governed) {
+            Set<Integer> present, boolean cpu, int governed, int[] floors) {
         globalLevel = governed;
-        store().hold(governed);
+        // Les niveaux d'abord : le champ garde au GPU les couches que lit la plus exigeante des assemblies de l'image.
+        int[] levels = new int[assemblies.size()];
+        int highest = governed;
+        for (int rank = 0; rank < levels.length; rank++) {
+            if (assets.get(rank) != null) {
+                levels[rank] = DeformLod.floored(LOD.level(assemblies.get(rank).getId(), governed, pixels[rank]), governed, floors[rank]);
+                highest = Math.max(highest, levels[rank]);
+            }
+        }
+        store().hold(highest);
         PREPARED.clear();
         frameCpuAdmitted = 0;
         frameCpuRefused = 0;
@@ -253,7 +275,8 @@ final class DeformClient {
                 continue;
             }
             REGION_COUNTS.put(index, asset.geometry().regionCount());
-            int level = LOD.level(entity.getId(), globalLevel, pixels[rank]);
+            int level = levels[rank];
+            LEVELS.put(index, level);
             // ADR-246 : le natif écrit les couches de ce niveau seulement, et cède d'abord les champs que l'on voit le moins.
             DeformCommands.shared().request(index, level, distances[rank]);
             if (level <= 0 || !field.hasField(index, AssemblyRuntime.GENERATION)) {
@@ -272,6 +295,7 @@ final class DeformClient {
         }
         LOD.endFrame();
         REGION_COUNTS.keySet().retainAll(present);
+        LEVELS.keySet().retainAll(present);
         DeformCommands.shared().retainOnly(present);
         field.retainOnly(present);
         field.drain(pagesPerFrame);

@@ -586,6 +586,8 @@ public final class ProceduralTracks {
         // galets, sans qu'une piste soit écrite ; après celles de la definition, qui priment sur le même node.
         List<JsonObject> entries = new ArrayList<>(declared);
         entries.addAll(dev.axion.definition.Tracks.implicitPistes(root, declared));
+        // R-1260 : les os que pilote le champ de déformation sont des pistes de rotation, écrites en moins de mots.
+        entries.addAll(dev.axion.definition.DeformBones.implicitPistes(root, declared));
         if (entries.isEmpty()) {
             return NONE;
         }

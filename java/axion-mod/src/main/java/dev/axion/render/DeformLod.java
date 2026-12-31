@@ -119,6 +119,18 @@ public final class DeformLod {
         return effective(global, band);
     }
 
+    /**
+     * {@return le niveau d'une assembly dont la definition fixe un plancher ({@code deformation.min_quality}, R-1250)} Ni la
+     * distance ni le budget ne la font descendre plus bas ; une déformation éteinte le reste.
+     *
+     * @param level son niveau effectif
+     * @param global le niveau global, de 0 à 4
+     * @param floor le plancher de sa definition, de 0 à 4 ; 0, aucun
+     */
+    public static int floored(int level, int global, int floor) {
+        return global == 0 ? level : Math.max(level, floor);
+    }
+
     /** {@return la bande qu'une assembly tenait à sa dernière frame, ou -1} */
     public int bandOf(int id) {
         int[] state = bands.get(id);

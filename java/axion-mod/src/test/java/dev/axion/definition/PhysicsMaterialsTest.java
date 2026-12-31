@@ -203,7 +203,9 @@ class PhysicsMaterialsTest {
                 dossier(data, "axion:", DefinitionRegistry.PREFIX),
                 new DefinitionRules(true, asset -> true, true, CollisionGroupRegistry.empty(), bibliotheque));
         assertEquals(27, definitions.size(), definitions.refusals()::toString);
-        assertTrue(definitions.warnings().isEmpty(), definitions.warnings()::toString);
+        // Une clé qu'un jalon à venir exécutera se dit au chargement (T-1643) : c'est le seul avis admis ici.
+        assertEquals(java.util.List.of(), definitions.warnings().stream()
+                .filter(line -> !line.contains("accepté, pas encore exécuté (M")).toList());
     }
 
     /** {@return les fichiers JSON d'un dossier de données, comme le jeu les énumère} */

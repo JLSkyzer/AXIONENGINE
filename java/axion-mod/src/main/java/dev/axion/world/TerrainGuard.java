@@ -10,7 +10,9 @@ import java.util.OptionalDouble;
  * <p>Une section « non prête » est pleine faute de chunk (R-640) et n'est pas vide par le vol sans terrain (R-647) :
  * la heurter serait un choc contre un mur que personne ne voit. L'assembly s'arrête à la place : ses vitesses sont
  * mises à zéro avant le pas où elle y entrerait. Seule compte une section devant elle (dans le sens de sa vitesse),
- * qu'elle n'occupe pas déjà, et seulement au-delà de {@link #MIN_SPEED}. Logique pure, sans Forge.
+ * qu'elle n'occupe pas déjà, et seulement au-delà de {@link #MIN_SPEED}. Les vitesses reçues sont des allures sur la
+ * grille du monde, en blocs par seconde ({@link BlockPace}) : des mètres par seconde sans échelle des distances. Logique
+ * pure, sans Forge.
  */
 public final class TerrainGuard {
 
@@ -20,7 +22,7 @@ public final class TerrainGuard {
     /** La marge ajoutée devant, en blocs, dans le sens de la vitesse. */
     public static final double MARGIN_BLOCKS = 1.0;
 
-    /** La vitesse sous laquelle rien n'est arrêté, en m/s : un véhicule à l'arrêt contre le bord n'a rien à heurter. */
+    /** L'allure sous laquelle rien n'est arrêté, en blocs/s : un véhicule à l'arrêt contre le bord n'a rien à heurter. */
     public static final double MIN_SPEED = 0.5;
 
     /** Les sections regardées au plus sur chaque axe : une vitesse démesurée ne parcourt pas le monde. */
@@ -73,8 +75,8 @@ public final class TerrainGuard {
      *
      * @param x sa place, en blocs
      * @param z sa place, en blocs
-     * @param vx sa vitesse, en m/s
-     * @param vz sa vitesse, en m/s
+     * @param vx son allure, en blocs par seconde
+     * @param vz son allure, en blocs par seconde
      * @param followed les chunks où le monde suit une entité
      */
     public static boolean leavesFollowed(double x, double z, double vx, double vz, Followed followed) {
@@ -94,8 +96,8 @@ public final class TerrainGuard {
      *
      * @param x sa place, en blocs
      * @param z sa place, en blocs
-     * @param vx sa vitesse, en m/s
-     * @param vz sa vitesse, en m/s
+     * @param vx son allure, en blocs par seconde ; seuls comptent sa direction et le seuil
+     * @param vz son allure, en blocs par seconde
      * @param reach la portée regardée, en blocs ; au plus {@link #MAX_HORIZON_BLOCKS} sont parcourus
      * @param followed les chunks où le monde suit une entité
      */
@@ -176,9 +178,9 @@ public final class TerrainGuard {
      *
      * @param dimension sa dimension
      * @param box son emprise {@code [minX, minY, minZ, maxX, maxY, maxZ]}, en blocs
-     * @param vx sa vitesse, en m/s
-     * @param vy sa vitesse, en m/s
-     * @param vz sa vitesse, en m/s
+     * @param vx son allure, en blocs par seconde
+     * @param vy son allure, en blocs par seconde
+     * @param vz son allure, en blocs par seconde
      * @param probe ce qui n'est pas prêt
      */
     public static SectionKey blocking(long dimension, double[] box, double vx, double vy, double vz, Probe probe) {

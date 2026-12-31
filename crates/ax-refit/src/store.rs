@@ -1,7 +1,7 @@
 //! Qui se refait, dans quel ordre, et dans quel budget (R-1271, R-1273).
 
 use crate::binding::Binding;
-use crate::rest::RestAssembly;
+use crate::rest::{RestAssembly, RestCollider};
 use ax_deform::{DeformDefinition, DeformStore};
 use ax_det::Step3;
 use ax_model::dm::commands::RefitColliders;
@@ -90,12 +90,25 @@ struct Tracked {
     lag: f32,
     /// L'énergie du champ au dernier refit.
     energy: f32,
+    /// La forme de rechange qu'il porte (R-1275), par son rang ; sans elle, sa forme de repos ou celle de son champ.
+    worn: Option<usize>,
+    /// Celle que l'étape de sa part appelle.
+    staged: Option<usize>,
 }
 
-/// Une assembly dont le champ a bougé au moins une fois.
+impl Tracked {
+    /// Ce qu'il porte quand son champ est à plat : la forme de l'étape si rien ne le déforme (`flat`) ou s'il n'a pas de champ, sa
+    /// forme de repos sinon.
+    fn straight_shape(&self, flat: bool) -> Option<usize> {
+        self.staged.filter(|_| flat || self.binding.is_none())
+    }
+}
+
+/// Une assembly dont le champ a bougé au moins une fois, ou dont un collider a pris une forme de rechange.
 #[derive(Debug)]
 struct Live {
-    definition: Arc<DeformDefinition>,
+    /// Ses régions ; `None` : elle n'a pas de champ.
+    definition: Option<Arc<DeformDefinition>>,
     bodies: Vec<Vec<Tracked>>,
     /// Les formes de l'instance ; vide tant qu'elle n'en a aucune.
     prepared: Vec<PreparedBody>,
@@ -112,6 +125,29 @@ struct Attached {
     embodied: bool,
     /// Parts demandées avant que le champ existe, ou depuis le dernier regard.
     asked: Vec<u16>,
+    /// L'étape des parts qui en ont une (R-1275).
+    stages: BTreeMap<u16, u8>,
+    /// Tenue chez un client : le serveur ne déforme rien.
+    flat: bool,
+}
+
+impl Attached {
+    /// Le rang de la forme de rechange que l'étape de sa part demande à un collider, si le champ lui laisse la place.
+    fn wanted(&self, rest: &RestCollider) -> Option<usize> {
+        let part = rest.part.as_ref()?;
+        rest.stage_shape(*self.stages.get(&part.index)?)
+    }
+
+    /// Une forme de rechange attend l'un de ses colliders.
+    fn staged(&self) -> bool {
+        !self.stages.is_empty()
+            && self
+                .rest
+                .bodies()
+                .iter()
+                .flatten()
+                .any(|rest| self.wanted(rest).is_some())
+    }
 }
 
 type Key = (u32, u32);
@@ -156,6 +192,8 @@ impl RefitStore {
                 held: false,
                 embodied: true,
                 asked: Vec::new(),
+                stages: BTreeMap::new(),
+                flat: false,
             },
         );
         self.fresh.insert(key(handle));
@@ -203,6 +241,35 @@ impl RefitStore {
         }
         self.fresh.insert(key);
         true
+    }
+
+    /// Dit l'étape de dommage d'une part (R-1275) : ses colliders prennent la forme de rechange que leur definition y déclare tant que
+    /// le champ ne montre rien, et comme secours d'une découpe qui échoue. Faux pour une assembly inconnue.
+    pub fn stage(&mut self, handle: Handle, part: u16, stage: u8) -> bool {
+        let key = key(handle);
+        let Some(attached) = self.assemblies.get_mut(&key) else {
+            return false;
+        };
+        let before = if stage == 0 {
+            attached.stages.remove(&part)
+        } else {
+            attached.stages.insert(part, stage)
+        };
+        if before.unwrap_or(0) != stage {
+            self.fresh.insert(key);
+        }
+        true
+    }
+
+    /// Dit d'une assembly tenue que son serveur ne déforme rien : son champ à plat laisse la place aux formes de rechange.
+    pub fn flatten(&mut self, handle: Handle, flat: bool) {
+        let key = key(handle);
+        if let Some(attached) = self.assemblies.get_mut(&key) {
+            if attached.flat != flat {
+                attached.flat = flat;
+                self.fresh.insert(key);
+            }
+        }
     }
 
     /// Les formes d'une assembly dont un collider au moins n'a plus la forme de sa definition ; `None` pour une intacte.
@@ -298,21 +365,38 @@ impl RefitStore {
                 (0.0, None)
             }
         };
-        if attached.live.is_none() && self.plastic.iter().all(Vec::is_empty) {
+        if attached.live.is_none() && self.plastic.iter().all(Vec::is_empty) && !attached.staged() {
             // Intacte : rien à lier (INV-16). Ce qu'on a demandé n'a rien à refaire.
             attached.asked.clear();
             return;
         }
-        let same = |live: &Live| definition.is_some_and(|d| Arc::ptr_eq(d, &live.definition));
+        let same = |live: &Live| match (definition, &live.definition) {
+            (Some(now), Some(then)) => Arc::ptr_eq(now, then),
+            (None, None) => true,
+            _ => false,
+        };
         if !attached.live.as_deref().is_some_and(same) {
-            let Some(definition) = definition.cloned().or_else(|| {
-                // Oubliée par le magasin de champs : elle se redresse.
-                attached.live.as_ref().map(|l| Arc::clone(&l.definition))
-            }) else {
-                return;
-            };
+            // Oubliée par le magasin de champs, elle se redresse sur les régions qu'elle avait.
+            let definition = definition.cloned().or_else(|| {
+                let live = attached.live.as_ref()?;
+                live.definition.as_ref().map(Arc::clone)
+            });
             bind(attached, definition);
         }
+        // Sans champ, ou là où rien ne se déforme, l'étape de la part choisit la forme (R-1275).
+        let flat = if attached.held {
+            attached.flat
+        } else {
+            !fields.enabled()
+        };
+        let wanted: Vec<Vec<Option<usize>>> = if attached.stages.is_empty() {
+            Vec::new()
+        } else {
+            let bodies = attached.rest.bodies().iter();
+            bodies
+                .map(|body| body.iter().map(|rest| attached.wanted(rest)).collect())
+                .collect()
+        };
         let live = attached.live.as_deref_mut().expect("liée à l'instant");
         live.energy = energy;
         for (body, colliders) in live.bodies.iter_mut().enumerate() {
@@ -326,15 +410,17 @@ impl RefitStore {
                         .any(|of| *of == part.index || *of == RefitColliders::ALL)
                 });
                 let mut straight = true;
-                if let Some(binding) = &tracked.binding {
+                if let (Some(binding), Some(definition)) = (&tracked.binding, &live.definition) {
                     binding.read(&self.plastic, &mut self.steps);
                     straight = self.steps.iter().all(|step| *step == [0; 3]);
-                    tracked.lag = binding.lag(&live.definition, &tracked.then, &self.steps);
+                    tracked.lag = binding.lag(definition, &tracked.then, &self.steps);
                 }
+                tracked.staged = wanted.get(body).and_then(|of| of[rank]);
+                let own = tracked.straight_shape(flat);
                 let due = tracked.stale
                     || tracked.lag > threshold
                     || (tracked.asked && tracked.lag > 0.0)
-                    || (straight && tracked.reshaped);
+                    || (straight && (own != tracked.worn || (own.is_none() && tracked.reshaped)));
                 if due {
                     tracked.since.get_or_insert(self.tick);
                     self.waiting.insert(place);
@@ -404,6 +490,11 @@ impl RefitStore {
             self.plastic.clear();
         }
         let attached = self.assemblies.get_mut(&key).expect("assembly suivie");
+        let flat = if attached.held {
+            attached.flat
+        } else {
+            !fields.enabled()
+        };
         let live = attached.live.as_deref_mut().expect("assembly liée");
         let tracked = &mut live.bodies[body][rank];
         tracked.since = None;
@@ -413,41 +504,64 @@ impl RefitStore {
             binding.read(&self.plastic, &mut self.steps);
         }
         let straight = self.steps.iter().all(|step| *step == [0; 3]);
-        let rest = &attached.rest.bodies()[body][rank].collider.shape;
-        let shape = match &tracked.binding {
-            Some(binding) if !straight => {
-                binding.shape(&live.definition, &self.plastic, limits.threshold)
-            }
-            _ => RefitShape::rest(rest),
-        };
+        let rest = &attached.rest.bodies()[body][rank];
         let shapes_only = attached.held && !physics.has_assembly(handle);
-        let applied = shape.ok().filter(|shape| {
-            shapes_only
-                || physics.refit_collider(
-                    handle,
-                    body,
-                    rank,
-                    shape,
-                    straight,
-                    limits.mass_threshold,
-                )
-        });
-        let Some(shape) = applied else {
-            // R-1271 : la forme d'avant reste ; le prochain mouvement du champ réessaiera.
-            tracked.stale = false;
-            report.failed += 1;
-            return;
+        let mut place = |shape: Result<RefitShape, _>, at_rest: bool| {
+            shape.ok().filter(|shape: &RefitShape| {
+                shapes_only
+                    || physics.refit_collider(
+                        handle,
+                        body,
+                        rank,
+                        shape,
+                        at_rest,
+                        limits.mass_threshold,
+                    )
+            })
+        };
+        let staged = |own: usize| RefitShape::rest(&rest.stages[own].shape);
+        let mut worn = None;
+        let applied = match (&tracked.binding, &live.definition) {
+            (Some(binding), Some(definition)) if !straight => {
+                let carved = place(
+                    binding.shape(definition, &self.plastic, limits.threshold),
+                    false,
+                );
+                if carved.is_none() {
+                    // R-1271 : la forme d'avant reste, ou celle que l'étape de sa part déclare (R-1275) ; le prochain mouvement du
+                    // champ réessaiera.
+                    report.failed += 1;
+                    worn = tracked.staged;
+                }
+                carved.or_else(|| place(staged(worn?), false))
+            }
+            _ => {
+                worn = tracked.straight_shape(flat);
+                let shape = worn.map_or_else(|| RefitShape::rest(&rest.collider.shape), staged);
+                let placed = place(shape, worn.is_none());
+                report.failed += u32::from(placed.is_none());
+                placed
+            }
         };
         tracked.stale = false;
-        tracked.lag = 0.0;
-        tracked.energy = live.energy;
-        tracked.reshaped = !straight;
-        tracked.then.clear();
-        if straight {
+        let Some(shape) = applied else {
+            return;
+        };
+        tracked.reshaped = !straight || worn.is_some();
+        tracked.worn = worn;
+        if straight || worn.is_none() {
+            // Une découpe qui a échoué garde son retard : la forme de rechange ne dit pas où en est le champ.
+            tracked.lag = 0.0;
+            tracked.energy = live.energy;
+            tracked.then.clear();
+        }
+        if !tracked.reshaped {
             report.restored += 1;
         } else {
             report.applied += 1;
-            tracked.then.extend_from_slice(&self.steps);
+            if !straight && worn.is_none() {
+                tracked.then.extend_from_slice(&self.steps);
+            }
         }
         if live.bodies.iter().flatten().any(|t| t.reshaped) {
             if live.prepared.is_empty() {
@@ -466,8 +580,9 @@ impl RefitStore {
     }
 }
 
-/// Lie les colliders d'une assembly à ses régions, ou les lie de nouveau : une forme taillée sur les anciennes est à refaire.
-fn bind(attached: &mut Attached, definition: Arc<DeformDefinition>) {
+/// Lie les colliders d'une assembly à ses régions, ou les lie de nouveau : une forme taillée sur les anciennes est à refaire. Sans
+/// régions, seules les formes de rechange servent.
+fn bind(attached: &mut Attached, definition: Option<Arc<DeformDefinition>>) {
     let old = attached.live.take();
     let bodies = attached
         .rest
@@ -481,7 +596,9 @@ fn bind(attached: &mut Attached, definition: Arc<DeformDefinition>) {
                 .map(|(rank, rest)| {
                     let reshaped = old.as_ref().is_some_and(|l| l.bodies[body][rank].reshaped);
                     Tracked {
-                        binding: Binding::new(rest, &definition),
+                        binding: definition
+                            .as_ref()
+                            .and_then(|definition| Binding::new(rest, definition)),
                         reshaped,
                         stale: reshaped,
                         ..Tracked::default()

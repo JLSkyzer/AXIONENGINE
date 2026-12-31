@@ -1,24 +1,44 @@
 //! La collision déformée dans la session (C-45, ADR-238) : ce que la definition compilée dit de ses colliders au repos, et ce
 //! que le refit publie.
 
-use crate::assembly::Prepared;
+use crate::assembly::{PlacedShape, Prepared};
+use crate::deform::DefinitionRegions;
 use ax_asset::deform::world_transforms;
 use ax_deform::CompiledRegions;
+use ax_math::{Quat, Vec3};
 use ax_model::dm::physics::{collider_flags, ColliderDesc, ColliderShape};
 use ax_model::dm::scene::{NodeDesc, NONE_U16, NONE_U32};
-use ax_physics::ImpactTarget;
-use ax_refit::{RefitReport, RestAssembly, RestCollider, RestPart};
+use ax_physics::{CompoundPart, ImpactTarget, Shape};
+use ax_refit::{RefitReport, RestAssembly, RestCollider, RestPart, StageShape};
 use ax_telemetry::{MetricId, Telemetry, TelemetryBuilder};
 use std::sync::Arc;
 
-/// Les régions d'un asset, et le node racine de chaque corps.
-type Regions<'a> = Option<(&'a CompiledRegions, &'a [u32])>;
+/// Les régions qu'une definition tient de son asset, s'il en porte, et le node racine de chaque corps ; `None` si elle ne se déforme
+/// pas (R-595).
+type Regions<'a> = Option<(Option<&'a DefinitionRegions>, &'a [u32])>;
 
-/// La collision au repos d'une definition ; `None` si aucun de ses colliders ne se refait.
+/// Un collider de rechange posé dans son corps (R-1275).
+#[derive(Debug, Clone)]
+pub(crate) struct Spare {
+    /// La part qui le déclare, par son rang.
+    pub part: u16,
+    /// L'étape à partir de laquelle il sert.
+    pub stage: u8,
+    /// Le node racine de la part.
+    pub root: u32,
+    /// Sa place et sa forme.
+    pub placed: PlacedShape,
+}
+
+/// La collision au repos d'une definition ; `None` si aucun de ses colliders ne se refait ni n'a de forme de rechange.
 ///
 /// Un collider suit le champ là où ses chocs arrivent ([`crate::impacts::targets`]). Un asset qui porte ses régions dit lesquelles
 /// sont à la pièce du collider : lui seul les suit, dans leur repère (ADR-245 D6). Sans elles, ce sont celles que
 /// `SET_DEFORM_REGIONS` donnera à sa part de la definition, au repère de cette part.
+///
+/// Une forme de rechange prend la place du collider que porte le node racine de sa part, sinon du premier de ses descendants ; les
+/// autres colliders de la part restent (R-1275).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rest(
     prepared: &Prepared,
     nodes: &[NodeDesc],
@@ -26,9 +46,13 @@ pub(crate) fn rest(
     children: &[ColliderDesc],
     targets: &[Vec<ImpactTarget>],
     regions: Regions<'_>,
+    mut spares: Vec<Spare>,
+    warnings: &mut Vec<String>,
 ) -> Option<Arc<RestAssembly>> {
+    let deforms = regions.is_some();
+    let regions = regions.and_then(|(own, roots)| own.map(|own| (own, roots)));
     let world = regions.map_or_else(Vec::new, |_| world_transforms(nodes));
-    let bodies = prepared
+    let mut bodies: Vec<Vec<RestCollider>> = prepared
         .bodies
         .iter()
         .zip(&prepared.carriers)
@@ -51,36 +75,135 @@ pub(crate) fn rest(
                             translation: target.part_translation,
                             rotation: target.part_rotation,
                         }),
-                        Some((regions, roots)) => followed(regions, carrier, target).map(|ranks| {
-                            let place = &regions.placements()[usize::from(ranks[0])];
-                            let (translation, rotation) = crate::impacts::region_pose(
-                                &prepared.anatomy,
-                                &world,
-                                roots,
-                                body,
-                                place,
-                            );
-                            RestPart {
-                                index: target.part,
-                                regions: Some(ranks),
-                                translation,
-                                rotation,
-                            }
-                        }),
+                        Some((own, roots)) => {
+                            followed(&own.compiled, carrier, target).map(|ranks| {
+                                let place = &own.compiled.placements()[usize::from(ranks[0])];
+                                let (translation, rotation) = crate::impacts::region_pose(
+                                    &prepared.anatomy,
+                                    &world,
+                                    roots,
+                                    body,
+                                    place,
+                                );
+                                RestPart {
+                                    index: target.part,
+                                    regions: Some(ranks),
+                                    translation,
+                                    rotation,
+                                }
+                            })
+                        }
                     };
-                    let bends = flags & collider_flags::REFITTABLE != 0
-                        || part.as_ref().is_some_and(|part| part.regions.is_some());
+                    let own = part.as_ref().and_then(|part| part.regions.as_ref());
+                    // R-595 : une pièce rigide ne creuse pas sa collision.
+                    let rigid = regions.zip(own).is_some_and(|((of, _), own)| {
+                        own.iter().all(|r| of.rigid[usize::from(*r)])
+                    });
+                    let bends = deforms
+                        && !rigid
+                        && (flags & collider_flags::REFITTABLE != 0 || own.is_some());
                     RestCollider {
                         collider: collider.clone(),
                         part,
                         refittable: bends && flags & collider_flags::NO_REFIT == 0,
                         kept_children: desc.map_or_else(Vec::new, |d| kept_children(d, children)),
+                        stages: Vec::new(),
                     }
                 })
                 .collect()
         })
         .collect();
+    spares.sort_by_key(|spare| (spare.part, spare.stage));
+    for spare in spares {
+        let kept = |body: usize, rank: usize| {
+            let node = nodes.get(prepared.carriers[body][rank] as usize);
+            let desc = node.and_then(|node| colliders.get(node.collider as usize));
+            desc.is_some_and(|desc| desc.flags & collider_flags::NO_REFIT != 0)
+        };
+        let refused = match replaced(prepared, targets, &spare) {
+            None => "la part n'a pas de collider à remplacer",
+            Some((body, _)) if body != spare.placed.body => {
+                "il est sur un autre corps que le collider qu'il remplacerait"
+            }
+            Some((body, rank)) if kept(body, rank) => "le collider de la part est `no_refit`",
+            Some((body, rank)) => {
+                let target = &targets[body][rank];
+                let rest = &mut bodies[body][rank];
+                // Un collider qu'aucune région ne creuse suit quand même l'étape de sa part.
+                rest.part.get_or_insert_with(|| RestPart {
+                    index: target.part,
+                    regions: Some(Vec::new()),
+                    translation: target.part_translation,
+                    rotation: target.part_rotation,
+                });
+                let back = rest.collider.rotation.inverse();
+                rest.stages.push(StageShape {
+                    stage: spare.stage,
+                    shape: moved(
+                        spare.placed.shape,
+                        back * (spare.placed.translation - rest.collider.translation),
+                        (back * spare.placed.rotation).normalize(),
+                    ),
+                });
+                continue;
+            }
+        };
+        warnings.push(format!(
+            "parts[{}].collider_variants, étape {} : {refused} ; ce collider de rechange ne sert pas (R-1275)",
+            spare.part, spare.stage
+        ));
+    }
     RestAssembly::new(bodies).map(Arc::new)
+}
+
+/// Le collider qu'une forme de rechange remplace : celui du node racine de sa part, sinon le premier de la part.
+fn replaced(
+    prepared: &Prepared,
+    targets: &[Vec<ImpactTarget>],
+    spare: &Spare,
+) -> Option<(usize, usize)> {
+    let all = || {
+        let bodies = prepared.carriers.iter().zip(targets).enumerate();
+        bodies.flat_map(|(body, (carriers, targets))| {
+            let colliders = carriers.iter().zip(targets).enumerate();
+            colliders.map(move |(rank, (node, target))| (body, rank, *node, target.part))
+        })
+    };
+    let of_root = all().find(|(_, _, node, _)| *node == spare.root && *node != NONE_U32);
+    let found = of_root.or_else(|| all().find(|(_, _, _, part)| *part == spare.part));
+    found.map(|(body, rank, _, _)| (body, rank))
+}
+
+/// Une forme déplacée dans le repère d'une autre.
+fn moved(shape: Shape, translation: Vec3, rotation: Quat) -> Shape {
+    if translation == Vec3::ZERO && rotation == Quat::IDENTITY {
+        return shape;
+    }
+    match shape {
+        Shape::ConvexHull { points } => Shape::ConvexHull {
+            points: points
+                .into_iter()
+                .map(|p| (translation + rotation * Vec3::from_array(p)).to_array())
+                .collect(),
+        },
+        Shape::Compound { parts } => Shape::Compound {
+            parts: parts
+                .into_iter()
+                .map(|part| CompoundPart {
+                    translation: translation + rotation * part.translation,
+                    rotation: (rotation * part.rotation).normalize(),
+                    shape: part.shape,
+                })
+                .collect(),
+        },
+        shape => Shape::Compound {
+            parts: vec![CompoundPart {
+                translation,
+                rotation,
+                shape,
+            }],
+        },
+    }
 }
 
 /// Les régions de l'asset qu'un collider suit : celles de la pièce de la région qu'il nomme, sinon de la pièce de son node. Un

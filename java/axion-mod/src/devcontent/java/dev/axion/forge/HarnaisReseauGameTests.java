@@ -590,14 +590,22 @@ public final class HarnaisReseauGameTests {
      * fermeture sur la connexion fermée, et {@code r1690} échouait sur une {@code ClosedChannelException}
      * selon que la dernière trame du serveur précédait ou non la déconnexion. Le client cesse de lire dix
      * ticks — une trame au moins l'attend alors, même à 2 Hz —, puis la connexion se ferme et il lit.
+     *
+     * <p>Le compte part quand le cube tombe : son corps attend que le sol sous lui soit bâti, ce qui prend plus de ticks sur une
+     * machine chargée, et un cube encore figé n'envoie rien (R-1663).
      */
-    @GameTest(template = "test/plancher", batch = "harnais_reseau_deconnexion", timeoutTicks = 100)
+    @GameTest(template = "test/plancher", batch = "harnais_reseau_deconnexion", timeoutTicks = 200)
     public static void unClientDeconnecteLitSansRienEnvoyer(GameTestHelper helper) {
-        AssembliesDeTest.poser(helper, CUBE, new Vec3(1.5, DESSUS_DALLE + 4, 1.5), DROIT);
+        AxionEntity cube = AssembliesDeTest.poser(helper, CUBE, new Vec3(1.5, DESSUS_DALLE + 4, 1.5), DROIT);
+        double depart = cube.getY();
         JoueurSimule joueur = JoueurSimule.rejoindre(helper.getLevel(), "sim-deconnexion",
                 helper.absoluteVec(new Vec3(4.5, DESSUS_DALLE, 4.5)));
         int[] tick = {0};
         helper.onEachTick(() -> {
+            if (tick[0] == 0 && cube.getY() == depart) {
+                joueur.tick();
+                return;
+            }
             tick[0]++;
             if (tick[0] < 20) {
                 joueur.tick();

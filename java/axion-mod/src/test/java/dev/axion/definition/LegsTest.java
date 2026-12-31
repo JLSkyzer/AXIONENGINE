@@ -190,7 +190,7 @@ class LegsTest {
     @Test
     @DisplayName("ADR-219 : DEFN 10 — l'en-tête le dit au rang 175, l'enregistrement termine la section, après les rails, octet par octet")
     void section() throws DefinitionException {
-        assertEquals(16, DefinitionEncoder.VERSION);
+        assertEquals(17, DefinitionEncoder.VERSION);
         Definition sans = lire(marcheur(17, "\"vehicle\": {}"));
         Definition avec = lire(marcheur(17, pattes(PATTES + ", " + EQUILIBRE
                 + ", \"turn_rate\": 0.5, \"edge\": \"walk\"")));

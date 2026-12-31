@@ -85,6 +85,8 @@ pub(crate) struct DefinitionRegions {
     pub owners: Vec<(u16, u16)>,
     /// Par région : le corps qui porte le node racine de sa part ; `NONE_U32` si aucun.
     pub bodies: Vec<u32>,
+    /// Par région : sa part est rigide (`no_deform`, R-595).
+    pub rigid: Vec<bool>,
 }
 
 /// Les régions d'une definition, construites avec une table de matériaux.
@@ -206,6 +208,13 @@ impl Deformation {
         held
     }
 
+    /// Tient une assembly dont la definition n'a pas de région : ses colliders suivent quand même l'étape de ses parts (R-1275).
+    pub(crate) fn hold_bare(&mut self, handle: Handle, definition: u64) {
+        self.release(handle);
+        self.held
+            .insert((handle.index, handle.generation), definition);
+    }
+
     /// Oublie le champ d'une assembly retirée, sauf s'il est tenu.
     pub(crate) fn forget(&mut self, handle: Handle) -> bool {
         let held = self.held.contains_key(&(handle.index, handle.generation));
@@ -299,7 +308,7 @@ impl Deformation {
                             RegionsError::Region(rank, error)
                         })
                     })?;
-                let shared = Arc::new(built);
+                let shared = Arc::new(built.with_rigid(|rank| regions.rigid[rank]));
                 self.built.insert(
                     definition,
                     Built {
@@ -645,6 +654,7 @@ mod tests {
                 compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
                 owners: vec![(0, 0), (1, 0)],
                 bodies: vec![NONE_U32; 2],
+                rigid: vec![false; 2],
             })
         };
         let source = compiled();
@@ -720,6 +730,7 @@ mod tests {
             compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
             owners: vec![(0, 0), (1, 0)],
             bodies: vec![NONE_U32; 2],
+            rigid: vec![false; 2],
         });
         let assembly = Handle::new(0, 1);
         deform
@@ -817,6 +828,7 @@ mod tests {
             compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
             owners: vec![(0, 0), (1, 0)],
             bodies: vec![NONE_U32; 2],
+            rigid: vec![false; 2],
         });
         deform
             .declare_definition(Handle::new(0, 1), 77, &source, Clock::Simulation)

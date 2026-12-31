@@ -40,9 +40,9 @@ public final class TrajectoryPlanner {
      * @param x abscisse de sa pose
      * @param y hauteur du milieu de ce qu'il occupe
      * @param z cote de sa pose
-     * @param vx vitesse horizontale vers l'est, en m/s
-     * @param vy vitesse verticale, en m/s
-     * @param vz vitesse horizontale vers le sud, en m/s
+     * @param vx allure vers l'est, en blocs par seconde ({@link BlockPace})
+     * @param vy allure verticale, de même
+     * @param vz allure vers le sud, de même
      * @param yawRate vitesse de rotation autour de la verticale (+y), en rad/s
      * @param reach demi-largeur de ce qu'il occupe, ensemble attaché compris, en blocs
      * @param halfHeight demi-hauteur de ce qu'il occupe, ensemble attaché compris, en blocs

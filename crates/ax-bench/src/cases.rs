@@ -629,6 +629,7 @@ pub mod refit {
                 }),
                 refittable: true,
                 kept_children: Vec::new(),
+                stages: Vec::new(),
             }]]);
             let rest = Arc::new(rest.expect("un collider suit"));
             for index in 0..colliders {

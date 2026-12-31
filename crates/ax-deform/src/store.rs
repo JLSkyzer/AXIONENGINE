@@ -592,10 +592,29 @@ impl DeformStore {
         })
     }
 
+    /// `deformation.enabled` : ce côté creuse ses champs.
+    #[must_use]
+    pub const fn enabled(&self) -> bool {
+        self.settings.enabled
+    }
+
     /// Met un impact arrondi en attente. Faux s'il est refusé : assembly ou région inconnue, déformation coupée, file
-    /// pleine ; le refus se compte.
+    /// pleine ; le refus se compte. Faux aussi, sans être compté, pour une région rigide ([`RegionDef::held`]) : rien à y creuser.
+    ///
+    /// [`RegionDef::held`]: crate::RegionDef::held
     pub fn queue(&mut self, handle: Handle, impact: QuantizedImpact) -> bool {
         let key = key(handle);
+        let rigid = self.assemblies.get(key).is_some_and(|assembly| {
+            let struck = usize::from(impact.codes().region);
+            assembly
+                .definition
+                .regions()
+                .get(struck)
+                .is_some_and(|r| r.held())
+        });
+        if rigid {
+            return false;
+        }
         let tick = self.tick;
         let enabled = self.settings.enabled;
         let queued = self.assemblies.get_mut(key).is_some_and(|assembly| {
@@ -633,7 +652,7 @@ impl DeformStore {
         };
         let copies = definition.copies(&impact);
         if copies.is_empty() {
-            // Une région hors de la table : le refus se compte, comme pour tout impact.
+            // Une région hors de la table : le refus se compte, comme pour tout impact. Une pièce rigide n'en compte pas.
             return usize::from(self.queue(handle, impact));
         }
         copies

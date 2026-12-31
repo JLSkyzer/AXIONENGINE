@@ -263,7 +263,8 @@ pub(super) struct AssemblyImpacts {
     driver: u32,
     past_driver: Remembered,
     pusher: Remembered,
-    dents: BTreeMap<DentKey, Dent>,
+    /// Par maille, les creux qu'aucun autre ne couvre.
+    dents: BTreeMap<DentKey, Vec<Dent>>,
 }
 
 impl AssemblyImpacts {
@@ -278,7 +279,7 @@ impl AssemblyImpacts {
                         cell[1].saturating_add(y),
                         cell[2].saturating_add(z),
                     ];
-                    if let Some(dent) = self.dents.get(&(part, region, near)) {
+                    for dent in self.dents.get(&(part, region, near)).into_iter().flatten() {
                         held = held.max(dent.depth_at(point));
                     }
                 }
@@ -287,22 +288,40 @@ impl AssemblyImpacts {
         held
     }
 
+    /// Retient un creux, à moins qu'un autre de sa maille ne le couvre ; ceux qu'il couvre partent. Deux charges dans une maille
+    /// gardent chacune le leur : en perdre un ferait recreuser sa charge à chaque tick (T-1710).
     fn keep_dent(&mut self, key: DentKey, dent: Dent) {
-        match self.dents.get_mut(&key) {
-            Some(kept) if kept.depth >= dent.depth => {}
-            Some(kept) => *kept = dent,
-            None => {
-                if self.dents.len() >= MAX_DENTS {
-                    let shallowest = self
-                        .dents
-                        .iter()
-                        .min_by(|(_, a), (_, b)| a.depth.total_cmp(&b.depth))
-                        .map(|(key, _)| *key);
-                    if let Some(shallowest) = shallowest {
-                        self.dents.remove(&shallowest);
-                    }
-                }
-                self.dents.insert(key, dent);
+        let cell = self.dents.entry(key).or_default();
+        if cell
+            .iter()
+            .any(|kept| kept.depth_at(dent.point) >= dent.depth)
+        {
+            return;
+        }
+        cell.retain(|kept| dent.depth_at(kept.point) < kept.depth);
+        if self.dents.values().map(Vec::len).sum::<usize>() >= MAX_DENTS {
+            self.forget_shallowest();
+        }
+        self.dents.entry(key).or_default().push(dent);
+    }
+
+    /// Oublie le moins profond des creux.
+    fn forget_shallowest(&mut self) {
+        let shallowest = self
+            .dents
+            .iter()
+            .flat_map(|(key, cell)| {
+                cell.iter()
+                    .enumerate()
+                    .map(move |(rank, d)| (*key, rank, d))
+            })
+            .min_by(|(_, _, a), (_, _, b)| a.depth.total_cmp(&b.depth))
+            .map(|(key, rank, _)| (key, rank));
+        if let Some((key, rank)) = shallowest {
+            let cell = self.dents.get_mut(&key).expect("maille lue à l'instant");
+            cell.remove(rank);
+            if cell.is_empty() {
+                self.dents.remove(&key);
             }
         }
     }
@@ -381,6 +400,8 @@ struct Raw {
     hardness: f32,
     bounds: Bounds,
     thickness: f32,
+    /// La profondeur qu'une charge tenue aura atteinte là où elle appuie ; `None` pour un choc.
+    sunk: Option<f32>,
 }
 
 /// L'ordre de R-670 : assembly, part, région, cellule, continu.
@@ -1283,6 +1304,7 @@ impl PhysicsWorld {
             hardness: indentation::bounded_hardness(own.law.hardness),
             bounds: *bounds,
             thickness: target.thickness(),
+            sunk: None,
         }
     }
 
@@ -1328,7 +1350,7 @@ impl PhysicsWorld {
             indenter_radius: load.radius,
             ..template
         };
-        Some(self.raw(
+        let raw = self.raw(
             own,
             target,
             bounds,
@@ -1338,7 +1360,11 @@ impl PhysicsWorld {
             [energy, 0.0],
             template,
             other_entity,
-        ))
+        );
+        Some(Raw {
+            sunk: Some(held + step),
+            ..raw
+        })
     }
 
     /// Le collider d'un corps le plus proche d'un point, et le point de sa surface, au repère de la physique.
@@ -1553,6 +1579,23 @@ impl PhysicsWorld {
     fn finish_impacts(&mut self, mut raws: Vec<Raw>) {
         // Le tri est stable : à clé égale, l'ordre de collecte départage (R-670).
         raws.sort_by_key(|raw| raw.key);
+        // Le creux d'une charge tenue se retient là où elle appuie, avant que l'agrégation ne déplace son point : sinon elle ne le
+        // retrouverait pas au tick suivant et le referait.
+        for raw in &raws {
+            let point = Vec3::from_array(raw.desc.point_local);
+            if let Some(depth) = raw.sunk.filter(|_| point.is_finite()) {
+                let (assembly, part, region, cell, _) = raw.key;
+                let own = self.impacts.assemblies.entry(assembly).or_default();
+                own.keep_dent(
+                    (part, region, cell),
+                    Dent {
+                        point,
+                        radius: raw.desc.indenter_radius,
+                        depth,
+                    },
+                );
+            }
+        }
         let counters = &mut self.impacts.counters;
         let mut merged: Vec<Raw> = Vec::with_capacity(raws.len());
         for raw in raws {
@@ -1600,16 +1643,18 @@ impl PhysicsWorld {
         let own = state.assemblies.entry(assembly).or_default();
         own.seq = own.seq.wrapping_add(1).max(1);
         desc.seq = own.seq;
-        let point = Vec3::from_array(desc.point_local);
-        let below = own.dent_at((part, region, cell), point);
-        own.keep_dent(
-            (part, region, cell),
-            Dent {
-                point,
-                radius: desc.indenter_radius,
-                depth: below + print.depth,
-            },
-        );
+        if raw.sunk.is_none() {
+            let point = Vec3::from_array(desc.point_local);
+            let below = own.dent_at((part, region, cell), point);
+            own.keep_dent(
+                (part, region, cell),
+                Dent {
+                    point,
+                    radius: desc.indenter_radius,
+                    depth: below + print.depth,
+                },
+            );
+        }
         let resolved = ResolvedImpact {
             desc: *desc,
             point: self.origin.to_world(raw.point),

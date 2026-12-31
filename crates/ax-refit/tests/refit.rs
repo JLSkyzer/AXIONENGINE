@@ -1,5 +1,5 @@
 //! La collision déformée de bout en bout (C-45, ADR-238) : un champ, un monde, et la forme qui suit. T-855 à T-858,
-//! T-1410 à T-1415.
+//! T-1410 à T-1415, T-1638.
 
 use ax_deform::surface::Anchorage;
 use ax_deform::{
@@ -8,6 +8,7 @@ use ax_deform::{
 use ax_det::{DentMaterial, ImpactCodes, QuantizedImpact, Step3};
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::commands::RefitColliders;
+use ax_model::dm::damage::part_stage;
 use ax_model::dm::geometry::WorldTransform;
 use ax_model::dm::handle::Handle;
 use ax_model::dm::integrity::DeformRegionDesc;
@@ -15,7 +16,9 @@ use ax_physics::{
     sweep_box, AssemblyBody, BodyCollider, BodyDesc, BodyKind, BodyPose, CollisionGroups,
     CompoundPart, ContactMaterial, DegradationLevel, PreparedBody, Shape, SimDriver,
 };
-use ax_refit::{RefitLimits, RefitReport, RefitStore, RestAssembly, RestCollider, RestPart};
+use ax_refit::{
+    RefitLimits, RefitReport, RefitStore, RestAssembly, RestCollider, RestPart, StageShape,
+};
 use std::sync::Arc;
 
 const TICK: f32 = 0.05;
@@ -111,6 +114,22 @@ fn followed(collider: BodyCollider, part: RestPart) -> RestCollider {
         part: Some(part),
         refittable: true,
         kept_children: Vec::new(),
+        stages: Vec::new(),
+    }
+}
+
+fn settings(enabled: bool) -> DeformSettings {
+    DeformSettings {
+        enabled,
+        max_bytes: 64 << 20,
+        max_assembly_bytes: 1 << 20,
+        max_deformed: 256,
+        max_residuals: 0,
+        elastic_release_s: 5.0,
+        shown: false,
+        record: false,
+        tear: false,
+        tear_max_share: 1.0,
     }
 }
 
@@ -126,18 +145,7 @@ struct Scene {
 impl Scene {
     fn new(limits: RefitLimits) -> Self {
         Self {
-            fields: DeformStore::new(DeformSettings {
-                enabled: true,
-                max_bytes: 64 << 20,
-                max_assembly_bytes: 1 << 20,
-                max_deformed: 256,
-                max_residuals: 0,
-                elastic_release_s: 5.0,
-                shown: false,
-                record: false,
-                tear: false,
-                tear_max_share: 1.0,
-            }),
+            fields: DeformStore::new(settings(true)),
             physics: SimDriver::new(),
             refit: RefitStore::new(limits),
             seq: 0,
@@ -759,6 +767,153 @@ fn t1414_un_champ_perdu_rend_la_forme_de_repos() {
     let mut scene = Scene::hood(limits(1), BodyKind::Static);
     scene.refit.detach(CAR);
     assert!(!scene.refit.busy());
+}
+
+/// Le capot de [`hood`], avec deux formes de rechange : à moitié écrasé dès `DAMAGED`, à plat dès `DESTROYED`.
+fn staged_hood(refittable: bool) -> RestCollider {
+    let flat = |half| cuboid([HALF[0], half, HALF[2]]);
+    RestCollider {
+        refittable,
+        stages: vec![
+            StageShape {
+                stage: part_stage::DAMAGED,
+                shape: flat(0.03),
+            },
+            StageShape {
+                stage: part_stage::DESTROYED,
+                shape: flat(0.01),
+            },
+        ],
+        ..followed(placed(cuboid(HALF), Vec3::ZERO, Quat::IDENTITY), AT_BODY)
+    }
+}
+
+/// T-1638 — la forme de rechange d'une étape sert là où rien ne se déforme, et rend la forme de repos quand l'étape redescend.
+#[test]
+fn t1638_une_part_sans_champ_prend_le_collider_de_son_etape() {
+    // Un collider qu'aucun champ ne creuse, dans une assembly qui en a un.
+    let mut scene = Scene::new(RefitLimits::default());
+    let rest = vec![staged_hood(false)];
+    scene.spawn(CAR, BodyKind::Dynamic, [0.0; 3], rest, &hood());
+    let root = scene.physics.assembly_bodies(CAR).expect("corps").1[0];
+    let mass = |scene: &Scene| {
+        let world = scene.physics.assembly_world_ref(CAR).expect("monde");
+        (world.body_mass(root), world.body_inertia(root))
+    };
+    let before = mass(&scene);
+    let enter = |scene: &mut Scene, stage: u8, top: f64, changed: u32| {
+        assert!(scene.refit.stage(CAR, 0, stage));
+        let report = scene.step();
+        assert_eq!(
+            (report.applied + report.restored, report.failed),
+            (changed, 0),
+            "étape {stage}"
+        );
+        assert!(
+            (scene.top(CAR, 0.3, 0.2) - top).abs() < 1.0e-6,
+            "étape {stage}"
+        );
+        // Rien ne se refait deux fois.
+        assert_eq!(scene.step(), RefitReport::default(), "étape {stage}");
+    };
+    enter(&mut scene, part_stage::SCRATCHED, 0.05, 0);
+    assert!(scene.refit.shapes(CAR).is_none(), "intacte (INV-16)");
+    enter(&mut scene, part_stage::DAMAGED, 0.03, 1);
+    assert_eq!(mass(&scene).0, before.0, "la masse se garde");
+    enter(&mut scene, part_stage::HEAVY, 0.03, 0);
+    // Une étape sautée : la dernière forme qu'elle atteint.
+    enter(&mut scene, part_stage::DETACHED, 0.01, 1);
+    enter(&mut scene, part_stage::INTACT, 0.05, 1);
+    assert_eq!(mass(&scene), before, "réparée, elle reprend tout");
+    assert!(scene.refit.shapes(CAR).is_none());
+
+    assert!(
+        !scene.refit.stage(Handle::new(9, 1), 0, part_stage::HEAVY),
+        "inconnue"
+    );
+    assert!(scene.refit.stage(CAR, 5, part_stage::HEAVY));
+    assert_eq!(scene.step(), RefitReport::default(), "une autre part");
+}
+
+/// T-1638 — le champ l'emporte sur la forme de rechange tant qu'il se montre ; elle prend sa place si la déformation est coupée,
+/// ici ou chez le serveur qu'on suit.
+#[test]
+fn t1638_le_champ_l_emporte_sur_la_forme_de_rechange() {
+    let spawn = |enabled: bool| {
+        let mut scene = Scene::new(RefitLimits::default());
+        scene.fields = DeformStore::new(settings(enabled));
+        let rest = vec![staged_hood(true)];
+        scene.spawn(CAR, BodyKind::Static, [0.0; 3], rest, &hood());
+        scene
+    };
+    let mut scene = spawn(true);
+    assert!(scene.refit.stage(CAR, 0, part_stage::HEAVY));
+    assert_eq!(
+        scene.step(),
+        RefitReport::default(),
+        "le champ, à plat, est la vérité"
+    );
+    scene.strike(CAR, 0, 0.0, 0.0, 60_000.0);
+    assert_eq!(scene.step().applied, 1);
+    let hollow = scene.top(CAR, 0.0, 0.0);
+    assert!(hollow < 0.0, "taillé au champ : {hollow}");
+    assert!(
+        (scene.top(CAR, -0.75, -0.65) - 0.05).abs() < 0.01,
+        "le bord, non"
+    );
+
+    let mut scene = spawn(false);
+    assert!(scene.refit.stage(CAR, 0, part_stage::HEAVY));
+    assert_eq!(scene.step().applied, 1);
+    assert!((scene.top(CAR, 0.0, 0.0) - 0.03).abs() < 1.0e-6);
+
+    // Un client qui déforme, derrière un serveur qui ne déforme rien.
+    let mut scene = spawn(true);
+    let rest = RestAssembly::new(vec![vec![staged_hood(true)]]).expect("un collider suit");
+    scene.refit.hold(CAR, Arc::new(rest));
+    assert!(scene.refit.stage(CAR, 0, part_stage::HEAVY));
+    assert_eq!(scene.step(), RefitReport::default());
+    scene.refit.flatten(CAR, true);
+    assert_eq!(scene.step().applied, 1);
+    assert!(scene.refit.shapes(CAR).is_some());
+    scene.refit.flatten(CAR, false);
+    assert_eq!(scene.step().restored, 1);
+}
+
+/// T-1638 — une découpe qui échoue ne laisse pas la forme intacte : la forme de rechange sert de secours, et le champ reprend la main
+/// dès qu'elle réussit (R-1271, R-1275).
+#[test]
+fn t1638_la_forme_de_rechange_secourt_une_decoupe_qui_echoue() {
+    // 64 billes gardées et une dalle : aucun composé ne les tient ensemble, ni taillées ni au repos. Elle est donc tenue sans corps,
+    // comme chez un client, et la seule forme que le refit puisse poser est celle de rechange.
+    let mut kept: Vec<CompoundPart> = (0..64)
+        .map(|n| CompoundPart {
+            translation: Vec3::new(-0.7 + 0.02 * n as f32, -2.0, 0.0),
+            rotation: Quat::IDENTITY,
+            shape: Shape::Ball { radius: 0.005 },
+        })
+        .collect();
+    kept.push(CompoundPart {
+        translation: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        shape: cuboid(HALF),
+    });
+    let mut rest = staged_hood(true);
+    rest.collider.shape = Shape::Compound { parts: kept };
+    rest.kept_children = (0..64).collect();
+    let mut scene = Scene::new(RefitLimits::default());
+    scene.fields.declare(CAR, hood(), Clock::Simulation);
+    let rest = RestAssembly::new(vec![vec![rest]]).expect("un collider suit");
+    scene.refit.hold(CAR, Arc::new(rest));
+    scene.strike(CAR, 0, 0.0, 0.0, 60_000.0);
+    let report = scene.step();
+    assert_eq!((report.applied, report.failed), (0, 1));
+    assert!(scene.refit.shapes(CAR).is_none(), "la forme d'avant reste");
+
+    assert!(scene.refit.stage(CAR, 0, part_stage::HEAVY));
+    let report = scene.step();
+    assert_eq!((report.applied, report.failed), (1, 1));
+    assert!(scene.refit.shapes(CAR).is_some(), "le secours");
 }
 
 /// T-1415 — la dégradation relève le seuil, puis borne les refits (25.6).

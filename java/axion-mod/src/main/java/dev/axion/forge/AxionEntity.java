@@ -7622,19 +7622,6 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return new Quaternionf(level().isClientSide() ? rotation : bodyRotation);
     }
 
-    /**
-     * Quantifie l'état de l'assembly pour les snapshots (serveur, fin de tick, après la position,
-     * l'orientation, l'emprise, les corps secondaires et les joints). Une position non finie ne se
-     * quantifie pas : l'état précédent reste.
-     *
-     * <p>Chaque corps secondaire part en pose relative au corps racine, dans son repère (ADR-151 D8) :
-     * tant que l'assembly bouge d'un bloc, rien ne change pour lui.
-     *
-     * @param linear vitesse linéaire monde du corps racine, en m/s
-     * @param angular vitesse angulaire monde du corps racine, en rad/s
-     * @param sleeping l'assembly dort
-     * @param suspended le corps racine dort, endormi par la gestion d'activité ({@code SUSPENDED})
-     */
     /** {@return vrai dès que le natif a rapporté son état depuis sa création ou sa lecture : ses corps existent} */
     boolean simulated() {
         return simulated;
@@ -8298,7 +8285,16 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         return level().isClientSide() ? receivedSleeping : sleeping;
     }
 
-    void updateNetState(float[] linear, float[] angular, boolean sleeping, boolean suspended) {
+    /**
+     * Retient le mouvement que le natif vient de rapporter (serveur, fin de tick) : son corps existe. À poser avant la
+     * position : celle-ci peut faire partir le corps, et l'entité garde alors ce qu'elle tient ({@link #keepStateForNextBody}).
+     *
+     * @param linear vitesse linéaire monde du corps racine, en m/s
+     * @param angular vitesse angulaire monde du corps racine, en rad/s
+     * @param sleeping l'assembly dort
+     * @param suspended le corps racine dort, endormi par la gestion d'activité ({@code SUSPENDED})
+     */
+    void takeMotion(float[] linear, float[] angular, boolean sleeping, boolean suspended) {
         // ADR-153 D4 : endormi par la gestion d'activité, le corps a des vitesses gelées que l'état
         // rapporte nulles ; la sauvegarde garde celles d'avant, que le réveil lui rendra.
         if (!suspended) {
@@ -8308,6 +8304,20 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         this.sleeping = sleeping;
         suspendedBody = suspended;
         simulated = true;
+    }
+
+    /**
+     * Quantifie l'état de l'assembly pour les snapshots (serveur, fin de tick, après le mouvement, la position,
+     * l'orientation, l'emprise, les corps secondaires et les joints). Une position non finie ne se
+     * quantifie pas : l'état précédent reste.
+     *
+     * <p>Chaque corps secondaire part en pose relative au corps racine, dans son repère (ADR-151 D8) :
+     * tant que l'assembly bouge d'un bloc, rien ne change pour lui.
+     *
+     * @param linear vitesse linéaire monde du corps racine, en m/s
+     * @param angular vitesse angulaire monde du corps racine, en rad/s
+     */
+    void updateNetState(float[] linear, float[] angular) {
         boolean bounded = hasPhysicalBounds();
         double[] root = {getX(), getY(), getZ()};
         float[] rootRotation = {bodyRotation.x, bodyRotation.y, bodyRotation.z, bodyRotation.w};

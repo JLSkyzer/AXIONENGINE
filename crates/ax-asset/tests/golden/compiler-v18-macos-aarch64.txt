@@ -1,0 +1,9 @@
+# R-562 : empreintes de la sortie du compilateur d'assets, COMPILER_VERSION 18, plateforme macos-aarch64.
+# Une ligne par source du corpus de `compiler_fingerprints.rs` : nom, octets, FNV-1a 64 du conteneur A3D.
+grille.obj 11536 eb234e86606cdcf8
+grille.stl 9696 cb58085a8698fdc5
+grille.gltf 11552 e9284a88b87d2758
+grille-x2.gltf 11504 24ae2beb04b15539
+grille.glb 11552 fce9acdf958b20e3
+encoche.gltf 163280 f9542e60499e52be
+coque.gltf 704 997faefb6e14e32f

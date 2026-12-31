@@ -193,6 +193,55 @@ fn t1615_chaque_piece_cede_selon_son_materiau() {
     assert!(marked(0) && !marked(1));
 }
 
+/// T-1636 — une pièce rigide (`no_deform`, R-595) ne se creuse pas, et ce qui la touche se creuse quand même : un choc qu'elle prend
+/// n'est pas un refus, son champ reste nul, et le rang des autres régions ne bouge pas.
+#[test]
+fn t1636_une_piece_rigide_ne_se_creuse_pas() {
+    let mut store = DeformStore::new(settings(false));
+    // Deux tuiles d'une pièce, et une pièce rigide au même endroit que la première.
+    let declared = |rigid: bool| {
+        let regions = vec![tile(0.0, 1, 0), tile(2.0, 1, 0), tile(0.0, 2, 1)];
+        DeformDefinition::new(regions)
+            .expect("definition")
+            .with_places(vec![place(Affine::IDENTITY, 0); 3])
+            .expect("places")
+            .with_rigid(|rank| rigid && rank == 2)
+    };
+    let definition = declared(true);
+    assert_eq!(
+        definition
+            .regions()
+            .iter()
+            .map(RegionDef::held)
+            .collect::<Vec<_>>(),
+        [false, false, true]
+    );
+    assert!((0..9 * 9 * 9).all(|node| definition.regions()[2].anchored(node)));
+    store.declare(handle(0), Arc::new(definition), Clock::Simulation);
+    store.declare(handle(1), Arc::new(declared(false)), Clock::Simulation);
+    let marked = |store: &DeformStore, assembly, region| {
+        let steps = store.plastic(handle(assembly), region).expect("région");
+        steps.iter().any(|step| *step != ax_det::Step3::default())
+    };
+
+    // Frappée, la pièce rigide laisse sa part à celle qui la touche ; l'autre, qui n'est pas rigide, se creuse aussi.
+    assert_eq!(store.queue_tiled(handle(0), blow(1, 0.0, 2)), 1);
+    assert_eq!(store.queue_tiled(handle(1), blow(1, 0.0, 2)), 2);
+    store.step(Clock::Simulation, TICK, None, &Serial);
+    assert!(marked(&store, 0, 0) && !marked(&store, 0, 1) && !marked(&store, 0, 2));
+    assert!(marked(&store, 1, 0) && marked(&store, 1, 2));
+
+    // Un impact qu'on lui adresse seule, comme un rejeu : rien, et rien n'est compté comme refusé.
+    let refused = *store.stats();
+    assert!(!store.queue(handle(0), blow(2, 0.0, 2)));
+    assert_eq!(*store.stats(), refused);
+    // Une assembly entièrement rigide ne met rien en attente.
+    let whole = declared(false).with_rigid(|_| true);
+    store.declare(handle(2), Arc::new(whole), Clock::Simulation);
+    assert_eq!(store.queue_tiled(handle(2), blow(1, 0.0, 0)), 0);
+    assert_eq!(*store.stats(), refused);
+}
+
 /// T-1615 — un choc n'envoie pas une copie à chacune des mille petites pièces d'un endroit : les plus touchées d'abord, 32 au plus.
 #[test]
 fn t1615_les_copies_d_un_choc_sont_bornees() {

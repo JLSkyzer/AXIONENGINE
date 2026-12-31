@@ -372,6 +372,15 @@ public final class DeformGeometry {
                 .toArray();
     }
 
+    /**
+     * {@return le node racine de la part de l'asset qui porte une région}
+     *
+     * @param region le rang de la région
+     */
+    public int rootNode(int region) {
+        return partRoots[regions.get(region).part()];
+    }
+
     /** {@return le nombre de régions} */
     public int regionCount() {
         return regions.size();

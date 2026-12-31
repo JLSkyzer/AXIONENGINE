@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.IntUnaryOperator;
 import java.util.stream.IntStream;
 
 /**
@@ -22,7 +23,8 @@ import java.util.stream.IntStream;
 public final class CpuSkinning {
 
     /**
-     * Les sommets d'un mesh skinné, trois flottants chacun, de son premier sommet au dernier.
+     * Les sommets d'un mesh skinné, trois flottants chacun, de son premier sommet au dernier. Ceux que ses triangles
+     * n'atteignent pas ({@link GeometryTransfer#reachedVertices}) restent nuls.
      *
      * @param positions positions, dans l'espace de l'asset
      * @param normals normales, non renormalisées
@@ -63,15 +65,16 @@ public final class CpuSkinning {
         if (skinned == null) {
             GeometryTransfer.Mesh desc = geometry.meshes().get(mesh);
             skinned = new Skinned(new float[desc.vertexCount() * 3], new float[desc.vertexCount() * 3]);
-            skin(geometry, desc.vertexOffset(), desc.vertexCount(), palette, skinned.positions(), skinned.normals());
+            skin(geometry, desc.vertexOffset(), geometry.reachedVertices(mesh), palette, skinned.positions(),
+                    skinned.normals());
             meshes[mesh] = skinned;
         }
         return skinned;
     }
 
     /**
-     * {@return les sommets skinnés d'un mesh au format GPU du §19.4, calculés à leur première demande} Chacun
-     * est celui du repos, sa position, sa normale et sa tangente remplacées ; ces deux dernières renormalisées
+     * {@return les sommets skinnés d'un mesh au format GPU du §19.4, calculés à leur première demande} Ceux que
+     * ses triangles atteignent ({@link GeometryTransfer#reachedVertices}), et eux seuls. Chacun est celui du repos, sa position, sa normale et sa tangente remplacées ; ces deux dernières renormalisées
      * puis requantifiées en {@code i8}, comme le natif les écrit, le sens de la tangente inchangé. Une normale
      * ou une tangente que la palette annule reste celle du repos.
      *
@@ -85,7 +88,7 @@ public final class CpuSkinning {
         byte[] block = blocks[mesh];
         if (block == null) {
             GeometryTransfer.Mesh desc = geometry.meshes().get(mesh);
-            int count = desc.vertexCount();
+            int count = geometry.reachedVertices(mesh);
             block = new byte[count * GeometryTransfer.VERTEX_BYTES];
             geometry.vertexData().get(desc.vertexOffset() * GeometryTransfer.VERTEX_BYTES, block);
             float[] tangents = new float[count * 3];
@@ -187,13 +190,15 @@ public final class CpuSkinning {
     }
 
     /**
-     * {@return les sommets qu'une assembly skinne à cette frame} Ceux de chaque mesh skinné et visible qu'elle
-     * dessine, comptés une fois : c'est ce que {@link #mesh} calcule.
+     * {@return les sommets qu'une assembly skinne à cette frame} Ceux que dessine chaque mesh skinné et visible,
+     * comptés une fois : c'est ce que {@link #mesh} calcule.
      *
      * @param asset géométrie et apparence de l'assembly
      * @param draws ses dessins à cette frame, à leur niveau de détail
+     * @param shown le mesh dessiné à la place de chacun : sa version découpée s'il montre un champ (R-1244), lui-même
+     *     sinon. Un objet intact ne paie pas les sommets de l'autre
      */
-    public static int vertices(RenderAsset asset, List<GeometryTransfer.Draw> draws) {
+    public static int vertices(RenderAsset asset, List<GeometryTransfer.Draw> draws, IntUnaryOperator shown) {
         List<GeometryTransfer.Mesh> meshes = asset.mesh().meshes();
         boolean[] counted = new boolean[meshes.size()];
         int vertices = 0;
@@ -201,7 +206,7 @@ public final class CpuSkinning {
             GeometryTransfer.Mesh mesh = meshes.get(draw.mesh());
             if (!counted[draw.mesh()] && mesh.has(GeometryTransfer.MESH_SKINNED) && asset.look(draw.mesh()).visible()) {
                 counted[draw.mesh()] = true;
-                vertices += mesh.vertexCount();
+                vertices += asset.mesh().reachedVertices(shown.applyAsInt(draw.mesh()));
             }
         }
         return vertices;

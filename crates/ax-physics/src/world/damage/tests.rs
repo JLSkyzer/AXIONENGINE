@@ -108,7 +108,8 @@ fn t1372_un_impact_abime_la_sante_de_sa_part_et_change_son_etape() {
     world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
     world.advance(TICK);
     // C-45 refait les colliders de la part qui change d'étape : la liste est lue sans vider les rapports.
-    assert_eq!(world.stage_changes(), vec![(VOITURE, 0)]);
+    let stage = world.part_health(VOITURE).expect("assembly connue")[0].1;
+    assert_eq!(world.stage_changes(), vec![(VOITURE, 0, stage)]);
     let (rapports, compte) = world.take_damage();
     assert_eq!((compte.processed, compte.deferred), (1, 0));
     assert_eq!(rapports.len(), 1);

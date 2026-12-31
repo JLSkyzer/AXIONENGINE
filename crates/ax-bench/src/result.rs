@@ -140,13 +140,20 @@ impl BenchmarkResult {
             .flat_map(|r| r.samples_ns.iter().copied())
             .collect();
         let stats = Stats::from_samples(&pooled)?;
+        let benchmark = benchmark.into();
         config.insert(
             HARNESS_VERSION_KEY.to_string(),
             serde_json::Value::from(HARNESS_VERSION),
         );
+        if let Some(entry) = crate::regress::explained(&benchmark) {
+            config.insert(
+                crate::regress::EXPLAINED_KEY.to_string(),
+                serde_json::Value::from(entry.key),
+            );
+        }
         Some(Self {
             schema: SCHEMA_VERSION,
-            benchmark: benchmark.into(),
+            benchmark,
             commit: commit.into(),
             date: date.into(),
             platform,

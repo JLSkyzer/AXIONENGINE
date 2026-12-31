@@ -441,15 +441,15 @@ impl PhysicsWorld {
         Some((*own.structure.get(part)?, *own.surface.get(part)?))
     }
 
-    /// Les parts dont l'étape a changé depuis la dernière lecture, sans la vider : l'assembly et la part, dans l'ordre des
-    /// rapports. C'est ce que C-45 attend (ADR-238) pour refaire leurs colliders au plus tôt.
+    /// Les parts dont l'étape a changé depuis la dernière lecture, sans la vider : l'assembly, la part et sa nouvelle étape, dans
+    /// l'ordre des rapports. C'est ce que C-45 attend (ADR-238) pour refaire leurs colliders au plus tôt.
     #[must_use]
-    pub fn stage_changes(&self) -> Vec<(Handle, u16)> {
+    pub fn stage_changes(&self) -> Vec<(Handle, u16, u8)> {
         self.damage
             .reports
             .iter()
             .filter(|report| report.from != report.to)
-            .map(|report| (report.assembly, report.part))
+            .map(|report| (report.assembly, report.part, report.to))
             .collect()
     }
 

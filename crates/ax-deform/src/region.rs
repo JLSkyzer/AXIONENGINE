@@ -74,6 +74,7 @@ pub struct RegionDef {
     flags: u8,
     root_node: u32,
     anchors: Vec<u64>,
+    held: bool,
     pub(crate) samples: Vec<Sample>,
 }
 
@@ -122,6 +123,7 @@ impl RegionDef {
             flags: desc.flags,
             root_node: desc.root_node,
             anchors: words,
+            held: false,
             samples: Vec::new(),
         })
     }
@@ -175,6 +177,20 @@ impl RegionDef {
     #[must_use]
     pub const fn lattice(&self) -> &Lattice {
         &self.lattice
+    }
+
+    /// Sa pièce est rigide (`no_deform`, R-595) : tous ses nœuds sont tenus, aucun choc ne s'y met en attente.
+    #[must_use]
+    pub const fn held(&self) -> bool {
+        self.held
+    }
+
+    /// Tient la région de partout. Un nœud ancré ne bouge jamais (T-818) : le champ, le rejeu et la sauvegarde n'ont rien d'autre à
+    /// savoir.
+    fn hold(&mut self) {
+        self.held = true;
+        self.anchors.fill(u64::MAX);
+        self.samples.clear();
     }
 
     /// Sa loi.
@@ -273,13 +289,26 @@ impl DeformDefinition {
         Ok(self)
     }
 
+    /// Rend rigides les régions que `rigid` désigne par leur rang (R-595) : elles gardent leur rang, que les deux côtés et le rendu
+    /// partagent, et ne se creusent plus.
+    #[must_use]
+    pub fn with_rigid(mut self, rigid: impl Fn(usize) -> bool) -> Self {
+        for (rank, region) in self.regions.iter_mut().enumerate() {
+            if rigid(rank) {
+                region.hold();
+            }
+        }
+        self
+    }
+
     /// Ce qu'un choc creuse (ADR-245 D7, amendement A415) : une copie pour sa région, une pour chaque tuile de la même pièce qu'il
     /// atteint, puis une pour chaque autre pièce du **même corps** à sa portée, vue de son repère, [`MAX_NEIGHBOURS`] au plus.
     ///
     /// Un pare-chocs percuté ne s'enfonce pas seul dans une carrosserie intacte. Chaque pièce cède selon son propre matériau. Ce
     /// qu'un joint détache (une porte, une benne) n'est pas creusé : sa place au repos n'est pas forcément la sienne.
     ///
-    /// Vide si la région est hors de la table.
+    /// Une pièce rigide n'en reçoit pas ; ce qui la touche se creuse quand même. Vide si la région est hors de la table, ou si rien de
+    /// ce qu'il atteint ne se déforme.
     #[must_use]
     pub fn copies(&self, impact: &QuantizedImpact) -> Vec<QuantizedImpact> {
         let struck = impact.codes().region;
@@ -288,6 +317,7 @@ impl DeformDefinition {
         // Les mêmes entiers, une autre région : le jugement d'un impact n'y change rien.
         let mut out: Vec<QuantizedImpact> = tiles
             .into_iter()
+            .filter(|region| !self.regions[usize::from(*region)].held)
             .filter_map(|region| {
                 let codes = ImpactCodes {
                     region,
@@ -307,7 +337,7 @@ impl DeformDefinition {
             let Some(to) = place.filter(|place| place.body == from.body) else {
                 continue;
             };
-            if rank == usize::from(struck) || tile_of_hit {
+            if rank == usize::from(struck) || tile_of_hit || region.held {
                 continue;
             }
             let seen = impact.seen_from(

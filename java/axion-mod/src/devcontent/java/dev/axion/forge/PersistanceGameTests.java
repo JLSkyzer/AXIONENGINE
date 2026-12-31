@@ -550,10 +550,10 @@ public final class PersistanceGameTests {
         float[] lineaire = {1.5f, -2f, 0.25f};
         float[] angulaire = {0f, 0.5f, 0f};
         float[] nul = new float[3];
-        assembly.updateNetState(lineaire, angulaire, false, false);
+        assembly.takeMotion(lineaire, angulaire, false, false);
         assembly.setSecondaryBodies(List.of(pose(3, lineaire, angulaire)), List.of(false));
 
-        assembly.updateNetState(nul, nul, true, true);
+        assembly.takeMotion(nul, nul, true, true);
         assembly.setSecondaryBodies(List.of(pose(3, nul, nul)), List.of(true));
         PersistedState suspendue = assembly.persistedState();
         helper.assertTrue(Arrays.equals(suspendue.linear(), lineaire) && Arrays.equals(suspendue.angular(), angulaire),
@@ -562,7 +562,7 @@ public final class PersistanceGameTests {
         helper.assertTrue(Arrays.equals(corps.linear(), lineaire) && Arrays.equals(corps.angular(), angulaire),
                 "le corps secondaire suspendu garde les siennes : " + Arrays.toString(corps.linear()));
 
-        assembly.updateNetState(nul, nul, true, false);
+        assembly.takeMotion(nul, nul, true, false);
         assembly.setSecondaryBodies(List.of(pose(3, nul, nul)), List.of(false));
         PersistedState endormie = assembly.persistedState();
         helper.assertTrue(Arrays.equals(endormie.linear(), nul) && Arrays.equals(endormie.bodies().get(0).linear(), nul),

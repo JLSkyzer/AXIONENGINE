@@ -109,6 +109,36 @@ Entrer dans une étape joue ses actions, dans cet ordre : `set_variable`, `emit_
 `jam_joint`, `disable_seat`, `play_animation`. Une part qui saute plusieurs étapes joue celles qu'elle a franchies, dans l'ordre ; une réparation ne joue que celle où
 elle se retrouve. `break_joint`, `detach_part` et `spawn_debris` appartiennent à M7 : le schéma 19 les refuse en le disant.
 
+### Montrer le dommage sans déformer
+
+Tout ne se déforme pas : une vitre, un phare, une caisse en bois, ou n'importe quoi chez un joueur qui a coupé la déformation (`Q-0`). Une part dit alors ce qu'elle
+**montre** et ce qu'elle **heurte** à chaque étape, avec des **nodes** du modèle (schéma 22) :
+
+```json
+"parts": [ {
+  "name": "phare", "root_node": "phare", "health": 40, "flags": ["no_deform"],
+  "meshes": { "intact": "phare_neuf", "damaged": "phare_fele", "destroyed": "phare_casse" },
+  "collider_variants": { "DESTROYED": "phare_casse_choc" }
+} ]
+```
+
+- `meshes` : un seul des nodes se dessine à la fois. `damaged` sert dès l'étape `DAMAGED`, `destroyed` dès `DESTROYED`. Une variante que tu n'écris pas (ou `null`) cède à la
+  moins abîmée que tu as écrite. Mets les trois nodes **côte à côte** : une variante rangée sous `intact` se cacherait avec lui, et le chargement te le dit.
+- Une part **qui se déforme** montre sa bosse, pas `damaged` : seul `destroyed` la remplace. `damaged` lui sert à `Q-0`, ou quand le serveur ne déforme rien.
+- `collider_variants` : à partir de `SCRATCHED`, `DAMAGED`, `HEAVY` ou `DESTROYED`, le collider du node nommé remplace celui de la part. Une étape que tu n'écris pas garde le dernier
+  atteint ; réparée, la part reprend le sien. Il ne sert qu'à ce qui ne se déforme pas, et de secours quand la tôle est trop froissée pour être retaillée. Le node doit être sur le même
+  corps que la part ; son collider n'agit jamais avant son étape.
+- Le drapeau `hide_when_destroyed` fait disparaître la part une fois détruite (tous les schémas). Son collider, lui, reste : donne-lui un `collider_variants.DESTROYED` plus petit si besoin.
+- Une part sans `health` ne change jamais d'étape : le chargement le dit si elle déclare l'une de ces clés.
+- Avant le schéma 22, `meshes` et `collider_variants` se lisent sans effet, et le chargement le dit.
+
+Pour un effet plus libre, `on_part_stage` (ci-dessus) cache, montre ou échange n'importe quel node.
+
+### Ce qui est accepté mais attend un autre jalon
+
+Une definition peut déjà écrire `structural_links`, `on_detach`, `repair_rule`, `detach_threshold`, `structural_capacity`, `repair_item` et les drapeaux `detachable`, `critical`,
+`structural`, `internal`, `repairable`, `spawns_debris` (M7), `particles` (M8) ou `wear` (M9). Rien ne les exécute encore : le chargement les nomme, une ligne par jalon.
+
 ### Ce que l'étape fait aux paramètres
 
 ```json
@@ -313,8 +343,7 @@ ne compte pas. Le détail est dans [ADR-235](../decisions/ADR-235.md).
 
 - Les trois valeurs de conversion (`damage.energy_per_health_point`, `damage.default_energy_per_point`, les `energy_per_damage_point` du fichier d'exemple) sont des
   **valeurs de conception, à régler à l'œil** : aucune n'est mesurée.
-- La santé et les étapes des parts se sauvegardent, mais ne sont pas encore envoyées aux clients : la cause `axion:damage` n'existe que du côté serveur
-  (chantier 7 de M6). Les GameTests de relecture d'un monde sauvegardé sont écrits et compilés, **pas encore joués**.
+- La santé et les étapes des parts se sauvegardent et voyagent jusqu'aux clients ([Réseau](NETWORKING.md)).
 - Un champ d'épave au repos n'est pas encore compressé : il ne compte plus pour `budgets.max_deformed_assemblies`, mais garde sa mémoire (chantier 12).
 - Une zone qui ne désigne qu'une région se résout contre les régions de l'asset ; si l'asset n'a pas cette région, la definition est refusée en la nommant.
 - `DETACHED` n'est atteint par rien en M6.

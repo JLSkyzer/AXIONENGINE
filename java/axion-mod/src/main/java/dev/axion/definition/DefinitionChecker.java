@@ -176,6 +176,8 @@ final class DefinitionChecker {
         }
         if (checker.version >= DefinitionRegistry.SCHEMA_TWENTY_TWO && checker.issues.isEmpty()) {
             DeformMorphTargets.check(root, checker::invalid);
+            DeformBones.check(root, checker::invalid);
+            PartVariants.check(root, checker::invalid);
         }
         return List.copyOf(checker.issues);
     }

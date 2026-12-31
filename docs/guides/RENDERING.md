@@ -92,7 +92,8 @@ par sommet, et se pose à la racine de l'assembly :
   autres se dessinent au repos, comptées par `axion.render.skinned_capped`. Forcé à `off`, il skinne au CPU
   comme le vanilla, sous le même plafond de sommets, dans un tampon de sommets à lui : un dessin par mesh et
   par instance, sans instancing ;
-- **backend vanilla** : sur le CPU, à l'émission des sommets, chaque mesh une fois par frame (R-742).
+- **backend vanilla** : sur le CPU, à l'émission des sommets, chaque mesh une fois par frame (R-742). Une pièce
+  intacte ne compte que les sommets du modèle ; ceux de la tôle découpée ne s'y ajoutent qu'une fois abîmée.
   `render.vanilla_max_skinned_vertices` (50 000 par frame) borne les sommets skinnés, les instances les
   plus proches d'abord ; les autres restent au repos, comptées par `axion.render.vanilla_skinned_capped`.
 
@@ -119,12 +120,16 @@ la géométrie reste partagée entre les instances (R-1240), et seules les **pag
 - **Niveau** : `quality.deformation` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) borne le niveau global ; la taille
   apparente le réduit par assembly (14.7 : 200, 80, 30 et 10 pixels, hystérésis de 10 %), **jamais sous `Q-1`** : le
   plastique reste visible à toute distance (R-1250). À `Q-0`, le champ est tenu mais non montré, et ce sont les variantes de
-  mesh des étapes de dommage qui portent l'effet (R-1232). `auto` prend le niveau que propose l'installation
+  mesh des étapes de dommage qui portent l'effet (R-1232 ; `parts[].meshes`, voir
+  [Montrer le dommage sans déformer](DAMAGE.md#montrer-le-dommage-sans-déformer)). Une part que le champ ne peut pas montrer
+  les prend à tout niveau. `deformation.min_quality` relève le plancher d'une definition, sauf si le joueur impose un niveau
+  ou l'éteint. `auto` prend le niveau que propose l'installation
   (`deformation.quality`), sinon le plus haut, et le gouverneur de qualité le baisse sous surcharge, jamais sous `Q-1`.
   `/axion deform quality [<niveau>|auto]` le règle pour la session.
 - **Os et morphs** (R-1260 à R-1262) : des pistes procédurales lisent `region.<nom>.{mean_disp, max_disp, max_strain,
   version}` et `deform.<part>.{mean_disp, max_disp, max_strain}`, calculés sur le champ tenu, et pilotent les os d'un
-  squelette existant. Aucun coût GPU de plus qu'un mesh déjà skinné. Les morph targets ne se chargent que s'ils sont
+  squelette existant (`deformation.extras.bones[]` au schéma 22 les écrit en moins de mots). Aucun coût GPU de plus qu'un mesh
+  déjà skinné. Les morph targets ne se chargent que s'ils sont
   déclarés, sous `render.max_morph_targets_per_asset` (8) ; leur format s'écrit dans la definition au **schéma 22**
   (`deformation.extras.morphs[]`, voir « Déclarer des morph targets » dans
   [le guide du compilateur de déformation](DEFORMATION_COMPILER.md) et [ADR-246](../decisions/ADR-246.md)). Le rendu des cibles elles-mêmes (le déplacement des sommets) reste à faire.

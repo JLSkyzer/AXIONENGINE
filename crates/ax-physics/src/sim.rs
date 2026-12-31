@@ -2549,7 +2549,7 @@ impl SimDriver {
     /// Les parts dont l'étape de dommage a changé depuis la dernière récolte, toutes dimensions, sans la vider : ce que C-45 refait
     /// au plus tôt (ADR-236 D5, ADR-238).
     #[must_use]
-    pub fn stage_changes(&self) -> Vec<(Handle, u16)> {
+    pub fn stage_changes(&self) -> Vec<(Handle, u16, u8)> {
         self.dimensions
             .values()
             .flat_map(|sim| sim.world.stage_changes())

@@ -2546,7 +2546,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code deformation.extras.bones[].axis}.
+         * {@code deformation.extras.bones[].axis} : parmi {@code x}, {@code y}, {@code z}.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -2579,7 +2579,7 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code deformation.extras.bones[].max_angle}.
+         * {@code deformation.extras.bones[].max_angle} : plus de 0 ; au plus 3.141592653589793.
          *
          * @param value la valeur
          * @return ce réglage, pour enchaîner
@@ -2656,16 +2656,34 @@ public final class DefinitionBuilder {
         }
 
         /**
-         * {@code deformation.extras.bones}.
+         * {@code deformation.extras.bones} : au plus 64 éléments.
          *
+         * @param bone le champ obligatoire {@code bone}
+         * @param drivenBy le champ obligatoire {@code driven_by}
+         * @param axis le champ obligatoire {@code axis}
          * @param config règle l'élément, ajouté à la suite des précédents
          * @return ce réglage, pour enchaîner
          */
-        public DeformationExtras bone(Consumer<DeformationExtrasBone> config) {
+        public DeformationExtras bone(String bone, String drivenBy, String axis, Consumer<DeformationExtrasBone> config) {
             Map<String, Object> item = new LinkedHashMap<>();
+            item.put("bone", Objects.requireNonNull(bone, "bone"));
+            item.put("driven_by", Objects.requireNonNull(drivenBy, "driven_by"));
+            item.put("axis", Objects.requireNonNull(axis, "axis"));
             Objects.requireNonNull(config, "config").accept(new DeformationExtrasBone(item));
             list(values, "bones").add(item);
             return this;
+        }
+
+        /**
+         * {@code deformation.extras.bones} : au plus 64 éléments.
+         *
+         * @param bone le champ obligatoire {@code bone}
+         * @param drivenBy le champ obligatoire {@code driven_by}
+         * @param axis le champ obligatoire {@code axis}
+         * @return ce réglage, pour enchaîner
+         */
+        public DeformationExtras bone(String bone, String drivenBy, String axis) {
+            return bone(bone, drivenBy, axis, item -> { });
         }
 
         /**

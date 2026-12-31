@@ -128,8 +128,10 @@ final class ClientTiles {
     boolean blind(AxionEntity assembly, double[] position, float[] velocity, double seconds) {
         AABB here = boxAt(assembly, position[0], position[1], position[2]);
         double ahead = seconds + WorldTilePlanner.LOOKAHEAD_SECONDS;
+        // A420 : la course se compte en blocs. Le client ne sait pas si l'échelle porte sur la verticale : il la garde entière.
+        double[] pace = dev.axion.world.BlockPace.of(velocity[0], velocity[1], velocity[2], assembly.distanceScale(), false);
         return service.blindAlong(footprint(position[0], position[1], position[2], here, 0.0),
-                velocity[0] * ahead, velocity[1] * ahead, velocity[2] * ahead);
+                pace[0] * ahead, pace[1] * ahead, pace[2] * ahead);
     }
 
     private static AABB boxAt(AxionEntity assembly, double x, double y, double z) {

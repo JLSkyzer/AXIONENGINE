@@ -23,6 +23,7 @@ use ax_model::dm::definition::{
 use ax_model::dm::joints::{joint_flags, joint_kind, JointDesc};
 use ax_model::dm::physics::{collider_flags, ColliderDesc, ColliderShape};
 use ax_model::dm::scene::{node_flags, NodeDesc, NONE_U16, NONE_U32, NO_PARENT};
+use ax_model::dm::variants::ColliderVariant;
 use ax_model::dm::vehicle::VehicleDesc;
 use ax_physics::{
     AssemblyBody, AssemblyJoint, CollisionGroups, EnvelopeMount, SurfaceMount, ThrusterMount,
@@ -201,7 +202,10 @@ pub(crate) fn compile(
 
     // ADR-159 D3 : une roue n'est pas un corps, et ses colliders ne touchent pas le sol.
     check_wheel_roots(definition, &resolved)?;
-    let pruned = prune_wheel_colliders(definition, asset, &resolved);
+    // R-1275 : un collider de rechange n'est pas un collider de l'assembly tant que sa part n'a pas l'étape qui l'appelle.
+    let spares = spare_colliders(definition, asset, &resolved)?;
+    let whole = asset;
+    let pruned = prune_colliders(definition, asset, &resolved, &spares);
     let pruned_view = pruned.as_ref().map(|(nodes, colliders, _)| AssetView {
         nodes,
         colliders,
@@ -228,6 +232,7 @@ pub(crate) fn compile(
             header.assembly_mass,
             (colliders, children),
             (clips, nodes),
+            (whole, &spares),
         )
         .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed))
         .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved))
@@ -315,6 +320,7 @@ pub(crate) fn compile(
         header.assembly_mass,
         (colliders, children),
         (clips, nodes),
+        (whole, &spares),
     )
     .and_then(|compiled| with_vehicle(definition, compiled, &resolved, removed))
     .and_then(|compiled| with_moving_surfaces(definition, compiled, &resolved))
@@ -335,8 +341,13 @@ fn with_follow(
     if follow.nodes.is_empty() {
         return compiled;
     }
-    let regions = asset.regions.map(|regions| &**regions);
-    if regions.is_none() {
+    let deforms = definition.header.flags & definition_flags::NO_DEFORMATION == 0;
+    let regions = asset.regions.filter(|_| deforms).map(|regions| &**regions);
+    if !deforms {
+        compiled.warnings.push(
+            "deformation.follow : la definition ne se déforme pas (deformation.enabled), rien ne suit la tôle (R-595)".to_string(),
+        );
+    } else if regions.is_none() {
         compiled.warnings.push(
             "deformation.follow : l'asset ne porte aucune région de déformation, rien ne suit la tôle (CAP-124)".to_string(),
         );
@@ -490,15 +501,52 @@ fn check_wheel_roots(definition: &Definition, resolved: &[Option<u32>]) -> Resul
     Ok(())
 }
 
-/// ADR-159 D3 : retire les colliders du sous-arbre des roues. Un collider de roue toucherait le
-/// sol avant l'équilibre du rayon. Rend les nodes réindexés, les colliders restants et le nombre de
-/// retirés ; `None` si rien n'est à retirer.
-fn prune_wheel_colliders(
+/// Un collider de rechange de la definition, trouvé dans l'asset (R-1275).
+#[derive(Debug, Clone, Copy)]
+struct SpareCollider {
+    /// La déclaration.
+    declared: ColliderVariant,
+    /// Le node qu'elle nomme.
+    node: u32,
+    /// Le collider de ce node.
+    collider: u32,
+}
+
+/// Les colliders de rechange, chacun au node que la definition nomme. Un node qui n'en porte pas est refusé.
+fn spare_colliders(
     definition: &Definition,
     asset: &AssetView<'_>,
     resolved: &[Option<u32>],
+) -> Result<Vec<SpareCollider>, Refusal> {
+    let entries = definition.variants.iter().flat_map(|own| &own.entries);
+    entries
+        .map(|declared| {
+            let node = resolved[declared.node as usize].expect("référence NODE résolue");
+            let collider = asset.nodes[node as usize].collider;
+            if collider == NONE_U32 {
+                return Err(Refusal::invalid(
+                    Some(declared.node),
+                    "ce node ne porte pas de collider à prendre en rechange (R-1275)",
+                ));
+            }
+            Ok(SpareCollider {
+                declared: *declared,
+                node,
+                collider,
+            })
+        })
+        .collect()
+}
+
+/// Retire les colliders qui ne sont pas à l'assembly : ceux du sous-arbre des roues (ADR-159 D3), qui toucheraient le sol avant
+/// l'équilibre du rayon, et ceux de rechange (R-1275). Rend les nodes réindexés, les colliders restants et le nombre de ceux que
+/// les roues ont fait retirer ; `None` si rien n'est à retirer.
+fn prune_colliders(
+    definition: &Definition,
+    asset: &AssetView<'_>,
+    resolved: &[Option<u32>],
+    spares: &[SpareCollider],
 ) -> Option<(Vec<NodeDesc>, Vec<ColliderDesc>, usize)> {
-    let vehicle = definition.vehicle.as_ref()?;
     // Les parents précèdent leurs enfants : une passe suffit. ADR-217 D2 : les échantillons d'un galet tiennent lieu de
     // ses colliders, comme le rayon d'une roue.
     let mut in_wheel = vec![false; asset.nodes.len()];
@@ -507,12 +555,8 @@ fn prune_wheel_colliders(
         .iter()
         .flat_map(|tracks| tracks.tracks.iter())
         .flat_map(|track| track.road_wheels.iter().map(|wheel| wheel.node));
-    for reference in vehicle
-        .wheels
-        .iter()
-        .map(|wheel| wheel.node)
-        .chain(road_wheels)
-    {
+    let wheels = definition.vehicle.iter().flat_map(|own| &own.wheels);
+    for reference in wheels.map(|wheel| wheel.node).chain(road_wheels) {
         if let Some(node) = resolved[reference as usize] {
             in_wheel[node as usize] = true;
         }
@@ -531,12 +575,17 @@ fn prune_wheel_colliders(
         }
     }
     let removed = dropped.iter().filter(|gone| **gone).count();
-    if removed == 0 {
+    for spare in spares {
+        if let Some(slot) = dropped.get_mut(spare.collider as usize) {
+            *slot = true;
+        }
+    }
+    if !dropped.contains(&true) {
         return None;
     }
     // Un collider retiré doit quitter la table : sans node, il irait au corps racine.
     let mut remap = vec![NONE_U32; dropped.len()];
-    let mut colliders = Vec::with_capacity(dropped.len() - removed);
+    let mut colliders = Vec::with_capacity(dropped.len());
     for (index, collider) in asset.colliders.iter().enumerate() {
         if !dropped[index] {
             remap[index] = u32::try_from(colliders.len()).unwrap_or(NONE_U32);
@@ -906,6 +955,7 @@ fn finish(
     assembly_mass: f32,
     (colliders, children): (Vec<ColliderDesc>, Vec<ColliderDesc>),
     (clips, nodes): (Vec<SummaryClip>, Vec<u32>),
+    (whole, spares): (&AssetView<'_>, &[SpareCollider]),
 ) -> Result<CompiledDefinition, Refusal> {
     let header = &definition.header;
     let drives = joint_drives(definition, joints)?;
@@ -970,16 +1020,25 @@ fn finish(
         asset.regions.map(|regions| (&**regions, &*roots)),
         &zone_links,
     );
-    let regions = asset.regions.map(|compiled| {
+    // R-595 : une definition qui ne se déforme pas n'a pas de région ; les zones et les chocs gardent celles de l'asset, qui les
+    // nomment.
+    let deforms = header.flags & definition_flags::NO_DEFORMATION == 0;
+    let regions = asset.regions.filter(|_| deforms).map(|compiled| {
         let materials: Vec<u16> = definition.parts.iter().map(|part| part.material).collect();
+        let owners: Vec<(u16, u16)> = compiled
+            .placements()
+            .iter()
+            .map(|placement| {
+                crate::impacts::owner(asset.nodes, &parts, &materials, placement.root as usize)
+            })
+            .collect();
+        let rigid = |part: u16| {
+            let part = definition.parts.get(usize::from(part));
+            part.is_some_and(|part| part.flags & part_flags::RIGID != 0)
+        };
         std::sync::Arc::new(crate::deform::DefinitionRegions {
-            owners: compiled
-                .placements()
-                .iter()
-                .map(|placement| {
-                    crate::impacts::owner(asset.nodes, &parts, &materials, placement.root as usize)
-                })
-                .collect(),
+            rigid: owners.iter().map(|(part, _)| rigid(*part)).collect(),
+            owners,
             bodies: compiled
                 .placements()
                 .iter()
@@ -994,13 +1053,42 @@ fn finish(
         })
     });
 
+    let placed = crate::assembly::place_spares(
+        &entries,
+        whole.nodes,
+        whole.colliders,
+        whole.points,
+        whole.children,
+        spares.iter().map(|spare| (spare.node, spare.collider)),
+    );
+    let mut stages = Vec::with_capacity(spares.len());
+    for (spare, placed) in spares.iter().zip(placed) {
+        let placed = placed.ok_or_else(|| {
+            Refusal::invalid(
+                Some(spare.declared.node),
+                "ce collider de rechange ne se pose pas : une échelle non uniforme le sépare de son corps, ou sa forme est un \
+                 maillage, qu'un corps ne porte pas (R-1275, INV-13)",
+            )
+        })?;
+        stages.push(crate::refit::Spare {
+            part: spare.declared.part,
+            stage: spare.declared.stage,
+            root: parts
+                .get(usize::from(spare.declared.part))
+                .copied()
+                .unwrap_or(NONE_U32),
+            placed,
+        });
+    }
     let rest = crate::refit::rest(
         &prepared,
         asset.nodes,
         &colliders,
         &children,
         &impact_targets,
-        asset.regions.map(|regions| (&**regions, &*roots)),
+        deforms.then_some((regions.as_deref(), &*roots)),
+        stages,
+        &mut warnings,
     );
 
     Ok(CompiledDefinition {
@@ -1352,6 +1440,7 @@ mod tests {
             damage: None,
             follow: None,
             joint_drives: None,
+            variants: None,
         }
     }
 

@@ -9,6 +9,12 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Le banc de régression accepte une hausse **expliquée** : une mesure qui coûte plus pour une raison dite et datée, avec son plafond, ne bloque plus la CI ; au-delà du plafond, elle la bloque toujours (R-2251, ADR-142). Première
+  entrée : la compilation d'un asset (B-09), qui prépare depuis A416 la version découpée des tôles, une fois par asset.
+- Les clés de dommage que la definition écrivait sans effet agissent (recette de M6, amendement A419, R-595, R-1232, R-1250, R-1260, R-1275, T-851, T-1636 à T-1644) : `parts[].meshes` change ce qu'une part
+  montre à chaque étape et `parts[].collider_variants` ce qu'elle heurte, par des nodes du modèle (schéma de definition 22) ; `hide_when_destroyed` fait disparaître une part détruite ; `no_deform` garde une
+  part rigide et `deformation.enabled: false` éteint la déformation d'une definition ; `deformation.min_quality` en relève le plancher ; `deformation.extras.bones[]` (schéma 22) fait tourner un os avec
+  la bosse. Une clé qui attend M7, M8 ou M9 le dit au chargement, et un essai refuse désormais toute clé de schéma que rien ne lit. ABI 88, `DEFN` 17 ; ni protocole, ni sauvegarde ne changent.
 - La qualité de la déformation se règle (recette de M6, amendement A418, R-750, R-844 à R-847, T-1634, T-1635) : `/axion deform quality`, l'option `quality.deformation` du joueur, celle de l'installation
   (`deformation.quality`) quand il laisse `auto`. Sous surcharge, le rendu la baisse avant les niveaux de détail, jamais au point de perdre une bosse ; le dernier palier du budget de mémoire GPU rend les tampons du retour
   élastique et des plis fins. La mémoire du champ compte enfin dans ce budget, et le diagnostic l'affiche. Une animation déclenchée par `stage:<part>:<étape>` se joue : elle était acceptée et jamais tirée (R-1440, T-1633).
@@ -273,6 +279,10 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- L'écrasement d'une tôle s'arrête où que l'engin se pose (amendement A422, R-1180, CAP-126, T-1621, T-1710, T-1711) : deux appuis dans la même maille, et le moins chargé recreusait la tôle à chaque tick, sans fin.
+- Sous une échelle des distances, le couloir de chunks, l'arrêt devant un terrain qui n'est pas prêt, l'attente devant un chunk non suivi et la garde du monde prédit prenaient des mètres pour des blocs (amendement A420, ADR-207, R-646,
+  R-648, R-649, T-1646, T-1648) : un engin rapide était arrêté loin du bord et demandait des chunks trop loin. Un engin que le monde cesse de suivre garde l'état du tick en cours, et non celui d'avant (ADR-153, T-1647).
+- Un mesh skinné au CPU ne porte plus la version découpée d'une tôle intacte (R-742, R-1244, T-1645) : depuis A416, elle comptait dans le plafond de sommets, et un bras skinné intact pouvait cesser de s'animer sans GPU.
 - Une pièce tenue par ses voisines se déforme enfin (recette de M6, ADR-234 D4 précision du 2026-12-31, amendement A417, R-594, T-1631, T-1632) : la compilation ancrait une face entière dès que la boîte d'une pièce
   voisine l'effleurait, et 86 des 310 régions des modèles d'exemple et de test ne pouvaient garder aucune bosse (une glissière, les roues, la fourche d'une moto). Une soudure tient maintenant là où elle touche ;
   `axion-cli inspect` dit combien de nœuds de chaque région sont ancrés. La glissière et la moto d'exemple passent en `axion:sheet_metal`, et la glissière se déclare en coque.
