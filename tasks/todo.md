@@ -5174,7 +5174,7 @@ Chantiers :
           T-1761 à T-1763). **Le fluide se lit sans attendre un chunk** (A441, R-2289, T-1765, T-1768) : une hélice, ou un engin de plus de deux chunks de portée, arrêtait le serveur le temps d'en générer un.
           **`/axion damage hit` et l'exemple du guide** échouaient depuis toujours (A442, T-1766, T-1767).
           **Une boîte automatique qui patine garde son rapport** (A443, ADR-159, R-2290, T-1769) : le char du film restait accroché à la voiture qu'il écrasait, sa boîte coupait le couple sans fin.
-          **Pas élucidé** : T-1199 fige par moments à la CI (`tasks/lessons.md`, 2026-12-31) ; l'essai écrit la pile du serveur au journal quand cela arrive. **À vérifier** : un passager assis à plus de deux chunks
+          **T-1199 qui figeait par moments à la CI** : les chats de Minecraft, qui apparaissaient dans le monde d'essai (ADR-212, `MondeDesGameTests`). **À vérifier** : un passager assis à plus de deux chunks
           du centre d'un très long engin, au-dessus d'un chunk en route, ferait attendre le serveur de la même façon (R-649 ne regarde que le centre).
         · Restent : bancs normatifs sur le natif final (B-18, B-19, B-21), dossier de clôture (ADR-250).
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans

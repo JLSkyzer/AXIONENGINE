@@ -400,8 +400,9 @@ public final class TrajectoireGameTests {
 
         /**
          * Dit au journal où le fil du serveur attend, s'il n'avance plus pendant que les fils sont tenus : ce qu'il attend
-         * d'eux ne viendra pas avant la borne de sûreté, et l'essai échouerait sans dire pourquoi (T-1199 à la CI GitHub,
-         * 119 s sans une ligne, le 2026-12-31). Il ne juge rien et ne rend rien.
+         * d'eux ne viendra pas avant la borne de sûreté, et l'essai échouerait sans dire pourquoi. C'est lui qui a montré
+         * l'apparition des chats de Minecraft, qui lisait un chunk pas prêt (T-1199 à la CI GitHub, le 2026-12-31 ;
+         * {@link MondeDesGameTests}). Il ne juge rien et ne rend rien.
          */
         private static void guetter(java.util.concurrent.CountDownLatch libre) {
             Thread serveur = Thread.currentThread();
