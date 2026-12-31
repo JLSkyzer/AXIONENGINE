@@ -103,6 +103,9 @@ struct Added {
     vertex: Vertex,
     raw_uv: [f32; 2],
     owner: Option<Owner>,
+    /// L'arête qu'il coupe, par ses deux bouts dans la plage, et à quelle fraction.
+    ends: [u32; 2],
+    t: f64,
 }
 
 /// Les listes découpées d'un essai : ce que chaque plage reçoit, et les triangles de chaque mesh.
@@ -382,6 +385,8 @@ fn cut_point(
         vertex: between(&vertex_of(asset, range, a), &vertex_of(asset, range, b), t),
         raw_uv: [0, 1].map(|k| mix(uv[0][k], uv[1][k], t)),
         owner,
+        ends: [a, b],
+        t,
     });
     range.cuts.insert(key, local);
     local
@@ -468,6 +473,7 @@ fn apply(
     let uvs = asset.raw_uvs.len() == before;
     let normals = asset.missing_normals.len() == before;
     let tangents = asset.authored_tangents.len() == before;
+    let morphs = asset.morph_rows.len() == before;
     let mut added_vertices = 0;
     // De la dernière plage à la première : insérer ne déplace que ce qui est déjà traité.
     for range in found.ranges.values().rev().filter(|r| !r.added.is_empty()) {
@@ -502,6 +508,17 @@ fn apply(
             asset
                 .authored_tangents
                 .splice(at..at, core::iter::repeat_n(authored, grown));
+        }
+        if morphs {
+            // Un sommet coupe une arête dont les deux bouts le précèdent : leurs lignes sont déjà là.
+            let mut rows = asset.morph_rows[range.offset..at].to_vec();
+            for added in &range.added {
+                let [a, b] = added.ends.map(|end| rows[end as usize]);
+                rows.push(asset.morphs.between(a, b, added.t));
+            }
+            asset
+                .morph_rows
+                .splice(at..at, rows.into_iter().skip(range.count));
         }
         for mesh in &mut asset.meshes {
             if mesh.vertex_count > 0 && mesh.vertex_offset as usize == range.offset {
@@ -609,6 +626,71 @@ mod tests {
             "un niveau de détail"
         );
         assert_eq!(cell.parts(origin, origin, 1.0), 1);
+    }
+
+    #[test]
+    fn t1704_la_decoupe_emporte_les_cibles_de_forme() {
+        use crate::morph::{MorphDelta, MorphPool};
+        // Un triangle de 0,4 m sur une maille de 0,1 m : deux coupes de suite, un sommet né d'une arête déjà coupée.
+        let coins = [[0.0, 0.0, 0.0], [0.4, 0.0, 0.0], [0.0, 0.4, 0.0]];
+        let mut asset = ImportedAsset {
+            meshes: vec![MeshDesc {
+                vertex_offset: 0,
+                vertex_count: 3,
+                index_offset: 0,
+                index_count: 3,
+                material: 0,
+                lod: 0,
+                flags: 0,
+                aabb_min: [0.0; 3],
+                aabb_max: [0.4; 3],
+                region: 0,
+                uv0_range: 0,
+            }],
+            vertices: coins.map(sommet).to_vec(),
+            indices: vec![0, 1, 2],
+            ..ImportedAsset::default()
+        };
+        asset.morphs = MorphPool::new(vec!["creux".into()]);
+        // La cible descend chaque sommet de son abscisse : exact à toute fraction d'arête.
+        asset.morph_rows = coins
+            .map(|p| {
+                asset.morphs.intern(&[MorphDelta {
+                    position: [0.0, 0.0, -p[0]],
+                    normal: [0.0; 3],
+                }])
+            })
+            .to_vec();
+        let owners: Vec<Option<Owner>> = coins
+            .iter()
+            .map(|p| {
+                Some(Owner {
+                    group: 0,
+                    p: p.map(f64::from),
+                    rigid: false,
+                    authored: 1.0,
+                })
+            })
+            .collect();
+        let cell = Cell {
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            size: [0.1; 3],
+        };
+        let done = refine(&mut asset, &owners, &[Some(cell)], 1000, |_| (0, 255));
+        assert!(
+            done.added_vertices > 3,
+            "{} sommets ajoutés",
+            done.added_vertices
+        );
+        assert_eq!(asset.morph_rows.len(), asset.vertices.len());
+        for (vertex, row) in asset.vertices.iter().zip(&asset.morph_rows) {
+            let moved = asset.morphs.row(*row)[0].position;
+            assert!(
+                (moved[2] + vertex.position[0]).abs() < 1e-6,
+                "{:?} bouge de {moved:?}",
+                vertex.position
+            );
+        }
     }
 
     #[test]

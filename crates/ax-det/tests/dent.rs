@@ -129,6 +129,7 @@ fn t1383_l_exces_de_contrainte_separe_le_plastique_de_l_elastique() {
     assert_eq!(dent.strike(&law, 1.0, [3, -4, 5]), strike);
 }
 
+// T-809 : aucun déplacement ne dépasse `max_disp`.
 #[test]
 fn t1387_un_deplacement_ne_depasse_max_disp_dans_aucune_direction() {
     let mut rng = DetRng::from_state(7);
@@ -245,6 +246,7 @@ fn inverted(grid: &Lattice, step: f32, field: &[Step3]) -> usize {
     count
 }
 
+// T-819 : une cellule retournée se corrige, aucune ne le reste.
 #[test]
 fn t1386_aucune_cellule_ne_reste_retournee() {
     let mut rng = DetRng::from_state(13);

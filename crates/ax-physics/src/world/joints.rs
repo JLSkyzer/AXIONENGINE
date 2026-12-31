@@ -1024,6 +1024,7 @@ impl PhysicsWorld {
             if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
                 if body.is_dynamic() {
                     body.wake_up(true);
+                    self.stack_commanded.insert(id);
                 }
             }
         }

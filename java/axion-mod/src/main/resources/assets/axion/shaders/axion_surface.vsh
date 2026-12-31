@@ -46,6 +46,39 @@ mat4 bone(uint index) {
 }
 #endif
 
+#ifdef MORPHED
+// Cibles de forme (R-1261, ADR-247) : MorphAsset. D'abord un texel par sommet, du premier que l'une des cibles bouge au dernier :
+// le rang de son premier déplacement et leur nombre ; puis deux texels par déplacement : la position et le rang de la cible, la
+// normale. La cible bouge le sommet au repos, avant les os et le champ, comme le veut glTF.
+uniform samplerBuffer u_morph;
+// x : ce qu'il faut ajouter à gl_VertexID pour avoir la place du sommet dans l'en-tête ; y : les sommets de l'en-tête.
+uniform ivec2 u_morph_range;
+uniform vec4 u_morph_weights[16];
+
+void morph(inout vec3 position, inout vec3 normal) {
+    int at = gl_VertexID + u_morph_range.x;
+    if (at < 0 || at >= u_morph_range.y) {
+        return;
+    }
+    ivec2 list = ivec2(texelFetch(u_morph, at).xy);
+    if (list.y == 0) {
+        return;
+    }
+    vec3 turned = normal;
+    for (int rank = 0; rank < list.y; rank++) {
+        vec4 move = texelFetch(u_morph, list.x + rank * 2);
+        int target = int(move.w);
+        float weight = u_morph_weights[target >> 2][target & 3];
+        position += weight * move.xyz;
+        turned += weight * texelFetch(u_morph, list.x + rank * 2 + 1).xyz;
+    }
+    float size = length(turned);
+    if (size > 0.0) {
+        normal = turned / size;
+    }
+}
+#endif
+
 #ifdef DEFORMED
 // Déformation continue (C-68, ADR-239, 14.2 et 14.6) : le champ de nœuds d'un lattice FFD trilinéaire par région.
 // Le sommet porte sa région et son poids def_w (a_region) ; le bloc d'instance, le décalage de la table de ses régions
@@ -234,11 +267,14 @@ void main() {
     vec3 position = a_position;
     vec3 normal = a_normal.xyz;
     vec3 tangent = a_tangent.xyz;
+#ifdef MORPHED
+    morph(position, normal);
+#endif
 #ifdef SKINNED
     // Le sommet d'abord porté par ses os, dans l'espace de l'asset ; puis l'instance le pose (R-792).
     mat4 skin = a_weights.x * bone(a_bones.x) + a_weights.y * bone(a_bones.y)
             + a_weights.z * bone(a_bones.z) + a_weights.w * bone(a_bones.w);
-    position = (skin * vec4(a_position, 1.0)).xyz;
+    position = (skin * vec4(position, 1.0)).xyz;
     normal = mat3(skin) * normal;
     tangent = mat3(skin) * tangent;
 #endif

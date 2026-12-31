@@ -388,6 +388,7 @@ impl PhysicsPipeline {
                 multibody_joints,
                 unsafe { contact_color_masks.as_slice() },
                 &self.axion_couplings,
+                &self.axion_push_limits,
             );
         }
 

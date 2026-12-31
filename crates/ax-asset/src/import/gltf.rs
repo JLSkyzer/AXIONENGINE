@@ -15,6 +15,7 @@ use super::gltf_scenes;
 use super::material::UvMapping;
 use super::{check_relative_path, ImportError, ImportLimits, ImportedAsset, SourceFormat};
 use crate::collider::{ColliderMode, ColliderRequest};
+use crate::morph::{MorphDelta, MorphPool, REST_ROW};
 use ax_model::dm::geometry::{
     encode_normal, encode_tangent, mesh_flags, MeshDesc, Transform, UvRange, Vertex, NO_REGION_U8,
 };
@@ -158,6 +159,7 @@ fn import_gltf_inner(
             .collect();
     }
     let mesh_groups = weight_groups(&document, &placement, &annotations);
+    asset.morphs = MorphPool::new(morph_names(&document, &mut report));
     // Les matériaux avant les meshes : chaque primitive y lit la projection de
     // ses coordonnées de texture et les drapeaux qu'elle recopie, et y trouve
     // le matériau par défaut si elle n'en désigne aucun (ADR-122 §3).
@@ -778,6 +780,8 @@ fn import_meshes(
                 .map(|weights| weights.into_f32().collect())
                 .unwrap_or_default();
 
+            read_morphs(&mesh, &primitive, buffers, positions.len(), asset, format)?;
+
             let deform_weights = read_deform_weights(
                 &primitive,
                 mesh_groups.get(mesh.index()).and_then(Option::as_deref),
@@ -869,6 +873,127 @@ fn import_meshes(
                 uv0_range: 0,
             });
         }
+    }
+    Ok(())
+}
+
+/// Les cibles de forme du document (R-1261, ADR-247), dans l'ordre où les meshes les donnent. Une cible de même nom sur deux
+/// meshes est la même : la bosse d'une aile et celle de son feu bougent ensemble.
+///
+/// Au-delà de [`limits::MAX_MORPH_TARGETS`], les premières restent.
+fn morph_names(document: &gltf::Gltf, report: &mut GltfReport) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut dropped = 0usize;
+    for name in document.meshes().flat_map(|mesh| mesh_morph_names(&mesh)) {
+        if names.contains(&name) {
+            continue;
+        }
+        if names.len() < limits::MAX_MORPH_TARGETS {
+            names.push(name);
+        } else {
+            dropped += 1;
+        }
+    }
+    if dropped > 0 {
+        report.warnings.push(format!(
+            "{dropped} cible(s) de forme au-delà des {} qu'un asset garde : ignorée(s), les premières du document restent (R-1261)",
+            limits::MAX_MORPH_TARGETS
+        ));
+    }
+    names
+}
+
+/// Le nom de chaque cible d'un mesh glTF : `extras.targetNames`, l'usage de tous les outils — glTF 2.0 n'a pas de champ pour lui —,
+/// sinon `morph_<rang>`.
+fn mesh_morph_names(mesh: &gltf::Mesh<'_>) -> Vec<String> {
+    let count = mesh
+        .primitives()
+        .map(|primitive| primitive.morph_targets().len())
+        .max()
+        .unwrap_or(0);
+    if count == 0 {
+        return Vec::new();
+    }
+    #[derive(serde::Deserialize)]
+    struct Extras {
+        #[serde(rename = "targetNames", default)]
+        target_names: Vec<serde_json::Value>,
+    }
+    let given = mesh
+        .extras()
+        .as_ref()
+        .and_then(|raw| serde_json::from_str::<Extras>(raw.get()).ok())
+        .map(|extras| extras.target_names)
+        .unwrap_or_default();
+    (0..count)
+        .map(|rank| {
+            given
+                .get(rank)
+                .and_then(serde_json::Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map_or_else(|| format!("morph_{rank}"), str::to_owned)
+        })
+        .collect()
+}
+
+/// Le rang d'une cible, puis ce qu'elle ajoute à la position et à la normale de chaque sommet d'une primitive.
+type TargetMoves = (usize, Vec<[f32; 3]>, Vec<[f32; 3]>);
+
+/// Donne à chaque sommet d'une primitive la ligne de ses déplacements. Un asset sans cible n'a pas de ligne.
+fn read_morphs(
+    mesh: &gltf::Mesh<'_>,
+    primitive: &gltf::Primitive<'_>,
+    buffers: &[Vec<u8>],
+    vertices: usize,
+    asset: &mut ImportedAsset,
+    format: SourceFormat,
+) -> Result<(), ImportError> {
+    let known = asset.morphs.names().len();
+    if known == 0 {
+        return Ok(());
+    }
+    let reader = primitive.reader(|buffer| buffers.get(buffer.index()).map(Vec::as_slice));
+    let mut moves: Vec<TargetMoves> = Vec::new();
+    for (name, (positions, normals, _)) in mesh_morph_names(mesh)
+        .iter()
+        .zip(reader.read_morph_targets())
+    {
+        // Une cible au-delà du plafond n'a pas de rang : `morph_names` l'a dit. Un nom répété dans un mesh garde sa première cible.
+        let rank = asset.morphs.names().iter().position(|kept| kept == name);
+        let Some(rank) = rank.filter(|rank| moves.iter().all(|(seen, ..)| seen != rank)) else {
+            continue;
+        };
+        let positions: Vec<[f32; 3]> = positions.map(Iterator::collect).unwrap_or_default();
+        let normals: Vec<[f32; 3]> = normals.map(Iterator::collect).unwrap_or_default();
+        if !positions
+            .iter()
+            .chain(&normals)
+            .flatten()
+            .all(|value| value.is_finite())
+        {
+            return Err(ImportError::Malformed {
+                format,
+                detail: format!(
+                    "meshes[{}] : la cible de forme « {name} » porte un déplacement non fini",
+                    mesh.index()
+                ),
+            });
+        }
+        moves.push((rank, positions, normals));
+    }
+    let mut row = vec![MorphDelta::default(); known];
+    for vertex in 0..vertices {
+        if moves.is_empty() {
+            asset.morph_rows.push(REST_ROW);
+            continue;
+        }
+        for (rank, positions, normals) in &moves {
+            row[*rank] = MorphDelta {
+                position: positions.get(vertex).copied().unwrap_or_default(),
+                normal: normals.get(vertex).copied().unwrap_or_default(),
+            };
+        }
+        asset.morph_rows.push(asset.morphs.intern(&row));
     }
     Ok(())
 }

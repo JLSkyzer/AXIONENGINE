@@ -159,6 +159,7 @@ fn t1372_une_part_sans_sante_n_a_ni_etape_ni_rapport_mais_garde_son_energie() {
     );
 }
 
+// T-843 : le dommage se propage à la part parente, à une profondeur plafonnée.
 #[test]
 fn t1373_la_propagation_suit_les_parents_et_s_arrete_a_la_profondeur_maximale() {
     // 2 → 1 → 0, chacune transmet la moitié.

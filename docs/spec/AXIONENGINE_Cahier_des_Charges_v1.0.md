@@ -1610,7 +1610,7 @@ pub struct Context {
 
 - R-460 : aucun crate d'AXION ne définit son propre type vecteur ou matrice.
 - R-461 : main droite, Y haut, matrices colonne-major, quaternions `(x,y,z,w)`.
-- R-462 : positions monde en `DVec3` ; simulation locale d'une assembly en `f32` **relativement à l'origine flottante de sa grappe** (R-610), rebasée entre deux ticks — au serveur et dans le monde prédit d'un client, une grappe autour du joueur local —, jamais pendant un pas ni un rejeu de prédiction, quand le centre de la zone de la grappe s'en écarte de plus de 1024 blocs : la nouvelle origine est le coin de la section 16³ qui contient ce centre, et tout l'état local se translate d'un même vecteur, sans rien réveiller ni endormir. Une grappe vide prend pour origine la section de son premier contenu s'il est au-delà de 1024 blocs. Ce qui se lit en altitude se compare au monde, jamais en local (ADR-207 D1, D2, amendement A110).
+- R-462 : positions monde en `DVec3` ; simulation locale d'une assembly en `f32` **relativement à l'origine flottante de sa grappe** (R-610), rebasée entre deux ticks — au serveur et dans le monde prédit d'un client, une grappe autour du joueur local —, jamais pendant un pas ni un rejeu de prédiction, quand le centre de la zone de la grappe — les racines de ses assemblies éveillées, jamais une pièce qui s'en est écartée (A424) — s'en écarte de plus de 1024 blocs : la nouvelle origine est le coin de la section 16³ qui contient ce centre, et tout l'état local se translate d'un même vecteur, sans rien réveiller ni endormir. Une grappe vide prend pour origine la section de son premier contenu s'il est au-delà de 1024 blocs. Ce qui se lit en altitude se compare au monde, jamais en local (ADR-207 D1, D2, amendement A110).
 
 **Tests.** T-160..T-162.
 
@@ -2096,7 +2096,7 @@ Propagation linéaire grâce à l'ordre topologique, sans récursion ; parallél
 - R-614 : les entités vanilla sont représentées par des **colliders temporaires** (capsule pour les êtres vivants, AABB sinon) reconstruits chaque tick dans le rayon d'influence. L'effet d'une collision sur une entité vanilla est appliqué côté Java via les API standard, sur le thread autoritatif, et est configurable. **Un être vivant a une masse finie tirée de son volume** (ADR-210, amendement A119) : son collider est alors dynamique sans rotation, de `volume de la boîte × physics.entity_density` (125 kg/m³ ; 0 : un mur), bornée à [1, 6000] kg ; l'assembly n'est déviée qu'à proportion des masses et l'entité reçoit `Σ J·n / m`. Restent des **murs** (collider cinématique) : ce qui n'est pas vivant, ce que le jeu tient pour solide (`canBeCollidedWith`), un mob à la fois sans IA et sans gravité, les types du tag `axion:immovable` (les boss, `#forge:bosses`), et tout quand `physics.entity_push` est faux. Un être vivant poussé garde son élan jusqu'à ce que le frottement du sol (`μ·g`) l'arrête, au lieu de le perdre au frottement de vanilla ; un mob sans IA, dont le jeu n'applique pas la vitesse, est alors déplacé par le moteur, blocs compris. Pour la collision continue, une cible qui se déplace n'arrête que ce qui s'en rapproche de plus de 1/64 de bloc dans le pas, son propre mouvement compris : le joueur debout sur un véhicule rapide n'en bride pas la course (ADR-202 D5, amendement A371).
 - R-615 : la narrow phase publie pour chaque paire de contact : point, normale, impulsion normale et tangentielle, vitesse relative au point, masses et matériaux — données requises par C-41 (exigence 10). L'impulsion d'une paire et son point sont lus sur les seuls points de contact que le solveur a vus au sous-pas ; un point qu'il n'a pas vu garde l'impulsion d'un sous-pas passé, qui n'est pas celle-ci (ADR-202, amendement A75).
 
-**Failure modes.** FM-20 NaN → restauration du dernier état valide (`E-2030`) ; FM-21 budget dépassé → réduction des sous-pas puis sommeil ; FM-22 empilement instable → amortissement local puis sommeil, jugé sur les seuls corps que la simulation meut : un proxy (R-614), reposé à chaque pas, n'est ni jugé ni amorti (ADR-123 §10, amendement A290).
+**Failure modes.** FM-20 NaN → restauration du dernier état valide (`E-2030`) ; FM-21 budget dépassé → réduction des sous-pas puis sommeil ; FM-22 empilement instable → amortissement local puis sommeil, jugé sur les seuls corps que la simulation meut : un proxy (R-614), reposé à chaque pas, n'est ni jugé ni amorti (ADR-123 §10, amendement A290). Une pièce coincée, trop vive pour dormir mais qui n'a quitté ni sa place ni son orientation d'une seconde, y passe aussi, si rien ne la commande et si rien n'a bougé autour de son assembly (A424).
 
 **Tests.** T-300..T-307.
 
@@ -2498,7 +2498,7 @@ Voir **PARTIE 19.4 et 19.5**.
 
 - R-760 : les shaders sont des ressources du JAR (`assets/axion/shaders/`), rechargeables, compilés au démarrage du backend, avec un **cache binaire** (`GL_ARB_get_program_binary` si disponible) dans `<gameDir>/axion/cache/shaders/`, invalidé par le hash des sources et la chaîne du pilote.
 - R-761 : un échec de compilation bascule sur le backend vanilla (`E-4001`), jamais un crash.
-- R-762 : les variantes sont générées par permutation de `#define` : `SKINNED`, `DEFORMED`, `DEFORMED_RESIDUAL`, `DEFORMED_TORN` (le matériau du bord déchiré, A409), `PARALLAX`, `CLEARCOAT`, `SHEEN`, `ANISO`, `DECALS`, `CUTOUT`, `SHADOW_RECV`, `SSR`. Le nombre de variantes réellement compilées est borné (`render.max_shader_variants`, défaut 64) et les variantes sont compilées **à la demande**, en arrière-plan, avec une variante de secours immédiate.
+- R-762 : les variantes sont générées par permutation de `#define` : `SKINNED`, `MORPHED` (les cibles de forme, A421), `DEFORMED`, `DEFORMED_RESIDUAL`, `DEFORMED_TORN` (le matériau du bord déchiré, A409), `PARALLAX`, `CLEARCOAT`, `SHEEN`, `ANISO`, `DECALS`, `CUTOUT`, `SHADOW_RECV`, `SSR`. Le nombre de variantes réellement compilées est borné (`render.max_shader_variants`, défaut 64) et les variantes sont compilées **à la demande**, en arrière-plan, avec une variante de secours immédiate.
 
 **Tests.** T-510..T-512, T-904 (compilation à la demande sans à-coup), T-905 (cache binaire).
 
@@ -2877,7 +2877,7 @@ Spécifié en **PARTIE 19.9**.
 | HEADER (64 octets, non compressé)                           |
 |   0   u32  magic         = 0x41_33_44_00  ("A3D\0")         |
 |   4   u16  version_major = 1                                |
-|   6   u16  version_minor = 2                                |
+|   6   u16  version_minor = 3                                |
 |   8   u32  flags                                            |
 |  12   u32  section_count                                    |
 |  16   u64  asset_id                                         |
@@ -2917,9 +2917,11 @@ Spécifié en **PARTIE 19.9**.
 | `DECL` | ensembles de décalques prédéfinis par l'auteur | ✘ | ✔ |
 | `META` | noms complets, unités, auteur, licence, options de compilation | ✔ | ✔ |
 | `EXTR` | extras auteur non interprétés, exposés à l'API | ✔ | ✔ |
+| `MORF` | cibles de forme : les sommets que chacune bouge, position et normale, et leurs noms (disposition 1, A421) | ✘ | ✔ |
 
 - `DEFM` et `STRC` se lisent au natif avec `PHYS`, sans bit de section ; une table refusée laisse l'asset se charger, sans région, et un avertissement le dit (A408, ADR-245 D6).
 - `DEFM`, disposition 2 (A416), et `STRC`, disposition 1 (A397, ADR-234 D9), petit-boutiste, chaque tableau annoncé dans un en-tête borné avant toute allocation (R-901). `DEFM` : en-tête de 32 octets (`layout`, `region_count`, `anchor_bytes`, `binding_count`, `seam_count`, `names_bytes`, `refined_count`, 4 octets nuls), `DeformRegionDesc[]` (88 octets), bitsets d'ancrage (un bit par nœud, complétés à 4 octets), `HullBindingDesc[]` (20 octets : collider, point, cellule, position dans la cellule), `SeamNodeDesc[]` (8 octets : région, nœud, région propriétaire, nœud propriétaire), `RefinedMeshDesc[]` (8 octets : le rang d'un mesh, celui de sa version découpée ; par source croissante, même plage de sommets et même matériau, vérifié au chargement), noms (un octet de longueur puis les octets). `STRC` : en-tête de 16 octets, `StructuralPartDesc[]` (24 octets : empreinte du nom, node racine, parent, plage de régions), `StructuralLinkDesc[]` (56 octets), `order: u16[]`. Le conteneur passe en 1.2 : un fichier 1.1, qui n'a pas ces sections, se relit tel quel (R-880, R-891).
+- `MORF`, disposition 1 (A421, ADR-247), petit-boutiste, facultative et jamais compressée : le rendu la lit lui-même. En-tête de 16 octets (`layout`, `target_count`, `entry_count`, `names_bytes`) ; une cible, 16 octets : première entrée, nombre d'entrées, début du nom, octets du nom ; une entrée, 28 octets : rang du sommet dans `GEOM`, déplacement de la position (3 `f32`), de la normale (3 `f32`), par rang croissant dans chaque cible ; puis les noms, UTF-8. 64 cibles au plus à l'import.
 - R-880 : tout lecteur ignore proprement une section de tag inconnu.
 - R-881 : sections alignées sur 16 octets pour l'accès direct aux structures `repr(C)`.
 - R-882 : CRC32C vérifié au chargement ; une section corrompue invalide l'asset (`E-3007`) et déclenche la recompilation si la source est disponible.
@@ -3273,7 +3275,7 @@ Disposition : 88 octets, alignement 8, sans remplissage ; `data` précède le po
 
 - **Décision (ADR-005)** : AXION n'exige pas de déterminisme bit-à-bit **de la physique** entre machines. L'autorité serveur rend le lockstep inutile, et l'exiger interdirait la parallélisation et le SIMD.
 - **Décision complémentaire (ADR-018)** : la **chaîne de dommage** (impacts → dommage → déformation) est, elle, **déterministe** et calculée par le noyau C-16, afin que le client puisse la reconstruire depuis les événements plutôt que de recevoir des données (P-15, INV-14). Cette exigence est locale à une fonction pure : elle n'impose rien à la physique.
-- R-1020 : la simulation est **reproductible sur une même machine et un même binaire** pour une même séquence d'entrées : ordre d'itération stable (jamais de `HashMap` non ordonnée dans un chemin de simulation), fusion des résultats parallèles dans un ordre fixe, PRNG à graine explicite.
+- R-1020 : la simulation est **reproductible sur une même machine et un même binaire** pour une même séquence d'entrées : ordre d'itération stable (jamais de `HashMap` non ordonnée dans un chemin de simulation), fusion des résultats parallèles dans un ordre fixe, PRNG à graine explicite. Un budget de **temps** épuisé (`budgets.*_ns_per_tick`) reporte du travail au tick suivant selon la machine : la même séquence ne se rejoue à l'identique que s'ils tiennent, ou à `0`, sans limite (A424).
 
 **Tests.** T-620..T-622, T-820..T-822.
 
@@ -3306,15 +3308,21 @@ EFFETS        sound_group, particle_group
 ```text
 stiffness             module apparent, en Pa. Détermine le RAYON de déformation :
                       un matériau rigide concentre l'enfoncement, un matériau
-                      souple le répartit.
+                      souple le répartit. Facteur du rayon (14.4, étape 2) :
+                      (2e11 / stiffness)^(1/4), borné à [1/4, 4] ; 1 pour
+                      l'acier (A423).
 yield_strength        contrainte au-delà de laquelle une part du déplacement
                       devient permanente. En dessous, tout est élastique.
 fracture_strength     contrainte au-delà de laquelle la matière rompt localement
                       (déchirure si ALLOW_TEAR, sinon plafonnement + dommage
                       structurel accru).
-elasticity  [0,1]     fraction du déplacement élastique restituée.
+elasticity  [0,1]     fraction du déplacement élastique restituée : c'est elle qui
+                      se voit et revient ; le reste se perd dans la matière. Ne
+                      touche pas au champ permanent (A423).
 plasticity  [0,1]     fraction du dépassement de yield convertie en permanent.
 max_strain  [0,1]     déformation relative maximale avant rupture obligatoire.
+                      Lue par l'intégrité structurelle (15.2), comme
+                      fracture_energy : jalon M7.
 damping               amortissement du retour élastique (oscillation de tôle).
 hardness_pressure (Pa) dureté dynamique d'indentation : pression moyenne sous
                       l'indenteur pendant l'enfoncement plastique. C'est elle qui
@@ -3477,6 +3485,7 @@ Pour chaque roue, à chaque sous-pas :
 - R-1051 : un raycast de roue ignore les colliders de sa propre assembly, les proxies d'entités et les débris de la même assembly durant `vehicle.debris_ignore_s` (défaut 1 s).
 - R-1052 : nombre de roues libre (0 à 32 ; zéro, un véhicule sans roue au schéma de definition 12, ADR-204 D3, amendement A90) ; aucune architecture n'est privilégiée.
 - R-1053 : **couplage avec la déformation** : l'ancrage de suspension d'une roue suit la déformation de la région qui le porte. Un impact qui enfonce un passage de roue décale l'ancrage, ce qui modifie le carrossage apparent et la géométrie de direction — sans aucune règle dédiée. L'amplitude de ce décalage est bornée par `vehicle.max_suspension_misalignment` (défaut 0.15 m) au-delà duquel la roue est déclarée `JAMMED` (elle ne tourne plus librement) puis, au seuil structurel, se détache. **Précisé** (ADR-242 D5, D6, amendement A405, T-961, T-1487, T-1490) : ce couplage est un effet que la definition déclare (`deformation.follow.wheels`, défaut vrai) ; le rayon de la roue part de l'ancrage déplacé par **sa** tôle, la roue est `JAMMED` (bit 1 de ses drapeaux de rapport) quand le décalage dépasse `vehicle.max_suspension_misalignment` ou quand sa région est rompue, et elle reçoit alors un couple de retenue qu'aucun frein ne dépasse ; **le détachement est une action de M7**, que le schéma 19 refuse encore. R-1053 et R-1155 ne se contredisent pas : R-1155 borne la précision de la **force** d'un contact, R-1053 dit **où est monté** ce qui le produit. La tôle d'un engin n'est toujours pas touchée par ses propres rayons (R-1051). Le matériau d'exemple `axion:sheet_metal` (pression d'indentation 3,0e5 Pa, **de conception, non mesurée**) laisse une roue marquer une carrosserie, ce que l'acier plein (7,5e8 Pa) ne fait pas.
+- R-1054 : **ce qu'un appui pousse** (ADR-159 D3, ADR-248, amendement A424). Une roue, un échantillon de chenille ou un pied qui porte sur un corps dynamique lui rend sa réaction entière : la charge traverse un corps tenu et passe à ce qui le porte. Aucun de ces appuis ne fait fuir un corps plus vite qu'il ne le suit : la vitesse de l'engin au point, plus la détente de sa suspension, et pour un frottement la vitesse de la gomme, de la bande ou du pas. Un corps endormi ne reçoit rien ; il se réveille sous un engin qui bouge.
 
 - R-1077 : **les roues escamotables** (ADR-228, CAP-100, amendement A382). Au schéma de definition 18, une roue peut déclarer
   `retract` : `{ node?, axis?, angle?, offset?, time, under_load?, command }`. Sa position va de 0 (sortie) à 1 (rangée) ; le
@@ -4451,10 +4460,14 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
       depth [m]  = sqrt( V_def / (PI * R_eff) ) / M.deformation_resistance
       depth       = clamp(depth, 0, R.max_disp)
     R_eff est celui porté par l'ImpactDesc ; la cohérence A ≈ 2·PI·R_eff·depth
-    entre C-41 et C-42 est vérifiée par T-810b.
+    entre C-41 et C-42, à E_def égale à l'énergie de l'impact, est vérifiée par
+    T-810b tant que la calotte est peu profonde (13.3bis). Au-delà, l'aire
+    s'arrête à sa borne et la profondeur continue, jusqu'à R.max_disp : bornée à
+    R_eff/2, tous les chocs de route laisseraient la même marque (A423).
  2. rayon d'influence :
-      radius = sqrt(A / pi) * M.spread_factor
+      radius = sqrt(A / pi) * M.spread_factor * K(M.stiffness)
                + R.thickness * M.thickness_spread
+      K(E) = clamp((2e11 / E)^(1/4), 1/4, 4), deux racines carrées (11.3, A423)
       radius = clamp(radius, R.cell_size, R.max_radius)
       (spread_factor et thickness_spread sont des constantes du matériau,
        déclarées, jamais codées en dur)
@@ -4470,11 +4483,11 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
       // séparation élastique / plastique
       sigma_local = sigma * w
       si sigma_local <= M.yield_strength :
-          d_élastique_i += delta
+          d_élastique_i += delta * M.elasticity
       sinon :
           excess   = (sigma_local - M.yield_strength) / sigma_local
           d_plast  = delta * excess * M.plasticity
-          d_élast  = delta - d_plast
+          d_élast  = (delta - d_plast) * M.elasticity
           d_plastique_i = det::quantize_i8(
               clamp(d_plastique_i * step + d_plast, -max_disp, +max_disp), step)
           d_élastique_i += d_élast
@@ -4522,7 +4535,9 @@ STOCKAGE GPU
 
 UPLOAD
   - seules les pages marquées dirty sont uploadées (glBufferSubData sur la plage)
-  - au plus render.max_deform_pages_per_frame pages par frame (défaut 256) ;
+  - au plus render.max_deform_pages_per_frame pages par frame (défaut 256), la
+    plus ancienne d'abord : une page qui change après son envoi repasse derrière
+    celles qui attendent, et un engin qui change sans cesse n'affame personne ;
     les pages restantes attendent la frame suivante (le rendu montre alors
     l'état de la frame précédente pour ces zones, écart borné à 1 frame)
 
@@ -4586,7 +4601,7 @@ En plus du champ, un auteur peut déclarer :
 ```
 
 - R-1260 : les **bones de déformation** sont pilotés par une statistique du champ (déplacement moyen, direction dominante, déformation maximale) et permettent des effets structurels qu'un lattice local rend mal : une porte qui se voile globalement, un châssis qui se vrille. Ils réutilisent le squelette existant : **aucun coût GPU supplémentaire par rapport à un mesh déjà skinné**, seul le calcul de la statistique de champ s'ajoute côté CPU (mesuré par B-19). Les statistiques sont les sources de pistes procédurales `region.<nom>.{mean_disp, max_disp, max_strain, version}` et `deform.<part>.{mean_disp, max_disp, max_strain}`, calculées par le rendu sur le champ qu'il tient, sans coût GPU (ADR-239, amendement A402) ; la source `energy` n'existe pas côté client. Une definition les déclare au **schéma 22** par `deformation.extras.bones[]`, 64 au plus, chacun `{ bone, driven_by, axis, scale, max_angle }` : `driven_by` une de ces sources, `axis` `x`, `y` ou `z`, l'angle valant la statistique fois `scale`, tenu entre `-max_angle` et `max_angle` radians. C'est une piste procédurale de rotation écrite en moins de mots : une piste déclarée sur le même os et le même axe prime. Les schémas d'avant lisent `bones` sans l'exécuter, et l'avertissement le dit (amendement A419).
-- R-1261 : les **morph targets** sont pilotés de la même façon ; ils sont chargés en mémoire GPU seulement si la definition les déclare, et sont plafonnés (`render.max_morph_targets_per_asset`, défaut 8). Au cap de ce plafond, les premières cibles déclarées sont gardées ; le poids d'une cible suit une courbe de la statistique, tenue entre 0 et 1. Le format de données qui les déclare s'ouvre au **schéma de definition 22** (ADR-246, amendement A409) : `deformation.extras.morphs[]`, de 64 cibles au plus, chacune `{ target, driven_by, map }` — `target` un nom unique de 64 octets au plus, `driven_by` une statistique de R-1260 (`region.<nom>.<statistique>` ou `deform.<part>.<statistique>`, **`energy` refusée** : elle n'existe pas côté client), `map` une courbe de 2 à 64 points aux abscisses strictement croissantes. Les schémas d'avant lisent `morphs` sans le juger. Le format est celui de la déclaration : la cible se résout contre les données de morph de l'asset au chargement, et la pondération GPU des sommets reste à écrire (ADR-246, « Pas dans ce chantier »).
+- R-1261 : les **morph targets** sont pilotés de la même façon ; ils sont chargés en mémoire GPU seulement si la definition les déclare, et sont plafonnés (`render.max_morph_targets_per_asset`, défaut 8). Au cap de ce plafond, les premières cibles déclarées sont gardées ; le poids d'une cible suit une courbe de la statistique, tenue entre 0 et 1. Le format de données qui les déclare s'ouvre au **schéma de definition 22** (ADR-246, amendement A409) : `deformation.extras.morphs[]`, de 64 cibles au plus, chacune `{ target, driven_by, map }` — `target` un nom unique de 64 octets au plus, `driven_by` une statistique de R-1260 (`region.<nom>.<statistique>` ou `deform.<part>.<statistique>`, **`energy` refusée** : elle n'existe pas côté client), `map` une courbe de 2 à 64 points aux abscisses strictement croissantes. Les schémas d'avant lisent `morphs` sans le juger. La cible est celle du modèle (`targets[]` de glTF, `POSITION` et `NORMAL`, nommée par `extras.targetNames`, sinon `morph_<rang>`), que la compilation emporte dans `MORF` (7.3) ; elle bouge le sommet au repos, **avant** les os puis le champ. Un mesh qu'aucune cible à poids non nul ne bouge se dessine par la variante d'avant, sans une lecture de plus ; au CPU, les sommets bougés comptent dans `render.vanilla_max_deformed_vertices`. Une cible que le modèle n'a pas, une source sans région et une cible au-delà du plafond se disent au chargement (ADR-247, amendement A421).
 - R-1262 : ces compléments sont **facultatifs** ; leur absence ne dégrade pas le système de base.
 
 ## 14.9 Déformation et collision (C-45)
@@ -4724,7 +4739,8 @@ T-816  aucune allocation dans la boucle chaude après échauffement
 T-817  axion-cli deform produit le même champ que le jeu (bit à bit)
 T-818  nœuds ancrés immobiles ; bord soudé non déformé
 T-810b COHÉRENCE C-41 / C-42 : pour un même impact, A ≈ 2·pi·R_eff·depth à 2 %
-       près ; les deux composants utilisent le même modèle d'indentation
+       près ; les deux composants utilisent le même modèle d'indentation. Au-delà
+       de d = R_eff/2, l'aire est à sa borne et le creux suit toujours sa loi (A423)
 T-810c deformation_resistance agit bien comme DIVISEUR : doubler sa valeur
        divise la profondeur par deux, à énergie et géométrie égales
 T-819  cellule inversée détectée et corrigée, aucun artefact visuel persistant
@@ -6496,10 +6512,38 @@ T-1646 sous une échelle des distances, l'allure d'un engin se dit en blocs par 
        terrain ne l'arrête que devant ce qu'il atteindra (A420, R-646, R-648, R-649, `BlockPaceTest`)
 T-1647 un engin que le monde cesse de suivre garde l'état du tick en cours et ne se dit plus simulé (A420, R-649, GameTest)
 T-1648 à l'échelle 100, le couloir d'un engin à 300 m/s est celui des 3 blocs par seconde qu'il fait (A420, R-646, GameTest)
+T-1700 les lignes de déplacement d'un modèle à cibles de forme : une par contenu, interpolées, suivies au changement de repère (A421,
+       R-1261, `ax-asset`)
+T-1701 la section `MORF` s'écrit et se relit ; une table, un sommet, un nombre ou un nom faux se refuse (A421, R-901, idem)
+T-1702 deux sommets que les cibles ne bougent pas pareil ne se soudent pas (A421, R-1261, idem)
+T-1703 un glTF à cibles, de la source au conteneur : noms, échelle, axe, plafond de 64, déplacement non fini refusé (A421, R-1261,
+       `gltf_import`)
+T-1704 la tôle découpée emporte les cibles, à leur place dans le triangle (A421, R-1244, `ax-asset`)
+T-1705 la section `MORF` que le natif écrit est celle que le jeu lit, au même fichier de référence (A421, `fixture_a3d`,
+       `MorphTargetsTest`)
+T-1706 les premières cibles déclarées se chargent au plafond ; une cible absente, une source sans région se disent (A421, R-1261,
+       `MorphTargetsTest`)
+T-1707 le tampon du GPU et le calcul du CPU donnent le même sommet ; sans poids, rien n'est choisi (A421, R-1261, idem)
+T-1708 la cible bouge le sommet au repos, puis ses os le portent (A421, R-792, idem)
+T-1709 le shader sans `MORPHED` n'a aucune trace des cibles ; avec, la cible vient avant les os et le champ (A421, R-762, idem)
 T-1710 deux charges tenues dans la même cellule s'arrêtent toutes les deux, avec l'énergie que chacune prendrait seule ; le registre
        garde chaque creux qu'un autre ne couvre pas, et reste borné (A422, R-1180, `ax-physics`)
-T-1711 un engin de 4,2 t posé sur un buggy de tôle à vingt-quatre places : l'écrasement finit à chacune (A422, R-1180, CAP-126,
-       `ax-ffi/tests/ecrasement.rs`)
+T-1711 un engin de 4,2 t, sur patins puis sur chenilles, posé sur un buggy de tôle à vingt-quatre places : l'écrasement finit à
+       chacune (A422, A424, R-1180, CAP-126, `ax-ffi/tests/ecrasement.rs`)
+T-1712 une roue ne donne aucune vitesse à un corps qui dort ; un engin qui arrive le réveille (A424, R-1054, `ax-physics`)
+T-1713 une pièce coincée qui vibre s'endort avec sa pile, même si seule son assembly en touche les corps ; une pièce qui balance, qui
+       tourne sur place ou qu'on commande n'est pas freinée (A424, FM-22, `ax-physics`)
+T-1714 une pièce tombée dans le vide n'emporte pas l'origine de sa grappe (A424, R-462, `ax-physics/tests/grappes.rs`)
+T-1715 un engin garé part avec son chunk quand plus personne ne le garde (A424, `SortieDesAssembliesGameTests`)
+T-1716 une plaque de 13 kg sous une chenille ne part pas plus vite que l'engin ne tombe et ne se détend, à quarante-neuf places
+       (A424, R-1054, `ax-physics/tests/tracks.rs`)
+T-1717 une plaque de 13, 60 ou 400 kg passe la charge de l'engin à la plateforme qui la porte, à 10 % près (A424, R-1054, idem)
+T-1650 deux côtés divergés convergent : le champ d'un client qui a reçu d'autres chocs que le serveur se remplace par le sien (T-824,
+       `ax-ffi/tests/deform_convergence_abi.rs`)
+T-1651 une rafale de deux plafonds de pages part en deux frames, même si le premier engin change encore (A423, T-913, `DeformStoreTest`)
+T-1652 une page laissée par le plafond part à la frame d'après, même si les pages parties changent encore (A423, T-913, idem)
+T-1653 un coup sur le collider de l'asset entier (`collision.mode`), qu'aucun node ne porte, creuse la tôle de son corps comme avec un
+       node collider ; un corps sans tôle n'emprunte pas celle d'un autre (A423, `ax-ffi/tests/porte_frappee.rs`, `impacts.rs`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -9662,7 +9706,10 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A418 | 2026-12-31 | recette de M6, relevé de ce que M6 hérite (ADR-231) : ce qui annonçait encore « avec M6 » | R-1440 : `stage:` est tiré ; R-750 et la table 25.2 : le dernier palier du budget GPU, les tampons du champ comptés ; R-844 à R-847, R-1812 : `deformation` a ses niveaux, `collider_refit` renvoie au serveur ; 21.11 : T-1633 à T-1635 | le déclencheur d'étape était accepté par le vérificateur et jamais tiré ; aucun niveau de déformation ne se réglait par le gouverneur ; ni ABI, ni protocole, ni format ; l'octet `deformation` du profil DM-18 reste à 0, le niveau partant assembly par assembly (ADR-239 D4) |
 | A419 | 2026-12-31 | recette de M6, relevé des clés de definition acceptées et jamais lues (choix recommandés, sous l'autonomie donnée par Killian) | 3.17 : `REFIT_COLLIDERS` ; 5.21 : R-595 ; 14.5 : R-1232 ; 14.7 : R-1250 ; 14.8 : R-1260 et son exemple ; 14.9 : les variantes de collider, R-1271, R-1275 ; 21.11 : T-1636 à T-1644 | `deformation.enabled`, `min_quality`, `extras.bones`, `no_deform`, `hide_when_destroyed`, `parts[].meshes` et `collider_variants` étaient acceptées et sans effet ; frontières : ABI 88, `DEFN` 17 ; schéma de definition 22, encore ouvert : `meshes` et `collider_variants` y nomment des nodes, avant lui ils se lisent sans s'exécuter et le chargement le dit ; les clés qui attendent M7, M8 et M9, et les morph targets, se disent au chargement ; ni protocole, ni format de sauvegarde |
 | A420 | 2026-12-31 | rapport d'un projet utilisateur, vérifié dans le code (choix recommandés, sous l'autonomie donnée par Killian) | 5.30 : R-646, R-648 et R-649 précisées, leurs essais ; 21.11 : T-1646 à T-1648 | sous une échelle des distances, la garde du terrain, l'attente, le couloir et la garde du monde prédit prenaient des m/s pour des blocs par seconde : un engin rapide était arrêté loin du bord et demandait des chunks trop loin ; un engin sorti de la zone suivie gardait l'état du tick d'avant ; Java seul : ni ABI, ni protocole, ni format |
+| A421 | 2026-12-31 | ADR-247 (recette de M6, C-21, C-68 ; choix recommandés, sous l'autonomie donnée par Killian) : les cibles de forme d'un modèle se dessinent | 7.2 et 7.3 : conteneur 1.3, section `MORF` ; 14.6 : R-762 (`MORPHED`) ; 14.8 : R-1261 ; 21.11 : T-1700 à T-1709, T-956 | la definition les déclarait depuis A409, l'import les jetait et le rendu ne les demandait pas ; compilateur d'assets 19 : chaque asset se recompile une fois ; ni ABI, ni protocole, ni sauvegarde, ni schéma |
 | A422 | 2026-12-31 | recette de M6, GameTest T-1621 rouge à une nouvelle place (choix recommandé, sous l'autonomie donnée par Killian) | 13.5 : R-1180 précisée ; 21.11 : T-1710, T-1711 | le registre des creux gardait un seul creux par cellule, au point moyen de l'agrégation : une charge posée à côté d'une plus lourde se recreusait à chaque tick, sans fin ; ni ABI, ni protocole, ni format |
+| A423 | 2026-12-31 | recette de M6, essais du CDC écrits après coup (T-842, T-810b, T-913, T-950 ; choix recommandés, sous l'autonomie donnée par Killian) | 11.3 : `stiffness` et `elasticity` ont leur formule, `max_strain` et `fracture_energy` leur jalon (M7) ; 14.4 : étapes 1, 2 et 4 ; 14.6 : la file des pages ; 21.11 : T-1650 à T-1653 | l'aluminium et l'acier marquaient pareil, l'élasticité n'était pas lue, un engin qui change à chaque frame affamait les autres, un asset sans node collider perdait de la santé sans se creuser ; ni ABI, ni protocole, ni format, ni version du noyau |
+| A424 | 2026-12-31 | recette de M6, T-1621 et deux essais lointains rouges à la CI ; ADR-248 et précisions d'ADR-123, ADR-207 et ADR-235 (choix recommandés, sous l'autonomie donnée par Killian) | 5.7 : R-462 précisée ; 5.23 : FM-22 étendu ; 10.9 : R-1020 précisée ; 12.2 : R-1054 ; 13.5 : R-1180 précisée ; 21.11 : T-1711 à T-1717 | un engin posé sur une tôle la marquait sans fin : la réaction des chenilles lançait un capot de 13 kg à 265 m/s, une pièce coincée tenait la pile éveillée, un corps endormi accumulait des poussées, une charge tenue comptait comme un choc, une pièce tombée dans le vide emportait l'origine du monde ; un engin garé gardait son chunk chargé ; Rapier embarqué P11 ; ni ABI, ni protocole, ni format |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

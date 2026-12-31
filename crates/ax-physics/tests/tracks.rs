@@ -1438,3 +1438,124 @@ fn t1358_une_chenille_ecrase_l_epave_qu_elle_porte_puis_s_arrete_de_l_enfoncer()
     assert!(tous.iter().all(|(sur, ..)| *sur == EPAVE));
     assert!(dernier < 600, "encore au tick {dernier}");
 }
+
+/// Une plaque mince de `masse` posée de travers sur un bloc, l'engin lâché dessus de `chute` : sa plus grande vitesse.
+fn plaque_sous_l_engin(masse: f32, chute: f32, ecart: Vec3) -> f32 {
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [40.0, 40.0], Quat::IDENTITY, 0.8);
+    let bloc = 0.3;
+    world
+        .add_assembly(
+            BodyKind::Static,
+            Vec3::new(1.0, bloc / 2.0, 0.0),
+            Quat::IDENTITY,
+            &[collider([0.3, bloc / 2.0, 0.3], 1000.0, 0.8)],
+        )
+        .expect("bloc");
+    let demi = [0.5, 0.02, 0.4];
+    let plaque = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(1.0, bloc + demi[1], 0.0) + ecart,
+            Quat::IDENTITY,
+            &[collider(
+                demi,
+                masse / (8.0 * demi[0] * demi[1] * demi[2]),
+                0.5,
+            )],
+        )
+        .expect("plaque");
+    poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR + bloc + chute, 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    let mut plus = 0.0f32;
+    for _ in 0..40 {
+        avancer(&mut world, TICK);
+        plus = plus.max(world.velocity(plaque).expect("plaque").length());
+    }
+    plus
+}
+
+#[test]
+fn t1716_une_plaque_legere_n_est_pas_ejectee_par_la_chenille_qui_l_ecrase() {
+    let chute = 0.5;
+    // Une chenille ne pousse pas plus vite qu'elle ne tombe et ne se détend ; le double pour ce que la plaque bascule. La
+    // charge posée d'un coup la jetait à 57 m/s, et un capot écrasé à 265 m/s.
+    let detente = 30.0 * 0.25 / 2.8;
+    let borne = 2.0 * ((2.0 * 9.81 * (chute + 0.3f32)).sqrt() + detente);
+    let mut trop = Vec::new();
+    for x in -3..=3 {
+        for z in -3..=3 {
+            let ecart = Vec3::new(x as f32 * 0.15, 0.0, z as f32 * 0.15);
+            let vitesse = plaque_sous_l_engin(13.0, chute, ecart);
+            println!("{ecart:?} : {vitesse:.1} m/s");
+            if vitesse > borne {
+                trop.push((ecart, vitesse));
+            }
+        }
+    }
+    assert!(trop.is_empty(), "plus de {borne:.1} m/s : {trop:?}");
+}
+
+/// Ce que l'engin à l'équilibre donne de vitesse, en un sous-pas et au-delà de la pesanteur, à la plateforme libre qu'il a
+/// sous lui, une plaque de `plaque` kilogrammes entre eux.
+fn charge_transmise(plaque: Option<f32>) -> f32 {
+    let mut world = monde();
+    let demi = [4.0, 0.25, 4.0];
+    let plateforme = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, -demi[1], 0.0),
+            Quat::IDENTITY,
+            &[collider(demi, 500.0, 0.8)],
+        )
+        .expect("plateforme");
+    let mince = [1.6, 0.02, 2.6];
+    if let Some(masse) = plaque {
+        world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::new(0.0, mince[1], 0.0),
+                Quat::IDENTITY,
+                &[collider(
+                    mince,
+                    masse / (8.0 * mince[0] * mince[1] * mince[2]),
+                    0.8,
+                )],
+            )
+            .expect("plaque");
+    }
+    let dessus = plaque.map_or(0.0, |_| 2.0 * mince[1]);
+    poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR + dessus, 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    // Au premier sous-pas, les rayons ne voient encore rien : tout tombe ensemble.
+    avancer(&mut world, TICK);
+    let avant = world.velocity(plateforme).expect("plateforme").y;
+    avancer(&mut world, TICK);
+    avant - world.velocity(plateforme).expect("plateforme").y - 9.81 * TICK
+}
+
+#[test]
+fn t1717_une_plaque_legere_passe_la_charge_de_l_engin_a_ce_qui_la_porte() {
+    let nue = charge_transmise(None);
+    assert!(nue > 0.0);
+    for masse in [400.0, 60.0, 13.0] {
+        let avec = charge_transmise(Some(masse));
+        println!("{masse} kg : {avec} m/s au lieu de {nue}");
+        assert!(
+            (avec / nue - 1.0).abs() < 0.1,
+            "{masse} kg : {avec} au lieu de {nue}"
+        );
+    }
+}

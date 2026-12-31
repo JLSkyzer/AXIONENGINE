@@ -248,6 +248,24 @@ public final class BancDeRendu {
     private static final float BRAS_PIED = 0.5f;
     private static final float BRAS_SEGMENT = 1.0f;
 
+    /**
+     * T-908, T-956 : une plaque d'une seule pièce, debout, liée à deux os, dont la cible de forme {@code pli} écarte le bord
+     * gauche quand la tôle est creusée ({@code tools/assets/animation_essai.py}).
+     */
+    private static final String TOLE = "axion:test/anime/tole_skinnee";
+
+    /** La tôle : demi-largeur, hauteur, demi-épaisseur, écart de son bord gauche à plein poids de sa cible. */
+    private static final float TOLE_DEMI = 0.6f;
+    private static final float TOLE_HAUTEUR = 1.6f;
+    private static final float TOLE_EPAISSEUR = 0.03f;
+    private static final float TOLE_PLI = 0.3f;
+
+    /** Le coup porté à la tranche du haut, en joules : assez pour une bosse de plusieurs pixels, trop peu pour la déchirer. */
+    private static final float COUP_SUR_LA_TOLE = 5.0e3f;
+
+    /** De combien de pixels, au moins, la bosse abaisse la tranche du haut, et les os inclinent la tôle. */
+    private static final int BOSSE_VISIBLE = 4;
+
     /** R-791 : les instances skinnées à Q-3, niveau que le banc force sous le natif (ADR-192 D1). */
     private static final int PLAFOND_SKINNES = 64;
 
@@ -366,9 +384,9 @@ public final class BancDeRendu {
             : NATIF
             ? List.of("backend", "T-512", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "T-908", "ADR-155, overlays", "T-541", "ADR-192 D10, prise d'un mod", "T-542", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-503", "T-510", "T-479", "T-511", "T-491", "T-491b",
                     "T-491c", "T-905", "T-904", "T-492", "T-481", "ADR-191 D7, écouteur et quality()",
-                    "ADR-191 D5 et D6 chez le client", "ADR-193 D2 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472", "T-473", "ADR-177 D1, rendu",
+                    "ADR-191 D5 et D6 chez le client", "ADR-193 D2 chez le client", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-910, tôle intacte", "R-1240, bosse à l'écran", "T-956", "T-908, os, cible et champ", "T-472", "T-473", "ADR-177 D1, rendu",
                     "erreurs AXION")
-            : List.of("backend", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-472",
+            : List.of("backend", "T-470", "T-474", "ADR-194, dessin par assembly", "ADR-151 D9", "ADR-151 D7", "cartes de matériau", "ADR-164", "ADR-155, animation", "R-742", "ADR-155, overlays", "T-493", "T-476", "T-483", "ADR-150 D3", "T-713f", "T-410", "ADR-150 D7", "T-365", "ADR-163 D3", "ADR-192 D3, détails", "ADR-190 D2", "ADR-190 D3", "T-471", "T-491d, journal et statut", "C-73 : l'overlay de diagnostic", "T-910, tôle intacte", "R-1240, bosse à l'écran", "T-956", "T-472",
                     "T-473", "ADR-177 D1, rendu", "erreurs AXION"));
 
     private static JournalDuBanc journal;
@@ -502,6 +520,13 @@ public final class BancDeRendu {
     private static AxionEntity bras;
     private static CapturesDuBanc.Capture fondBras;
     private static CapturesDuBanc.Capture brasTbo;
+    /** La tôle, le fond sans elle, et ses silhouettes intacte puis cabossée. */
+    private static AxionEntity tole;
+    private static int assembliesAvantTole;
+    private static CapturesDuBanc.Capture fondTole;
+    private static CapturesDuBanc.Masque toleIntacte;
+    private static CapturesDuBanc.Masque toleCabossee;
+    private static CapturesDuBanc.Masque tolePliee;
     private static QualityForceResult priseDeMod;
     private static final List<AxionEntity> brasCopies = new ArrayList<>();
     private static long plafonnesAvant;
@@ -1793,6 +1818,7 @@ public final class BancDeRendu {
             une("juger ADR-150 D7", mc -> jugerD7(mc, mc.level.getEntity(chuteId)));
             serveur("retirer l'assembly lâchée", s -> chute.discard());
             jusqua("l'assembly lâchée retirée", 60, mc -> mc.level.getEntity(chuteId) == null);
+            cabosserLaTole();
         }
 
         une("juger T-472, T-473 et le journal", mc -> {
@@ -1967,6 +1993,129 @@ public final class BancDeRendu {
         une("éteindre les overlays de l'animation", mc -> overlaysDeLAnimation(false));
     }
 
+    /**
+     * Une tôle intacte, puis cognée sur sa tranche du haut : la bosse se voit (R-1240), et la cible de forme que le champ pilote
+     * écarte son bord gauche (T-956). Au natif, ses os la plient ensuite : l'image du GPU, qui porte la cible, les os et le champ
+     * dans le shader, est celle du calcul de référence au CPU (T-908). En dernier : l'observateur de T-410 tient la scène éveillée.
+     */
+    private static void cabosserLaTole() {
+        stabiliser("le fond de la tôle");
+        une("capturer le fond de la tôle", mc -> {
+            fondTole = capturer(mc, "tole_fond.png");
+            assembliesAvantTole = AxionRenderPass.lastFrame().assemblies();
+        });
+        serveur("poser la tôle", s -> tole = AssembliesDeTest.poser(
+                s.overworld(), TOLE, positionPanneau(Z_PLAT), QUART_DE_TOUR_A_DROITE));
+        jusqua("la tôle rendue, ses clips liés", 120, mc -> mc.level.getEntity(tole.getId()) != null
+                && dessinees(assembliesAvantTole + 1) && tole.hasPhysicalBounds() && !tole.animation().clips().isEmpty());
+        stabiliser("la tôle intacte");
+        une("juger la tôle intacte", mc -> jugerToleIntacte(capturer(mc, "t910_intacte.png"), derniereVue));
+        serveur("cogner la tôle", s -> {
+            Vec3 tranche = tole.position().add(0.0, TOLE_HAUTEUR, 0.0);
+            tole.queueHit(new DamageIntake.Hit(false, new double[] {tranche.x, tranche.y, tranche.z},
+                    new float[] {0f, 1f, 0f}, COUP_SUR_LA_TOLE, 0f, dev.axion.physics.SimCommandStream.NO_SOURCE, 4, 1 << 1, 0,
+                    "axion:banc"));
+        });
+        jusqua("la bosse chez le client", 60, mc -> jauge("axion.render.deformed_assemblies") == 1
+                && jauge("axion.render.morphed_assemblies") == 1);
+        // L'élastique revient en 5 s au plus (deformation.elastic_release_s) : la bosse qui reste est celle qu'on juge.
+        pendant("le retour de la tôle", 6 * 20);
+        stabiliser("la tôle cabossée");
+        une("juger la bosse et la cible de forme", mc -> jugerToleCabossee(capturer(mc, "t956_cabossee.png"), derniereVue));
+        if (NATIF) {
+            serveur("plier la tôle", s -> tole.animation().play("plier", 0, 1f, 0f));
+            jusqua("la tôle skinnée au rendu", 120, mc -> skinnes() == 1);
+            stabiliser("la tôle pliée, au GPU");
+            une("capturer la tôle pliée au GPU", mc -> tolePliee = CapturesDuBanc.masque(fondTole, capturer(mc, "t908_tole_gpu.png")));
+            une("forcer le skinning de la tôle au CPU", mc -> AxionRenderPass.quality()
+                    .force(QualitySubsystem.SKINNING, QualityLevel.OFF));
+            jusqua("la tôle skinnée au CPU", 60, mc -> sommetsSkinnesVanilla() > 0);
+            stabiliser("la tôle pliée, au CPU");
+            une("juger T-908 sur la tôle", mc -> jugerTolePliee(capturer(mc, "t908_tole_cpu.png")));
+            une("rendre le skinning au gouverneur, après la tôle", mc -> AxionRenderPass.quality().auto(QualitySubsystem.SKINNING));
+        }
+        serveur("retirer la tôle", s -> tole.discard());
+        jusqua("la tôle retirée", 60, mc -> mc.level.getEntity(tole.getId()) == null);
+    }
+
+    private static long jauge(String nom) {
+        return dev.axion.diag.JavaMetrics.GLOBAL.gauge(nom, "count").value();
+    }
+
+    /** {@return la boîte à l'écran d'une tôle dont le bord gauche est en {@code gauche}, dans le repère de l'asset} */
+    private static int[] boiteDeLaTole(float gauche, CapturesDuBanc.Capture capture, Vue vue) {
+        List<Vector3f> sommets = new ArrayList<>();
+        for (float x : new float[] {gauche, TOLE_DEMI}) {
+            for (float y : new float[] {0f, TOLE_HAUTEUR}) {
+                for (float z : new float[] {-TOLE_EPAISSEUR, TOLE_EPAISSEUR}) {
+                    sommets.add(new Vector3f(x, y, z));
+                }
+            }
+        }
+        return boiteProjetee(sommets, tole, capture, vue);
+    }
+
+    /** {@return la première ligne du masque dans la colonne de l'écran où tombe le milieu de la tranche du haut} */
+    private static int hautAuMilieu(CapturesDuBanc.Masque masque, CapturesDuBanc.Capture capture, Vue vue) {
+        int colonne = (int) Math.floor(projeter(
+                vue, tole.position().add(0.0, TOLE_HAUTEUR, 0.0), capture.largeur(), capture.hauteur())[0]);
+        for (int y = 0; y < capture.hauteur(); y++) {
+            if (masque.change()[y * capture.largeur() + colonne]) {
+                return y;
+            }
+        }
+        return capture.hauteur();
+    }
+
+    /** T-910 : intacte, la tôle se dessine à ses cotes, et rien d'elle ne lit de champ ni de cible. */
+    private static void jugerToleIntacte(CapturesDuBanc.Capture capture, Vue vue) {
+        toleIntacte = CapturesDuBanc.masque(fondTole, capture);
+        int[] attendue = boiteDeLaTole(-TOLE_DEMI, capture, vue);
+        int ecart = ecart(toleIntacte, attendue);
+        long deformees = jauge("axion.render.deformed_assemblies");
+        long formes = jauge("axion.render.morphed_assemblies");
+        RAPPORT.noter("T-910, tôle intacte", ecart <= ECART_BOITE && deformees == 0 && formes == 0, String.format(Locale.ROOT,
+                "boîte %s, attendue %s (écart %d, %d tolérés) ; %d assembly déformée, %d à cible de forme",
+                Arrays.toString(toleIntacte.boite()), Arrays.toString(attendue), ecart, ECART_BOITE, deformees, formes));
+    }
+
+    /**
+     * R-1240 : la tranche du haut descend là où le coup est tombé. T-956 : la cible, à plein poids, porte le bord gauche à sa
+     * place exacte ; le bord droit et le sol ne bougent pas.
+     */
+    private static void jugerToleCabossee(CapturesDuBanc.Capture capture, Vue vue) {
+        toleCabossee = CapturesDuBanc.masque(fondTole, capture);
+        int avant = hautAuMilieu(toleIntacte, capture, vue);
+        int apres = hautAuMilieu(toleCabossee, capture, vue);
+        RAPPORT.noter("R-1240, bosse à l'écran", apres - avant >= BOSSE_VISIBLE, String.format(Locale.ROOT,
+                "au milieu, le haut de la tôle passe de la ligne %d à la ligne %d : %d pixels de creux, %d exigés",
+                avant, apres, apres - avant, BOSSE_VISIBLE));
+        int[] attendue = boiteDeLaTole(-TOLE_DEMI - TOLE_PLI, capture, vue);
+        int ecart = ecart(toleCabossee, attendue);
+        RAPPORT.noter("T-956", ecart <= ECART_BOITE, String.format(Locale.ROOT,
+                "cible de forme à plein poids : boîte %s, attendue %s (écart %d, %d tolérés) ; intacte : %s",
+                Arrays.toString(toleCabossee.boite()), Arrays.toString(attendue), ecart, ECART_BOITE,
+                Arrays.toString(toleIntacte.boite())));
+    }
+
+    /** T-908 : cible, os et champ composés par le shader couvrent les mêmes pixels que composés par la référence au CPU. */
+    private static void jugerTolePliee(CapturesDuBanc.Capture auCpu) {
+        CapturesDuBanc.Masque reference = CapturesDuBanc.masque(fondTole, auCpu);
+        int differents = 0;
+        int inclinee = 0;
+        for (int i = 0; i < reference.change().length; i++) {
+            differents += reference.change()[i] != tolePliee.change()[i] ? 1 : 0;
+            inclinee += reference.change()[i] != toleCabossee.change()[i] ? 1 : 0;
+        }
+        double part = differents / (double) Math.max(1, reference.nombre());
+        double tolerance = toleranceSilhouette();
+        RAPPORT.noter("T-908, os, cible et champ", reference.nombre() > 0 && part <= tolerance
+                && inclinee > 10 * Math.max(1, differents) && ecart(tolePliee, toleCabossee.boite()) >= BOSSE_VISIBLE,
+                String.format(Locale.ROOT,
+                        "GPU %d px, CPU %d px, %d différents (%.3f %%, %.3f %% tolérés) ; les os en ont déplacé %d",
+                        tolePliee.nombre(), reference.nombre(), differents, part * 100.0, tolerance * 100.0, inclinee));
+    }
+
     private static void overlaysDeLAnimation(boolean allumes) {
         AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.BONES, allumes);
         AxionRenderPass.setOverlay(dev.axion.debug.DebugOverlays.Overlay.NODES, allumes);
@@ -2038,7 +2187,7 @@ public final class BancDeRendu {
      * T-908 au natif, partie skinning (ADR-155, tranche 5), et R-742 au vanilla (tranche 6a) : la silhouette du bras
      * plié couvre la boîte que projettent ses sommets skinnés par cette référence — chacun porté par ses os, au
      * coude plié d'un quart de tour autour de z, puis posé à la place du bras —, à {@link #ECART_BOITE} pixels
-     * près. La déformation s'y ajoutera en M6.
+     * près. La déformation se compose avec les os sur la tôle ({@link #jugerTolePliee}).
      *
      * @param id l'identifiant noté au rapport
      * @param ou où le backend skinne : « au GPU », « sur le CPU »
@@ -2046,12 +2195,6 @@ public final class BancDeRendu {
     private static void jugerBrasPlie(String id, String ou, CapturesDuBanc.Capture plie, Vue vue) {
         brasPlie = plie;
         CapturesDuBanc.Masque masque = CapturesDuBanc.masque(fondBras, plie);
-        Quaternionf pose = bras.bodyRotation();
-        Vec3 origine = bras.position();
-        float minX = Float.POSITIVE_INFINITY;
-        float minY = Float.POSITIVE_INFINITY;
-        float maxX = Float.NEGATIVE_INFINITY;
-        float maxY = Float.NEGATIVE_INFINITY;
         List<Vector3f> sommets = new ArrayList<>();
         for (float x : new float[] {-0.5f, 0.5f}) {
             for (float y : new float[] {0f, 2 * BRAS_SOCLE}) {
@@ -2073,23 +2216,33 @@ public final class BancDeRendu {
                 }
             }
         }
+        int[] attendue = boiteProjetee(sommets, bras, plie, vue);
+        int ecart = ecart(masque, attendue);
+        RAPPORT.noter(id, masque.nombre() >= aire(attendue) / 4 && ecart <= ECART_BOITE, String.format(
+                Locale.ROOT, "bras plié skinné %s : %d px, boîte %s ; référence projetée %s (écart %d, %d tolérés)",
+                ou, masque.nombre(), Arrays.toString(masque.boite()), Arrays.toString(attendue), ecart, ECART_BOITE));
+    }
+
+    /** {@return la boîte à l'écran, en pixels, de sommets donnés dans le repère d'une assembly} */
+    private static int[] boiteProjetee(List<Vector3f> sommets, AxionEntity assembly, CapturesDuBanc.Capture capture, Vue vue) {
+        Quaternionf pose = assembly.bodyRotation();
+        Vec3 origine = assembly.position();
+        float minX = Float.POSITIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY;
+        float maxY = Float.NEGATIVE_INFINITY;
         for (Vector3f sommet : sommets) {
             Vector3f monde = pose.transform(new Vector3f(sommet));
-            float[] ecran = projeter(vue, origine.add(monde.x, monde.y, monde.z), plie.largeur(), plie.hauteur());
+            float[] ecran = projeter(vue, origine.add(monde.x, monde.y, monde.z), capture.largeur(), capture.hauteur());
             minX = Math.min(minX, ecran[0]);
             minY = Math.min(minY, ecran[1]);
             maxX = Math.max(maxX, ecran[0]);
             maxY = Math.max(maxY, ecran[1]);
         }
-        int[] attendue = {
+        return new int[] {
             (int) Math.ceil(minX - 0.5f), (int) Math.ceil(minY - 0.5f),
             (int) Math.floor(maxX - 0.5f), (int) Math.floor(maxY - 0.5f)
         };
-        int ecart = ecart(masque, attendue);
-        RAPPORT.noter(id, masque.nombre() >= aire(attendue) / 4 && ecart <= ECART_BOITE, String.format(
-                Locale.ROOT, "bras plié skinné %s : %d px, boîte %s ; référence projetée %s (écart %d, %d tolérés) ;"
-                        + " la déformation s'y ajoute en M6",
-                ou, masque.nombre(), Arrays.toString(masque.boite()), Arrays.toString(attendue), ecart, ECART_BOITE));
     }
 
     /**

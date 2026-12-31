@@ -172,7 +172,7 @@ impl RegionWork {
                         if self.transients.elastic {
                             let e = &mut self.elastic[node];
                             for (total, part) in e.iter_mut().zip(strike.elastic) {
-                                *total += part;
+                                *total += part * def.elasticity;
                             }
                         }
                     }
@@ -529,6 +529,7 @@ mod tests {
                 plasticity: 0.8,
             },
             damping: 0.1,
+            elasticity: 1.0,
             fracture_strength: 4.0e8,
         };
         let def = RegionDef::new(&desc, &steel, &[0; 8]).expect("région");

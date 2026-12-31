@@ -6,7 +6,7 @@
 //! choisi et qu'un rayon a admis. Les lois sont celles d'`ax_vehicle::legs` ; ce module lance les rayons, tient l'état et
 //! pose les impulsions, `F · dt` au sous-pas, comme les roues.
 
-use super::{PhysicsWorld, Vehicle};
+use super::{inverse_effective_mass_term, PhysicsWorld, Push, Vehicle};
 use crate::body::BodyId;
 use crate::world::impacts::{Support, SupportGround};
 use crate::world::state::{encode_walker, FootSnapshot, LegsSnapshot};
@@ -1715,7 +1715,34 @@ impl PhysicsWorld {
                     .get(*handle)
                     .is_some_and(|b| b.is_dynamic())
             }) {
-                vehicle.impulses.push((ground, -impulse, foot.foot));
+                // ADR-248 : la patte ne suit pas un corps qui fuit plus vite que son soutien ne se détend, ni ne l'entraîne au-delà
+                // de la vitesse que son pas demande.
+                let held = (normal / mass + desc.support_damping * velocity.dot(up)).max(0.0);
+                let inverse =
+                    inverse_effective_mass_term(self.inner.bodies.get(ground), foot.foot, up);
+                let stored = if desc.support_stiffness > 0.0 {
+                    held * (mass * inverse / desc.support_stiffness).max(0.0).sqrt()
+                } else {
+                    0.0
+                };
+                let release = if desc.support_damping > 0.0 {
+                    stored.min(held / desc.support_damping)
+                } else {
+                    stored
+                };
+                vehicle.pushes.push(Push {
+                    ground,
+                    impulse: -up * (normal * dt),
+                    point: foot.foot,
+                    gain: release - velocity.dot(up),
+                });
+                let drag = -tangential * dt;
+                vehicle.pushes.push(Push {
+                    ground,
+                    impulse: drag,
+                    point: foot.foot,
+                    gain: (horizontal(velocity, up) - desired).dot(drag.normalize_or_zero()),
+                });
             }
             vehicle.supports.push(Support {
                 carrier: walker.carriers[leg],

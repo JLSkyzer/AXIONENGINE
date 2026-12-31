@@ -28,6 +28,8 @@ pub(crate) use self::solver::StagedIslandSolver;
 // AXION (ADR-203, P5): couplings between joints, solved with them.
 #[cfg(feature = "alloc")]
 pub use self::solver::{AXION_COUPLING_MAX_BODIES, AxionCoupling, AxionCouplingRow};
+// AXION (ADR-248, P11).
+pub use self::solver::AxionPushLimit;
 pub use parry::mass_properties::MassProperties;
 
 #[cfg(feature = "alloc")]

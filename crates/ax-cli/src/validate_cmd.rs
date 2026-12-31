@@ -18,7 +18,8 @@
 use crate::compile_cmd::{compile_details, compile_source};
 use crate::CliError;
 use ax_asset::a3d::{
-    decode_colliders, decode_deform, decode_structure, A3dFile, A3dLimits, SectionTag,
+    decode_colliders, decode_deform, decode_morphs, decode_structure, A3dFile, A3dLimits,
+    SectionTag,
 };
 use ax_asset::compile::CompileOptions;
 use ax_asset::import::SourceFormat;
@@ -26,7 +27,7 @@ use ax_asset::load::{decode_sections, render_sections};
 use ax_scene::rest_draws;
 
 /// Sections que le chargement d'aujourd'hui lit : celles du rendu, et `PHYS`.
-const READ_SECTIONS: [SectionTag; 7] = [
+const READ_SECTIONS: [SectionTag; 8] = [
     SectionTag::NODE,
     SectionTag::GEOM,
     SectionTag::MATL,
@@ -34,6 +35,7 @@ const READ_SECTIONS: [SectionTag; 7] = [
     SectionTag::PHYS,
     SectionTag::DEFM,
     SectionTag::STRC,
+    SectionTag::MORF,
 ];
 
 /// Valide un conteneur A3D comme le jeu le charge ; une ligne par fait.
@@ -117,6 +119,19 @@ pub fn validate_container(bytes: &[u8], limits: A3dLimits) -> Result<Vec<String>
             structure.links.len()
         ));
     }
+    if let Some(payload) = file
+        .section(SectionTag::MORF)
+        .map_err(CliError::Container)?
+    {
+        let targets = decode_morphs(&payload, decoded.geometry.vertices.len())
+            .map_err(CliError::Container)?;
+        let names: Vec<&str> = targets.iter().map(|target| target.name.as_str()).collect();
+        lines.push(format!(
+            "  cibles de forme : {} ({})",
+            targets.len(),
+            names.join(", ")
+        ));
+    }
     // Une section que le chargement ne lit pas n'est pas une faute (R-880) : elle
     // est nommée, pour que l'auteur sache qu'elle n'a pas été jugée.
     for entry in file.entries() {
@@ -186,7 +201,7 @@ f 1//1 3//1 4//1
         let lignes = validate_container(&conteneur(), limits()).unwrap();
         let texte = lignes.join("\n");
         assert!(
-            lignes[0].starts_with("valide : conteneur A3D v1.2"),
+            lignes[0].starts_with("valide : conteneur A3D v1.3"),
             "{texte}"
         );
         // Un carré d'un mètre : sa version découpée est dans le fichier, et ne se dessine pas au repos (R-1244).

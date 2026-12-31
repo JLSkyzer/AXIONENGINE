@@ -62,6 +62,7 @@ pub(super) fn generate(asset: &mut ImportedAsset, warnings: &mut Vec<String>) ->
     let mut raw_uvs = Vec::with_capacity(asset.vertices.len());
     let mut missing_normals = Vec::with_capacity(asset.vertices.len());
     let mut authored_tangents = Vec::with_capacity(asset.vertices.len());
+    let mut morph_rows = Vec::with_capacity(asset.morph_rows.len());
     let mut indices = Vec::with_capacity(asset.indices.len());
     let mut processed = 0;
 
@@ -101,6 +102,7 @@ pub(super) fn generate(asset: &mut ImportedAsset, warnings: &mut Vec<String>) ->
                 raw_uvs.push(asset.raw_uvs.get(global).copied().unwrap_or([0.0; 2]));
                 missing_normals.push(flag(&asset.missing_normals, global));
                 authored_tangents.push(authored);
+                morph_rows.extend(asset.morph_rows.get(global));
                 indices.push(corner as u32);
             }
             mesh.vertex_count = local_indices.len() as u32;
@@ -111,6 +113,7 @@ pub(super) fn generate(asset: &mut ImportedAsset, warnings: &mut Vec<String>) ->
                 raw_uvs.push(asset.raw_uvs.get(global).copied().unwrap_or([0.0; 2]));
                 missing_normals.push(flag(&asset.missing_normals, global));
                 authored_tangents.push(flag(&asset.authored_tangents, global));
+                morph_rows.extend(asset.morph_rows.get(global));
             }
             indices.extend_from_slice(local_indices);
         }
@@ -122,6 +125,7 @@ pub(super) fn generate(asset: &mut ImportedAsset, warnings: &mut Vec<String>) ->
     asset.raw_uvs = raw_uvs;
     asset.missing_normals = missing_normals;
     asset.authored_tangents = authored_tangents;
+    asset.morph_rows = morph_rows;
     asset.indices = indices;
     processed
 }

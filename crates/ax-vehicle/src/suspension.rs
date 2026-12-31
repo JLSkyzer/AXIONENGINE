@@ -40,6 +40,30 @@ pub fn force(desc: &SuspensionDesc, mass_ref: f32, compression: f32, rate: f32) 
     (spring + damping * rate * mass_ref).clamp(0.0, desc.max_force)
 }
 
+/// La vitesse, en m/s, à laquelle un sol qui fuit ne reçoit plus rien de la suspension (ADR-248).
+///
+/// L'amortisseur retient la roue : la force de [`force`] s'annule quand le sol s'éloigne à `ressort / amortissement`. Un
+/// corps libre n'emporte pas non plus plus d'énergie que le ressort n'en rend, `inverse_mass` étant l'inverse de sa masse
+/// apparente au contact : c'est la seule borne d'une suspension sans amortissement de détente.
+#[must_use]
+pub fn release_speed(
+    desc: &SuspensionDesc,
+    mass_ref: f32,
+    compression: f32,
+    inverse_mass: f32,
+) -> f32 {
+    let held = compression.clamp(0.0, 1.0);
+    let spring = desc.stiffness * held;
+    let stored = (spring * held * desc.max_travel * mass_ref * inverse_mass)
+        .max(0.0)
+        .sqrt();
+    if desc.damping_rebound > 0.0 {
+        stored.min(spring * desc.max_travel / desc.damping_rebound)
+    } else {
+        stored
+    }
+}
+
 /// La force qu'un anti-roulis ajoute à la roue d'un essieu, en newtons (R-1061, ADR-159 D5) : sa raideur, relative à la
 /// masse comme le ressort (R-1060), par l'écart de compression avec l'autre roue de l'essieu. Positive pour la roue la
 /// plus comprimée, qu'elle charge ; négative pour l'autre, qu'elle soulage.
@@ -65,6 +89,43 @@ mod tests {
             max_force: 60_000.0,
             anti_roll: 0.0,
         }
+    }
+
+    #[test]
+    fn t1716_un_sol_qui_fuit_a_la_vitesse_de_detente_ne_recoit_plus_rien() {
+        let desc = exemple();
+        for compression in [0.2, 0.7, 1.0, 1.4] {
+            // Un corps très léger : seul l'amortisseur borne.
+            let v = release_speed(&desc, 500.0, compression, 10.0);
+            assert_eq!(
+                force(
+                    &desc,
+                    500.0,
+                    compression,
+                    compression_rate(&desc, -v * 1.001)
+                ),
+                0.0
+            );
+            assert!(
+                force(
+                    &desc,
+                    500.0,
+                    compression,
+                    compression_rate(&desc, -v * 0.99)
+                ) > 0.0
+            );
+        }
+        assert_eq!(release_speed(&desc, 500.0, -0.3, 10.0), 0.0);
+        // Sans amortissement, l'énergie du ressort : ½·k·c²·course = ½·v² par kilogramme.
+        let sans = SuspensionDesc {
+            damping_rebound: 0.0,
+            ..desc
+        };
+        let v = release_speed(&sans, 500.0, 1.0, 0.1);
+        let energie = 0.5 * 30.0 * 500.0 * 0.25;
+        assert!((0.5 * v * v / 0.1 - energie).abs() < 1.0e-2 * energie);
+        // Un corps lourd n'atteint pas la vitesse de l'amortisseur : l'énergie du ressort ne suffit pas.
+        assert!(release_speed(&desc, 500.0, 1.0, 1.0e-4) < release_speed(&desc, 500.0, 1.0, 1.0));
     }
 
     #[test]

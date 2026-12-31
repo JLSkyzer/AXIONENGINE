@@ -51,6 +51,8 @@ impl StagedIslandSolver {
         contact_color_masks: &[u128],
         // AXION (ADR-203, P5): the couplings between joints, solved with them.
         axion_couplings: &[crate::dynamics::AxionCoupling],
+        // AXION (ADR-248, P11): the bounds of what outside supports push bodies with, solved after the contacts.
+        axion_push_limits: &[crate::dynamics::AxionPushLimit],
     ) {
         counters.solver.velocity_assembly_time.resume();
         // Substep solve-groups: each group (contiguous constraint-closed awake-body range, keyed
@@ -100,6 +102,7 @@ impl StagedIslandSolver {
 
         // AXION (ADR-203, P5): each coupling on this step's solver slots, in the user's order.
         self.couplings.clear();
+        self.push_limits.clear();
         {
             let groups = &self.groups;
             let group_of = |slot: u32| {
@@ -112,6 +115,12 @@ impl StagedIslandSolver {
                 axion_couplings
                     .iter()
                     .filter_map(|c| crate::dynamics::solver::SolverCoupling::new(c, bodies, group_of)),
+            );
+            // AXION (ADR-248, P11): each push limit on this step's solver slots, in the user's order.
+            self.push_limits.extend(
+                axion_push_limits
+                    .iter()
+                    .filter_map(|l| crate::dynamics::solver::SolverPushLimit::new(l, bodies, group_of)),
             );
         }
 
@@ -510,6 +519,7 @@ impl StagedIslandSolver {
             joint_rows: &self.joint_rows,
             joint_chunk_rows: &self.joint_chunk_rows,
             couplings: &self.couplings,
+            push_limits: &mut self.push_limits as *mut _,
             island_bodies,
             has_multibodies: !self.velocity_solver.multibody_roots.is_empty(),
             base_params,

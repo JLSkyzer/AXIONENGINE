@@ -75,6 +75,7 @@ fn accord(nom: &str, perdue: f64, rapportee: f64, tolerance: f64) {
     assert!(perdue > 0.0 && ecart <= tolerance, "{nom} : écart {ecart}");
 }
 
+// T-831 : l'énergie rapportée suit la variation d'énergie cinétique, à 5 % près.
 #[test]
 fn t1340_le_bilan_d_un_choc_frontal_sur_cinq_vitesses() {
     for vitesse in [2.0, 5.0, 10.0, 20.0, 40.0] {
@@ -347,6 +348,7 @@ fn t1345_les_deux_cotes_se_partagent_l_energie_et_le_plus_mou_en_prend_plus() {
     }
 }
 
+// T-832, T-834 : agrégation par cellule et plafond, sans perte d'énergie.
 #[test]
 fn t1346_l_agregation_et_le_plafond_ne_perdent_pas_d_energie() {
     let mut world = monde(0.0);
@@ -394,6 +396,7 @@ fn t1346_le_plafond_garde_un_impact_par_assembly() {
     );
 }
 
+// T-835 : l'ordre et les rangs des impacts ne dépendent pas de leur arrivée.
 #[test]
 fn t1347_l_ordre_et_les_rangs_ne_dependent_pas_de_l_arrivee() {
     let jouer = |ordre: &[usize]| {

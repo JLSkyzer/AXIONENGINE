@@ -125,7 +125,14 @@ Une definition au `"schema": 22` déclare les cibles de morph que le champ pilot
 - `driven_by` : la statistique du champ qui la pilote, `region.<nom>.<mean_disp|max_disp|max_strain|version>` ou `deform.<part>.<mean_disp|max_disp|max_strain>`. `energy` est refusée : le client ne la calcule pas.
 - `map` : la courbe du poids, de 2 à 64 points `[valeur de la statistique, poids]`, abscisses **strictement croissantes** ; le poids est tenu entre 0 et 1.
 - Le rendu ne charge que `render.max_morph_targets_per_asset` cibles (8 par défaut), les premières déclarées.
-- Avant le schéma 22, `morphs` est lue sans être jugée. Ce chantier ne fait que le format : la déclaration est vérifiée, le déplacement de sommets que la cible porte n'est pas encore rendu ([ADR-246](../decisions/ADR-246.md)).
+- Avant le schéma 22, `morphs` est lue sans être jugée, et n'agit pas.
+
+**Dans Blender** : une cible est une *shape key* (Object Data > Shape Keys). Donne-lui un nom, modèle la forme abîmée, laisse sa valeur à 0, et exporte en glTF avec *Shape Keys* coché : le nom arrive tel quel.
+Deux objets dont une shape key a le même nom partagent une seule cible. Un fichier sans noms donne `morph_0`, `morph_1`, et ainsi de suite ; `axion-cli inspect` les liste.
+
+- La cible bouge le sommet au repos ; les os le portent ensuite, et le champ creuse par-dessus. Pour ne garder que la forme dessinée, rends la pièce rigide (`no_deform`) et pilote la cible par la région d'une voisine.
+- Seules la position et la normale suivent. La collision, elle, suit le champ, jamais une cible.
+- Une cible que le modèle n'a pas, une source qui ne désigne aucune région, ou une cible au-delà du plafond : le journal le dit au chargement ([ADR-247](../decisions/ADR-247.md)).
 
 ### Les liaisons forment un réseau, pas un arbre
 

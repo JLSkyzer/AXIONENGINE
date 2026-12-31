@@ -88,6 +88,7 @@ pub const GENERIC_STEEL: DeformMaterial = DeformMaterial {
         plasticity: 0.8,
     },
     damping: 0.1,
+    elasticity: 0.2,
     fracture_strength: 4.0e8,
 };
 

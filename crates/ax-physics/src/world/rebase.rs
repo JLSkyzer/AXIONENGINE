@@ -42,15 +42,23 @@ impl PhysicsWorld {
         self.origin
     }
 
-    /// Les positions locales des corps dynamiques éveillés des assemblies, dans l'ordre des assemblies puis de leurs
-    /// corps (R-1020) : avec les observateurs, ce qui fait la zone d'une grappe (ADR-207 D1).
+    /// La position locale du corps racine de chaque assembly dont un corps dynamique est éveillé, dans l'ordre des
+    /// assemblies (R-1020) : avec les observateurs, ce qui fait la zone d'une grappe (ADR-207 D1).
+    ///
+    /// La racine, et non chaque corps : une pièce arrachée qui tombe dans le vide appartient encore à son assembly, et son
+    /// poids dans la zone emportait l'origine à des kilomètres de tout ce qui se joue (T-1714).
     #[must_use]
     pub fn awake_assembly_positions(&self) -> Vec<Vec3> {
+        let body = |id: &crate::body::BodyId| self.inner.bodies.get(id.handle());
         self.members
             .values()
-            .flatten()
-            .filter_map(|id| self.inner.bodies.get(id.handle()))
-            .filter(|body| body.is_dynamic() && !body.is_sleeping())
+            .filter(|members| {
+                members
+                    .iter()
+                    .filter_map(body)
+                    .any(|body| body.is_dynamic() && !body.is_sleeping())
+            })
+            .filter_map(|members| members.first().and_then(body))
             .map(|body| body.translation())
             .collect()
     }

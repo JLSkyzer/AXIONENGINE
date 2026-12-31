@@ -42,6 +42,15 @@ ne déclare (R-1032). Sans `hardness_pressure` dans la chaîne, la valeur est `3
 Une clé inconnue, une valeur hors de sa plage, un parent inconnu ou un héritage circulaire refusent
 le matériau, nommé, au journal (R-580) — jamais un bornage silencieux.
 
+**Ce que chaque champ change à une bosse** (11.3) :
+
+- `hardness_pressure` et `deformation_resistance` : sa **profondeur** ;
+- `stiffness` : sa **largeur**. Un matériau rigide concentre l'enfoncement, un matériau souple le répartit : le rayon est multiplié par
+  `(2e11 / stiffness)^(1/4)`, entre 1/4 et 4 — 1 pour l'acier, 1,3 pour l'aluminium, 4 pour le caoutchouc. `spread_factor` le multiplie aussi ;
+- `yield_strength` et `plasticity` : ce qui **reste** ;
+- `elasticity` et `damping` : ce qui **revient** à l'œil, et à quelle vitesse. À 0, rien ne bouge sauf la bosse ;
+- `max_strain` et `fracture_energy` : rien encore ; la rupture des pièces les lira (M7).
+
 ## Associer un bloc à un matériau
 
 `axion/block_materials/<chemin>.json`, dans le dossier qu'un mod enregistre, au format du §11.4 :
@@ -136,7 +145,7 @@ plastifier ; `max_strain` est borné à 1 par DM-07, et une matière qui s'allon
 | `wood` | pin à l'encens, 12 %, le long du fil | 571 dérivé [11] | 1,23e10 [11] flexion | = rupture | 8,0e7 [11] traction, vert | 0,0065 dérivé | — |
 | `stone` | granite | 2600 [2] | 6,6e10 [2] | = rupture | 1,7e8 [12] compression | 0,001 [2] | 34 dérivé [2] |
 | `fabric` | fibre de coton | 1540 [13] fibre | 9,0e9 [13] milieu | = rupture | 4,4e8 [13] milieu | 0,075 [13] | — |
-| `flesh` | muscle squelettique | 1050 [14] | 7,0e3 [15] indentation | — | — | — | — |
+| `flesh` | muscle squelettique | 1050 [14] | 7,0e3 [15] indentation | 1,0e5 (**de conception**) | 1,0e5 (**de conception**) | — | — |
 | `concrete` | béton C25/30 | 2450 dérivé [16] | 3,1e10 [17] | = rupture | 2,6e6 [17] traction | 8,4e-5 dérivé | 115 [18] (béton à 40 MPa) |
 | `carbon_fiber` | T700S/époxy unidirectionnel | 1580 [19] | 1,34e11 [20] | = rupture | 2,86e9 [20] 0° | 0,0202 [20] | 1,1e4 dérivé [2][20] |
 | `ice` | glace d'eau, vers −10 °C | 916,7 [21] | 9,5e9 [22] | = rupture | 2,0e6 [23] traction | 2,1e-4 dérivé | 4,2 dérivé [24] |
@@ -162,11 +171,11 @@ les déformations à la rupture dérivées, de `σ_rupture / E`. Le contact des 
 restitution), de conception : glace 0,05, glace bleue 0,02, pierre 0,6, bois 0,7, laine (`fabric`)
 0,9, sable 0,7, terre 0,65, slime 0,8 et 0,8 de rebond, miel 1,4.
 
-**Lacunes connues**, à combler avant que la M6 ne les consomme : un tiret dans le tableau signale
-une grandeur qu'aucune source fiable n'a donnée ; le matériau en hérite alors l'acier générique.
-Sont concernés : l'énergie de rupture du bois, du coton et de la corde ; la limite, la rupture,
-l'allongement et l'énergie de rupture de la chair ; la mécanique du sable et de la terre, matières
-granulaires. L'acier générique du moteur reprend les valeurs sourcées de `steel` (voir
+**Lacunes connues** : un tiret dans le tableau signale une grandeur qu'aucune source fiable n'a donnée ; le
+matériau en hérite alors l'acier générique. Sont concernés : l'énergie de rupture du bois, du coton et de la
+corde ; l'allongement et l'énergie de rupture de la chair ; la mécanique du sable et de la terre, matières
+granulaires. La limite et la rupture de la chair sont de conception : héritées de l'acier, elles la rendaient aussi
+dure que lui. L'acier générique du moteur reprend les valeurs sourcées de `steel` (voir
 `GenericSteel.java`).
 
 ### Sources

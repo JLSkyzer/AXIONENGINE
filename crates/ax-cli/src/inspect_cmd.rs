@@ -4,11 +4,11 @@
 //! la table des sections sans rien croire sur parole, puis ce module met en
 //! forme ce qu'il trouve. La table des nodes est décodée pour montrer les noms
 //! (ADR-110) ; `DEFM` et `STRC`, que le compilateur 17 écrit (C-28, ADR-234), sont
-//! décrites par leurs régions et leur réseau : `inspect` liste ce qui est présent.
+//! décrites par leurs régions et leur réseau, `MORF` (ADR-247) par ses cibles : `inspect` liste ce qui est présent.
 
 use crate::CliError;
 use ax_asset::a3d::{
-    decode_deform, decode_nodes, decode_structure, A3dFile, A3dLimits, SectionTag,
+    decode_deform, decode_morphs, decode_nodes, decode_structure, A3dFile, A3dLimits, SectionTag,
 };
 use ax_model::config::{find, ConfigScope, ConfigValue};
 
@@ -64,6 +64,8 @@ pub fn inspect(bytes: &[u8], limits: A3dLimits) -> Result<Vec<String>, CliError>
             describe_deform(&file, &mut lines)?;
         } else if entry.tag == SectionTag::STRC {
             describe_structure(&file, &mut lines)?;
+        } else if entry.tag == SectionTag::MORF {
+            describe_morphs(&file, &mut lines)?;
         }
     }
     Ok(lines)
@@ -149,6 +151,33 @@ fn describe_deform(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), Cl
     Ok(())
 }
 
+/// Détaille `MORF` : chaque cible de forme, sous le nom qu'une definition lui donne, et les sommets qu'elle bouge.
+fn describe_morphs(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), CliError> {
+    let Some(section) = file
+        .section(SectionTag::MORF)
+        .map_err(CliError::Container)?
+    else {
+        return Ok(());
+    };
+    // Aucun sommet n'est jugé ici : `validate` confronte les cibles à la géométrie.
+    let targets = decode_morphs(&section, usize::MAX).map_err(CliError::Container)?;
+    lines.push(format!("        {} cible(s) de forme", targets.len()));
+    for target in targets.iter().take(NODE_NAMES_SHOWN) {
+        lines.push(format!(
+            "        - {} : {} sommet(s) bougé(s)",
+            target.name,
+            target.entries.len()
+        ));
+    }
+    if targets.len() > NODE_NAMES_SHOWN {
+        lines.push(format!(
+            "        … et {} de plus",
+            targets.len() - NODE_NAMES_SHOWN
+        ));
+    }
+    Ok(())
+}
+
 /// Détaille `STRC` : les parts, et chaque liaison avec sa capacité.
 fn describe_structure(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), CliError> {
     let Some(section) = file
@@ -176,7 +205,9 @@ fn describe_structure(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(),
 mod tests {
     use super::*;
     use crate::compile_cmd::{compile_source, options};
+    use ax_asset::a3d::{encode_morphs, A3dWriter};
     use ax_asset::import::SourceFormat;
+    use ax_asset::morph::{MorphDelta, MorphPool, REST_ROW};
 
     const TRIANGLE_OBJ: &str = "\
 o triangle
@@ -205,12 +236,38 @@ f 1//1 2//1 3//1
         let lignes = inspect(&bytes, A3dLimits::new(max_compiled_bytes())).unwrap();
         let texte = lignes.join("\n");
 
-        assert!(texte.starts_with("A3D v1.2"), "{texte}");
+        assert!(texte.starts_with("A3D v1.3"), "{texte}");
         assert!(texte.contains("[NODE]"), "{texte}");
         assert!(texte.contains("[GEOM]"), "{texte}");
         // Le nom du node de l'OBJ, décodé depuis la table (ADR-110).
         assert!(texte.contains("- triangle"), "{texte}");
         assert!(texte.contains("1 node(s)"), "{texte}");
+    }
+
+    /// T-1701 : les cibles de forme se lisent dans la sortie, sous le nom qu'une definition leur donne.
+    #[test]
+    fn t1701_inspect_nomme_les_cibles_de_forme() {
+        let mut pool = MorphPool::new(vec!["capot_creve".to_owned()]);
+        let moved = pool.intern(&[MorphDelta {
+            position: [0.0, -0.1, 0.0],
+            normal: [0.0; 3],
+        }]);
+        let section = encode_morphs(&pool, &[REST_ROW, moved, moved])
+            .expect("écriture")
+            .expect("une section");
+        let mut writer = A3dWriter::new(1, 2, 3);
+        writer.section(SectionTag::MORF, &section).expect("MORF");
+        let lignes = inspect(
+            &writer.finish().expect("conteneur"),
+            A3dLimits::new(1 << 20),
+        )
+        .expect("décrit")
+        .join("\n");
+        assert!(lignes.contains("1 cible(s) de forme"), "{lignes}");
+        assert!(
+            lignes.contains("capot_creve : 2 sommet(s) bougé(s)"),
+            "{lignes}"
+        );
     }
 
     #[test]

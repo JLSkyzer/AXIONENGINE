@@ -4,8 +4,10 @@ use crate::compiled::anchor_mask;
 use crate::task::units;
 use crate::tear::{cell_count, reach};
 use ax_asset::deform::Affine;
+use ax_det::dent::stiffness_spread;
 use ax_det::{Dent, DentLaw, DentMaterial, ImpactCodes, KernelImpact, Lattice, QuantizedImpact};
 use ax_model::dm::integrity::{region_flags, DeformRegionDesc};
+use ax_model::dm::physics::PhysicsMaterial;
 
 /// Régions d'une definition au plus : le rang voyage en `u16`, dont la dernière valeur dit « aucune ».
 pub const MAX_REGIONS: usize = u16::MAX as usize;
@@ -17,8 +19,30 @@ pub struct DeformMaterial {
     pub dent: DentMaterial,
     /// Retour élastique, en fraction par seconde.
     pub damping: f32,
+    /// Part du déplacement élastique qui se voit et revient, dans `[0, 1]` ; le reste se perd dans la matière (11.3). Elle ne touche
+    /// pas au champ plastique.
+    pub elasticity: f32,
     /// Contrainte de rupture, en pascals (R-1281).
     pub fracture_strength: f32,
+}
+
+impl From<&PhysicsMaterial> for DeformMaterial {
+    /// Ce que le champ lit d'une entrée de la table (11.3). Le module apparent élargit ou resserre l'étalement déclaré.
+    fn from(entry: &PhysicsMaterial) -> Self {
+        Self {
+            dent: DentMaterial {
+                hardness_pressure: entry.hardness_pressure,
+                deformation_resistance: entry.deformation_resistance,
+                spread_factor: entry.spread_factor * stiffness_spread(entry.stiffness),
+                thickness_spread: entry.thickness_spread,
+                yield_strength: entry.yield_strength,
+                plasticity: entry.plasticity,
+            },
+            damping: entry.damping,
+            elasticity: entry.elasticity,
+            fracture_strength: entry.fracture_strength,
+        }
+    }
 }
 
 /// Un sommet qui peut porter un résidu (`Q-3` et au-delà).
@@ -70,6 +94,7 @@ pub struct RegionDef {
     pub(crate) lattice: Lattice,
     pub(crate) law: DentLaw,
     pub(crate) damping: f32,
+    pub(crate) elasticity: f32,
     pub(crate) fracture: f32,
     flags: u8,
     root_node: u32,
@@ -103,7 +128,10 @@ impl RegionDef {
             .filter(|law| law.max_disp() <= lattice.extent())
             .ok_or(RegionError::Law)?;
         let fracture = material.fracture_strength;
-        if !((0.0..=f32::MAX).contains(&material.damping) && fracture > 0.0 && fracture.is_finite())
+        if !((0.0..=f32::MAX).contains(&material.damping)
+            && (0.0..=1.0).contains(&material.elasticity)
+            && fracture > 0.0
+            && fracture.is_finite())
         {
             return Err(RegionError::Law);
         }
@@ -119,6 +147,7 @@ impl RegionDef {
             lattice,
             law,
             damping: material.damping,
+            elasticity: material.elasticity,
             fracture,
             flags: desc.flags,
             root_node: desc.root_node,

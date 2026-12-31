@@ -41,6 +41,7 @@ pub mod deform;
 mod foreign_heap;
 pub mod import;
 pub mod load;
+pub mod morph;
 pub mod optimize;
 pub mod options;
 pub mod png;

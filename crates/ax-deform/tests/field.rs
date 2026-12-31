@@ -150,6 +150,7 @@ fn depth(store: &DeformStore) -> f32 {
     store.info(handle(0), 0).map_or(0.0, |i| i.max_plastic)
 }
 
+// T-811, T-812 : un choc fort sature à `max_disp` ; des chocs répétés s'accumulent sans recul, puis saturent.
 #[test]
 fn t1382_un_choc_marque_a_sa_mesure_puis_s_accumule_et_sature() {
     let mut depths = Vec::new();
@@ -200,6 +201,7 @@ fn t1382_un_demi_pas_ne_laisse_pas_de_bosse_meme_repete() {
     assert_eq!(store.memory().used_bytes(), 0);
 }
 
+// T-813, T-814 : sous la limite tout revient ; au-dessus, la bosse reste après le retour élastique.
 #[test]
 fn t1383_sous_la_limite_tout_revient_au_dessus_la_bosse_reste() {
     let mut store = cube(true);
@@ -291,6 +293,7 @@ fn t1385_un_bord_soude_ne_bouge_ni_en_plastique_ni_en_elastique_ni_a_l_ecran() {
     }
 }
 
+// T-808 : une assembly intacte ne prend ni octet d'arène, ni pas de simulation, ni page.
 #[test]
 fn t1388_une_assembly_intacte_ne_coute_rien_et_une_reparee_y_revient() {
     let mut store = store_of(settings(true), 200);
@@ -522,6 +525,7 @@ fn t1392_la_vue_reduite_est_la_moyenne_des_noeuds() {
     }
 }
 
+// T-809, T-854 : mille objets tiennent le plafond de champs et de mémoire, et les refus se comptent.
 #[test]
 fn t1393_mille_objets_tiennent_le_plafond_et_le_disent() {
     let mut store = store_of(settings(true), 1000);

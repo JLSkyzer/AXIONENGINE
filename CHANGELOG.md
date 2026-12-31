@@ -9,6 +9,9 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Les cibles de forme d'un modèle se dessinent (recette de M6, ADR-247, amendement A421, R-1261, R-762, T-956, T-1700 à T-1709) : une *shape key* de Blender, déclarée dans
+  `deformation.extras.morphs[]`, prend la forme que l'auteur a modelée à mesure que la tôle s'abîme. Elles se déclaraient sans effet depuis A409. L'import les lit, la section `MORF` du conteneur (1.3) les
+  porte, les deux moteurs de rendu les montrent ; `axion-cli inspect` les nomme. Compilateur d'assets 19 : chaque asset se recompile une fois. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - Le banc de régression accepte une hausse **expliquée** : une mesure qui coûte plus pour une raison dite et datée, avec son plafond, ne bloque plus la CI ; au-delà du plafond, elle la bloque toujours (R-2251, ADR-142). Première
   entrée : la compilation d'un asset (B-09), qui prépare depuis A416 la version découpée des tôles, une fois par asset.
 - Les clés de dommage que la definition écrivait sans effet agissent (recette de M6, amendement A419, R-595, R-1232, R-1250, R-1260, R-1275, T-851, T-1636 à T-1644) : `parts[].meshes` change ce qu'une part
@@ -279,6 +282,14 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Un engin posé sur une tôle finit de l'écraser, où qu'il se pose (recette de M6, ADR-248, amendement A424, R-1054, R-1180, FM-22, T-1711 à T-1717). Les chenilles, les roues et les pieds ne lancent plus la pièce légère qu'ils écrasent :
+  un capot de 13 kg partait à 265 m/s. Une pièce coincée qui vibre s'endort avec sa pile au lieu de la tenir éveillée.
+- Une pièce tombée dans le vide n'enlève plus de précision aux autres corps du monde (A424, R-462, T-1714).
+- Le compteur `axion.render.vanilla_deformed_capped` compte chaque engin que le plafond du CPU laisse non déformé, et non une fois par image (R-1243, T-493).
+- Un engin garé ne garde plus son chunk chargé pour toujours (A424, T-1715). Un engin qui roule charge encore le sien.
+- Un matériau souple s'enfonce plus largement qu'un matériau rigide, et l'élasticité règle ce qui revient à l'œil (amendement A423, 11.3, T-842) : `stiffness` et `elasticity` étaient acceptées et jamais lues, l'aluminium marquait comme l'acier. L'acier et la tôle gardent leur bosse.
+- Un engin qui change à chaque frame n'empêche plus les bosses des autres d'arriver à l'écran (A423, T-913, T-1651, T-1652).
+- Un modèle sans node collider se creuse aussi (A423, T-1653) : il perdait de la santé et sa tôle restait lisse.
 - L'écrasement d'une tôle s'arrête où que l'engin se pose (amendement A422, R-1180, CAP-126, T-1621, T-1710, T-1711) : deux appuis dans la même maille, et le moins chargé recreusait la tôle à chaque tick, sans fin.
 - Sous une échelle des distances, le couloir de chunks, l'arrêt devant un terrain qui n'est pas prêt, l'attente devant un chunk non suivi et la garde du monde prédit prenaient des mètres pour des blocs (amendement A420, ADR-207, R-646,
   R-648, R-649, T-1646, T-1648) : un engin rapide était arrêté loin du bord et demandait des chunks trop loin. Un engin que le monde cesse de suivre garde l'état du tick en cours, et non celui d'avant (ADR-153, T-1647).

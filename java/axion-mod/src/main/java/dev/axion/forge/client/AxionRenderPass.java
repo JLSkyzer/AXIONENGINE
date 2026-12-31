@@ -805,6 +805,7 @@ public final class AxionRenderPass {
         int size = assemblies.size();
         List<AxionEntity> entities = new ArrayList<>(size);
         List<dev.axion.render.DeformAsset> regions = new ArrayList<>(size);
+        List<dev.axion.render.MorphAsset> morphs = new ArrayList<>(size);
         float[] distances = new float[size];
         float[] pixels = new float[size];
         int[] floors = new int[size];
@@ -818,6 +819,7 @@ public final class AxionRenderPass {
             entities.add(entity);
             Rig known = assembly.asset() == null || runtime == null ? null : known(runtime, entity);
             regions.add(known == null ? null : DeformClient.assetOf(assembly.asset(), () -> known.source().a3d()));
+            morphs.add(known == null ? null : DeformClient.morphsOf(assembly.asset(), known.morphs()));
             floors[rank] = known == null || imposed ? 0 : known.deformFloor();
             Vec3 center = entity.getBoundingBox().getCenter();
             float distance = (float) center.distanceTo(camera);
@@ -833,8 +835,13 @@ public final class AxionRenderPass {
                 present.add(dev.axion.forge.AssemblyRuntime.handleIndexOf(assembly));
             }
         }
-        DeformClient.prepare(entities, regions, distances, pixels, present, backend instanceof VanillaConsumerBackend,
+        DeformClient.prepare(entities, regions, morphs, distances, pixels, present, backend instanceof VanillaConsumerBackend,
                 QUALITY.level(QualitySubsystem.DEFORMATION).value(), floors);
+        for (RenderBackend.Assembly assembly : assemblies) {
+            if (assembly.skin() != null) {
+                assembly.skin().shape(DeformClient.shapeOf(assembly.entity()));
+            }
+        }
         QUALITY.deformationShown(DeformClient.shown() > 0);
     }
 
@@ -1667,7 +1674,8 @@ public final class AxionRenderPass {
                     DefinitionRender.of(definition.root()),
                     dev.axion.render.WaterMaskNodes.of(definition.root(), AssemblyBodies.names(nodes)), links,
                     stageMeshes(definition, source.a3d(), nodes, note -> LOGGER.warn("AXION : {} — {}", key, note)),
-                    dev.axion.definition.DeformRules.floor(definition.root()));
+                    dev.axion.definition.DeformRules.floor(definition.root()),
+                    morphs(definition, source.a3d(), nodes, note -> LOGGER.warn("AXION : {} — {}", key, note)));
             RIGS.put(key, known);
         }
         return known;
@@ -1684,15 +1692,31 @@ public final class AxionRenderPass {
                 note);
     }
 
+    /** {@return ce qu'une definition charge des cibles de forme de son modèle (R-1261), ou {@code null} : elle n'en déclare pas} */
+    private static dev.axion.render.DeformMorphs.Loaded morphs(Definition definition, byte[] a3d, byte[] nodes,
+            java.util.function.Consumer<String> note) {
+        List<dev.axion.render.DeformMorphs.Declared> declared =
+                dev.axion.definition.DeformMorphTargets.of(definition.root());
+        if (declared.isEmpty()) {
+            return null;
+        }
+        long cap = ConfigLoader.load(Scope.CLIENT, FMLPaths.CONFIGDIR.get(), System.getProperties())
+                .getInt("render.max_morph_targets_per_asset");
+        return dev.axion.render.DeformMorphs.load(declared, dev.axion.render.MorphTargets.parse(A3dSections.section(a3d, "MORF")),
+                dev.axion.render.DeformGeometry.parse(A3dSections.section(a3d, "DEFM"), A3dSections.section(a3d, "STRC"), nodes),
+                (int) Math.min(Integer.MAX_VALUE, cap), note);
+    }
+
     /**
      * Les corps d'une definition, ses pistes procédurales, le poids piloté de ses couches (ADR-174 D4), le parent de
      * chaque nœud de son asset (ADR-163 D3), ses nodes de détail (ADR-192 D3, {@code null} sans), sa distance et son
      * biais de dessin (R-1785), ce que ses parts montrent selon leur étape (R-1232, {@code null} sans), le niveau de déformation
-     * sous lequel elle ne descend pas (R-1250), et le conteneur compilé dont ils viennent.
+     * sous lequel elle ne descend pas (R-1250), les cibles de forme qu'elle charge (R-1261, {@code null} sans), et le conteneur
+     * compilé dont ils viennent.
      */
     private record Rig(AssetRegistry.Published source, BodyRig rig, ProceduralTracks tracks, LayerWeights weights,
             int[] parents, boolean[] details, DefinitionRender render, boolean[] waterMask, TrackLinks links,
-            dev.axion.render.StageMeshes stages, int deformFloor) {}
+            dev.axion.render.StageMeshes stages, int deformFloor, dev.axion.render.DeformMorphs.Loaded morphs) {}
 
     /**
      * Rechargement des ressources du client (R-752) : maillages, textures et ressources GPU du backend

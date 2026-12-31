@@ -600,6 +600,7 @@ mod tests {
         assert!((split.structure - (plain.structure + plain.deform)).abs() < 1e-2);
     }
 
+    // T-846 : le dommage continu d'un écrasement.
     #[test]
     fn t1365_une_charge_tenue_donne_toute_son_energie_a_la_deformation() {
         let mut hit = share(40.0, 0.1);
@@ -636,6 +637,7 @@ mod tests {
         assert!(distribute(&hit, &steel(), &settings()).deform < 40.0);
     }
 
+    // T-847 : le dommage thermique ; le feu de Minecraft de bout en bout est le GameTest `t847_…`.
     #[test]
     fn t1366_la_chaleur_use_la_surface_et_ne_ronge_que_la_matiere_qui_brule() {
         let mut fire = share(300.0, 0.1);

@@ -123,7 +123,14 @@ A definition with `"schema": 22` declares the morph targets the field drives in 
 - `driven_by`: the field statistic that drives it, `region.<name>.<mean_disp|max_disp|max_strain|version>` or `deform.<part>.<mean_disp|max_disp|max_strain>`. `energy` is refused: the client does not compute it.
 - `map`: the weight curve, 2 to 64 points `[statistic value, weight]`, abscissas **strictly increasing**; the weight is held between 0 and 1.
 - The renderer loads only `render.max_morph_targets_per_asset` targets (8 by default), the first declared.
-- Before schema 22, `morphs` is read without being judged. This chantier only does the format: the declaration is checked, the vertex displacement a target carries is not rendered yet ([ADR-246](../decisions/ADR-246.md)).
+- Before schema 22, `morphs` is read without being judged, and does nothing.
+
+**In Blender**: a target is a *shape key* (Object Data > Shape Keys). Name it, model the damaged shape, leave its value at 0, and export to glTF with *Shape Keys* ticked: the name arrives unchanged.
+Two objects whose shape keys share a name share a single target. A file without names gives `morph_0`, `morph_1`, and so on; `axion-cli inspect` lists them.
+
+- The target moves the vertex at rest; bones carry it next, and the field dents it on top. To keep only the drawn shape, make the part rigid (`no_deform`) and drive the target from a neighbour's region.
+- Only position and normal follow. Collision follows the field, never a target.
+- A target the model does not have, a source that names no region, or a target beyond the cap: the log says so at load time ([ADR-247](../decisions/ADR-247.md)).
 
 ### Links form a network, not a tree
 

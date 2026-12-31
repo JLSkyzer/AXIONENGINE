@@ -26,7 +26,7 @@ class AssemblyTagsFieldTest {
     private static final List<String> NAMES = List.of("capot", "toit", "coque");
 
     @Test
-    @DisplayName("T-1473 : l'état d'une part se range par nom et se relit au rang qu'elle a aujourd'hui, en nombre complet")
+    @DisplayName("T-1473, T-431 : l'état d'une part se range par nom et se relit au rang qu'elle a aujourd'hui, en nombre complet")
     void parCommeNom() {
         CompoundTag stored = new CompoundTag();
         AssemblyTags.putParts(stored, NAMES, List.of(new FieldBlob.Part(0, 2, 87.25f, 1.0e12, 70_000.5),

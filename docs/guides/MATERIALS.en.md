@@ -42,6 +42,15 @@ declares (R-1032). Without `hardness_pressure` in the chain, the value is `3 × 
 An unknown key, a value out of its range, an unknown parent or circular inheritance rejects the
 material, by name, in the log (R-580) — never a silent clamp.
 
+**What each field changes in a dent** (11.3):
+
+- `hardness_pressure` and `deformation_resistance`: its **depth**;
+- `stiffness`: its **width**. A stiff material concentrates the dent, a soft one spreads it: the radius is multiplied by
+  `(2e11 / stiffness)^(1/4)`, between 1/4 and 4 — 1 for steel, 1.3 for aluminium, 4 for rubber. `spread_factor` multiplies it too;
+- `yield_strength` and `plasticity`: what **stays**;
+- `elasticity` and `damping`: what **comes back** to the eye, and how fast. At 0, nothing moves but the dent;
+- `max_strain` and `fracture_energy`: nothing yet; the breaking of parts will read them (M7).
+
 ## Mapping a block to a material
 
 `axion/block_materials/<path>.json`, in the folder a mod registers, in the format of §11.4:
@@ -135,7 +144,7 @@ polypropylene) is brought back to it.
 | `wood` | loblolly pine, 12%, along the grain | 571 derived [11] | 1.23e10 [11] flexural | = fracture | 8.0e7 [11] tensile, green | 0.0065 derived | — |
 | `stone` | granite | 2600 [2] | 6.6e10 [2] | = fracture | 1.7e8 [12] compressive | 0.001 [2] | 34 derived [2] |
 | `fabric` | cotton fibre | 1540 [13] fibre | 9.0e9 [13] mid-range | = fracture | 4.4e8 [13] mid-range | 0.075 [13] | — |
-| `flesh` | skeletal muscle | 1050 [14] | 7.0e3 [15] indentation | — | — | — | — |
+| `flesh` | skeletal muscle | 1050 [14] | 7.0e3 [15] indentation | 1.0e5 (**by design**) | 1.0e5 (**by design**) | — | — |
 | `concrete` | C25/30 concrete | 2450 derived [16] | 3.1e10 [17] | = fracture | 2.6e6 [17] tensile | 8.4e-5 derived | 115 [18] (40 MPa concrete) |
 | `carbon_fiber` | unidirectional T700S/epoxy | 1580 [19] | 1.34e11 [20] | = fracture | 2.86e9 [20] 0° | 0.0202 [20] | 1.1e4 derived [2][20] |
 | `ice` | water ice, around −10 °C | 916.7 [21] | 9.5e9 [22] | = fracture | 2.0e6 [23] tensile | 2.1e-4 derived | 4.2 derived [24] |
@@ -161,10 +170,10 @@ derived strains at fracture, from `σ_fracture / E`. Block contact (friction,
 restitution), by design: ice 0.05, blue ice 0.02, stone 0.6, wood 0.7, wool (`fabric`)
 0.9, sand 0.7, dirt 0.65, slime 0.8 with 0.8 bounce, honey 1.4.
 
-**Known gaps**, to fill before M6 uses them: a dash in the table marks a quantity that no reliable
-source has given; the material then inherits it from generic steel. This covers: the fracture energy
-of wood, cotton and rope; the yield strength, fracture strength, elongation and fracture energy of
-flesh; the mechanics of sand and dirt, which are granular materials. The engine's generic steel reuses
+**Known gaps**: a dash in the table marks a quantity that no reliable source has given; the material then
+inherits it from generic steel. This covers: the fracture energy of wood, cotton and rope; the elongation and
+fracture energy of flesh; the mechanics of sand and dirt, which are granular materials. The yield and fracture
+strengths of flesh are by design: inherited from steel, they made it as hard as steel. The engine's generic steel reuses
 the sourced values of `steel` (see `GenericSteel.java`).
 
 ### Sources

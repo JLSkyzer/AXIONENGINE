@@ -23,6 +23,12 @@ pub const MIN_HARDNESS: f32 = 1.0e5;
 /// Plus grande pression d'indentation admise, en pascals (13.3bis).
 pub const MAX_HARDNESS: f32 = 1.0e11;
 
+/// Le module apparent, en pascals, dont le rayon d'influence est celui de l'empreinte : l'acier générique (R-1032).
+pub const REFERENCE_STIFFNESS: f32 = 2.0e11;
+
+/// Un matériau n'élargit pas l'enfoncement de plus de ce facteur, ni ne le resserre de plus de son inverse.
+pub const MAX_STIFFNESS_SPREAD: f32 = 4.0;
+
 /// Passes de [`settle`] qui réduisent de moitié avant de rendre un nœud à son état d'avant l'impact (14.4, étape 5).
 const HALVINGS: u32 = 4;
 
@@ -361,6 +367,21 @@ impl Dent {
             elastic: core::array::from_fn(|c| delta[c] - kept[c]),
         }
     }
+}
+
+/// Ce que le module apparent fait au rayon d'influence (11.3, amendement A423) : un matériau rigide concentre l'enfoncement, un
+/// matériau souple le répartit. `(E_ref / E)^(1/4)`, borné : cinq décades de raideur, du caoutchouc à l'acier, ne valent pas un
+/// facteur vingt sur une tôle. Une raideur nulle ou non finie ne dit rien : `1`.
+#[must_use]
+pub fn stiffness_spread(stiffness: f32) -> f32 {
+    if !(stiffness > 0.0 && stiffness.is_finite()) {
+        return 1.0;
+    }
+    clamp(
+        sqrt(sqrt(REFERENCE_STIFFNESS / stiffness)),
+        1.0 / MAX_STIFFNESS_SPREAD,
+        MAX_STIFFNESS_SPREAD,
+    )
 }
 
 /// Profondeur d'indentation d'une énergie sous une pression, `√(E / H / (π R))` (13.3bis), sans le diviseur du matériau.

@@ -1,5 +1,5 @@
 // Modified for AXION ENGINE (ADR-203, 2026-12-11): the `axion_coupling` module. See third_party/rapier3d/AXION.md,
-// patch P5.
+// patch P5. Modified for AXION ENGINE (ADR-248, 2026-12-31): the `axion_push` module, patch P11.
 use self::velocity_solver::VelocitySolver;
 use crate::alloc_prelude::*;
 
@@ -12,6 +12,10 @@ use solver_body::SolverVel;
 mod axion_coupling;
 pub use axion_coupling::{AXION_COUPLING_MAX_BODIES, AxionCoupling, AxionCouplingRow};
 pub(crate) use axion_coupling::SolverCoupling;
+// AXION (ADR-248, P11): the bound of what an outside support pushes a body with.
+mod axion_push;
+pub use axion_push::AxionPushLimit;
+pub(crate) use axion_push::{AXION_PUSH_SWEEPS, SolverPushLimit};
 mod categorization;
 mod contact_constraint;
 mod interaction_groups;

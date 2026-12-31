@@ -744,6 +744,45 @@ fn corps(node: u32, translation: Vec3) -> AssemblyBody {
 }
 
 #[test]
+fn t1714_une_piece_qui_tombe_dans_le_vide_n_emporte_pas_l_origine() {
+    // Un capot arraché tombe sans fin : il est encore de son assembly. L'origine reste près de ce qui se joue, dont la
+    // précision du `f32` ne se dégrade pas (4 km de chute : un quart de millimètre par pas).
+    let mut driver = pilote_sans_gravite(SimSettings::default());
+    let ici = DVec3::new(8.0, 64.0, 8.0);
+    driver
+        .create_assembly_bodies(
+            0,
+            Handle::new(1, 1),
+            WorldTransform {
+                position: ici.to_array(),
+                rotation: Quat::IDENTITY.to_array(),
+            },
+            &[corps(0, Vec3::ZERO), corps(1, Vec3::new(3.0, 0.0, 0.0))],
+            &[],
+            CollisionGroups::ALL,
+            1000.0,
+            false,
+        )
+        .expect("deux corps sans joint");
+    let origine = driver.origin(0).expect("grappe");
+    let world = driver.world_mut(0).expect("grappe");
+    let piece = world
+        .assembly_bodies(Handle::new(1, 1))
+        .get(1)
+        .copied()
+        .expect("la pièce");
+    let masse = world.body_mass(piece).expect("masse");
+    world.apply_impulse(piece, Vec3::NEG_Y * 250.0 * masse, Vec3::ZERO, false);
+    for _ in 0..400 {
+        tick(&mut driver, &[ici]);
+    }
+    let world = driver.world_mut(0).expect("grappe");
+    let chute = world.pose(piece).expect("pose").translation.y;
+    assert!(chute < -4000.0, "elle tombe : {chute}");
+    assert_eq!(driver.origin(0), Some(origine), "l'origine n'a pas suivi");
+}
+
+#[test]
 fn le_sol_deja_charge_rejoint_une_grappe_des_sa_naissance() {
     for nombre in [1usize, 2] {
         let mut driver = SimDriver::new();

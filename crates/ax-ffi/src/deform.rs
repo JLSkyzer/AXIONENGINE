@@ -5,7 +5,7 @@ use ax_deform::{
     Clock, CompiledRegions, DeformDefinition, DeformLevel, DeformMaterial, DeformSettings,
     DeformStats, DeformStore, Pool, RegionDef, RegionError, Sample,
 };
-use ax_det::{DentMaterial, QuantizedImpact};
+use ax_det::QuantizedImpact;
 use ax_jobs::JobSystem;
 use ax_model::dm::commands::{
     deform_regions_flags, DeformSample, ObserveDeform, SetDeformLevel, SetDeformRegions,
@@ -47,22 +47,6 @@ impl core::fmt::Display for RegionsError {
                 write!(f, "E-8010 : région {rank} : matériau absent de la table")
             }
         }
-    }
-}
-
-/// Ce que le champ lit d'un matériau de la table.
-fn material(entry: &PhysicsMaterial) -> DeformMaterial {
-    DeformMaterial {
-        dent: DentMaterial {
-            hardness_pressure: entry.hardness_pressure,
-            deformation_resistance: entry.deformation_resistance,
-            spread_factor: entry.spread_factor,
-            thickness_spread: entry.thickness_spread,
-            yield_strength: entry.yield_strength,
-            plasticity: entry.plasticity,
-        },
-        damping: entry.damping,
-        fracture_strength: entry.fracture_strength,
     }
 }
 
@@ -272,7 +256,7 @@ impl Deformation {
             .unwrap_or(&[])
             .chunks_exact(PhysicsMaterial::BYTES)
             .filter_map(PhysicsMaterial::read_le)
-            .map(|entry| material(&entry))
+            .map(|entry| DeformMaterial::from(&entry))
             .collect();
     }
 

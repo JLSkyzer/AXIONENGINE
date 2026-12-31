@@ -107,6 +107,7 @@ pub fn heal_geometry(asset: &mut ImportedAsset) -> Healed {
     let mut raw_uvs: Vec<[f32; 2]> = Vec::with_capacity(asset.raw_uvs.len());
     let mut missing_normals: Vec<bool> = Vec::with_capacity(asset.missing_normals.len());
     let mut authored_tangents: Vec<bool> = Vec::with_capacity(asset.authored_tangents.len());
+    let mut morph_rows: Vec<u32> = Vec::with_capacity(asset.morph_rows.len());
     let mut new_indices: Vec<u32> = Vec::with_capacity(asset.indices.len());
 
     for (rank, mesh) in meshes.iter().enumerate() {
@@ -169,6 +170,9 @@ pub fn heal_geometry(asset: &mut ImportedAsset) -> Healed {
                         if let Some(authored) = asset.authored_tangents.get(at) {
                             authored_tangents.push(*authored);
                         }
+                        if let Some(row) = asset.morph_rows.get(at) {
+                            morph_rows.push(*row);
+                        }
                         if !squeezed {
                             seen.insert(key, index);
                         }
@@ -186,6 +190,9 @@ pub fn heal_geometry(asset: &mut ImportedAsset) -> Healed {
             if let Some(slice) = asset.authored_tangents.get(offset..offset + count) {
                 authored_tangents.extend_from_slice(slice);
             }
+            if let Some(slice) = asset.morph_rows.get(offset..offset + count) {
+                morph_rows.extend_from_slice(slice);
+            }
             new_indices.extend_from_slice(indices);
         }
 
@@ -200,6 +207,7 @@ pub fn heal_geometry(asset: &mut ImportedAsset) -> Healed {
     asset.raw_uvs = raw_uvs;
     asset.missing_normals = missing_normals;
     asset.authored_tangents = authored_tangents;
+    asset.morph_rows = morph_rows;
     asset.indices = new_indices;
     healed
 }

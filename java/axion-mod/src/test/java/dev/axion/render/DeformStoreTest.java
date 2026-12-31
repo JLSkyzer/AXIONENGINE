@@ -99,6 +99,50 @@ class DeformStoreTest {
     }
 
     @Test
+    @DisplayName("T-1651, T-913 : une rafale de deux plafonds part en deux frames, même si le premier engin change encore")
+    void deuxPlafondsEnDeuxFrames() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        // 10³ = 1000 nœuds : quatre pages par engin, deux engins, un plafond de quatre.
+        int[] res10 = {10, 10, 10};
+        byte[] burst = DeformTestPages.concat(plastic(3, 1, 0, res10, 1, 0), plastic(4, 1, 0, res10, 1, 0));
+        store.feed(burst, 0, burst.length, a -> 4);
+        assertEquals(4, store.drain(4), "le plafond de la frame");
+        byte[] again = plastic(3, 1, 0, res10, 2, 1);
+        store.feed(again, 0, again.length, a -> 4);
+        assertEquals(4, store.drain(4));
+        assertEquals(8, gpu.writes.stream().map(w -> w[1]).distinct().count(),
+                "les quatre pages en attente du second engin sont parties à la frame d'après");
+    }
+
+    @Test
+    @DisplayName("T-1652, T-913 : une page laissée par le plafond part à la frame d'après, même si les pages parties changent encore")
+    void unePageEnAttenteNAttendQuUneFrame() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        // 16 × 16 × 8 = 2048 nœuds : huit pages d'une même région, un plafond de quatre.
+        int[] res = {16, 16, 8};
+        byte[] first = plastic(3, 1, 0, res, 1, 0);
+        store.feed(first, 0, first.length, a -> 4);
+        assertEquals(4, store.drain(4));
+        assertEquals(4, store.pending());
+        // À chaque frame suivante, les quatre premières pages changent : quatre pages neuves, pas plus que le plafond.
+        for (int frame = 1; frame <= 5; frame++) {
+            byte[] changed = DeformTestPages.concat(java.util.stream.IntStream.range(0, 4)
+                    .mapToObj(page -> DeformTestPages.page(3, 1, 0, page, 256, Layer.PLASTIC, 0.01f, 2, res,
+                            new byte[1024]))
+                    .toArray(byte[][]::new));
+            for (int page = 0; page < 4; page++) {
+                changed[page * (DeformPage.HEADER_BYTES + 1024) + 20] = (byte) (1 + frame);
+            }
+            store.feed(changed, 0, changed.length, a -> 4);
+            store.drain(4);
+            assertEquals(8, gpu.writes.stream().map(w -> w[1]).distinct().count(),
+                    "frame " + frame + " : les pages 4 à 7, sales depuis la frame 0, auraient dû partir à la frame 1");
+        }
+    }
+
+    @Test
     @DisplayName("T-1421 : le contenu écrit au GPU est la page reçue, à la place que le pool donne, au-delà de la première page")
     void pagesBeyondFirst() {
         Recorder gpu = new Recorder();

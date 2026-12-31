@@ -3,9 +3,10 @@
 use ax_math::{DVec3, FloatingOrigin, Quat, Vec3};
 use ax_physics::{
     body_state_flags, check_order, event_data, event_kind, AirEnvironment, BodyBounds,
-    BodyCollider, BodyError, BodyId, BodyKind, CollisionGroups, CompoundPart, ConfigError,
-    ContactMaterial, EnvironmentZone, FluidEnvironment, Gusts, Handle, LiftSurface, PhysicsConfig,
-    PhysicsWorld, SensorMode, Shape, SimMode, SpatialFilter, Stage, ZoneOp, ZoneShape, NO_MATERIAL,
+    BodyCollider, BodyError, BodyId, BodyKind, CollisionGroups, CombineRule, CompoundPart,
+    ConfigError, ContactMaterial, EnvironmentZone, FluidEnvironment, Gusts, Handle, LiftSurface,
+    PhysicsConfig, PhysicsWorld, SensorMode, Shape, SimMode, SpatialFilter, Stage, ZoneOp,
+    ZoneShape, NO_MATERIAL,
 };
 
 fn config() -> PhysicsConfig {
@@ -1901,6 +1902,167 @@ fn t307_un_bloc_seul_sur_le_sol_n_est_pas_un_empilement() {
     }
     assert!(events_of(&mut world, event_kind::CLAMPED).is_empty());
     assert_eq!(world.damping(seul), Some((0.0, 0.0)));
+}
+
+/// Une plaque légère, de 13 kg.
+fn plaque_a(world: &mut PhysicsWorld, place: Vec3, material: ContactMaterial) -> BodyId {
+    world
+        .add_assembly(
+            BodyKind::Dynamic,
+            place,
+            Quat::IDENTITY,
+            &[BodyCollider {
+                shape: Shape::Cuboid {
+                    half_extents: [0.4, 0.025, 0.4],
+                },
+                density: 400.0,
+                material,
+                translation: Vec3::ZERO,
+                rotation: Quat::IDENTITY,
+            }],
+        )
+        .expect("une plaque est valide")
+}
+
+/// Une plaque légère (13 kg) posée sur un bloc d'une tonne, tous deux au repos sur le sol.
+fn plaque_sur_un_bloc() -> (PhysicsWorld, BodyId, BodyId) {
+    let mut world = PhysicsWorld::new(config());
+    sol_statique(&mut world);
+    let dessous = bloc(&mut world, 0.5);
+    let plaque = plaque_a(
+        &mut world,
+        Vec3::new(0.0, 1.025, 0.0),
+        ContactMaterial::default(),
+    );
+    for _ in 0..120 {
+        world.advance(1.0 / 60.0);
+    }
+    assert_eq!(world.is_sleeping(dessous), Some(true), "la pile dort");
+    (world, dessous, plaque)
+}
+
+/// Un sous-pas pendant lequel la vitesse horizontale de `corps` est portée à `vx`.
+fn pousse_a(world: &mut PhysicsWorld, corps: BodyId, vx: f32) {
+    let masse = world.body_mass(corps).unwrap();
+    let ecart = vx - world.velocity(corps).unwrap().x;
+    world.apply_impulse(corps, Vec3::new(ecart * masse, 0.0, 0.0), Vec3::ZERO, true);
+    world.advance(1.0 / 60.0);
+}
+
+#[test]
+fn t1713_une_piece_qui_vibre_ne_tient_pas_eveillee_une_pile_au_repos() {
+    // FM-22 : la plaque vibre à ±0,2 m/s, 3 mm autour de sa place : trop vite pour que Rapier l'endorme, trop peu de chemin
+    // pour les dix seuils. Ce qui la porte ne bouge pas.
+    let (mut world, dessous, plaque) = plaque_sur_un_bloc();
+    let mut dort = 0;
+    for pas in 0..240 {
+        // Une vibration est interne à la pile : endormie, plus rien ne la secoue.
+        if world.is_sleeping(plaque) == Some(true) && pas > 0 {
+            world.advance(1.0 / 60.0);
+            dort += 1;
+        } else {
+            pousse_a(&mut world, plaque, if pas % 2 == 0 { 0.2 } else { -0.2 });
+        }
+    }
+    assert!(dort > 60, "la plaque s'endort : {dort} sous-pas");
+    assert_eq!(
+        world.is_sleeping(dessous),
+        Some(true),
+        "et la pile avec elle"
+    );
+    assert_eq!(
+        world.damping(plaque),
+        Some((0.0, 0.0)),
+        "amortissement rendu"
+    );
+}
+
+#[test]
+fn t1713_la_piece_compte_les_appuis_de_son_assembly() {
+    // Une pièce articulée qui vibre ne touche ce qui l'entoure qu'un sous-pas sur deux, ou jamais : c'est son assembly qui est
+    // prise dans la pile. Ici la plaque vibre à côté, et le bloc dont elle est une pièce repose sur un autre.
+    let mut world = PhysicsWorld::new(config());
+    sol_statique(&mut world);
+    let _dessous = bloc(&mut world, 0.5);
+    let dessus = bloc(&mut world, 1.5);
+    let plaque = plaque_a(
+        &mut world,
+        Vec3::new(3.0, 0.025, 0.0),
+        ContactMaterial::default(),
+    );
+    let ensemble = Handle::new(4, 1);
+    world.set_body_identity(dessus, ensemble, 0);
+    world.set_body_identity(plaque, ensemble, 1);
+    let mut dort = 0;
+    for pas in 0..240 {
+        if world.is_sleeping(plaque) == Some(true) && pas > 0 {
+            world.advance(1.0 / 60.0);
+            dort += 1;
+        } else {
+            pousse_a(&mut world, plaque, if pas % 2 == 0 { 0.2 } else { -0.2 });
+        }
+    }
+    assert!(dort > 60, "la plaque s'endort : {dort} sous-pas");
+}
+
+#[test]
+fn t1713_une_piece_qui_tourne_sur_place_n_est_pas_freinee() {
+    // Une toupie, une roue libre : son centre ne bouge pas, mais elle n'est pas coincée.
+    let mut world = PhysicsWorld::new(config());
+    sol_statique(&mut world);
+    let _dessous = bloc(&mut world, 0.5);
+    let glissant = ContactMaterial {
+        friction: 0.0,
+        friction_combine: CombineRule::Min,
+        ..ContactMaterial::default()
+    };
+    let toupie = plaque_a(&mut world, Vec3::new(0.0, 1.025, 0.0), glissant);
+    for _ in 0..30 {
+        world.advance(1.0 / 60.0);
+    }
+    // Un couple pur : deux poussées opposées, de part et d'autre du centre.
+    for cote in [1.0, -1.0] {
+        world.apply_impulse(
+            toupie,
+            Vec3::new(0.0, 0.0, -5.0 * cote),
+            Vec3::new(0.4 * cote, 0.0, 0.0),
+            true,
+        );
+    }
+    let depart = world.angular_velocity(toupie).unwrap().y;
+    assert!(depart.abs() > 1.0, "elle tourne : {depart} rad/s");
+    for pas in 0..240 {
+        world.advance(1.0 / 60.0);
+        assert_eq!(world.damping(toupie), Some((0.0, 0.0)), "pas {pas}");
+        assert_eq!(world.is_sleeping(toupie), Some(false), "pas {pas}");
+    }
+    let place = world.pose(toupie).unwrap().translation;
+    assert!(place.x.hypot(place.z) < 0.05, "restée sur place : {place}");
+}
+
+#[test]
+fn t1713_une_piece_qui_balance_ou_qu_on_commande_n_est_pas_freinee() {
+    // Elle va et vient de 10 cm en une seconde pile : revenue à sa place à la fin de la fenêtre, elle l'a pourtant quittée.
+    let (mut world, _, plaque) = plaque_sur_un_bloc();
+    for pas in 0..240u32 {
+        let phase = core::f32::consts::TAU * pas as f32 / 60.0;
+        pousse_a(
+            &mut world,
+            plaque,
+            0.1 * core::f32::consts::TAU * phase.cos(),
+        );
+        assert_eq!(world.damping(plaque), Some((0.0, 0.0)), "pas {pas}");
+        assert_eq!(world.is_sleeping(plaque), Some(false), "pas {pas}");
+    }
+
+    // Une force de l'API la tient sur place, en vibration : qui commande un corps le garde.
+    let (mut world, _, plaque) = plaque_sur_un_bloc();
+    for pas in 0..240 {
+        world.apply_force(plaque, Vec3::Y, None);
+        pousse_a(&mut world, plaque, if pas % 2 == 0 { 0.2 } else { -0.2 });
+        assert_eq!(world.damping(plaque), Some((0.0, 0.0)), "pas {pas}");
+        assert_eq!(world.is_sleeping(plaque), Some(false), "pas {pas}");
+    }
 }
 
 #[test]

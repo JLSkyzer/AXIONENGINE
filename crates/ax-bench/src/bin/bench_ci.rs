@@ -60,6 +60,7 @@ fn main() -> ExitCode {
         cases::impacts::ci_case(&config),
         cases::deformation::ci_case(&config),
         cases::refit::ci_case(&config),
+        cases::persistence::ci_case(&config),
     ];
 
     let mut blocked = false;

@@ -496,6 +496,61 @@ fn adr159_d3_un_corps_dynamique_sous_la_roue_recoit_la_reaction() {
     assert!(charge < seul - 0.05, "chargé {charge}, seul {seul}");
 }
 
+/// Un plateau dynamique posé sur une dalle : il glisse et porte, et s'endort seul.
+fn plateau_pose(world: &mut PhysicsWorld) -> BodyId {
+    dalle(world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
+    let plateau = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 0.1, 0.0),
+            Quat::IDENTITY,
+            &[collider([3.0, 0.1, 3.0], 100.0, 0.8)],
+        )
+        .expect("plateau");
+    avancer(world, 3.0);
+    assert_eq!(world.is_sleeping(plateau), Some(true), "posé, il dort");
+    plateau
+}
+
+#[test]
+fn t1712_un_vehicule_qui_arrive_reveille_le_corps_endormi_sous_ses_roues() {
+    // Ses roues ne touchent rien pour Rapier : ce sont des rayons. Un contact, lui, aurait réveillé le plateau.
+    let mut world = monde();
+    let plateau = plateau_pose(&mut world);
+    let hauteur = 0.2 + hauteur_equilibre();
+    vehicule(
+        &mut world,
+        Vec3::new(0.0, hauteur + 0.05, 0.0),
+        Quat::IDENTITY,
+    );
+    let mut reveille = false;
+    for _ in 0..60 {
+        avancer(&mut world, 1.0 / 60.0);
+        reveille |= world.is_sleeping(plateau) == Some(false);
+    }
+    assert!(reveille, "le véhicule lui est tombé dessus");
+}
+
+#[test]
+fn t1712_une_roue_ne_donne_aucune_vitesse_a_un_corps_qui_dort() {
+    // Posée sur un corps endormi, une poussée s'y accumulait en vitesse : il la rendait d'un coup à son réveil, et chaque
+    // contact la relisait comme un choc.
+    let mut world = monde();
+    let plateau = plateau_pose(&mut world);
+    let hauteur = 0.2 + hauteur_equilibre();
+    let v = vehicule(&mut world, Vec3::new(0.0, hauteur, 0.0), Quat::IDENTITY);
+    let mut endormi = 0;
+    for _ in 0..480 {
+        avancer(&mut world, 1.0 / 60.0);
+        if world.is_sleeping(plateau) == Some(true) {
+            endormi += 1;
+            assert_eq!(world.velocity(plateau), Some(Vec3::ZERO), "il dort");
+        }
+    }
+    assert!(endormi > 0, "le plateau dort sous le véhicule posé");
+    assert_eq!(world.is_sleeping(v), Some(true), "le véhicule aussi");
+}
+
 #[test]
 fn adr159_un_corps_retire_emporte_son_vehicule() {
     let mut world = monde();

@@ -418,6 +418,9 @@ impl PhysicsWorld {
                 if self.stack_damped.remove(id) {
                     dest.stack_damped.insert(*mapped);
                 }
+                if self.stack_commanded.remove(id) {
+                    dest.stack_commanded.insert(*mapped);
+                }
             }
         }
         // L'ancienneté de R-613 se compare dans un monde : les rangs venus d'ailleurs restent, le compteur les dépasse.
@@ -693,6 +696,9 @@ mod tests {
                 start: Vec3::X,
                 last: Vec3::Y,
                 path: 4.0,
+                reach: 0.5,
+                start_rotation: Quat::IDENTITY,
+                facing: 0.9,
             },
         );
         d.stack_damped.insert(b);

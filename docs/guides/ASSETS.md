@@ -42,7 +42,9 @@ Transporte tout ce dont AXION se sert. Limites de la lecture :
 
 - seuls les **triangles** sont lus : triangule à l'export ; un mode `TRIANGLE_STRIP` ou de lignes est refusé ;
 - quatre poids d'os par sommet au plus ;
-- les pistes de **poids de morphing** sont ignorées (avertissement), le reste du clip est importé ;
+- les **cibles de forme** (*shape keys*) sont lues, position et normale, 64 au plus par modèle ; c'est le dommage qui les
+  pilote ([Déclarer des morph targets](DEFORMATION_COMPILER.md#déclarer-des-morph-targets-schéma-22)). Leurs pistes
+  d'animation (`weights`) sont ignorées avec un avertissement, le reste du clip est importé ;
 - extensions glTF lues : `KHR_materials_emissive_strength`, `KHR_texture_transform`, `KHR_materials_unlit`,
   `KHR_materials_clearcoat`, `KHR_materials_sheen`, `KHR_materials_anisotropy`, `KHR_materials_ior`,
   `KHR_materials_specular`. Une extension **requise** (`extensionsRequired`) hors de cette liste fait refuser le modèle —

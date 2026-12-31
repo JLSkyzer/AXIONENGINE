@@ -30,6 +30,74 @@ public final class DeformMorphs {
     public record Declared(String target, String source, double[] mapX, double[] mapY) {}
 
     /**
+     * Les cibles qu'une definition charge : déclarées par elle, portées par son modèle, au plafond près. {@code declared} et
+     * {@code targets} se suivent rang par rang. Une instance par definition chargée : l'identité la distingue d'une autre.
+     */
+    public static final class Loaded {
+        private final List<Declared> declared;
+        private final List<MorphTargets.Target> targets;
+        private final List<String> sources;
+
+        private Loaded(List<Declared> declared, List<MorphTargets.Target> targets) {
+            this.declared = List.copyOf(declared);
+            this.targets = List.copyOf(targets);
+            this.sources = declared.stream().map(Declared::source).distinct().toList();
+        }
+
+        /** {@return leur déclaration} */
+        public List<Declared> declared() {
+            return declared;
+        }
+
+        /** {@return ce qu'elles font aux sommets du modèle} */
+        public List<MorphTargets.Target> targets() {
+            return targets;
+        }
+
+        /** {@return les sources du champ qu'elles lisent, chacune une fois} */
+        public List<String> sources() {
+            return sources;
+        }
+    }
+
+    /**
+     * Choisit ce qu'une definition charge des cibles de son modèle (R-1261). Ce qui n'agira pas est dit, une fois, au chargement :
+     * une cible que le modèle n'a pas, une source qui ne désigne aucune région, une cible au-delà du plafond.
+     *
+     * @param declared les cibles déclarées, dans l'ordre de la definition
+     * @param model les cibles du modèle
+     * @param geometry les régions du modèle, ou {@code null} : il n'en a pas
+     * @param cap {@code render.max_morph_targets_per_asset}
+     * @param note reçoit chaque chose à dire
+     * @return les cibles chargées, ou {@code null} : aucune
+     */
+    public static Loaded load(List<Declared> declared, List<MorphTargets.Target> model, DeformGeometry geometry, int cap,
+            java.util.function.Consumer<String> note) {
+        List<Declared> usable = new ArrayList<>();
+        for (Declared one : declared) {
+            if (model.stream().noneMatch(target -> target.name().equals(one.target()))) {
+                note.accept("deformation.extras.morphs : le modèle n'a pas de cible de forme « " + one.target() + " »");
+            } else if (geometry == null || DeformStats.regions(geometry, one.source()).length == 0) {
+                note.accept("deformation.extras.morphs : la cible « " + one.target() + " » lit « " + one.source()
+                        + " », qui ne désigne aucune région du modèle");
+            } else {
+                usable.add(one);
+            }
+        }
+        List<Declared> kept = select(usable, cap);
+        for (Declared one : usable.subList(kept.size(), usable.size())) {
+            note.accept("deformation.extras.morphs : la cible « " + one.target()
+                    + " » passe le plafond render.max_morph_targets_per_asset (" + cap + "), elle n'est pas chargée");
+        }
+        if (kept.isEmpty()) {
+            return null;
+        }
+        return new Loaded(kept, kept.stream()
+                .map(one -> model.stream().filter(target -> target.name().equals(one.target())).findFirst().orElseThrow())
+                .toList());
+    }
+
+    /**
      * {@return les cibles à charger : les {@code cap} premières déclarées} Un plafond nul ou négatif n'en retient aucune.
      *
      * @param declared les cibles déclarées, dans l'ordre de la definition

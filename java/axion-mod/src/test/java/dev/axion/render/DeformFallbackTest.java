@@ -66,6 +66,19 @@ class DeformFallbackTest {
         assertArrayEquals(new boolean[] {false, true}, DeformFallback.admit(new int[] {0, 10}, new float[] {1, 2}, 10));
     }
 
+    @Test
+    @DisplayName("T-493 : la déformation au CPU tient son plafond, et compte chaque instance qu'il laisse au repos (R-1243)")
+    void countsEachRefused() {
+        int[] vertices = {400, 300, 500, 200, 0};
+        float[] distances = {30.0f, 10.0f, 20.0f, 40.0f, 5.0f};
+        DeformFallback.Share share = DeformFallback.share(vertices, distances, 800);
+        assertArrayEquals(new boolean[] {false, true, true, false, false}, share.admitted());
+        assertEquals(800, share.vertices());
+        assertEquals(600, share.refusedVertices());
+        assertEquals(2, share.refused(), "deux instances au repos, pas une frame ; celle qui n'a rien à déformer ne compte pas");
+        assertEquals(0, DeformFallback.share(vertices, distances, 1400).refused());
+    }
+
     private static GeometryTransfer geometry() {
         byte[] bytes = TestGeometry.bytes(TestGeometry.white(0, 0), TestGeometry.white(0, 0));
         int first = 16 + 2 * 48;

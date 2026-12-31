@@ -113,6 +113,11 @@ path = "src/bin/bench_deform.rs"
 name = "bench-refit"
 path = "src/bin/bench_refit.rs"
 
+# B-24 : octets, ecriture et relecture de la persistance du champ de deformation (PARTIE 30.2).
+[[bin]]
+name = "bench-persist"
+path = "src/bin/bench_persist.rs"
+
 # B-18 : solveur d'impacts, impacts par seconde et cout par impact (PARTIE 30.2).
 [[bench]]
 name = "impacts"

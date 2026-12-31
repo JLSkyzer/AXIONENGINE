@@ -129,7 +129,8 @@ class DeformShaderTest {
     @DisplayName("T-1432 : un mesh skinné se déforme après son skinning, avant la transformation d'instance (R-792)")
     void orderOfStages() throws IOException {
         String text = preprocess(source(), Set.of("SKINNED", "DEFORMED"));
-        int skin = text.indexOf("position = (skin * vec4(a_position, 1.0)).xyz");
+        assertTrue(text.contains("vec3 position = a_position;"), "sans cible de forme, les os portent la position de l'asset");
+        int skin = text.indexOf("position = (skin * vec4(position, 1.0)).xyz");
         int deform = text.indexOf("deform(position, normal, tangent");
         int model = text.indexOf("vec4 relative = model * vec4(position, 1.0)");
         assertTrue(skin > 0 && deform > skin && model > deform, skin + " " + deform + " " + model);

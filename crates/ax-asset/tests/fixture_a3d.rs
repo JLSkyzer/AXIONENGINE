@@ -1,27 +1,32 @@
 //! T-590 — R-893 : le format A3D ne change pas par accident.
 //!
 //! R-893 veut qu'une évolution du format s'accompagne d'un test de migration et
-//! d'un fichier d'exemple de l'ancienne version. Le voici pour la version 1.2,
-//! courante, et pour la 1.1, la première : les fichiers sont **versionnés dans
-//! le dépôt**. Le premier est relu, puis l'écrivain doit le reproduire octet
-//! pour octet ; le second, écrit avant que `DEFM` et `STRC` ne le soient, doit
-//! encore se lire, sans ces deux sections (ADR-234 D9 : la 1.2 n'ajoute rien à
-//! l'en-tête, elle fait écrire deux sections qui n'avaient jamais été écrites).
+//! d'un fichier d'exemple de l'ancienne version. Le voici pour la version 1.3,
+//! courante, et pour les deux d'avant : les fichiers sont **versionnés dans le
+//! dépôt**. Le premier est relu, puis l'écrivain doit le reproduire octet pour
+//! octet ; les autres doivent encore se lire, sans les sections que leur version
+//! n'écrivait pas : `DEFM` et `STRC` pour la 1.1 (ADR-234 D9), `MORF` pour la 1.2
+//! (ADR-247). Aucune des deux évolutions ne touche à l'en-tête.
 //!
 //! Un changement du format fait donc échouer ce test. Ce n'est pas un obstacle
 //! à franchir : c'est la question « la version a-t-elle été incrémentée, la
 //! migration écrite, et l'ancien fichier conservé ? » posée au bon moment.
 
 use ax_asset::a3d::{
-    decode_geometry, decode_materials, decode_nodes, decode_textures, A3dFile, A3dLimits,
-    A3dWriter, DecodedMaterials, DecodedTextures, SectionTag, VERSION_MAJOR, VERSION_MINOR,
+    decode_geometry, decode_materials, decode_morphs, decode_nodes, decode_textures, encode_morphs,
+    A3dFile, A3dLimits, A3dWriter, DecodedMaterials, DecodedTextures, SectionTag, VERSION_MAJOR,
+    VERSION_MINOR,
 };
+use ax_asset::morph::{MorphDelta, MorphPool, REST_ROW};
 use ax_model::dm::geometry::UvRange;
 use ax_model::dm::material::texture_source;
 use ax_model::dm::scene::name_hash;
 
 /// Fichier de référence de la version courante, tel qu'il est versionné.
-const FIXTURE: &[u8] = include_bytes!("fixtures/a3d/v1.2-minimal.a3d");
+const FIXTURE: &[u8] = include_bytes!("fixtures/a3d/v1.3-minimal.a3d");
+
+/// Le même contenu, écrit par la version 1.2, qui n'écrivait pas `MORF`. Conservé pour R-893.
+const FIXTURE_1_2: &[u8] = include_bytes!("fixtures/a3d/v1.2-minimal.a3d");
 
 /// Le même contenu, écrit par la version 1.1, qui n'écrivait ni `DEFM` ni `STRC`. Conservé pour R-893.
 const FIXTURE_1_1: &[u8] = include_bytes!("fixtures/a3d/v1.1-minimal.a3d");
@@ -37,6 +42,10 @@ const MATL_PROVISOIRE: &[u8] = include_bytes!("fixtures/a3d/v1.1-matl-provisoire
 /// « bois », texturé d'un PNG de 2×2 embarqué. La seconde, en x ∈ [2, 3], porte
 /// « metal », et le node ne la désignait pas. Conservé pour R-893.
 const COMPILATEUR_7: &[u8] = include_bytes!("fixtures/a3d/v1.1-compilateur-7.a3d");
+
+/// Une section `MORF` de disposition 1 : « creux » bouge les sommets 1 et 2, « bosse é » les sommets 2 et 5, sur six. Le lecteur du
+/// jeu relit le même fichier (`MorphTargetsTest`).
+const MORF_1: &[u8] = include_bytes!("fixtures/a3d/morf-1.bin");
 
 const LIMITS: A3dLimits = A3dLimits::new(1 << 20);
 
@@ -85,30 +94,59 @@ fn t590_le_fichier_de_reference_se_relit() {
 }
 
 #[test]
-fn t590_un_fichier_1_1_se_relit_avec_un_lecteur_1_2() {
-    let file = A3dFile::open(FIXTURE_1_1, LIMITS).expect("un fichier 1.1 doit se lire");
+fn t590_un_fichier_d_une_version_anterieure_se_relit() {
+    for (minor, fixture) in [(1, FIXTURE_1_1), (2, FIXTURE_1_2)] {
+        let file = A3dFile::open(fixture, LIMITS).expect("un fichier antérieur doit se lire");
 
-    assert_eq!(file.header().version_major, VERSION_MAJOR);
-    assert_eq!(file.header().version_minor, 1);
-    assert_eq!(file.header().section_count, 3);
-    assert_eq!(
-        file.section(SectionTag::NODE).expect("NODE"),
-        Some(b"racine\0chassis\0roue_avant_gauche\0".to_vec())
-    );
-    // Aucune déformation n'y est écrite : l'asset se lit comme un asset sans régions.
-    assert_eq!(file.section(SectionTag::DEFM).expect("DEFM"), None);
-    assert_eq!(file.section(SectionTag::STRC).expect("STRC"), None);
+        assert_eq!(file.header().version_major, VERSION_MAJOR);
+        assert_eq!(file.header().version_minor, minor);
+        assert_eq!(file.header().section_count, 3);
+        assert_eq!(
+            file.section(SectionTag::NODE).expect("NODE"),
+            Some(b"racine\0chassis\0roue_avant_gauche\0".to_vec())
+        );
+        // Ni déformation ni cible de forme : l'asset se lit comme un asset qui n'en a pas.
+        for absent in [SectionTag::DEFM, SectionTag::STRC, SectionTag::MORF] {
+            assert_eq!(file.section(absent).expect("lecture"), None);
+        }
+    }
 }
 
 #[test]
-fn t590_les_deux_fichiers_de_reference_ne_different_que_par_la_version() {
-    assert_eq!(FIXTURE.len(), FIXTURE_1_1.len());
-    // `version_minor` (octets 6 et 7) et la somme de contrôle de l'en-tête (36 à 39).
-    for (rang, (courant, ancien)) in FIXTURE.iter().zip(FIXTURE_1_1).enumerate() {
-        if !(6..8).contains(&rang) && !(36..40).contains(&rang) {
-            assert_eq!(courant, ancien, "octet {rang}");
+fn t590_les_fichiers_de_reference_ne_different_que_par_la_version() {
+    for ancien in [FIXTURE_1_1, FIXTURE_1_2] {
+        assert_eq!(FIXTURE.len(), ancien.len());
+        // `version_minor` (octets 6 et 7) et la somme de contrôle de l'en-tête (36 à 39).
+        for (rang, (courant, ancien)) in FIXTURE.iter().zip(ancien).enumerate() {
+            if !(6..8).contains(&rang) && !(36..40).contains(&rang) {
+                assert_eq!(courant, ancien, "octet {rang}");
+            }
         }
     }
+}
+
+/// T-1705 : la section des cibles de forme s'écrit et se relit comme le fichier que le jeu lit aussi.
+#[test]
+fn t1705_la_section_des_cibles_de_forme_est_celle_du_fichier_de_reference() {
+    let to = |position, normal| MorphDelta { position, normal };
+    let still = MorphDelta::default();
+    let mut pool = MorphPool::new(vec!["creux".to_owned(), "bosse é".to_owned()]);
+    let one = pool.intern(&[to([0.0, -0.5, 0.0], [0.0; 3]), still]);
+    let both = pool.intern(&[
+        to([0.0, -1.0, 0.0], [1.0, -1.0, 0.0]),
+        to([0.0, 0.25, 0.0], [0.0; 3]),
+    ]);
+    let last = pool.intern(&[still, to([0.0, 0.0, 2.0], [0.0; 3])]);
+    let written = encode_morphs(&pool, &[REST_ROW, one, both, REST_ROW, REST_ROW, last])
+        .expect("écriture")
+        .expect("une section");
+    assert_eq!(written, MORF_1);
+
+    let read = decode_morphs(MORF_1, 6).expect("lecture");
+    assert_eq!(read[0].name, "creux");
+    assert_eq!(read[0].entries[1], (2, pool.row(both)[0]));
+    assert_eq!(read[1].name, "bosse é");
+    assert_eq!(read[1].entries[1], (5, pool.row(last)[1]));
 }
 
 #[test]

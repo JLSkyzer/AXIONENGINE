@@ -214,7 +214,11 @@ fn followed(
     target: &ImpactTarget,
 ) -> Option<Vec<u16>> {
     let descs = regions.descs();
-    let part = match (descs.get(usize::from(target.region)), carrier) {
+    // La région d'un collider d'asset entier n'est que la première tôle de son corps (T-1653) : il ne la suit pas pour autant.
+    let named = descs
+        .get(usize::from(target.region))
+        .filter(|_| !target.whole);
+    let part = match (named, carrier) {
         (Some(named), _) => named.part,
         (None, Some(node)) => node.part,
         (None, None) => {
@@ -454,7 +458,8 @@ mod tests {
     use crate::impacts::tests::{node, regions};
     use ax_model::dm::scene::{NONE_U16, NONE_U32};
 
-    /// T-1417 — un collider que nul node ne porte ne choisit pas entre deux pièces, mais suit la région qu'on lui nomme.
+    /// T-1417 — un collider que nul node ne porte ne choisit pas entre deux pièces, mais suit la région qu'on lui nomme ; celle que
+    /// le collider de l'asset entier reçoit pour ses chocs (T-1653) ne l'attache à aucune.
     #[test]
     fn t1417_un_collider_sans_node_ne_devine_pas_sa_piece() {
         let nodes = [node(NONE_U32, 0, NONE_U16), node(0, 1, NONE_U16)];
@@ -463,5 +468,7 @@ mod tests {
         assert_eq!(followed(&regions, None, &target), None);
         target.region = 1;
         assert_eq!(followed(&regions, None, &target), Some(vec![1]));
+        target.whole = true;
+        assert_eq!(followed(&regions, None, &target), None);
     }
 }

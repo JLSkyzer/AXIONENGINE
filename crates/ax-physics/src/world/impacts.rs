@@ -113,6 +113,8 @@ pub struct ImpactTarget {
     pub zone: u16,
     /// La région de déformation, ou [`NO_INDEX`].
     pub region: u16,
+    /// Le collider est celui de l'asset entier : `region` n'est que la première tôle de son corps, il les couvre toutes.
+    pub whole: bool,
     /// L'origine de la part dans son corps.
     pub part_translation: Vec3,
     /// La rotation de la part dans son corps.
@@ -127,6 +129,7 @@ impl Default for ImpactTarget {
             part: 0,
             zone: NO_INDEX,
             region: NO_INDEX,
+            whole: false,
             part_translation: Vec3::ZERO,
             part_rotation: Quat::IDENTITY,
             cells: None,
@@ -767,6 +770,12 @@ impl PhysicsWorld {
         if !struck(first.1) && !struck(second.1) {
             return;
         }
+        // Entre deux corps endormis, rien ne se résout : la paire garde l'impulsion de son dernier pas, et la relire referait le
+        // même choc à chaque tick (T-1711).
+        let solved = |body: &RigidBody| !body.is_fixed() && !body.is_sleeping();
+        if !solved(first.2) && !solved(second.2) {
+            return;
+        }
         for manifold in pair.solver_manifolds() {
             self.collect_manifold(colliders, [first, second], manifold, touches);
         }
@@ -1017,14 +1026,18 @@ impl PhysicsWorld {
                 continue;
             }
             self.impacts.counters.energy_sum += normal_work + shear_work;
-            self.resolve_touch(
-                &touch,
-                [normal_work as f32, shear_work as f32],
-                steady,
-                elapsed,
-                raws,
-                pushes,
-            );
+            // Le solveur laisse à une pile lourde et immobile quelques centimètres par seconde, qu'une grande impulsion changerait en
+            // un choc par tick (T-1711). D'où deux bornes : sous la vitesse de repos d'un corps, un contact ne choque ni ne racle ;
+            // et la part tenue de l'impulsion n'est pas un choc, la charge lente la compte (D4).
+            let work = if force > 0.0 && touch.speed >= self.config.sleep_linear_threshold {
+                [
+                    normal_work as f32 * (1.0 - steady / force),
+                    shear_work as f32,
+                ]
+            } else {
+                [0.0; 2]
+            };
+            self.resolve_touch(&touch, work, steady, elapsed, raws, pushes);
         }
         self.impacts.held = held;
     }

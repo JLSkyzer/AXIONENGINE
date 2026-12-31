@@ -23,7 +23,8 @@ import java.util.TreeMap;
  *
  * <p><b>Upload.</b> {@link #drain} téléverse les pages marquées sales, première arrivée première servie, au plus
  * {@code render.max_deform_pages_per_frame} par frame ; les autres attendent la frame suivante, l'écart est
- * d'une frame (14.6).
+ * d'une frame (14.6). La file est celle des <b>pages</b> : une page qui change encore après son envoi repasse derrière celles qui
+ * attendent, et un engin qui change à chaque frame n'affame personne (T-1651, T-1652).
  *
  * <p><b>Changement de résolution.</b> Un changement de niveau change la vue (R-1229) : la nouvelle vue se bâtit
  * à côté de l'ancienne, qui reste montrée jusqu'à ce que toutes les pages plastiques de la nouvelle soient là.
@@ -163,6 +164,9 @@ public final class DeformStore {
         }
     }
 
+    /** Une page en file ; deux entrées sont la même si elles visent la même place de la même résolution. */
+    private record Waiting(Gen gen, int layer, int page) {}
+
     /** Une résolution d'une région : ses pages, leur miroir, leurs places. */
     private static final class Gen {
         final int[] res;
@@ -220,7 +224,8 @@ public final class DeformStore {
     private final boolean[] held = {true, true, true};
     private Uploader uploader;
     private final Map<Integer, Assembly> assemblies = new HashMap<>();
-    private final LinkedHashSet<Gen> dirtyGens = new LinkedHashSet<>();
+    /** Les pages à téléverser, la plus ancienne d'abord ; {@link Gen#dirty} dit lesquelles comptent encore. */
+    private final LinkedHashSet<Waiting> waiting = new LinkedHashSet<>();
     private long pagesReceived;
     private long pagesRefused;
     private long pagesUploaded;
@@ -297,9 +302,14 @@ public final class DeformStore {
             return;
         }
         int last = 31 - Integer.numberOfLeadingZeros(gen.received[layer]);
-        if (ensureRun(gen, layer, runPages(gen, layer, last), assembly)) {
-            dirtyGens.add(gen);
-        }
+        // Une suite neuve remet en file tout ce que le miroir tient.
+        ensureRun(gen, layer, runPages(gen, layer, last), assembly);
+    }
+
+    /** Met une page en file ; déjà en file, elle y garde sa place. */
+    private void mark(Gen gen, int layer, int page) {
+        gen.dirty[layer] |= 1 << page;
+        waiting.add(new Waiting(gen, layer, page));
     }
 
     /** {@return les octets que {@link #hold} rendrait au GPU en ne gardant que ce que ce niveau lit} */
@@ -335,12 +345,16 @@ public final class DeformStore {
                         continue;
                     }
                     for (int layer = 0; layer < 3; layer++) {
-                        gen.dirty[layer] = held[layer] ? gen.received[layer] : 0;
+                        gen.dirty[layer] = 0;
+                        for (int page = 0; held[layer] && page < DeformPage.MAX_PAGES; page++) {
+                            if ((gen.received[layer] >> page & 1) != 0) {
+                                mark(gen, layer, page);
+                            }
+                        }
                         if (gen.slot[layer] >= 0) {
                             uploader.clear(Layer.values()[layer], gen.slot[layer], gen.slotPages[layer]);
                         }
                     }
-                    dirtyGens.add(gen);
                 }
             }
         }
@@ -433,14 +447,13 @@ public final class DeformStore {
         gen.mirror[layer][page.page()] = page.data();
         gen.received[layer] |= 1 << page.page();
         if (held[layer]) {
-            gen.dirty[layer] |= 1 << page.page();
+            mark(gen, layer, page.page());
         }
         gen.quantStep = page.quantStep();
         gen.version = page.version();
         if (layer == Layer.RESIDUAL.ordinal()) {
             gen.counts[page.page()] = effectiveResiduals(page.data(), page.count());
         }
-        dirtyGens.add(gen);
     }
 
     /** Le drapeau d'un résidu, à l'octet 7 de l'entrée : le sommet est dans une cellule déchirée (schéma 2, ADR-246). */
@@ -511,7 +524,7 @@ public final class DeformStore {
         // Une nouvelle suite se remplit entière : ce que le miroir tient est à renvoyer.
         for (int page = 0; page < DeformPage.MAX_PAGES; page++) {
             if (gen.mirror[layer][page] != null) {
-                gen.dirty[layer] |= 1 << page;
+                mark(gen, layer, page);
             }
         }
         assembly.recordsVersion = ++version;
@@ -524,8 +537,9 @@ public final class DeformStore {
                 pools[layer].release(gen.slot[layer], gen.slotPages[layer]);
                 gen.slot[layer] = -1;
             }
+            // Ses pages en file ne comptent plus : le prochain envoi les en retire.
+            gen.dirty[layer] = 0;
         }
-        dirtyGens.remove(gen);
     }
 
     /**
@@ -536,24 +550,20 @@ public final class DeformStore {
      */
     public int drain(int max) {
         int done = 0;
-        java.util.Iterator<Gen> gens = dirtyGens.iterator();
-        while (gens.hasNext() && done < max) {
-            Gen gen = gens.next();
-            for (int layer = 0; layer < 3 && done < max; layer++) {
-                for (int page = 0; page < DeformPage.MAX_PAGES && done < max; page++) {
-                    if ((gen.dirty[layer] >> page & 1) == 0) {
-                        continue;
-                    }
-                    byte[] data = gen.mirror[layer][page];
-                    if (data != null && gen.slot[layer] >= 0) {
-                        uploader.write(Layer.values()[layer], gen.slot[layer] + page, data);
-                        done++;
-                    }
-                    gen.dirty[layer] &= ~(1 << page);
-                }
+        java.util.Iterator<Waiting> pages = waiting.iterator();
+        while (pages.hasNext() && done < max) {
+            Waiting next = pages.next();
+            pages.remove();
+            Gen gen = next.gen();
+            int layer = next.layer();
+            if ((gen.dirty[layer] >> next.page() & 1) == 0) {
+                continue;
             }
-            if (gen.dirty[0] == 0 && gen.dirty[1] == 0 && gen.dirty[2] == 0) {
-                gens.remove();
+            gen.dirty[layer] &= ~(1 << next.page());
+            byte[] data = gen.mirror[layer][next.page()];
+            if (data != null && gen.slot[layer] >= 0) {
+                uploader.write(Layer.values()[layer], gen.slot[layer] + next.page(), data);
+                done++;
             }
         }
         pagesUploaded += done;
@@ -563,10 +573,8 @@ public final class DeformStore {
     /** {@return les pages encore à téléverser} */
     public int pending() {
         int total = 0;
-        for (Gen gen : dirtyGens) {
-            for (int layer = 0; layer < 3; layer++) {
-                total += Integer.bitCount(gen.dirty[layer]);
-            }
+        for (Waiting page : waiting) {
+            total += page.gen().dirty[page.layer()] >> page.page() & 1;
         }
         return total;
     }

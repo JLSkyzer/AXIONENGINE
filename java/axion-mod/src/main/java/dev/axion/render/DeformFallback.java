@@ -84,6 +84,33 @@ public final class DeformFallback {
     }
 
     /**
+     * Ce que le plafond du CPU laisse à une frame (R-1243).
+     *
+     * @param admitted par instance, vrai si elle se déforme
+     * @param vertices les sommets déformés
+     * @param refusedVertices les sommets que le plafond laisse au repos
+     * @param refused les instances qu'il laisse au repos : ce que compte {@code axion.render.vanilla_deformed_capped}
+     */
+    public record Share(boolean[] admitted, long vertices, long refusedVertices, int refused) {}
+
+    /** {@return le partage d'une frame, par {@link #admit}} Une instance sans sommet déformé n'est ni admise ni refusée. */
+    public static Share share(int[] vertices, float[] distances, long limit) {
+        boolean[] admitted = admit(vertices, distances, limit);
+        long shown = 0;
+        long left = 0;
+        int refused = 0;
+        for (int rank = 0; rank < vertices.length; rank++) {
+            if (admitted[rank]) {
+                shown += vertices[rank];
+            } else if (vertices[rank] > 0) {
+                left += vertices[rank];
+                refused++;
+            }
+        }
+        return new Share(admitted, shown, left, refused);
+    }
+
+    /**
      * {@return les sommets qu'une assembly déforme à cette frame} Ceux de chaque mesh visible qui touche une région à
      * champ montré, comptés une fois.
      *

@@ -382,6 +382,11 @@ final class VanillaConsumerBackend implements RenderBackend {
         // render.vanilla_max_deformed_vertices laisse à la frame. Sans champ montré, rien n'est calculé (T-808).
         DeformClient.Prepared prepared = DeformClient.preparedFor(part.assembly().entity());
         if (prepared != null) {
+            // R-1261 : les cibles de forme bougent le sommet au repos ; skinné, il les a reçues avant ses os.
+            float[][] shaped = part.skinned() ? null : DeformClient.cpuShape(prepared, part.draw().mesh());
+            if (shaped != null) {
+                vertices = new Vertices(shaped[0], shaped[1], base, mesh.uvs());
+            }
             float[][] moved = DeformClient.cpuMesh(prepared, part.assembly().asset(), part.draw().mesh(),
                     part.draw().node(), part.draw().nodeFlags(), part.skinned(), vertices.positions(), vertices.normals(),
                     vertices.first());

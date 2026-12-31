@@ -58,6 +58,7 @@ pub(crate) fn targets(
         // Un collider généré (« chassis_collider ») ne porte aucune région : ses chocs arrivent sur la pièce qui le porte, dont la
         // première région est celle que `refit::followed` lui fait suivre. Sans cela, un coup sur lui abîmerait la santé de sa
         // pièce sans jamais creuser sa tôle.
+        let mut whole = false;
         let region = if collider.region != NONE_U16 {
             collider.region
         } else {
@@ -80,6 +81,14 @@ pub(crate) fn targets(
                     let root = *parts.get(usize::from(part?))?;
                     first_region_under(nodes, regions, root)
                 })
+                // Aucun node ne le porte : c'est le collider de l'asset entier (`collision.mode`). La première tôle de son corps ;
+                // le champ creuse de lui-même les autres pièces à portée du choc (ADR-245 D7, T-1653).
+                .or_else(|| {
+                    let (regions, _) = regions.filter(|_| carrier.is_none())?;
+                    let first = first_region_of_body(regions, anatomy, body);
+                    whole = first.is_some();
+                    first
+                })
                 .unwrap_or(NONE_U16)
         };
         let zone = if zones.is_empty() {
@@ -101,6 +110,7 @@ pub(crate) fn targets(
         let mut target = ImpactTarget {
             zone,
             region,
+            whole,
             ..ImpactTarget::default()
         };
         if let Some(part) = part {
@@ -170,6 +180,24 @@ fn first_region_under(nodes: &[NodeDesc], regions: &CompiledRegions, root: u32) 
     (0u16..)
         .zip(regions.placements())
         .find(|(_, place)| place.rigid && under(place.root))
+        .map(|(rank, _)| rank)
+}
+
+/// La première région rigide du corps `body`, [`NONE`](NONE_U16) à défaut. Une région que l'anatomie ne place pas est à la racine.
+fn first_region_of_body(
+    regions: &CompiledRegions,
+    anatomy: &[SummaryNode],
+    body: usize,
+) -> Option<u16> {
+    (0u16..)
+        .zip(regions.placements())
+        .find(|(_, place)| {
+            place.rigid
+                && anatomy
+                    .get(place.root as usize)
+                    .map_or(0, |root| root.body as usize)
+                    == body
+        })
         .map(|(rank, _)| rank)
 }
 
@@ -672,6 +700,35 @@ pub(crate) mod tests {
         // Sans régions d'asset, rien ne change.
         let bare = targets(1, &colliders, &nodes, &anatomy, &[0], None, &[]);
         assert_eq!(bare[0][0].region, NONE_U16);
+    }
+
+    /// T-1653 — le collider de l'asset entier, qu'aucun node ne porte, frappe la première tôle de son corps ; un corps qui n'en a pas
+    /// n'emprunte pas celle d'un autre.
+    #[test]
+    fn t1653_le_collider_de_l_asset_entier_frappe_la_tole_de_son_corps() {
+        let nodes = [node(NONE_U32, NONE_U32, 0), node(0, NONE_U32, 1)];
+        let regions = regions(&nodes);
+        let colliders = [boite(NONE_U16, NONE_U16, NONE_U16)];
+        let frappe = |corps: [u32; 2]| {
+            let anatomy = corps.map(|body| pose(body, 0.0));
+            targets(
+                2,
+                &colliders,
+                &nodes,
+                &anatomy,
+                &[0],
+                Some((&regions, &[0, 1])),
+                &[],
+            )[0][0]
+        };
+        let found = frappe([0, 1]);
+        assert_eq!(found.region, 0, "la première région de son corps");
+        assert!(found.cells.is_some());
+        assert_eq!(
+            frappe([1, 1]).region,
+            NONE_U16,
+            "aucune tôle dans son corps"
+        );
     }
 
     /// T-1590 — un asset sans pièce déclarée (`siege.gltf`) : le collider généré est le frère du mesh, aucun de leurs nodes ne porte de

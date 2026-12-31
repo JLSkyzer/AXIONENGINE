@@ -129,7 +129,9 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
   skinned mesh. Morph targets load only if declared, under
   `render.max_morph_targets_per_asset` (8); their format is written in the definition at **schema 22**
   (`deformation.extras.morphs[]`, see "Declaring morph targets" in
-  [the deformation compiler guide](DEFORMATION_COMPILER.en.md) and [ADR-246](../decisions/ADR-246.md)). Rendering the targets themselves (moving the vertices) is still to do.
+  [the deformation compiler guide](DEFORMATION_COMPILER.en.md)). The target moves the vertex at rest, then come the bones and
+  the field ([ADR-247](../decisions/ADR-247.md)). On the native backend this is the shader's `MORPHED` variant, taken only by a
+  mesh that a target with a non-zero weight moves; on vanilla, moved vertices count towards `render.vanilla_max_deformed_vertices`.
 - **The torn sheet changes paint** ([ADR-246](../decisions/ADR-246.md)): for a material `sheet`, a model that declares
   `sheet_torn` sees the triangles whose **three vertices** are torn take its textures, factors and normal map, at `Q-3` and
   above. On the native backend it is the shader's `DEFORMED_TORN` variant (the kernel marks a torn vertex with a flag in its
@@ -143,7 +145,8 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
   Without the texture buffers the field needs (`GL_MAX_TEXTURE_BUFFER_SIZE` and a 64 KiB `GL_MAX_UNIFORM_BLOCK_SIZE`), the
   native backend draws deformable meshes at rest and says so in the log.
 - **Metrics**: `axion.render.deformed_assemblies`, `deform_pages_pending`, `deform_pages_uploaded`, `deform_pages_refused`,
-  `deform_pool_full`, `deform_gpu_bytes`, `vanilla_deformed_vertices`, `vanilla_deformed_capped`. The GPU cost of the variant
+  `deform_pool_full`, `deform_gpu_bytes`, `vanilla_deformed_vertices`, `vanilla_deformed_capped`, `morphed_assemblies`,
+  `morph_gpu_bytes`. The GPU cost of the variant
   is measured in game by bench B-25, not measured yet.
 
 ## Quality

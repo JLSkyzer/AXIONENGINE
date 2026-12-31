@@ -64,16 +64,8 @@ public final class DeformStats {
         Map<String, Float> out = new HashMap<>();
         Map<Integer, Aggregate> perRegion = new HashMap<>();
         for (String source : sources) {
-            int dot = source.indexOf('.');
-            int last = source.lastIndexOf('.');
-            if (dot < 0 || last <= dot) {
-                continue;
-            }
-            String family = source.substring(0, dot);
-            String name = source.substring(dot + 1, last);
-            String field = source.substring(last + 1);
-            int[] regions = family.equals("region") ? geometry.regionsNamed(name)
-                    : family.equals("deform") ? geometry.regionsOfPart(DefinitionIds.hash(name)) : new int[0];
+            int[] regions = regions(geometry, source);
+            String field = source.substring(source.lastIndexOf('.') + 1);
             Aggregate total = null;
             for (int region : regions) {
                 Aggregate one = perRegion.computeIfAbsent(region, r -> of(geometry, store, index, generation, r));
@@ -93,6 +85,21 @@ public final class DeformStats {
             }
         }
         return out;
+    }
+
+    /** {@return les régions qu'une source {@code region.<nom>.<statistique>} ou {@code deform.<part>.<statistique>} désigne} */
+    static int[] regions(DeformGeometry geometry, String source) {
+        int dot = source.indexOf('.');
+        int last = source.lastIndexOf('.');
+        if (dot < 0 || last <= dot) {
+            return new int[0];
+        }
+        String name = source.substring(dot + 1, last);
+        return switch (source.substring(0, dot)) {
+            case "region" -> geometry.regionsNamed(name);
+            case "deform" -> geometry.regionsOfPart(DefinitionIds.hash(name));
+            default -> new int[0];
+        };
     }
 
     /** {@return les statistiques de champ d'une région ({@code null} : elle n'a pas de champ)} */

@@ -229,6 +229,23 @@ pub(super) unsafe fn solve_pass(
                 );
             }
         }
+
+        // AXION (ADR-248, P11): after every contact, so that a held body gives back nothing, and before the positions are
+        // integrated; in the user's order (C-16).
+        let push_limits = unsafe { &mut *ctx.push_limits };
+        if push_limits
+            .iter()
+            .any(|l| l.group_start == group.bodies.start)
+        {
+            let vs = unsafe { &mut *ctx.velocity_solver };
+            for _ in 0..crate::dynamics::solver::AXION_PUSH_SWEEPS {
+                for l in push_limits.iter_mut() {
+                    if l.group_start == group.bodies.start {
+                        l.solve(&mut vs.solver_bodies);
+                    }
+                }
+            }
+        }
         sync.complete(stage, 1, 1);
     }
     sync.sync(stage, 1)

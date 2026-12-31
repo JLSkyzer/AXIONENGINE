@@ -4,6 +4,7 @@ mod animation;
 mod deform;
 mod geometry;
 mod material;
+mod morph;
 mod node;
 mod physics;
 mod read;
@@ -21,6 +22,7 @@ pub use geometry::{decode_geometry, DecodedGeometry};
 pub use material::{
     check_texture_slots, decode_materials, encode_materials, DecodedMaterials, MATL_LAYOUT,
 };
+pub use morph::{decode_morphs, encode_morphs, MorphTarget, MORF_LAYOUT};
 pub use node::{decode_nodes, encode_nodes, NodeTable, NODE_BYTES};
 pub use physics::{decode_colliders, encode_colliders, COLLIDER_BYTES};
 pub use read::{announced_total_size, A3dFile, A3dLimits};
@@ -53,8 +55,8 @@ pub const VERSION_MAJOR: u16 = 1;
 /// (R-891).
 ///
 /// 1.1 : la première. 1.2 : les sections `DEFM` et `STRC` s'écrivent (C-28, ADR-234) ; un fichier 1.1 se relit tel quel,
-/// il n'a simplement pas ces sections (R-880).
-pub const VERSION_MINOR: u16 = 2;
+/// il n'a simplement pas ces sections (R-880). 1.3 : la section `MORF` s'écrit, pour un asset qui a des cibles de forme (ADR-247).
+pub const VERSION_MINOR: u16 = 3;
 
 /// Taille de l'en-tête, en octets.
 pub const HEADER_BYTES: usize = 64;
@@ -114,6 +116,8 @@ impl SectionTag {
     pub const LODM: Self = Self(*b"LODM");
     /// Sockets nommés.
     pub const SOCK: Self = Self(*b"SOCK");
+    /// Cibles de forme : les sommets que chacune bouge (R-1261, ADR-247).
+    pub const MORF: Self = Self(*b"MORF");
     /// Ensembles de décalques prédéfinis.
     pub const DECL: Self = Self(*b"DECL");
     /// Métadonnées : noms, unités, auteur, licence, options de compilation.
@@ -122,7 +126,7 @@ impl SectionTag {
     pub const EXTR: Self = Self(*b"EXTR");
 
     /// Tous les tags normatifs, dans l'ordre de la table de la PARTIE 7.
-    pub const NORMATIVE: [SectionTag; 17] = [
+    pub const NORMATIVE: [SectionTag; 18] = [
         Self::NODE,
         Self::GEOM,
         Self::MATL,
@@ -137,6 +141,7 @@ impl SectionTag {
         Self::PSET,
         Self::LODM,
         Self::SOCK,
+        Self::MORF,
         Self::DECL,
         Self::META,
         Self::EXTR,
@@ -443,7 +448,7 @@ mod tests {
             assert!(tag.is_normative());
             vus.push(tag);
         }
-        assert_eq!(vus.len(), 17, "la table de la PARTIE 7 en compte dix-sept");
+        assert_eq!(vus.len(), 18, "la table de la PARTIE 7 en compte dix-huit");
     }
 
     #[test]

@@ -2020,8 +2020,11 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
                     (state.flags() & BodyStateFlags.SUSPENDED) != 0);
             double[] p = state.position();
             // Position autoritaire du natif (coords monde recomposées par l'origine flottante).
-            // Appliquée en fin de tick, elle prime sur toute position vanilla.
-            entity.setPos(p[0], p[1], p[2]);
+            // Appliquée en fin de tick, elle prime sur toute position vanilla. Une entité déjà à sa place n'est pas reposée :
+            // Forge charge le chunk de toute position posée, et un engin garé retenait ainsi le sien pour toujours (T-1715).
+            if (entity.getX() != p[0] || entity.getY() != p[1] || entity.getZ() != p[2]) {
+                entity.setPos(p[0], p[1], p[2]);
+            }
             if (ledger.entity(handle) == entity) {
                 speeds.put(handle, Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]));
             }

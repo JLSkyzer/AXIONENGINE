@@ -51,6 +51,9 @@ pub struct PhysicsPipeline {
     /// AXION (ADR-203, P5): the couplings between joints for the next steps, solved in this order on worker 0 with the
     /// joints of every substep. The user rewrites them before each step.
     pub axion_couplings: Vec<crate::dynamics::AxionCoupling>,
+    /// AXION (ADR-248, P11): the bounds of what outside supports push bodies with at the next step, solved in this order
+    /// on worker 0 after the contacts of every pass. The user rewrites them before each step.
+    pub axion_push_limits: Vec<crate::dynamics::AxionPushLimit>,
     joint_constraint_indices: Vec<ContactManifoldIndex>,
     /// Whether [`Self::joint_constraint_indices`] has been filled by this pipeline yet.
     /// The joint set memoizes its selection against the buffer the caller keeps, so a
@@ -112,6 +115,7 @@ impl PhysicsPipeline {
         PhysicsPipeline {
             counters: Counters::new(true),
             axion_couplings: Vec::new(),
+            axion_push_limits: Vec::new(),
             #[cfg(feature = "parallel")]
             active_body_handles: vec![],
             sleep_observations: Vec::new(),

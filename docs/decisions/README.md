@@ -35,6 +35,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-248](ADR-248.md) | Un appui par rayon ne lance pas ce qu'il écrase | 2026-12-31 | accepté |
 | [ADR-243](ADR-243.md) | L'API du dommage, les outils et les attaches : écouteurs, tickets, multiplicateurs, journal, commandes, transfert, aucune touche dans le moteur (M6, chantier 10) | 2026-12-29 | accepté |
 | [ADR-242](ADR-242.md) | Ce qui suit la tôle : sockets, sièges, roues, propulseurs, surfaces, traînée, et les joints qu'une animation mène | 2026-12-29 | accepté |
 | [ADR-236](ADR-236.md) | Le dommage : répartition, zones, santé, étapes, actions, sources de Minecraft, entités et occupants (M6, chantier 3) | 2026-12-29 | accepté |
@@ -212,6 +213,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-247](ADR-247.md) | Les cibles de forme d'un modèle : importées, compilées, dessinées | 2026-12-31 | accepté |
 | [ADR-225](ADR-225.md) | Une rampe de chenille porte selon la surface qu'elle touche ; le seuil de téléportation suit la vitesse | 2026-12-25 | accepté |
 | [ADR-224](ADR-224.md) | Le disque et le temps du build Rust : ménage quotidien des `target`, symboles réduits en `dev` | 2026-12-25 | accepté par Killian le 2026-12-26 |
 | [ADR-223](ADR-223.md) | Piloter finement : la compensation, le périphérique analogique, les touches qui manquaient | 2026-12-24 | accepté |

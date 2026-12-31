@@ -17,10 +17,10 @@
 //! propre glissement latéral, cercle de friction compris : la résistance à la rotation d'une longue chenille en naît,
 //! sans terme inventé.
 
-use super::Vehicle;
+use super::{Push, Vehicle};
 use crate::debug::ROUND_SUBDIVISIONS;
 use crate::world::impacts::{Support, SupportGround};
-use crate::world::PhysicsWorld;
+use crate::world::{inverse_effective_mass_term, PhysicsWorld};
 use ax_math::{Mat3, Quat, Vec3};
 use ax_model::dm::debug::DebugSegment;
 use ax_model::dm::scene::NONE_U16;
@@ -200,6 +200,20 @@ struct SampleContact {
     ground: Option<RigidBodyHandle>,
     /// La compression de la suspension de l'échantillon, en fraction du débattement.
     compression: f32,
+}
+
+impl SampleContact {
+    /// La réaction `impulse` du frottement de la bande sur le corps `ground` : elle ne l'entraîne pas au-delà de la vitesse de
+    /// la bande, `band` le long de `tangent` (ADR-248).
+    fn friction_push(&self, ground: RigidBodyHandle, impulse: Vec3, band: f32) -> Push {
+        let slip = self.tangent * (self.ground_speed - band) + self.right * self.lateral_speed;
+        Push {
+            ground,
+            impulse,
+            point: self.point,
+            gain: slip.dot(impulse.normalize_or_zero()),
+        }
+    }
 }
 
 /// Une chenille posée.
@@ -932,8 +946,20 @@ impl PhysicsWorld {
                     );
                     let impulse = normal * load * dt;
                     vehicle.impulses.push((track.carrier, impulse, point));
-                    if let Some(g) = contact.ground {
-                        vehicle.impulses.push((g, -impulse, point));
+                    if let Some((g, held)) = ground.filter(|_| contact.ground.is_some()) {
+                        let release = suspension::release_speed(
+                            &sample.suspension,
+                            mass_ref,
+                            compression,
+                            inverse_effective_mass_term(Some(held), point, normal),
+                        );
+                        vehicle.pushes.push(Push {
+                            ground: g,
+                            impulse: -impulse,
+                            point,
+                            gain: (ground_at(point) - body.velocity_at_point(point)).dot(normal)
+                                + release,
+                        });
                     }
                     vehicle.supports.push(Support {
                         carrier: track.carrier,
@@ -1043,7 +1069,9 @@ impl PhysicsWorld {
                     .impulses
                     .push((track.carrier, impulse, contact.point));
                 if let Some(g) = contact.ground {
-                    vehicle.impulses.push((g, -impulse, contact.point));
+                    vehicle
+                        .pushes
+                        .push(contact.friction_push(g, -impulse, band));
                 }
                 let slip_lat = tire::slip_lat(contact.lateral_speed, contact.ground_speed);
                 let force = tire::forces(
@@ -1098,7 +1126,8 @@ impl PhysicsWorld {
                 }
                 vehicle.impulses.push((track.carrier, push, contact.point));
                 if let Some(g) = contact.ground {
-                    vehicle.impulses.push((g, -push, contact.point));
+                    let band = drive.spin * track.spec.sprocket.radius;
+                    vehicle.pushes.push(contact.friction_push(g, -push, band));
                 }
             }
         }

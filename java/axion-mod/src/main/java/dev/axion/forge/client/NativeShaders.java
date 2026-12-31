@@ -120,6 +120,9 @@ final class NativeShaders implements AutoCloseable {
 
     static final int TORN_ORM_UNIT = 10;
 
+    /** Unité des cibles de forme ({@code u_morph}, R-1261, ADR-247). */
+    static final int MORPH_UNIT = 11;
+
     /** Point de liaison du bloc {@code AxionDeform}, la table des régions d'une assembly (14.6). */
     static final int DEFORM_BINDING = 1;
 
@@ -619,6 +622,7 @@ final class NativeShaders implements AutoCloseable {
         setSampler(program, "u_torn_albedo", TORN_ALBEDO_UNIT);
         setSampler(program, "u_torn_normal_map", TORN_NORMAL_UNIT);
         setSampler(program, "u_torn_orm", TORN_ORM_UNIT);
+        setSampler(program, "u_morph", MORPH_UNIT);
         int block = GL31.glGetUniformBlockIndex(id, PALETTE_BLOCK);
         if (block != GL31.GL_INVALID_INDEX) {
             GL31.glUniformBlockBinding(id, block, PALETTE_BINDING);

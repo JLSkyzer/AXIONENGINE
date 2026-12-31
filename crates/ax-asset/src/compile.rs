@@ -17,7 +17,8 @@
 
 use crate::a3d::{
     encode_animations, encode_bones, encode_colliders, encode_deform, encode_materials,
-    encode_nodes, encode_structure, encode_textures, A3dWriter, AnimationTable, SectionTag,
+    encode_morphs, encode_nodes, encode_structure, encode_textures, A3dWriter, AnimationTable,
+    SectionTag,
 };
 use crate::collider::build_colliders;
 use crate::deform::{clear_unassigned_weights, compile_deformation, DeformBuild, DeformSummary};
@@ -72,8 +73,8 @@ use core::fmt;
 /// sections `DEFM` et `STRC` s'écrivent, le conteneur passe en 1.2 ; chaque sommet porte sa région et son poids de déformation,
 /// chaque node sa part, chaque mesh sa région dominante, et un sommet que rien ne déforme garde un poids nul. 18 — la tôle
 /// découpée (A416, ADR-234 D11) : un mesh déformable trop grossier pour sa maille a une version découpée, que désigne `DEFM`,
-/// disposition 2.
-pub const COMPILER_VERSION: u32 = 18;
+/// disposition 2. 19 — la section `MORF` (R-1261, ADR-247) : les cibles de forme d'un glTF ; le conteneur passe en 1.3.
+pub const COMPILER_VERSION: u32 = 19;
 
 /// Empreinte FNV-1a 64 bits d'une source, champ `source_hash` de l'en-tête A3D.
 ///
@@ -516,6 +517,7 @@ fn reframe(asset: &mut ImportedAsset, scale: f32, up_axis: UpAxis) {
         vertex.normal = turn_i8(vertex.normal);
         vertex.tangent = turn_i8(vertex.tangent);
     }
+    asset.morphs.reframe(turn, scale);
     for mesh in &mut asset.meshes {
         // Sous (x, z, −y), le minimum en Z vient du maximum en Y.
         let (low, high) = if z_up {
@@ -653,6 +655,15 @@ fn write_container(
         let texr = encode_textures(&asset.textures).map_err(CompileError::Container)?;
         writer
             .section(SectionTag::TEXR, &texr)
+            .map_err(CompileError::Container)?;
+    }
+    if let Some(morphs) =
+        encode_morphs(&asset.morphs, &asset.morph_rows).map_err(CompileError::Container)?
+    {
+        // Section du client seul (R-041), et seulement si la source a des cibles de forme. Jamais compressée : le rendu la lit
+        // lui-même, comme `DEFM`.
+        writer
+            .section(SectionTag::MORF, &morphs)
             .map_err(CompileError::Container)?;
     }
     if let Some(lods) = lods {

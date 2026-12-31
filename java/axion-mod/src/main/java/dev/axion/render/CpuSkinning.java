@@ -43,12 +43,29 @@ public final class CpuSkinning {
     /** Les blocs au format GPU déjà calculés à cette frame, par rang ; alloué à la première demande. */
     private byte[][] blocks;
 
+    /** Les cibles de forme que l'assembly montre, ou {@code null}. */
+    private MorphAsset.Shape shape;
+
     /**
      * @param palette la palette d'os de l'instance, {@link RenderPrepCodec#MATRIX_FLOATS} flottants par os
      *     dans l'ordre du squelette, ses colonnes x, y, z puis sa translation
      */
     public CpuSkinning(float[] palette) {
         this.palette = palette;
+    }
+
+    /**
+     * Donne les cibles de forme de l'assembly (R-1261) : elles bougent le sommet au repos, avant que ses os ne le portent. Ce qui
+     * était déjà calculé est oublié.
+     *
+     * @param shown les cibles à cette frame, ou {@code null} : aucune n'a de poids
+     */
+    public void shape(MorphAsset.Shape shown) {
+        if (shown != shape) {
+            shape = shown;
+            meshes = null;
+            blocks = null;
+        }
     }
 
     /**
@@ -65,8 +82,8 @@ public final class CpuSkinning {
         if (skinned == null) {
             GeometryTransfer.Mesh desc = geometry.meshes().get(mesh);
             skinned = new Skinned(new float[desc.vertexCount() * 3], new float[desc.vertexCount() * 3]);
-            skin(geometry, desc.vertexOffset(), geometry.reachedVertices(mesh), palette, skinned.positions(),
-                    skinned.normals());
+            skin(geometry, desc.vertexOffset(), geometry.reachedVertices(mesh), palette, moved(mesh), skinned.positions(),
+                    skinned.normals(), null);
             meshes[mesh] = skinned;
         }
         return skinned;
@@ -101,7 +118,7 @@ public final class CpuSkinning {
             }
             float[] positions = new float[count * 3];
             float[] normals = new float[count * 3];
-            skin(geometry, desc.vertexOffset(), count, palette, positions, normals, tangents);
+            skin(geometry, desc.vertexOffset(), count, palette, moved(mesh), positions, normals, tangents);
             ByteBuffer out = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
             for (int rank = 0; rank < count; rank++) {
                 int at = rank * GeometryTransfer.VERTEX_BYTES;
@@ -114,6 +131,11 @@ public final class CpuSkinning {
             blocks[mesh] = block;
         }
         return block;
+    }
+
+    /** {@return les sommets du mesh que ses cibles de forme ont bougés, à partir de son premier, ou {@code null}} */
+    private float[][] moved(int mesh) {
+        return shape == null ? null : shape.mesh(mesh);
     }
 
     /** Écrit la direction de trois flottants, renormalisée, en {@code i8} ; nulle, elle laisse ce qui est écrit. */
@@ -142,14 +164,18 @@ public final class CpuSkinning {
      */
     public static void skin(
             GeometryTransfer geometry, int first, int count, float[] palette, float[] positions, float[] normals) {
-        skin(geometry, first, count, palette, positions, normals, null);
+        skin(geometry, first, count, palette, null, positions, normals, null);
     }
 
-    /** Comme ci-dessus ; {@code tangents}, s'il est donné, porte les tangentes au repos et les reçoit skinnées. */
-    private static void skin(GeometryTransfer geometry, int first, int count, float[] palette, float[] positions,
-            float[] normals, float[] tangents) {
-        float[] restPositions = geometry.positions();
-        float[] restNormals = geometry.normals();
+    /**
+     * Comme ci-dessus ; {@code moved}, s'il est donné, porte les positions et les normales de départ à la place de celles du repos,
+     * à partir du sommet {@code first} ; {@code tangents}, de même, porte les tangentes au repos et les reçoit skinnées.
+     */
+    private static void skin(GeometryTransfer geometry, int first, int count, float[] palette, float[][] moved,
+            float[] positions, float[] normals, float[] tangents) {
+        float[] restPositions = moved == null ? geometry.positions() : moved[0];
+        float[] restNormals = moved == null ? geometry.normals() : moved[1];
+        int restFirst = moved == null ? first : 0;
         float[] m = new float[RenderPrepCodec.MATRIX_FLOATS];
         for (int rank = 0; rank < count; rank++) {
             int vertex = first + rank;
@@ -166,15 +192,16 @@ public final class CpuSkinning {
                     m[i] += weight * palette[at + i];
                 }
             }
-            float x = restPositions[vertex * 3];
-            float y = restPositions[vertex * 3 + 1];
-            float z = restPositions[vertex * 3 + 2];
+            int rest = (restFirst + rank) * 3;
+            float x = restPositions[rest];
+            float y = restPositions[rest + 1];
+            float z = restPositions[rest + 2];
             positions[rank * 3] = m[0] * x + m[3] * y + m[6] * z + m[9];
             positions[rank * 3 + 1] = m[1] * x + m[4] * y + m[7] * z + m[10];
             positions[rank * 3 + 2] = m[2] * x + m[5] * y + m[8] * z + m[11];
-            float nx = restNormals[vertex * 3];
-            float ny = restNormals[vertex * 3 + 1];
-            float nz = restNormals[vertex * 3 + 2];
+            float nx = restNormals[rest];
+            float ny = restNormals[rest + 1];
+            float nz = restNormals[rest + 2];
             normals[rank * 3] = m[0] * nx + m[3] * ny + m[6] * nz;
             normals[rank * 3 + 1] = m[1] * nx + m[4] * ny + m[7] * nz;
             normals[rank * 3 + 2] = m[2] * nx + m[5] * ny + m[8] * nz;

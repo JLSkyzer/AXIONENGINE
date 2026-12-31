@@ -4,10 +4,16 @@
 //! binaire cacherait ce qui est testé, alors que ce sont précisément les
 //! détails du document qui font l'objet de chaque test.
 
-use ax_asset::collider::ColliderMode;
-use ax_asset::import::{
-    import_gltf, ImportError, ImportLimits, ImportedAsset, TextureRefusal, SUPPORTED_EXTENSIONS,
+use ax_asset::a3d::{
+    decode_geometry, decode_morphs, A3dFile, A3dLimits, DecodedGeometry, MorphTarget, SectionTag,
 };
+use ax_asset::collider::ColliderMode;
+use ax_asset::compile::{compile, CompileOptions};
+use ax_asset::import::{
+    import_gltf, ImportError, ImportLimits, ImportedAsset, SourceFormat, TextureRefusal,
+    SUPPORTED_EXTENSIONS,
+};
+use ax_asset::options::{AssetOptions, UpAxis};
 use ax_asset::validate::{validate, AssetView, NamedEntry};
 use ax_model::dm::geometry::mesh_flags;
 use ax_model::dm::material::{
@@ -180,6 +186,160 @@ fn triangle_eclaire(normales: bool, tangentes: bool) -> String {
         accessors.join(", "),
         views.join(", ")
     )
+}
+
+/// Deux triangles, un mesh chacun, et des cibles de forme : le premier en a deux, le second une. `noms` et `noms_du_second`
+/// sont les `extras` de chaque mesh, `x` l'abscisse du premier déplacement.
+fn triangles_a_cibles(noms: &str, noms_du_second: &str, x: f32) -> String {
+    let mut buffer = Vec::new();
+    let mut accessors = Vec::new();
+    for bloc in [
+        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        // Déplacements de la première cible, puis de ses normales, puis de la seconde.
+        [x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5],
+        [0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0],
+    ] {
+        accessors.push(format!(
+            "{{ \"bufferView\": 0, \"byteOffset\": {}, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\", \
+             \"min\": [-9.0, -9.0, -9.0], \"max\": [9.0, 9.0, 9.0] }}",
+            buffer.len()
+        ));
+        for value in bloc {
+            buffer.extend_from_slice(&f32::to_le_bytes(value));
+        }
+    }
+    let encoded = encode(&buffer);
+    format!(
+        "{{
+  \"asset\": {{ \"version\": \"2.0\" }},
+  \"scene\": 0,
+  \"scenes\": [{{ \"nodes\": [0, 1] }}],
+  \"nodes\": [{{ \"name\": \"aile\", \"mesh\": 0 }}, {{ \"name\": \"feu\", \"mesh\": 1 }}],
+  \"meshes\": [
+    {{ \"primitives\": [{{ \"attributes\": {{ \"POSITION\": 0 }},
+      \"targets\": [{{ \"POSITION\": 1, \"NORMAL\": 2 }}, {{ \"POSITION\": 3 }}] }}]{noms} }},
+    {{ \"primitives\": [{{ \"attributes\": {{ \"POSITION\": 0 }},
+      \"targets\": [{{ \"POSITION\": 3 }}] }}]{noms_du_second} }}
+  ],
+  \"accessors\": [{}],
+  \"bufferViews\": [{{ \"buffer\": 0, \"byteLength\": {len} }}],
+  \"buffers\": [{{ \"byteLength\": {len}, \"uri\": \"{DATA_PREFIX}{encoded}\" }}]
+}}",
+        accessors.join(", "),
+        len = buffer.len(),
+    )
+}
+
+/// Les cibles de l'asset compilé, et le déplacement que chacune donne au sommet qui se trouve à `position` dans `mesh`.
+fn cibles_compilees(source: &str, authored: AssetOptions) -> (Vec<MorphTarget>, DecodedGeometry) {
+    let options = CompileOptions {
+        asset_id: 7,
+        source_hash: 8,
+        limits: LIMITS,
+        dynamic_body: false,
+        authored,
+    };
+    let compiled =
+        compile(source.as_bytes(), SourceFormat::Gltf, &options, |_| None).expect("compilé");
+    let file = A3dFile::open(&compiled.bytes, A3dLimits::new(1 << 20)).expect("relu");
+    let geometry = decode_geometry(
+        &file
+            .section(SectionTag::GEOM)
+            .expect("lue")
+            .expect("présente"),
+    )
+    .expect("géométrie");
+    let morphs = file
+        .section(SectionTag::MORF)
+        .expect("lue")
+        .expect("présente");
+    let targets = decode_morphs(&morphs, geometry.vertices.len()).expect("cibles");
+    (targets, geometry)
+}
+
+#[test]
+fn t1703_les_cibles_de_forme_d_un_gltf_arrivent_dans_l_asset_compile() {
+    let source = triangles_a_cibles(
+        ", \"extras\": { \"targetNames\": [\"creux\", \"pli\"] }",
+        ", \"extras\": { \"targetNames\": [\"pli\"] }",
+        0.5,
+    );
+    let (targets, geometry) = cibles_compilees(&source, AssetOptions::DEFAULT);
+    let names: Vec<&str> = targets.iter().map(|target| target.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["creux", "pli"],
+        "un nom commun aux deux meshes est une seule cible"
+    );
+
+    // La compilation découpe la tôle de l'asset : chaque sommet, d'auteur ou ajouté, bouge selon sa place dans le triangle.
+    let proche = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+    let au_coin = |target: &MorphTarget, coin: [f32; 3]| {
+        target
+            .entries
+            .iter()
+            .filter(|(vertex, _)| geometry.vertices[*vertex as usize].position == coin)
+            .count()
+    };
+    for (vertex, delta) in &targets[0].entries {
+        let [x, y, _] = geometry.vertices[*vertex as usize].position;
+        let origine = 1.0 - x - y;
+        assert!(
+            proche(delta.position, [0.5 * origine, 0.0, -0.5 * y]),
+            "({x}, {y}) : {delta:?}"
+        );
+        assert!(
+            proche(delta.normal, [0.0, 0.25 * origine, 0.0]),
+            "({x}, {y}) : {delta:?}"
+        );
+    }
+    assert_eq!(au_coin(&targets[0], [0.0; 3]), 1);
+    assert_eq!(au_coin(&targets[0], [0.0, 1.0, 0.0]), 1);
+    assert_eq!(
+        au_coin(&targets[0], [1.0, 0.0, 0.0]),
+        0,
+        "un sommet que rien ne bouge n'y est pas"
+    );
+    for (vertex, delta) in &targets[1].entries {
+        let [x, y, _] = geometry.vertices[*vertex as usize].position;
+        assert!(
+            proche(delta.position, [0.0, 2.0 * x, 0.0]),
+            "({x}, {y}) : {delta:?}"
+        );
+    }
+    assert_eq!(
+        au_coin(&targets[1], [1.0, 0.0, 0.0]),
+        2,
+        "un sommet de chaque mesh"
+    );
+}
+
+#[test]
+fn t1703_l_echelle_et_l_axe_d_un_asset_suivent_ses_cibles() {
+    let source = triangles_a_cibles("", "", 0.5);
+    let authored = AssetOptions {
+        scale: 2.0,
+        up_axis: UpAxis::Z,
+        ..AssetOptions::DEFAULT
+    };
+    let (targets, geometry) = cibles_compilees(&source, authored);
+    let names: Vec<&str> = targets.iter().map(|target| target.name.as_str()).collect();
+    assert_eq!(names, ["morph_0", "morph_1"], "sans nom d'auteur, le rang");
+    let (_, delta) = targets[0]
+        .entries
+        .iter()
+        .find(|(vertex, _)| geometry.vertices[*vertex as usize].position == [0.0; 3])
+        .expect("l'origine bouge");
+    assert_eq!(delta.position, [1.0, 0.0, 0.0], "à l'échelle");
+    assert_eq!(delta.normal, [0.0, 0.0, -0.25], "tournée, sans échelle");
+}
+
+#[test]
+fn t1703_une_cible_de_deplacement_non_fini_se_refuse() {
+    let source = triangles_a_cibles("", "", f32::NAN);
+    let error = import_gltf(source.as_bytes(), &LIMITS, |_| None).expect_err("refusé");
+    assert!(error.to_string().contains("morph_0"), "{error}");
 }
 
 #[test]

@@ -37,6 +37,7 @@ const SHEET: DeformMaterial = DeformMaterial {
         plasticity: 0.8,
     },
     damping: 0.1,
+    elasticity: 1.0,
     fracture_strength: 4.0e8,
 };
 

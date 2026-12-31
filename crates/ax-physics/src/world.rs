@@ -868,6 +868,9 @@ pub struct PhysicsWorld {
     /// Corps amortis au palier 1 à la fin de la fenêtre précédente : encore instables, ils
     /// passent au palier 2. Consultée par clé (R-1020).
     stack_damped: HashSet<BodyId>,
+    /// Les corps qu'une commande a réveillés pendant la fenêtre FM-22 en cours — conduite, moteur de joint, force de l'API :
+    /// qui les commande les garde, FM-22 ne les prend pas pour une pièce coincée.
+    stack_commanded: HashSet<BodyId>,
     /// Amortissements linéaire et angulaire d'origine des corps portés à
     /// [`STACK_DAMPING`] par FM-22, rendus quand l'empilement se calme ou s'endort.
     /// Consultée par clé (R-1020).
@@ -913,6 +916,11 @@ struct StackWatch {
     start: Vec3,
     last: Vec3,
     path: f32,
+    /// Le plus loin de `start` que le corps soit allé.
+    reach: f32,
+    start_rotation: Quat,
+    /// Le plus petit `|q₀·q|` : le cosinus de la moitié du plus grand angle pris depuis `start_rotation`.
+    facing: f32,
 }
 
 /// Amortissement linéaire et angulaire du palier 1 de FM-22 : à 1/60 s par sous-pas, la
@@ -1131,6 +1139,7 @@ impl PhysicsWorld {
             stack_watch: HashMap::new(),
             stack_window_substeps: 0,
             stack_damped: HashSet::new(),
+            stack_commanded: HashSet::new(),
             damping_backup: HashMap::new(),
             proxies: BTreeMap::new(),
             proxy_colliders: HashMap::new(),
@@ -1611,6 +1620,9 @@ impl PhysicsWorld {
                 self.drive_substep((substeps + 1) as f32 / planned as f32);
             }
 
+            // ADR-235 D1 : la vitesse d'avant le sous-pas, donc d'avant les impulsions des véhicules. Relevée après elles, une
+            // caisse immobile entre ses suspensions et sa charge passerait pour heurtée à chaque pas (T-1711).
+            self.record_pre_step_motion();
             // Étape 3 (C-40, R-660 ; ADR-159) : rayons, suspension et pneus des véhicules. Puis
             // étape 4 : intégration physique — forces, intégration Rapier,
             // puis garde-fous R-180/R-181 avant la récolte, pour lire un état sain.
@@ -1631,7 +1643,6 @@ impl PhysicsWorld {
             self.apply_aero_forces();
             self.apply_external_forces();
             self.update_automatic_ccd(dt);
-            self.record_pre_step_motion();
             // ADR-188 D2, ADR-203 : les couplages, résolus par `rapier` avec les joints, à chaque sous-pas interne.
             self.couple_ahead(dt);
             // ADR-218 D4 : chaque essieu d'un bogie, tenu à la voie par un joint replacé au point le plus proche.
@@ -1649,6 +1660,8 @@ impl PhysicsWorld {
                 excluded_bodies: &self.excluded_bodies,
             };
             self.inner.step_with_events(&hooks, &collector);
+            // ADR-248 : les bornes des réactions ne valent que ce sous-pas.
+            self.inner.physics_pipeline.axion_push_limits.clear();
             // ADR-235 D1 : le travail des contacts, avant qu'un garde-fou ne touche aux vitesses.
             self.collect_contact_work();
             // ADR-214 D2 : l'horloge des rafales avance d'un sous-pas.
@@ -1733,6 +1746,7 @@ impl PhysicsWorld {
                 continue;
             };
             body.wake_up(true);
+            self.stack_commanded.insert(external.body);
             // ADR-204 D7 : une force du repère du corps tourne avec lui, à la pose du sous-pas.
             let (force, torque) = if external.local {
                 let turn = body.position().rotation;
@@ -2621,7 +2635,7 @@ impl PhysicsWorld {
             if !body.is_dynamic() || body.is_sleeping() {
                 continue;
             }
-            let position = body.translation();
+            let (position, rotation) = (body.translation(), *body.rotation());
             let watch = self
                 .stack_watch
                 .entry(BodyId::from_handle(handle))
@@ -2629,8 +2643,13 @@ impl PhysicsWorld {
                     start: position,
                     last: position,
                     path: 0.0,
+                    reach: 0.0,
+                    start_rotation: rotation,
+                    facing: 1.0,
                 });
             watch.path += (position - watch.last).length();
+            watch.reach = watch.reach.max((position - watch.start).length());
+            watch.facing = watch.facing.min(watch.start_rotation.dot(rotation).abs());
             watch.last = position;
         }
         self.stack_window_substeps += 1;
@@ -2643,7 +2662,10 @@ impl PhysicsWorld {
 
     /// Fin d'une fenêtre FM-22. Un corps éveillé en contact avec un autre corps dynamique,
     /// qui a parcouru plus de dix fois le seuil de sommeil sans s'éloigner de plus du seuil
-    /// lui-même, s'agite sur place :
+    /// lui-même, s'agite sur place. S'agite aussi, à moins de chemin, la pièce coincée : trop vive pour s'endormir, elle n'a
+    /// quitté ni sa place ni son orientation de toute la fenêtre, ni aucun de ceux qui l'entourent, et rien ne la commande
+    /// (T-1713). Un capot de 13 kg sous 4 t vibre ainsi sans fin, et tient toute la pile éveillée. Il ne touche ce qui l'écrase
+    /// qu'un sous-pas sur deux : ce qui entoure une pièce, c'est ce que touche son assembly.
     ///
     /// - **palier 1** : lui et ses voisins dynamiques sont amortis pour la fenêtre suivante ;
     /// - **palier 2** : encore instable après une fenêtre amortie, lui et ses voisins sont
@@ -2661,6 +2683,16 @@ impl PhysicsWorld {
         let proxies: HashSet<BodyId> = self.proxies.values().map(|proxy| proxy.body).collect();
         let watches = std::mem::take(&mut self.stack_watch);
         let previously_damped = std::mem::take(&mut self.stack_damped);
+        let commanded = std::mem::take(&mut self.stack_commanded);
+        let turned = (0.5 * self.config.sleep_angular_threshold * STACK_WINDOW_SECONDS).cos();
+        // Un corps qui n'a pas bougé de la fenêtre, et que rien ne commande ; endormi, il n'est pas suivi.
+        let in_place = |id: &BodyId| {
+            !proxies.contains(id)
+                && !commanded.contains(id)
+                && watches
+                    .get(id)
+                    .is_none_or(|watch| watch.reach < threshold && watch.facing > turned)
+        };
 
         let mut unstable = Vec::new();
         let mut to_damp = Vec::new();
@@ -2673,14 +2705,32 @@ impl PhysicsWorld {
             if proxies.contains(&id) {
                 continue;
             }
-            let (Some(watch), Some(around)) = (watches.get(&id), neighbors.get(&id)) else {
+            let Some(watch) = watches.get(&id) else {
                 continue;
             };
+            let touched = neighbors.get(&id);
             let wandered = (watch.last - watch.start).length();
-            if wandered >= threshold || watch.path <= STACK_PATH_FACTOR * threshold {
+            let shaken = touched.is_some()
+                && wandered < threshold
+                && watch.path > STACK_PATH_FACTOR * threshold;
+            let restless = !body.activation().is_eligible_for_sleep() && in_place(&id);
+            if !shaken && !restless {
                 continue;
             }
-            unstable.push(id);
+            let mut around: Vec<BodyId> = touched.cloned().unwrap_or_default();
+            if !shaken {
+                let members = self.assembly_members(id);
+                around.extend(
+                    members
+                        .iter()
+                        .filter_map(|member| neighbors.get(member))
+                        .flatten()
+                        .filter(|other| !members.contains(other)),
+                );
+                if around.is_empty() {
+                    continue;
+                }
+            }
             // Le corps instable, ses voisins, et chacun avec toute son assembly (ADR-151 D2).
             let group: Vec<BodyId> = std::iter::once(id)
                 .chain(
@@ -2691,6 +2741,11 @@ impl PhysicsWorld {
                 )
                 .flat_map(|member| self.assembly_members(member))
                 .collect();
+            let caught = || around.iter().chain(&group).all(in_place);
+            if !shaken && !caught() {
+                continue;
+            }
+            unstable.push(id);
             if previously_damped.contains(&id) {
                 to_sleep.extend(group);
             } else {
@@ -4985,6 +5040,7 @@ impl PhysicsWorld {
         self.body_water.remove(&id);
         self.stack_watch.remove(&id);
         self.stack_damped.remove(&id);
+        self.stack_commanded.remove(&id);
         self.damping_backup.remove(&id);
         if let Some(body) = self.inner.bodies.get(id.handle()) {
             let colliders = body.colliders().to_vec();

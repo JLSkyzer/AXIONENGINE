@@ -20,6 +20,10 @@ pub const MAX_INDICES: usize = 6_000_000;
 /// Nombre maximal d'os par squelette (R-200, `E-3060`).
 pub const MAX_BONES: usize = 128;
 
+/// Nombre maximal de cibles de forme qu'un asset garde (R-1261, ADR-247) : autant qu'une definition en déclare. Au-delà, les
+/// premières du document restent, et la compilation le dit.
+pub const MAX_MORPH_TARGETS: usize = 64;
+
 /// Nombre maximal de matériaux par asset (fiche C-22).
 pub const MAX_MATERIALS: usize = 256;
 

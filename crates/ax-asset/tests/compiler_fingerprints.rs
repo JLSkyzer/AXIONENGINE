@@ -302,6 +302,57 @@ fn encoche() -> Vec<u8> {
     .into_bytes()
 }
 
+/// Un carré de deux triangles et deux cibles de forme, en fractions exactes (`MORF`, ADR-247). Sans lui, une section changée ne
+/// changeait aucune empreinte.
+fn cibles() -> Vec<u8> {
+    let blocs: [[[f32; 3]; 4]; 3] = [
+        [[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+        [[0.0; 3], [0.0, 0.0, -0.25], [0.0, 0.0, -0.5], [0.0; 3]],
+        [[0.5, 0.0, 0.0], [0.0; 3], [0.0; 3], [0.5, 0.0, 0.0]],
+    ];
+    let mut bytes: Vec<u8> = blocs
+        .iter()
+        .flatten()
+        .flatten()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    for index in [0u16, 1, 2, 0, 2, 3] {
+        bytes.extend_from_slice(&index.to_le_bytes());
+    }
+    let accessor = |view: usize| {
+        format!(
+            r#"{{"bufferView":{view},"componentType":5126,"count":4,"type":"VEC3","min":[0,0,-1],"max":[1,1,0]}}"#
+        )
+    };
+    let view = |rank: usize| {
+        format!(
+            r#"{{"buffer":0,"byteOffset":{},"byteLength":48}}"#,
+            rank * 48
+        )
+    };
+    format!(
+        concat!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"#,
+            r#""nodes":[{{"name":"tole","mesh":0}}],"#,
+            r#""meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":3,"#,
+            r#""targets":[{{"POSITION":1}},{{"POSITION":2}}]}}],"#,
+            r#""extras":{{"targetNames":["creux","pli"]}}}}],"#,
+            r#""accessors":[{a0},{a1},{a2},{{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}}],"#,
+            r#""bufferViews":[{v0},{v1},{v2},{{"buffer":0,"byteOffset":144,"byteLength":12}}],"#,
+            r#""buffers":[{{"byteLength":{length},"uri":"data:application/octet-stream;base64,{data}"}}]}}"#,
+        ),
+        a0 = accessor(0),
+        a1 = accessor(1),
+        a2 = accessor(2),
+        v0 = view(0),
+        v1 = view(1),
+        v2 = view(2),
+        length = bytes.len(),
+        data = base64(&bytes),
+    )
+    .into_bytes()
+}
+
 /// Le corpus : nom, format, octets de la source.
 fn corpus() -> Vec<(&'static str, SourceFormat, Vec<u8>)> {
     vec![
@@ -322,6 +373,7 @@ fn corpus() -> Vec<(&'static str, SourceFormat, Vec<u8>)> {
             SourceFormat::Gltf,
             GLTF_CONVEX.as_bytes().to_vec(),
         ),
+        ("cibles.gltf", SourceFormat::Gltf, cibles()),
     ]
 }
 

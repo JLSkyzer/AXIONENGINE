@@ -1,0 +1,108 @@
+{
+ "asset": {
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "porte",
+   "mesh": 0,
+   "children": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "poignee",
+   "translation": [
+    0.15,
+    0.66,
+    0.025
+   ]
+  },
+  {
+   "name": "porte_collider",
+   "mesh": 0,
+   "extras": {
+    "axion": {
+     "role": "collider",
+     "shape": "convex"
+    }
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "porte",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1
+     },
+     "indices": 2
+    }
+   ]
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 648,
+   "uri": "data:application/octet-stream;base64,ZmbmvgAAAADNzMw8ZmbmPgAAAADNzMw8ZmbmPs3MjD/NzMw8Zmbmvs3MjD/NzMw8ZmbmPgAAAADNzMy8ZmbmvgAAAADNzMy8Zmbmvs3MjD/NzMy8ZmbmPs3MjD/NzMy8ZmbmPgAAAADNzMw8ZmbmPgAAAADNzMy8ZmbmPs3MjD/NzMy8ZmbmPs3MjD/NzMw8ZmbmvgAAAADNzMy8ZmbmvgAAAADNzMw8Zmbmvs3MjD/NzMw8Zmbmvs3MjD/NzMy8Zmbmvs3MjD/NzMw8ZmbmPs3MjD/NzMw8ZmbmPs3MjD/NzMy8Zmbmvs3MjD/NzMy8ZmbmvgAAAADNzMy8ZmbmPgAAAADNzMy8ZmbmPgAAAADNzMw8ZmbmvgAAAADNzMw8AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcA"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 288
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 288,
+   "byteLength": 288
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 576,
+   "byteLength": 72
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3",
+   "min": [
+    -0.45,
+    0.0,
+    -0.025
+   ],
+   "max": [
+    0.45,
+    1.1,
+    0.025
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 24,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5123,
+   "count": 36,
+   "type": "SCALAR"
+  }
+ ]
+}

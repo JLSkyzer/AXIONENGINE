@@ -5144,8 +5144,13 @@ Chantiers :
           **Ce que M6 devait aux jalons d'avant** (A418, T-1633 à T-1635) : une animation `stage:` n'était jamais tirée, la qualité de la déformation ne se réglait pas, le budget GPU ne comptait pas le champ. Fait.
           **Clés de definition acceptées et jamais lues** (A419, T-1636 à T-1644) : `deformation.enabled`, `min_quality` et `extras.bones`, drapeaux `no_deform` et `hide_when_destroyed`, `parts[].meshes` et
           `parts[].collider_variants` s'exécutent (ABI 88, `DEFN` 17, schéma 22). Une clé qui attend M7, M8 ou M9 se dit au chargement, et T-1643 refuse toute clé que rien ne lit.
-          **Reste de R-1261** : les morph targets se déclarent et ne se rendent pas ; ni l'import glTF ni l'asset compilé ne portent leurs déplacements de sommets. Lot à part dans M6.
-          **Couverture des essais de M6** (relevé du 2026-12-31) : absents T-842 et B-25 ; partiels T-845, T-826, T-908, T-895, T-847, T-824, B-24, T-910, T-493, T-950, T-810b, T-913, T-851 (avec A419).
+          **Cibles de forme** (A421, ADR-247, R-1261, T-956, T-1700 à T-1709) : lues du glTF, portées par `MORF`, dessinées par les deux moteurs de rendu. Compilateur 19, conteneur 1.3.
+          **Raideur, élasticité, file de pages, collider d'asset entier** (A423) : deux clés de matériau jamais lues le sont, les pages du champ ne s'affament plus, une porte sans collider propre se creuse.
+          **Écrasement** (A424, ADR-248, R-1054, T-1711 à T-1717) : une plaque légère sous un engin ne se creuse plus sans fin, n'est plus éjectée par une chenille et passe toute la charge à ce qui la porte ; une pièce
+          coincée s'endort (FM-22 étendu) ; une pièce tombée dans le vide n'emporte plus l'origine de l'assembly ; un engin garé laisse son chunk se décharger. Suite native : 2 409 essais verts.
+          **Couverture des essais de M6** (relevé du 2026-12-31) : reste B-25 (T-1435 réservé). Reportés à M7 par le CDC : la réparation de 808b, la rupture de 838, `break_joint`, `detach_part` et `spawn_debris` de 845.
+          **Trouvé le 2026-12-31, à corriger avant de demander le prononcé** : (1) CAP-124 chez un client : rien ne relit ce que la tôle emporte (siège, vue, repère restent à leur place nominale), et le monde prédit du
+          conducteur d'un serveur distant n'attache pas le suivi, donc ignore une roue grippée ; (2) une région rompue ne redonne pas sa rupture après une sauvegarde, ni chez un client qui arrive plus tard.
           **Vitesses à l'échelle des distances et état gardé à la sortie de zone** (A420, T-1646 à T-1648) : codé, essais sans jeu verts ; Java seul.
         · Restent : films, mesures au calme, grille D7.
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
@@ -5247,6 +5252,8 @@ Fiches complètes : `sed -n '7180,7319p' docs/spec/AXIONENGINE_Cahier_des_Charge
 - [ ] **M6** Impacts et déformation continue *(jalon central)* — C-28, C-35, C-41, C-42, C-45, C-68 — ouvert le 2026-12-29, voir sa section
       · **`[EFFORT MAX]`** sur tout le jalon, prévenir avant de commencer
 - [ ] **M7** Structure, rupture, détachement, réparation — C-43, C-44, C-46
+      · à trancher à l'audit d'ouverture : le sort d'une pièce tombée dans le vide (éveillée et suivie sans fin aujourd'hui) ; `max_strain` et `fracture_energy` des matériaux ; le capot qui cède
+      · **à affecter** (dans aucun jalon) : `axion-cli replay` et `debug.record_incidents` (C-74, R-2160, CDC 28.6), dont l'option existe et n'enregistre rien ; proposé pour M11 (durcissement)
 - [ ] **M8** Particules unifiées — C-36
 - [ ] **M9** Rendu avancé — C-69, C-80..C-83, C-75, C-47
       · **CAP-59** : l'addon Blender (C-75) naît pilotable par un agent via un plugin MCP (BlenderMCP ou autre) —

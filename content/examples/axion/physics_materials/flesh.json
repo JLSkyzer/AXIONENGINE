@@ -1,6 +1,8 @@
 {
   "density": 1050,
   "stiffness": 7000.0,
+  "yield_strength": 1e5,
+  "fracture_strength": 1e5,
   "elasticity": 0.5,
   "plasticity": 0.2,
   "flags": ["soft"]

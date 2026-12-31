@@ -16,6 +16,7 @@ public record ShaderVariant(Set<Define> defines) {
     /** Les définitions de R-762, dans son ordre. Aucune autre n'existe. */
     public enum Define {
         SKINNED,
+        MORPHED,
         DEFORMED,
         DEFORMED_RESIDUAL,
         DEFORMED_TORN,

@@ -177,6 +177,9 @@ struct SharedCtx<'a> {
     /// AXION (ADR-203, P5): the couplings between joints, in the user's order; solved by worker 0 right after the
     /// joints of their group, in every pass.
     couplings: &'a [crate::dynamics::solver::SolverCoupling],
+    /// AXION (ADR-248, P11): the bounds of what outside supports push bodies with, in the user's order; read and
+    /// written by worker 0 only, right after the contacts of their group, in every pass.
+    push_limits: *mut Vec<crate::dynamics::solver::SolverPushLimit>,
     island_bodies: &'a [RigidBodyHandle],
     /// Sleeping bodies filled as read-only (kinematic-like) solver bodies after
     /// the island's own bodies (slot id = `island_bodies.len() + position`).
@@ -270,6 +273,8 @@ pub(crate) struct StagedIslandSolver {
     joint_rows: Vec<Range<usize>>,
     /// AXION (ADR-203, P5): this step's couplings on the solver slots.
     couplings: Vec<crate::dynamics::solver::SolverCoupling>,
+    /// AXION (ADR-248, P11): this step's push limits on the solver slots.
+    push_limits: Vec<crate::dynamics::solver::SolverPushLimit>,
     // Staged joint-assembly persistence: coloring/chunk layout/builders reused while the joint
     // list, island layout, assembly inputs AND every parallel-joint-chunk body's
     // contact color mask are unchanged (a color-`c` joint chunk must still avoid contact-color-`c` bodies).
@@ -320,6 +325,7 @@ impl StagedIslandSolver {
             joint_overflow_range: 0..0,
             joint_rows: Vec::new(),
             couplings: Vec::new(),
+            push_limits: Vec::new(),
             staged_joints_valid: false,
             prev_staged_active_set_epoch: 0,
             prev_staged_assembly_epoch: 0,

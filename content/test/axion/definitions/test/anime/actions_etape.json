@@ -1,0 +1,40 @@
+{
+  "schema": 19,
+  "asset": "axion:models/test/anime/glissiere.gltf",
+  "kind": "rigid_object",
+  "parts": [
+    {
+      "name": "corps",
+      "root_node": "socle",
+      "material": "axion:steel",
+      "health": 100.0,
+      "stages": { "scratched": 0.95, "damaged": 0.65, "heavy": 0.3 }
+    }
+  ],
+  "variables": {
+    "frappee": { "type": "float", "default": 0, "replicate": "all" }
+  },
+  "events": {
+    "cabosse": { "replicate": "all" }
+  },
+  "seats": [
+    { "name": "conducteur", "node": "socle_vue", "role": "driver", "exit_offsets": [[2.0, 0.0, 0.0]] }
+  ],
+  "animations": {
+    "secousse": { "clip": "glisse", "layer": 1 }
+  },
+  "on_part_stage": {
+    "corps": {
+      "SCRATCHED": { "hide_node": "socle_vue" },
+      "DAMAGED": {
+        "set_variable": { "frappee": 3 },
+        "emit_event": "cabosse",
+        "show_node": "socle_vue",
+        "swap_mesh": { "node": "coulisseau_vue", "with": "socle_collideur" },
+        "set_material_param": { "node": "socle_vue", "param": "emissive", "value": 2.5 },
+        "disable_seat": "conducteur",
+        "play_animation": "secousse"
+      }
+    }
+  }
+}

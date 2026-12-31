@@ -31,7 +31,6 @@ public final class DeferredKeys {
 
     /** Les clés différées. Tout ce que porte une section différée l'est avec elle. */
     public static final List<Key> KEYS = List.of(
-            new Key("deformation.extras.morphs", "M6"),
             new Key("structural_links", "M7"),
             new Key("on_detach", "M7"),
             new Key("repair_rule", "M7"),

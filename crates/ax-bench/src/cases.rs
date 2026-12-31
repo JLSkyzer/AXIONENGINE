@@ -480,6 +480,7 @@ pub mod deformation {
                 plasticity: 0.8,
             },
             damping: 0.1,
+            elasticity: 0.2,
             fracture_strength: 4.0e8,
         };
         let samples = (0..SAMPLES)
@@ -745,6 +746,7 @@ pub mod refit {
                 plasticity: 0.8,
             },
             damping: 0.1,
+            elasticity: 0.2,
             fracture_strength: 4.0e8,
         };
         RegionDef::new(&desc, &sheet, &vec![0; (nodes as usize).div_ceil(8)]).expect("region")
@@ -812,9 +814,243 @@ pub mod refit {
     }
 }
 
+/// B-24 — la persistance du champ de déformation (PARTIE 30.2, R-1722) : les octets écrits, le temps d'écriture et le temps de
+/// relecture par nom (ADR-241 D2), pour des régions pleines de 16 nœuds par axe.
+pub mod persistence {
+    use super::{BTreeMap, CiCase, Value};
+    use crate::measure::{measure, MeasureConfig};
+    use crate::result::Run;
+    use ax_asset::compression::{compress, NETWORK_LEVEL};
+    use ax_deform::{
+        Clock, DeformDefinition, DeformMaterial, DeformSettings, DeformStore, RegionDef,
+    };
+    use ax_det::{DentMaterial, DetRng};
+    use ax_model::dm::handle::Handle;
+    use ax_model::dm::integrity::DeformRegionDesc;
+    use std::hint::black_box;
+    use std::sync::Arc;
+
+    /// Nombres de régions pleines mesurés.
+    pub const REGIONS: [u16; 3] = [1, 8, 32];
+    /// Nœuds par axe d'une région, le plus qu'une région admette.
+    pub const NODES: u8 = 16;
+    /// Portée d'une sauvegarde relue par nom (ADR-241 D2).
+    const BY_NAME: u8 = 2;
+    /// Longueur de l'en-tête d'un instantané, puis de celui d'une région (22.3).
+    const HEADER: usize = 4;
+    const REGION_HEADER: usize = 26;
+
+    /// Une assembly dont toutes les régions sont pleines, et sa sauvegarde.
+    pub struct Field {
+        store: DeformStore,
+        handle: Handle,
+        saved: Vec<u8>,
+        written: Vec<u8>,
+    }
+
+    impl Field {
+        /// Une assembly de `regions` régions, chaque nœud marqué d'un tirage au sort d'au plus six pas par axe (plus, les cellules
+        /// se retourneraient et le champ serait refusé) : bien moins compressible qu'un choc réel, qui est lisse.
+        ///
+        /// # Panics
+        ///
+        /// Si le champ construit est refusé : le cas mesurerait alors le vide.
+        #[must_use]
+        pub fn new(regions: u16) -> Self {
+            let mut store = DeformStore::new(DeformSettings {
+                enabled: true,
+                max_bytes: usize::MAX,
+                max_assembly_bytes: usize::MAX,
+                max_deformed: usize::MAX,
+                max_residuals: 4096,
+                elastic_release_s: 5.0,
+                tear: false,
+                tear_max_share: 0.08,
+                shown: false,
+                record: false,
+            });
+            let handle = Handle::new(1, 1);
+            let definition =
+                DeformDefinition::new((0..regions).map(region).collect()).expect("definition");
+            store.declare(handle, Arc::new(definition), Clock::Simulation);
+
+            // Les en-têtes (résolution, pas, empreinte du nom) sont ceux que le store écrit pour des régions nulles ; seules
+            // les trames changent.
+            let ranks: Vec<u16> = (0..regions).collect();
+            let mut blank = Vec::new();
+            assert!(store.write_snapshot(handle, Some(&ranks), &mut blank));
+            let mut full = blank[..HEADER].to_vec();
+            let mut rng = DetRng::from_state(0x0B24);
+            let mut at = HEADER;
+            for _ in 0..regions {
+                let header = &blank[at..at + REGION_HEADER];
+                let length =
+                    u32::from_le_bytes(header[14..18].try_into().expect("longueur")) as usize;
+                let nodes = usize::from(NODES).pow(3);
+                let raw: Vec<u8> = (0..nodes * 3)
+                    .map(|_| ((rng.next_f32() * 13.0) as i8 - 6) as u8)
+                    .collect();
+                let frame = compress(&raw, NETWORK_LEVEL).expect("zstd");
+                full.extend_from_slice(&header[..14]);
+                full.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+                full.extend_from_slice(&header[18..]);
+                full.extend_from_slice(&frame);
+                at += REGION_HEADER + length;
+            }
+            store.apply_snapshot(handle, &full).expect("champ plein");
+
+            let mut field = Self {
+                store,
+                handle,
+                saved: Vec::new(),
+                written: Vec::new(),
+            };
+            field.write();
+            field.saved.clone_from(&field.written);
+            field.saved[1] = BY_NAME;
+            field
+        }
+
+        /// Écrit la sauvegarde : la file d'abord (ADR-241 D5), le champ ensuite.
+        pub fn write(&mut self) -> usize {
+            self.written.clear();
+            self.store.flush(self.handle);
+            assert!(self
+                .store
+                .write_snapshot(self.handle, None, &mut self.written));
+            black_box(&self.written).len()
+        }
+
+        /// Relit la sauvegarde par nom.
+        ///
+        /// # Panics
+        ///
+        /// Si elle ne se relit pas exactement.
+        pub fn restore(&mut self) {
+            let report = self
+                .store
+                .restore_snapshot(self.handle, &self.saved)
+                .expect("sauvegarde lisible");
+            assert!(report.exact(), "{report:?}");
+        }
+
+        /// Les octets de la sauvegarde.
+        #[must_use]
+        pub fn bytes(&self) -> usize {
+            self.saved.len()
+        }
+
+        /// Les nœuds marqués de la région `rank`.
+        #[must_use]
+        pub fn marked_nodes(&self, rank: u16) -> usize {
+            self.store
+                .plastic(self.handle, rank)
+                .map_or(0, |nodes| nodes.iter().filter(|n| **n != [0; 3]).count())
+        }
+    }
+
+    fn region(rank: u16) -> RegionDef {
+        let nodes = u32::from(NODES).pow(3);
+        let desc = DeformRegionDesc {
+            name_hash: u64::from(rank) + 1,
+            root_node: 0,
+            part: 0,
+            res: [NODES; 3],
+            flags: 0,
+            obb_center: [0.0; 3],
+            obb_half: [0.8; 3],
+            obb_rot: [0.0, 0.0, 0.0, 1.0],
+            thickness: 0.001,
+            max_disp: 0.3,
+            anchor_mask_offset: 0,
+            node_count: nodes,
+            hull_binding_offset: 0,
+            hull_binding_count: 0,
+            material: 0,
+            _pad: 0,
+        };
+        let steel = DeformMaterial {
+            dent: DentMaterial {
+                hardness_pressure: 7.5e8,
+                deformation_resistance: 1.0,
+                spread_factor: 1.0,
+                thickness_spread: 1.0,
+                yield_strength: 2.5e8,
+                plasticity: 0.8,
+            },
+            damping: 0.1,
+            elasticity: 0.2,
+            fracture_strength: 4.0e8,
+        };
+        RegionDef::new(&desc, &steel, &vec![0; (nodes as usize).div_ceil(8)]).expect("region saine")
+    }
+
+    /// Mesure l'écriture de la sauvegarde.
+    #[must_use]
+    pub fn measure_write(regions: u16, config: &MeasureConfig) -> (Vec<Run>, usize) {
+        let mut field = Field::new(regions);
+        let runs = measure(config, || {
+            black_box(field.write());
+        });
+        (runs, field.bytes())
+    }
+
+    /// Mesure sa relecture par nom.
+    #[must_use]
+    pub fn measure_restore(regions: u16, config: &MeasureConfig) -> (Vec<Run>, usize) {
+        let mut field = Field::new(regions);
+        let runs = measure(config, || field.restore());
+        (runs, field.bytes())
+    }
+
+    /// Les paramètres d'un cas, pour la provenance.
+    #[must_use]
+    pub fn parameters(regions: u16, operation: &str, bytes: usize) -> BTreeMap<String, Value> {
+        [
+            ("regions", Value::from(regions)),
+            ("lattice", Value::from(format!("{NODES}x{NODES}x{NODES}"))),
+            ("operation", Value::from(operation)),
+            ("bytes", Value::from(bytes)),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
+    }
+
+    /// Cas de non-régression B-24 : la relecture de huit régions pleines.
+    #[must_use]
+    pub fn ci_case(config: &MeasureConfig) -> CiCase {
+        let (runs, bytes) = measure_restore(REGIONS[1], config);
+        CiCase {
+            benchmark: "B-24",
+            parameters: parameters(REGIONS[1], "restore", bytes),
+            runs,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::measure::MeasureConfig;
+
+    // B-24 : les régions sont bien pleines, les octets croissent avec elles, et la relecture rend le champ — sinon le cas
+    // chronométrerait un champ nul.
+    #[test]
+    fn b24_la_sauvegarde_porte_des_regions_pleines_et_se_relit() {
+        let mut one = super::persistence::Field::new(1);
+        let mut eight = super::persistence::Field::new(8);
+        let nodes = usize::from(super::persistence::NODES).pow(3);
+        for rank in 0..8 {
+            let marked = eight.marked_nodes(rank);
+            assert!(marked > nodes * 9 / 10, "région {rank} : {marked} nœuds");
+        }
+        assert!(eight.bytes() > 7 * one.bytes());
+        one.restore();
+        eight.restore();
+        assert!(one.marked_nodes(0) > nodes * 9 / 10);
+        assert_eq!(one.write(), one.bytes());
+        assert_eq!(eight.write(), eight.bytes());
+    }
 
     // Le cas mesure bien des refits, et tous : sinon B-21 chronometrerait le vide.
     #[test]

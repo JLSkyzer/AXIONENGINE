@@ -6,7 +6,7 @@
 //! laisser dans l'accumulateur de forces de Rapier d'un sous-pas à l'autre.
 
 use super::impacts::{Support, SupportGround};
-use super::PhysicsWorld;
+use super::{inverse_effective_mass_term, PhysicsWorld};
 use crate::body::BodyId;
 use crate::debug::{DebugDraft, ROUND_SUBDIVISIONS};
 use crate::forces::{Envelope, EnvelopeReading, Foil, FoilReading, LiftSurface};
@@ -36,6 +36,7 @@ use ax_vehicle::thruster::{self, Gimbal, Propeller, Rotor, Shaft};
 use ax_vehicle::transmission::Gearbox;
 use ax_vehicle::tuning::Tuning;
 use ax_vehicle::{brakes, differential, engine, suspension, tire};
+use rapier3d::dynamics::AxionPushLimit;
 use rapier3d::prelude::{
     Collider, ColliderHandle, QueryFilter as RapierQueryFilter, QueryFilterFlags, Ray, RigidBody,
     RigidBodyHandle,
@@ -238,6 +239,22 @@ struct Contact {
     rolling: f32,
     /// Le collider touché.
     touched: Option<ColliderHandle>,
+    /// Ce que le corps touché peut gagner de vitesse, à fuir la roue, avant que sa suspension ne le pousse plus (ADR-248).
+    release: f32,
+}
+
+/// Ce dont un appui pousse le corps dynamique qu'il a sous lui (ADR-159 D3, ADR-248) : la réaction entière, pour que la
+/// charge passe à ce qui porte ce corps, et la vitesse au-delà de laquelle l'appui ne le suit plus. Sans cette borne, la
+/// charge d'un engin posée d'un coup sur une plaque libre lui donne des centaines de mètres par seconde, et une énergie que
+/// rien n'a fournie.
+#[derive(Debug, Clone, Copy)]
+struct Push {
+    ground: RigidBodyHandle,
+    /// L'impulsion sur le sol, à `point`.
+    impulse: Vec3,
+    point: Vec3,
+    /// Ce que le point peut gagner de vitesse le long de l'impulsion, en m/s, sur celle d'avant le sous-pas.
+    gain: f32,
 }
 
 /// Un véhicule dans le monde.
@@ -279,6 +296,8 @@ pub(super) struct Vehicle {
     retractions: Vec<Retraction>,
     /// Tampon réutilisé : corps, impulsion, point.
     impulses: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+    /// Tampon réutilisé : les réactions sur les corps dynamiques touchés.
+    pushes: Vec<Push>,
     /// Les appuis de ses rayons au sous-pas, pour le solveur d'impacts (ADR-235 D5).
     supports: Vec<Support>,
     /// La dernière entrée du siège `driver`, bornée (R-1110).
@@ -590,6 +609,9 @@ impl Vehicle {
         for (body, _, _) in &mut self.impulses {
             keep(body);
         }
+        for push in &mut self.pushes {
+            keep(&mut push.ground);
+        }
         for (body, _, _) in &mut self.thruster_mounts {
             keep(body);
         }
@@ -748,6 +770,7 @@ impl PhysicsWorld {
             retracts: Vec::new(),
             retractions: vec![Retraction::default(); count],
             impulses: Vec::with_capacity(count * 4),
+            pushes: Vec::new(),
             supports: Vec::new(),
             wheels,
             input: VehicleInput::NONE,
@@ -2178,6 +2201,7 @@ impl PhysicsWorld {
             }
             if let Some(body) = self.inner.bodies.get_mut(handle) {
                 body.wake_up(true);
+                self.stack_commanded.insert(id);
             }
         }
     }
@@ -2314,11 +2338,16 @@ impl PhysicsWorld {
             }
             self.plan_vehicle(vehicle, dt);
             self.collect_supports(&mut vehicle.supports);
+            // Une poussée posée sur un corps endormi s'y accumulerait en vitesse, qu'il rendrait d'un coup au réveil. Un corps du
+            // véhicule qui dort est à l'équilibre : rien ne s'y pose.
             for (handle, impulse, point) in vehicle.impulses.drain(..) {
                 if let Some(body) = self.inner.bodies.get_mut(handle) {
-                    body.apply_impulse_at_point(impulse, point, false);
+                    if !body.is_sleeping() {
+                        body.apply_impulse_at_point(impulse, point, false);
+                    }
                 }
             }
+            self.push_grounds(vehicle, dt);
             // ADR-215 D3, D6 : le couple de l'équilibre et du pilote, sur la racine, sans réveil.
             let torque = std::mem::take(&mut vehicle.torque);
             if torque != Vec3::ZERO {
@@ -2326,6 +2355,7 @@ impl PhysicsWorld {
                     .bodies
                     .first()
                     .and_then(|root| self.inner.bodies.get_mut(*root))
+                    .filter(|root| !root.is_sleeping())
                 {
                     body.apply_torque_impulse(torque, false);
                 }
@@ -2333,6 +2363,65 @@ impl PhysicsWorld {
             self.place_leg_colliders(vehicle);
         }
         self.vehicles = vehicles;
+    }
+
+    /// Pose sur chaque corps dynamique touché la réaction des appuis du véhicule, et donne au solveur la vitesse que chacune
+    /// ne doit pas lui faire dépasser (ADR-248) : après les contacts, il reprend au corps ce qui le fait fuir plus vite que
+    /// son appui. Un corps que ses contacts tiennent ne rend rien, et la charge entière passe à ce qui le porte.
+    ///
+    /// Le sol dynamique qui dort se réveille sous un véhicule qui bouge : ses rayons ne le relient à rien pour Rapier, un
+    /// contact l'aurait fait (T-1712).
+    fn push_grounds(&mut self, vehicle: &mut Vehicle, dt: f32) {
+        if vehicle.pushes.is_empty() {
+            return;
+        }
+        let moving = vehicle
+            .bodies
+            .iter()
+            .filter_map(|handle| self.inner.bodies.get(*handle))
+            .any(|body| !body.is_sleeping() && body.activation().time_since_can_sleep == 0.0);
+        let mut limits = std::mem::take(&mut self.inner.physics_pipeline.axion_push_limits);
+        for push in &vehicle.pushes {
+            let asleep = |world: &Self| {
+                world
+                    .inner
+                    .bodies
+                    .get(push.ground)
+                    .is_none_or(rapier3d::prelude::RigidBody::is_sleeping)
+            };
+            if asleep(self) && moving {
+                self.wake_vehicle_bodies(&[push.ground]);
+            }
+            if asleep(self) {
+                continue;
+            }
+            let Some(body) = self.inner.bodies.get(push.ground) else {
+                continue;
+            };
+            let impulse = push.impulse.length();
+            if impulse > 0.0 {
+                let direction = push.impulse / impulse;
+                let falling = (self.inner.gravity * body.gravity_scale()).dot(direction) * dt;
+                limits.push(AxionPushLimit {
+                    body: push.ground,
+                    direction,
+                    arm: push.point - body.mass_properties().world_com,
+                    speed: body.velocity_at_point(push.point).dot(direction)
+                        + push.gain.max(0.0)
+                        + falling.max(0.0),
+                    impulse,
+                });
+            }
+        }
+        self.inner.physics_pipeline.axion_push_limits = limits;
+        // Les vitesses se lisent avant que la première réaction ne les change.
+        for push in vehicle.pushes.drain(..) {
+            if let Some(body) = self.inner.bodies.get_mut(push.ground) {
+                if !body.is_sleeping() {
+                    body.apply_impulse_at_point(push.impulse, push.point, false);
+                }
+            }
+        }
     }
 
     /// Plages `raycasts`, `wheels` et `suspension` (ADR-146, ADR-159), en repère d'origine.
@@ -2926,9 +3015,15 @@ impl PhysicsWorld {
                 .push((vehicle.carriers[index], tire_impulse, contact.point));
             // ADR-159 D3 : un corps dynamique sous la roue reçoit la réaction.
             if let Some(ground) = contact.ground {
-                vehicle
-                    .impulses
-                    .push((ground, -tire_impulse, contact.point));
+                // Un frottement n'entraîne pas au-delà de la vitesse de la gomme.
+                let slip = contact.tangent * (drive.ground_speed - drive.spin * wheel.radius)
+                    + contact.right * drive.lateral_speed;
+                vehicle.pushes.push(Push {
+                    ground,
+                    impulse: -tire_impulse,
+                    point: contact.point,
+                    gain: slip.dot(-tire_impulse.normalize_or_zero()),
+                });
             }
         }
         Self::push_track_forces(vehicle, dt);
@@ -3294,6 +3389,15 @@ impl PhysicsWorld {
                 mass_ref,
                 rolling: material.map_or(0.0, |m| m.rolling_friction),
                 touched: Some(collider),
+                release: ground.map_or(0.0, |(_, ground)| {
+                    (ground_at(point) - body.velocity_at_point(point)).dot(normal)
+                        + suspension::release_speed(
+                            &wheel.suspension,
+                            mass_ref,
+                            compression,
+                            inverse_effective_mass_term(Some(ground), point, normal),
+                        )
+                }),
             };
         }
         transfer_anti_roll(vehicle);
@@ -3314,9 +3418,12 @@ impl PhysicsWorld {
                 .impulses
                 .push((vehicle.carriers[index], suspension_impulse, at));
             if let Some(ground) = contact.ground {
-                vehicle
-                    .impulses
-                    .push((ground, -suspension_impulse, contact.point));
+                vehicle.pushes.push(Push {
+                    ground,
+                    impulse: -suspension_impulse,
+                    point: contact.point,
+                    gain: contact.release,
+                });
             }
             vehicle.supports.push(Support {
                 carrier: vehicle.carriers[index],

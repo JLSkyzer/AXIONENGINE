@@ -42,7 +42,9 @@ Carries everything AXION uses. Reading limits:
 
 - only **triangles** are read: triangulate on export; a `TRIANGLE_STRIP` or line mode is refused;
 - four bone weights per vertex at most;
-- **morph weight** tracks are ignored (warning), the rest of the clip is imported;
+- **morph targets** (*shape keys*) are read, position and normal, 64 at most per model; damage drives them
+  ([Declaring morph targets](DEFORMATION_COMPILER.en.md#declaring-morph-targets-schema-22)). Their animation tracks
+  (`weights`) are ignored with a warning, the rest of the clip is imported;
 - glTF extensions read: `KHR_materials_emissive_strength`, `KHR_texture_transform`, `KHR_materials_unlit`,
   `KHR_materials_clearcoat`, `KHR_materials_sheen`, `KHR_materials_anisotropy`, `KHR_materials_ior`,
   `KHR_materials_specular`. A **required** extension (`extensionsRequired`) outside this list gets the model refused —

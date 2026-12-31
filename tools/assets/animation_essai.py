@@ -1,4 +1,4 @@
-"""Génère le contenu d'essai de l'animation (ADR-155) : la glissière (tranche 4) et le bras skinné (tranche 5).
+"""Génère le contenu d'essai de l'animation (ADR-155) : la glissière (tranche 4), le bras skinné (tranche 5) et la tôle skinnée.
 
 La glissière : un socle d'un bloc posé au sol, et un coulisseau d'un demi-bloc posé dessus. Chacun porte
 deux enfants : ``<nom>_vue`` (le maillage dessiné) et ``<nom>_collideur`` (le même maillage, collider
@@ -11,6 +11,10 @@ Le bras skinné : une colonne de 0,4 × 2 × 0,4 sur un socle d'un demi-bloc de 
 milieu les deux à moitié, ceux du haut le coude. Le clip ``plier`` tourne le coude d'un quart de tour
 autour de z en une seconde, sans boucle. Seul le socle porte un collider : l'assembly a un corps, donc des
 snapshots, et le serveur ne joue pas l'animation, qu'aucun collider ne suit.
+
+La tôle skinnée (T-908, T-956) : une plaque de 1,2 × 1,6 × 0,06 debout, d'une seule pièce, liée à deux os, ``pied`` au sol et
+``haut`` à mi-hauteur. Sa cible de forme ``pli`` écarte son bord gauche de 0,3, sans bouger le droit ; la definition la pilote par le
+creux de la tôle, à plein poids dès 1 cm. Le clip ``plier`` tourne ``haut`` d'un neuvième de tour autour de z en une seconde.
 
 Le script n'utilise que la bibliothèque standard et ne tire aucun hasard : deux exécutions écrivent les
 mêmes octets. Usage, depuis la racine du dépôt :
@@ -47,6 +51,11 @@ SOCLE_BRAS = 0.25
 PIED = 2 * SOCLE_BRAS
 SEGMENT = 1.0
 DEMI_RACINE = 0.70710678
+# La tôle skinnée : demi-largeur, hauteur, demi-épaisseur, écart du bord gauche à plein poids de sa cible.
+TOLE = 0.6
+HAUT_TOLE = 1.6
+DEMI_EPAISSEUR = 0.03
+PLI = 0.3
 # Le coulisseau repose sur le socle ; le clip le pousse d'un bloc en +x.
 REPOS = (0.0, 2 * SOCLE + COULISSEAU, 0.0)
 COURSE = 1.0
@@ -235,6 +244,54 @@ def bras_skinne():
     }
 
 
+def tole_skinnee():
+    tampon = Tampon()
+    positions, normales, indices = boite(1.0)
+    positions = [(x * TOLE, (y + 1) * HAUT_TOLE / 2, z * DEMI_EPAISSEUR) for x, y, z in positions]
+    normales = [tuple(float(c) for c in v) for v in normales]
+    haut = [y > HAUT_TOLE / 2 for _, y, _ in positions]
+    p = tampon.accesseur(positions, "VEC3", 34962, bornes=True)
+    n = tampon.accesseur(normales, "VEC3", 34962)
+    j = tampon.octets_vec4([(1, 0, 0, 0) if h else (0, 0, 0, 0) for h in haut])
+    w = tampon.accesseur([(1.0, 0.0, 0.0, 0.0)] * len(positions), "VEC4", 34962)
+    pli = tampon.accesseur([(-PLI if x < 0 else 0.0, 0.0, 0.0) for x, _, _ in positions], "VEC3", 34962, bornes=True)
+    i = tampon.indices(indices)
+    maillages = [
+        {"name": "peau", "extras": {"targetNames": ["pli"]}, "primitives": [
+            {"attributes": {"POSITION": p, "NORMAL": n, "JOINTS_0": j, "WEIGHTS_0": w}, "indices": i,
+             "targets": [{"POSITION": pli}]}]},
+        {"name": "coque", "primitives": [{"attributes": {"POSITION": p, "NORMAL": n}, "indices": i}]},
+    ]
+    noeuds = [
+        {"name": "base", "children": [1, 2, 3]},
+        {"name": "tole", "mesh": 0, "skin": 0},
+        {"name": "tole_collideur", "mesh": 1, "extras": {"axion": {"role": "collider", "shape": "auto_box"}}},
+        {"name": "pied", "children": [4]},
+        {"name": "haut", "translation": [0.0, HAUT_TOLE / 2, 0.0]},
+    ]
+    liaisons = tampon.matrices([translation(0.0), translation(-HAUT_TOLE / 2)])
+    temps = tampon.accesseur([0.0, 1.0], "SCALAR", bornes=True)
+    # Un neuvième de tour : sin et cos de 20°.
+    rotations = tampon.accesseur([(0.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.34202014, 0.93969262)], "VEC4")
+    return {
+        "asset": {"version": "2.0", "generator": "AXION tools/assets/animation_essai.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": noeuds,
+        "meshes": maillages,
+        "skins": [{"joints": [3, 4], "inverseBindMatrices": liaisons}],
+        "animations": [{
+            "name": "plier",
+            "samplers": [{"input": temps, "output": rotations, "interpolation": "LINEAR"}],
+            "channels": [{"sampler": 0, "target": {"node": 4, "path": "rotation"}}],
+        }],
+        "accessors": tampon.accesseurs,
+        "bufferViews": tampon.vues,
+        "buffers": [{"byteLength": len(tampon.donnees),
+                     "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(tampon.donnees)).decode()}],
+    }
+
+
 def main():
     MODELES.mkdir(parents=True, exist_ok=True)
     DEFINITIONS.mkdir(parents=True, exist_ok=True)
@@ -248,6 +305,18 @@ def main():
     definition = {"schema": 1, "asset": "axion:models/test/anime/bras_skinne.gltf", "kind": "rigid_object"}
     (DEFINITIONS / "bras_skinne.json").write_text(json.dumps(definition, indent=2) + "\n", encoding="utf-8",
                                                   newline="\n")
+    (MODELES / "tole_skinnee.gltf").write_text(json.dumps(tole_skinnee(), indent=1) + "\n", encoding="utf-8",
+                                               newline="\n")
+    definition = {
+        "schema": 22,
+        "asset": "axion:models/test/anime/tole_skinnee.gltf",
+        "kind": "static",
+        "parts": [{"name": "tole", "root_node": "base", "material": "axion:sheet_metal", "health": 1000.0}],
+        "deformation": {"extras": {"morphs": [
+            {"target": "pli", "driven_by": "region.tole.max_disp", "map": [[0.0, 0.0], [0.01, 1.0]]}]}},
+    }
+    (DEFINITIONS / "tole_skinnee.json").write_text(json.dumps(definition, indent=2) + "\n", encoding="utf-8",
+                                                   newline="\n")
 
 
 if __name__ == "__main__":

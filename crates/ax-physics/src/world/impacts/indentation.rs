@@ -327,6 +327,7 @@ mod tests {
         }
     }
 
+    // T-833 : une pointe (SHARP) enfonce plus, sur une aire plus petite.
     #[test]
     fn t1343_une_pointe_perce_et_un_plat_etale() {
         let rayon = |nature| effective_radius(0.1, 0.0, nature, &TOLE);
@@ -376,5 +377,90 @@ mod tests {
         let creux = indent(energie, 3.0e5, 0.5, &TOLE).unwrap();
         assert!((creux.depth - profondeur).abs() < 1e-6);
         assert!((depth_for_energy(energie, 3.0e5, 0.5) - profondeur).abs() < 1e-6);
+    }
+
+    /// La profondeur que C-42 donne au même impact que C-41 : l'énergie, l'aire et le rayon que [`indent`] en tire, arrondis
+    /// comme sur le réseau, passés au noyau (`ax_det::Dent`). Rien de la formule n'est recopié ici.
+    fn profondeur_c42(energie: f32, rayon: f32, aire: f32) -> f32 {
+        let grid =
+            ax_det::Lattice::new([5; 3], [0.0; 3], [1.0; 3], [0.0, 0.0, 0.0, 1.0]).expect("grille");
+        let material = ax_det::DentMaterial {
+            hardness_pressure: 7.5e8,
+            deformation_resistance: 1.0,
+            spread_factor: 1.0,
+            thickness_spread: 1.0,
+            yield_strength: 2.5e8,
+            plasticity: 0.8,
+        };
+        let law = ax_det::DentLaw::new(&material, 0.002, 0.9, &grid).expect("loi");
+        let impact = ax_det::QuantizedImpact::from_desc(&ax_model::dm::impact::ImpactDesc {
+            assembly: ax_model::dm::handle::Handle::new(1, 1),
+            other: ax_model::dm::handle::Handle::ABSENT,
+            part: 0,
+            zone: ax_model::dm::impact::NO_INDEX,
+            region: 0,
+            _pad: 0,
+            point_local: [0.0, 0.0, 0.5],
+            normal_local: [0.0, 0.0, 1.0],
+            tangent_local: [0.0; 3],
+            energy: energie,
+            normal_energy: energie,
+            shear_energy: 0.0,
+            deform_energy: energie,
+            stress: 1.0e9,
+            indenter_radius: rayon,
+            effective_mass: 1_000.0,
+            contact_area: aire,
+            rel_speed: 10.0,
+            material_self: 0,
+            material_other: 0,
+            source: 0,
+            flags: 0,
+            _pad2: 0,
+            seq: 1,
+            author: 0,
+        })
+        .expect("impact")
+        .kernel();
+        ax_det::Dent::new(&impact, &law).depth
+    }
+
+    #[test]
+    fn t810b_c41_et_c42_s_accordent_sur_le_meme_impact() {
+        // T-810b : A ≈ 2π·R·d à 2 % près, A venu de C-41 et d de C-42, sous la borne d = R/2.
+        for (energie, rayon) in [
+            (500.0, 0.05),
+            (5_000.0, 0.05),
+            (50_000.0, 0.1),
+            (2.0e5, 0.3),
+        ] {
+            let c41 = indent(energie, 7.5e8, rayon, &TOLE).unwrap();
+            assert!(!c41.clamped, "{energie} J sur {rayon} m");
+            let attendue = 2.0 * PI * rayon * profondeur_c42(energie, rayon, c41.area);
+            assert!(
+                (c41.area / attendue - 1.0).abs() < 0.02,
+                "{energie} J : aire {} m², 2πR·d {attendue} m²",
+                c41.area
+            );
+        }
+    }
+
+    #[test]
+    fn t810b_au_dela_de_la_calotte_l_aire_s_arrete_et_le_creux_continue() {
+        // 150 kJ dans un acier sur 5 cm : la calotte peu profonde n'est plus tenable (H-I3). C-41 borne l'aire à celle de d = R/2 ;
+        // C-42 creuse au-delà, sans quoi tous les chocs de route laisseraient la même marque (14.4, A423).
+        let bornes = [1.5e5, 3.0e5, 6.0e5].map(|energie| {
+            let c41 = indent(energie, 7.5e8, 0.05, &TOLE).unwrap();
+            assert!(c41.clamped, "{energie} J");
+            assert!((c41.depth - 0.025).abs() < 1e-6, "{energie} J");
+            (c41.area, profondeur_c42(energie, 0.05, c41.area))
+        });
+        assert_eq!(bornes[0].0, bornes[1].0, "l'aire est à sa borne");
+        assert_eq!(bornes[1].0, bornes[2].0);
+        assert!(bornes[0].1 > 0.025, "le creux passe R/2 : {bornes:?}");
+        // Et il suit toujours la même loi : deux fois l'énergie, √2 fois la profondeur.
+        for (a, b) in [(bornes[0].1, bornes[1].1), (bornes[1].1, bornes[2].1)] {
+            assert!((b / a - 2.0f32.sqrt()).abs() < 0.02, "{a} puis {b}");
+        }
     }
 }

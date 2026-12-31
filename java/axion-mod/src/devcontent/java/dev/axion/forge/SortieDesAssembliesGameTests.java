@@ -277,6 +277,38 @@ public final class SortieDesAssembliesGameTests {
     }
 
     /**
+     * T-1715 : posée et que plus rien ne charge, une assembly part avec son chunk. Reposée à sa place à chaque tick, elle le
+     * rechargeait elle-même, et un parc de véhicules garés restait en mémoire jusqu'à l'arrêt du serveur.
+     */
+    @GameTest(template = "test/plancher_16", batch = "sortie_chunk", timeoutTicks = 600)
+    public static void t1715_UneAssemblyGareePartAvecSonChunk(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        // Loin de tout essai et de tout joueur ; le monde plat y a son sol.
+        ChunkPos loin = new ChunkPos(-700, 700);
+        level.setChunkForced(loin.x, loin.z, true);
+        level.getChunk(loin.x, loin.z);
+        Journal journal = new Journal();
+        journal.ecouter();
+        int sol = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING,
+                loin.getMiddleBlockX(), loin.getMiddleBlockZ());
+        AxionEntity garee = AssembliesDeTest.poser(level, CAISSE,
+                Vec3.atBottomCenterOf(loin.getMiddleBlockPosition(sol)), DROIT);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(garee.simulated(), "simulée"))
+                .thenIdle(100)
+                .thenExecute(() -> {
+                    helper.assertTrue(level.getChunkSource().getChunkNow(loin.x, loin.z) != null, "chargé tant qu'on le force");
+                    level.setChunkForced(loin.x, loin.z, false);
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(level.getChunkSource().getChunkNow(loin.x, loin.z) == null, "son chunk se décharge");
+                    attendre(helper, journal.de(garee), List.of("ajoutée CREATED", "retirée UNLOADED"), "elle part avec lui");
+                })
+                .thenExecute(journal::finir)
+                .thenSucceed();
+    }
+
+    /**
      * Un monde qui se ferme — l'arrêt du serveur, une dimension qu'un mod décharge — ne retire pas ses entités : ses
      * assemblies sont dites {@code UNLOADED}, une fois.
      */

@@ -13,6 +13,7 @@ import dev.axion.render.InstanceRuns;
 import dev.axion.render.MeshLook;
 import dev.axion.render.NodeLooks;
 import dev.axion.render.RenderAsset;
+import dev.axion.render.MorphAsset;
 import dev.axion.render.RenderPrepCodec;
 import dev.axion.render.DeformAsset;
 import dev.axion.render.DeformRegionTable;
@@ -112,6 +113,9 @@ final class NativeGlBackend implements RenderBackend {
      */
     private final NativeDeform deformGpu;
 
+    /** Les cibles de forme des assets dessinés (R-1261, ADR-247). */
+    private final NativeMorphs morphs = new NativeMorphs();
+
     /** Les enregistrements de région des assemblies de la passe en cours, rangés en pages d'UBO. */
     private DeformRegionTable.Layout deformLayout = new DeformRegionTable.Layout();
 
@@ -145,7 +149,8 @@ final class NativeGlBackend implements RenderBackend {
             .thenComparing(part -> InstanceLayout.mirrors(part.rows()))
             .thenComparing(Part::skinned)
             .thenComparing(Part::streams)
-            .thenComparingInt(Part::deformOrder);
+            .thenComparingInt(Part::deformOrder)
+            .thenComparing(part -> part.morph() != null);
 
     /** {@code render.instancing_threshold} : taille minimale d'une série dessinée d'un seul appel. */
     private int instancingThreshold = 4;
@@ -225,14 +230,15 @@ final class NativeGlBackend implements RenderBackend {
 
     @Override
     public long gpuBytes() {
-        // R-750 : toute allocation GPU est comptée, les tampons du champ de déformation compris.
-        return meshes.gpuBytes() + deformBytes();
+        // R-750 : toute allocation GPU est comptée, les tampons du champ de déformation et des cibles de forme compris.
+        return meshes.gpuBytes() + deformBytes() + morphBytes();
     }
 
     @Override
     public void evict(RenderAsset asset) {
         RenderSystem.assertOnRenderThread();
         meshes.evict(asset);
+        morphs.evict(asset);
     }
 
     @Override
@@ -260,6 +266,11 @@ final class NativeGlBackend implements RenderBackend {
         return deformGpu == null ? 0 : deformGpu.gpuBytes();
     }
 
+    /** {@return les octets GPU des cibles de forme} */
+    long morphBytes() {
+        return morphs.gpuBytes();
+    }
+
     /** {@return le temps GPU de ses passes, tel qu'il est connu à cette frame} */
     GpuPassTimings gpuTimings() {
         return timings;
@@ -268,6 +279,7 @@ final class NativeGlBackend implements RenderBackend {
     /** Passes 1, 2 et 5 du §19.10, et les boîtes de repli des assemblies pas encore prêtes. */
     private void drawOpaque(Frame frame) {
         meshes.nextFrame();
+        morphs.nextFrame();
         shaders.poll();
         lastDrawCalls = drawCalls;
         drawCalls = 0;
@@ -380,6 +392,7 @@ final class NativeGlBackend implements RenderBackend {
                 && a.skinned() == b.skinned()
                 && !(a.skinned() && palettes.ubo())
                 && sameDeformation(a, b)
+                && sameMorph(a, b)
                 && java.util.Arrays.equals(a.scroll(), b.scroll());
     }
 
@@ -405,6 +418,8 @@ final class NativeGlBackend implements RenderBackend {
                 // Chaque mesh déformé a ses uniformes — sa matrice de part, le décalage de ses sommets — : il se dessine seul.
                 && a.deform() == null
                 && b.deform() == null
+                && a.morph() == null
+                && b.morph() == null
                 && java.util.Arrays.equals(a.scroll(), b.scroll());
     }
 
@@ -421,6 +436,16 @@ final class NativeGlBackend implements RenderBackend {
                 && a.deform().draw().keepNormals() == b.deform().draw().keepNormals()
                 && a.deform().bias() == b.deform().bias()
                 && java.util.Arrays.equals(a.deform().draw().toPart(), b.deform().draw().toPart());
+    }
+
+    /** {@return vrai si deux meshes posés montrent les mêmes cibles de forme aux mêmes poids, ou n'en montrent aucune} */
+    private static boolean sameMorph(Part a, Part b) {
+        if (a.morph() == null || b.morph() == null) {
+            return a.morph() == b.morph();
+        }
+        return a.morph().gpu() == b.morph().gpu()
+                && a.morph().bias() == b.morph().bias()
+                && Arrays.equals(a.morph().shape().weights(), b.morph().shape().weights());
     }
 
     /** {@return les séries de dessins de même clé, dans l'ordre des meshes posés} */
@@ -500,6 +525,7 @@ final class NativeGlBackend implements RenderBackend {
         shaders.close();
         timings.close();
         palettes.close();
+        morphs.close();
         if (deformGpu != null) {
             DeformClient.attach(null);
             deformGpu.close();
@@ -577,9 +603,14 @@ final class NativeGlBackend implements RenderBackend {
                 DeformPart deform = kind == DeformAsset.Kind.NONE ? null
                         : new DeformPart(kind, field, placed.page(), placed.offset(),
                                 mesh.vertexOffset() - (streams ? streamed : gpu.baseVertex(mesh)));
+                // R-1261 : au CPU (Q-0), les cibles ont déjà bougé les sommets du flux ; sans poids, la variante d'avant.
+                MorphAsset.Shape shape = deformed == null || streams ? null : deformed.shape();
+                NativeMorphs.Held morphed = shape == null || !shape.touches(draw.mesh()) ? null : morphs.prepare(shape.asset(), asset);
+                MorphPart morph = morphed == null ? null
+                        : new MorphPart(morphed, shape, mesh.vertexOffset() - gpu.baseVertex(mesh) - shape.asset().first());
                 parts.add(new Part(asset, gpu, asset.mesh().meshes().get(shown), draw.mesh(), look, rows, at.light(),
                         skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed,
-                        deform));
+                        deform, morph));
             }
         }
         return parts;
@@ -664,6 +695,7 @@ final class NativeGlBackend implements RenderBackend {
             MaterialTransfer.Material material = part.look().material();
             TextureRegion region = part.asset().albedo(part.rank());
             meshUniforms(program, part, region);
+            morphUniforms(program, part);
             deformUniforms(program, part);
             float[] albedo = material.albedoFactor();
             GL20.glUniform4f(program.uniform("u_albedo_factor"), albedo[0], albedo[1], albedo[2], albedo[3]);
@@ -797,6 +829,7 @@ final class NativeGlBackend implements RenderBackend {
             }
             TextureRegion region = part.asset().emission(part.rank());
             meshUniforms(program, part, region);
+            morphUniforms(program, part);
             deformUniforms(program, part);
             float[] emissive = part.look().material().emissiveFactor();
             GL20.glUniform3f(program.uniform("u_emissive_factor"), emissive[0], emissive[1], emissive[2]);
@@ -813,6 +846,21 @@ final class NativeGlBackend implements RenderBackend {
     private void usePalettes(NativeShaders.Program program) {
         GL20.glUniform1i(program.uniform("u_palette_ubo"), palettes.ubo() ? 1 : 0);
         palettes.bindForPass();
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.ALBEDO_UNIT);
+    }
+
+    /**
+     * Les cibles de forme d'un mesh posé (R-1261) : leur tampon lié, la place de ses sommets, le poids de chacune ; l'unité de
+     * l'albedo redevient l'unité active.
+     */
+    private void morphUniforms(NativeShaders.Program program, Part part) {
+        MorphPart morph = part.morph();
+        if (morph == null) {
+            return;
+        }
+        GL20.glUniform2i(program.uniform("u_morph_range"), morph.bias(), morph.shape().asset().span());
+        GL20.glUniform4fv(program.uniform("u_morph_weights"), morph.shape().weights());
+        morphs.bind(morph.gpu());
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NativeShaders.ALBEDO_UNIT);
     }
 
@@ -950,6 +998,7 @@ final class NativeGlBackend implements RenderBackend {
             RenderSystem.bindTexture(0);
         }
         palettes.unbind();
+        morphs.unbind();
         if (deformGpu != null) {
             deformGpu.unbind();
         }
@@ -980,6 +1029,7 @@ final class NativeGlBackend implements RenderBackend {
      * @param streamed le premier de ses sommets dans le flux des sommets skinnés au CPU (ADR-192 D3), ou
      *     {@link #NOT_STREAMED}
      * @param deform sa déformation (C-68), ou {@code null} : aucun champ montré ne le touche
+     * @param morph ses cibles de forme (R-1261), ou {@code null} : aucune à poids non nul ne le bouge
      */
     private record Part(
             RenderAsset asset,
@@ -993,12 +1043,14 @@ final class NativeGlBackend implements RenderBackend {
             float[] looks,
             int draw,
             int streamed,
-            DeformPart deform) {
+            DeformPart deform,
+            MorphPart morph) {
 
-        /** {@return la variante de shader du mesh, sur {@code base} : le skinning puis la déformation} */
+        /** {@return la variante de shader du mesh, sur {@code base} : les cibles de forme, le skinning, la déformation} */
         ShaderVariant variant(ShaderVariant base) {
             ShaderVariant skin = skinned() ? base.with(ShaderVariant.Define.SKINNED) : base;
-            return deform == null ? skin : deform.kind().on(skin);
+            ShaderVariant shaped = morph == null ? skin : skin.with(ShaderVariant.Define.MORPHED);
+            return deform == null ? shaped : deform.kind().on(shaped);
         }
 
         /** {@return un rang qui groupe les dessins de même déformation, pour que leurs séries se suivent} */
@@ -1032,6 +1084,15 @@ final class NativeGlBackend implements RenderBackend {
      * @param bias ce qu'il faut ajouter à {@code gl_VertexID} pour avoir le rang du sommet dans l'asset
      */
     private record DeformPart(DeformAsset.Kind kind, DeformAsset.Draw draw, int page, int offset, int bias) {}
+
+    /**
+     * Les cibles de forme d'un mesh posé.
+     *
+     * @param gpu leur tampon
+     * @param shape leur poids à cette frame
+     * @param bias ce qu'il faut ajouter à {@code gl_VertexID} pour avoir la place du sommet dans l'en-tête du tampon
+     */
+    private record MorphPart(NativeMorphs.Held gpu, MorphAsset.Shape shape, int bias) {}
 
     /**
      * Ce qui vaut pour toute une passe : la vue, la lumière du monde, le brouillard, la lightmap.

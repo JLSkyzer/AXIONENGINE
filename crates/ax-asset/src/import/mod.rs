@@ -55,6 +55,7 @@ pub(crate) use material::{DEFAULT_METALLIC, DEFAULT_ROUGHNESS};
 
 use crate::a3d::{AnimationTable, TextureTable};
 use crate::collider::ColliderRequest;
+use crate::morph::MorphPool;
 use ax_model::dm::animation::BoneDesc;
 use ax_model::dm::geometry::{MeshDesc, Vertex};
 use ax_model::dm::material::{MaterialDesc, NO_TEXTURE};
@@ -529,6 +530,10 @@ pub struct ImportedAsset {
     /// tangente écrite l'a été pour la normal map qui l'accompagne, et la
     /// recalculer pourrait la contredire.
     pub authored_tangents: Vec<bool>,
+    /// Les cibles de forme de la source (R-1261, ADR-247) ; vide si elle n'en a pas.
+    pub morphs: MorphPool,
+    /// La ligne de chaque sommet dans `morphs`, dans l'ordre des sommets ; vide sans cible.
+    pub morph_rows: Vec<u32>,
     /// Matériaux. Chaque mesh en désigne un par son index : un mesh sans
     /// matériau dans la source reçoit le matériau par défaut, ajouté ici.
     pub materials: Vec<ImportedMaterial>,

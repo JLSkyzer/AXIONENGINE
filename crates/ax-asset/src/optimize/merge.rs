@@ -28,6 +28,7 @@
 //! les sommets d'un même triangle.
 
 use crate::import::ImportedAsset;
+use crate::morph::REST_ROW;
 use ax_model::dm::geometry::Vertex;
 use core::cmp::Ordering;
 
@@ -44,6 +45,7 @@ pub(super) fn merge_vertices(asset: &mut ImportedAsset) {
     let mut raw_uvs = Vec::with_capacity(asset.vertices.len());
     let mut missing_normals = Vec::with_capacity(asset.vertices.len());
     let mut authored_tangents = Vec::with_capacity(asset.vertices.len());
+    let mut morph_rows = Vec::with_capacity(asset.morph_rows.len());
     let mut indices = Vec::with_capacity(asset.indices.len());
 
     // Réutilisés d'un mesh à l'autre.
@@ -54,7 +56,8 @@ pub(super) fn merge_vertices(asset: &mut ImportedAsset) {
     for mesh in &mut asset.meshes {
         let vertex_offset = mesh.vertex_offset as usize;
         let source = &asset.vertices[vertex_offset..vertex_offset + mesh.vertex_count as usize];
-        // Marqueurs d'un sommet : normale absente, tangente écrite.
+        // Marqueurs d'un sommet : normale absente, tangente écrite, ligne de ses cibles de forme. Deux sommets qu'une cible écarte
+        // ne sont pas le même, même s'ils se confondent au repos.
         let flags = |local: usize| {
             let global = vertex_offset + local;
             (
@@ -64,6 +67,7 @@ pub(super) fn merge_vertices(asset: &mut ImportedAsset) {
                     .get(global)
                     .copied()
                     .unwrap_or(false),
+                asset.morph_rows.get(global).copied().unwrap_or(REST_ROW),
             )
         };
 
@@ -114,9 +118,12 @@ pub(super) fn merge_vertices(asset: &mut ImportedAsset) {
                         .copied()
                         .unwrap_or([0.0; 2]),
                 );
-                let (missing, authored) = flags(kept);
+                let (missing, authored, row) = flags(kept);
                 missing_normals.push(missing);
                 authored_tangents.push(authored);
+                if !asset.morph_rows.is_empty() {
+                    morph_rows.push(row);
+                }
             }
             indices.push(remap[kept]);
         }
@@ -130,14 +137,18 @@ pub(super) fn merge_vertices(asset: &mut ImportedAsset) {
     asset.raw_uvs = raw_uvs;
     asset.missing_normals = missing_normals;
     asset.authored_tangents = authored_tangents;
+    asset.morph_rows = morph_rows;
     asset.indices = indices;
 }
+
+/// Ce qu'un sommet porte à côté de ses attributs : normale absente, tangente écrite, ligne de ses cibles de forme.
+type Marks = (bool, bool, u32);
 
 /// Ordre total sur les sommets quantifiés.
 ///
 /// Le remplissage `_pad` n'y entre pas : il est réservé, et écrit à zéro quelle
 /// que soit sa valeur en mémoire.
-fn compare(a: &Vertex, a_flags: (bool, bool), b: &Vertex, b_flags: (bool, bool)) -> Ordering {
+fn compare(a: &Vertex, a_flags: Marks, b: &Vertex, b_flags: Marks) -> Ordering {
     position_key(a)
         .cmp(&position_key(b))
         .then_with(|| a.normal.cmp(&b.normal))
@@ -191,6 +202,24 @@ mod tests {
         assert_eq!(asset.meshes[0].vertex_count, 4);
         assert_eq!(asset.raw_uvs.len(), 4);
         assert_eq!(asset.missing_normals.len(), 4);
+    }
+
+    #[test]
+    fn t1702_deux_sommets_qu_une_cible_ecarte_ne_fusionnent_pas() {
+        use crate::morph::{MorphDelta, MorphPool};
+        // Deux triangles qui se touchent au repos ; une cible en tire un seul.
+        let coins = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(sommet);
+        let mut asset = asset([coins, coins].concat(), vec![0, 1, 2, 3, 4, 5], true);
+        asset.morphs = MorphPool::new(vec!["ouvre".into()]);
+        let row = asset.morphs.intern(&[MorphDelta {
+            position: [0.0, 0.0, 1.0],
+            normal: [0.0; 3],
+        }]);
+        asset.morph_rows = vec![0, 0, 0, row, 0, 0];
+        merge_vertices(&mut asset);
+        assert_eq!(asset.vertices.len(), 4, "un seul coin se dédouble");
+        assert_eq!(asset.morph_rows, [0, 0, 0, row]);
+        assert_eq!(asset.indices, [0, 1, 2, 3, 1, 2]);
     }
 
     #[test]

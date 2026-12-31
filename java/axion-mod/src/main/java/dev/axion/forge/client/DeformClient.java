@@ -11,17 +11,20 @@ import dev.axion.render.DeformCpu;
 import dev.axion.render.DeformFallback;
 import dev.axion.render.DeformGeometry;
 import dev.axion.render.DeformLod;
+import dev.axion.render.DeformMorphs;
 import dev.axion.render.DeformPage.Layer;
 import dev.axion.render.DeformRegionTable;
 import dev.axion.render.DeformStats;
 import dev.axion.render.DeformStore;
 import dev.axion.render.DeformSurface;
+import dev.axion.render.MorphAsset;
 import dev.axion.render.RenderAsset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Supplier;
@@ -50,6 +53,9 @@ final class DeformClient {
     /** Les régions de chaque asset, par asset. */
     private static final Map<RenderAsset, Held> ASSETS = new WeakHashMap<>();
 
+    /** Les cibles de forme de chaque asset, par ce que chaque definition en charge (R-1261) ; {@code null} : elles n'y bougent rien. */
+    private static final Map<RenderAsset, Map<DeformMorphs.Loaded, Optional<MorphAsset>>> MORPHS = new WeakHashMap<>();
+
     /** Le nombre de régions de chaque assembly vue, par index de handle : refuse les pages d'une région qui n'existe pas. */
     private static final Map<Integer, Integer> REGION_COUNTS = new HashMap<>();
 
@@ -70,8 +76,6 @@ final class DeformClient {
     private static long vanillaMaxVertices = 100_000L;
 
     private static final DeformSurface.Counters CPU_COUNTERS = new DeformSurface.Counters();
-    private static long cpuAdmitted;
-    private static long cpuRefused;
 
     private static final JavaMetrics METRICS = JavaMetrics.GLOBAL;
     private static final JavaMetrics.Metric ASSEMBLIES = METRICS.gauge("axion.render.deformed_assemblies", "count");
@@ -80,6 +84,8 @@ final class DeformClient {
     private static final JavaMetrics.Metric PAGES_REFUSED = METRICS.counter("axion.render.deform_pages_refused", "count");
     private static final JavaMetrics.Metric POOL_FULL = METRICS.counter("axion.render.deform_pool_full", "count");
     private static final JavaMetrics.Metric POOL_BYTES = METRICS.gauge("axion.render.deform_gpu_bytes", "bytes");
+    private static final JavaMetrics.Metric MORPHED = METRICS.gauge("axion.render.morphed_assemblies", "count");
+    private static final JavaMetrics.Metric MORPH_BYTES = METRICS.gauge("axion.render.morph_gpu_bytes", "bytes");
     private static final JavaMetrics.Metric CPU_VERTICES = METRICS.gauge("axion.render.vanilla_deformed_vertices", "count");
     private static final JavaMetrics.Metric CPU_CAPPED = METRICS.counter("axion.render.vanilla_deformed_capped", "count");
     private static final JavaMetrics.Metric CPU_INVERTED = METRICS.counter("axion.render.deform_cpu_inverted_cells", "count");
@@ -89,6 +95,7 @@ final class DeformClient {
     private static long reportedCpuInverted;
     private static long frameCpuAdmitted;
     private static long frameCpuRefused;
+    private static int frameCpuCapped;
 
     private DeformClient() {}
 
@@ -103,13 +110,16 @@ final class DeformClient {
      * @param level son niveau effectif
      * @param index index de son handle
      * @param generation génération du handle
+     * @param shape les cibles de forme qu'elle montre (R-1261), ou {@code null} : aucune n'a de poids
+     * @param shaped les sommets bougés par ces cibles, mesh par mesh, calculés à la demande (backend vanilla)
      * @param cpu les sommets déformés au CPU de chaque dessin, calculés à la demande (backend vanilla)
      * @param admitted vrai si le plafond du CPU laisse la déformer (backend vanilla)
      * @param torn les sommets déchirés de chaque mesh, calculés à la demande (backend vanilla, R-1281) ; une entrée
      *     {@code null} : aucun sommet du mesh n'est déchiré
      */
     record Prepared(DeformAsset asset, DeformRegionTable.Block block, int level, int index, int generation,
-            Map<Integer, float[][]> cpu, boolean[] admitted, Map<Integer, boolean[]> torn) {}
+            MorphAsset.Shape shape, Map<Integer, float[][]> shaped, Map<DeformAsset.Draw, float[][]> cpu, boolean[] admitted,
+            Map<Integer, boolean[]> torn) {}
 
     /** L'{@code Uploader} du store : le GPU du backend natif s'il y en a un, rien sinon (le vanilla lit le miroir). */
     private static final class Uploader implements DeformStore.Uploader {
@@ -233,12 +243,28 @@ final class DeformClient {
     }
 
     /**
+     * {@return les cibles de forme d'une definition sur l'asset qu'elle dessine, ou {@code null} : elle n'en charge pas}
+     *
+     * @param asset l'asset dessiné
+     * @param loaded ce que la definition charge des cibles de son modèle, ou {@code null}
+     */
+    static MorphAsset morphsOf(RenderAsset asset, DeformMorphs.Loaded loaded) {
+        if (loaded == null) {
+            return null;
+        }
+        return MORPHS.computeIfAbsent(asset, any -> new WeakHashMap<>())
+                .computeIfAbsent(loaded, any -> Optional.ofNullable(MorphAsset.of(loaded, asset.mesh())))
+                .orElse(null);
+    }
+
+    /**
      * Prépare la déformation de la frame : le niveau de chaque assembly par la distance (R-1250, R-1251), son bloc
      * d'enregistrements, et ce que le CPU peut déformer (R-1243). Les pages sales partent au GPU, jusqu'au plafond de la
      * frame (T-912, T-913).
      *
      * @param assemblies les assemblies de la frame, chacune avec les régions de son asset ou {@code null}
      * @param assets les régions de chaque assembly, dans le même ordre
+     * @param morphs les cibles de forme de chaque assembly, dans le même ordre, ou {@code null}
      * @param distances la distance de chaque assembly à la caméra
      * @param pixels la taille apparente de chacune, en pixels
      * @param present les rangs de handle des assemblies du monde, dans l'image ou non : leur champ est gardé. Le natif n'envoie
@@ -248,8 +274,8 @@ final class DeformClient {
      * @param floors le niveau sous lequel la definition de chaque assembly ne descend pas ({@code deformation.min_quality}), de 0
      *     à 4 ; 0 quand un niveau est imposé, ce choix l'emporte (R-840)
      */
-    static void prepare(List<AxionEntity> assemblies, List<DeformAsset> assets, float[] distances, float[] pixels,
-            Set<Integer> present, boolean cpu, int governed, int[] floors) {
+    static void prepare(List<AxionEntity> assemblies, List<DeformAsset> assets, List<MorphAsset> morphs, float[] distances,
+            float[] pixels, Set<Integer> present, boolean cpu, int governed, int[] floors) {
         globalLevel = governed;
         // Les niveaux d'abord : le champ garde au GPU les couches que lit la plus exigeante des assemblies de l'image.
         int[] levels = new int[assemblies.size()];
@@ -264,6 +290,7 @@ final class DeformClient {
         PREPARED.clear();
         frameCpuAdmitted = 0;
         frameCpuRefused = 0;
+        frameCpuCapped = 0;
         DeformStore field = store();
         List<Prepared> deformed = new ArrayList<>();
         List<Float> deformedDistances = new ArrayList<>();
@@ -287,8 +314,12 @@ final class DeformClient {
             if (block.active() == 0) {
                 continue;
             }
-            Prepared prepared = new Prepared(asset, block, level, index, AssemblyRuntime.GENERATION, new HashMap<>(),
-                    new boolean[] {true}, new HashMap<>());
+            // R-1261 : le poids de chaque cible vient du champ que cette image montre.
+            MorphAsset own = morphs.get(rank);
+            MorphAsset.Shape shape = own == null ? null : own.shape(
+                    DeformStats.readings(asset.geometry(), field, index, AssemblyRuntime.GENERATION, own.sources()));
+            Prepared prepared = new Prepared(asset, block, level, index, AssemblyRuntime.GENERATION, shape, new HashMap<>(),
+                    new HashMap<>(), new boolean[] {true}, new HashMap<>());
             PREPARED.put(entity, prepared);
             deformed.add(prepared);
             deformedDistances.add(distances[rank]);
@@ -309,20 +340,18 @@ final class DeformClient {
         int[] vertices = new int[deformed.size()];
         float[] far = new float[deformed.size()];
         for (int rank = 0; rank < vertices.length; rank++) {
-            vertices[rank] = deformed.get(rank).asset().deformableVertices();
+            Prepared one = deformed.get(rank);
+            vertices[rank] = one.asset().deformableVertices()
+                    + (one.shape() == null ? 0 : one.shape().vertices(one.asset()::deformable));
             far[rank] = distances.get(rank);
         }
-        boolean[] allowed = DeformFallback.admit(vertices, far, vanillaMaxVertices);
-        for (int rank = 0; rank < allowed.length; rank++) {
-            deformed.get(rank).admitted()[0] = allowed[rank];
-            if (allowed[rank]) {
-                cpuAdmitted += vertices[rank];
-                frameCpuAdmitted += vertices[rank];
-            } else {
-                cpuRefused += vertices[rank];
-                frameCpuRefused += vertices[rank];
-            }
+        DeformFallback.Share share = DeformFallback.share(vertices, far, vanillaMaxVertices);
+        for (int rank = 0; rank < vertices.length; rank++) {
+            deformed.get(rank).admitted()[0] = share.admitted()[rank];
         }
+        frameCpuAdmitted += share.vertices();
+        frameCpuRefused += share.refusedVertices();
+        frameCpuCapped += share.refused();
     }
 
     /**
@@ -349,14 +378,37 @@ final class DeformClient {
         if (draw == null || !prepared.block().anyActive(draw.regions())) {
             return null;
         }
-        int key = meshRank * 2 + (skinned ? 1 : 0);
-        if (prepared.cpu().containsKey(key)) {
-            return prepared.cpu().get(key);
+        // Le dessin, pas le mesh : deux nodes qui portent le même mesh n'ont pas la même matrice de part.
+        if (prepared.cpu().containsKey(draw)) {
+            return prepared.cpu().get(draw);
         }
         DeformSurface.Lattice[] lattices = lattices(prepared);
         float[][] moved = DeformCpu.mesh(asset.mesh(), meshRank, positions, normals, first, draw, lattices, CPU_COUNTERS);
-        prepared.cpu().put(key, moved);
+        prepared.cpu().put(draw, moved);
         return moved;
+    }
+
+    /**
+     * {@return les cibles de forme que l'assembly montre à cette frame, ou {@code null}} Aucune si le plafond du CPU l'a refusée :
+     * elle se dessine alors au repos, tout entière.
+     */
+    static MorphAsset.Shape shapeOf(AxionEntity entity) {
+        Prepared prepared = PREPARED.get(entity);
+        return prepared == null || !prepared.admitted()[0] ? null : prepared.shape();
+    }
+
+    /**
+     * {@return les positions et les normales d'un mesh au repos que ses cibles de forme bougent, à partir de son premier sommet, ou
+     * {@code null} : rien ne le bouge} Pour un mesh sans squelette ; un mesh skinné les reçoit avant ses os
+     * ({@link dev.axion.render.CpuSkinning#shape}). Le calcul se fait une fois par frame.
+     */
+    static float[][] cpuShape(Prepared prepared, int meshRank) {
+        if (prepared == null || prepared.shape() == null || !prepared.admitted()[0]) {
+            return null;
+        }
+        return prepared.shape().touches(meshRank)
+                ? prepared.shaped().computeIfAbsent(meshRank, prepared.shape()::mesh)
+                : null;
     }
 
     /**
@@ -436,8 +488,10 @@ final class DeformClient {
         reportedRefused = counters.pagesRefused();
         reportedPoolFull = counters.poolFull();
         POOL_BYTES.set(gpu == null ? 0 : gpu.deformBytes());
+        MORPHED.set(PREPARED.values().stream().filter(prepared -> prepared.shape() != null).count());
+        MORPH_BYTES.set(gpu == null ? 0 : gpu.morphBytes());
         CPU_VERTICES.set(frameCpuAdmitted);
-        CPU_CAPPED.add(frameCpuRefused > 0 ? 1 : 0);
+        CPU_CAPPED.add(frameCpuCapped);
         CPU_INVERTED.add(CPU_COUNTERS.invertedCells - reportedCpuInverted);
         reportedCpuInverted = CPU_COUNTERS.invertedCells;
     }
@@ -465,12 +519,14 @@ final class DeformClient {
     /** Les ressources sont rechargées (R-752) : les régions de chaque asset se relisent, le champ tenu reste. */
     static void assetsReloaded() {
         ASSETS.clear();
+        MORPHS.clear();
     }
 
     /** Remet tout à zéro : le monde est quitté, ou les ressources rechargées (R-752). */
     static void reset() {
         PREPARED.clear();
         ASSETS.clear();
+        MORPHS.clear();
         REGION_COUNTS.clear();
         DeformCommands.shared().clear();
         store = null;

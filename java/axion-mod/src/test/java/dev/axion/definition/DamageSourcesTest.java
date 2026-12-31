@@ -90,7 +90,7 @@ class DamageSourcesTest {
     }
 
     @Test
-    @DisplayName("T-1379 : R-1121 — un type sans profil devient un impact contondant au centre, signalé une seule fois")
+    @DisplayName("T-1379, T-849 : R-1121 — un type sans profil devient un impact contondant au centre, signalé une seule fois")
     void conversion() {
         DamageSources lues = lire("m:axion/damage_sources/a.json",
                 "{\"schema\":1,\"type\":\"minecraft:arrow\",\"energy_per_damage_point\":300,\"origin\":\"projectile\","
