@@ -1,0 +1,332 @@
+{
+  "schema": 22,
+  "asset": "axion:models/test/casse/char.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 36000.0,
+    "center_of_mass": [
+      0.0,
+      0.8,
+      0.0
+    ],
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ],
+    "linear_damping": 0.05,
+    "angular_damping": 0.5
+  },
+  "bodies": [
+    {
+      "name": "caisse",
+      "root_node": "char"
+    }
+  ],
+  "powertrain": {
+    "engine": {
+      "torque_curve": [
+        [
+          0,
+          0
+        ],
+        [
+          900,
+          7200.0
+        ],
+        [
+          1800,
+          9000.0
+        ],
+        [
+          2400,
+          7650.0
+        ],
+        [
+          2800,
+          5400.0
+        ]
+      ],
+      "idle_rpm": 900,
+      "max_rpm": 2800,
+      "inertia": 1.2,
+      "braking_torque": 1350.0
+    },
+    "transmission": {
+      "type": "automatic",
+      "gears": [
+        -5.0,
+        0.0,
+        6.0,
+        4.5
+      ],
+      "final_drive": 5.5,
+      "shift_time": 0.4,
+      "auto_shift_up_rpm": 2500,
+      "auto_shift_down_rpm": 1200,
+      "efficiency": 0.85
+    }
+  },
+  "brakes": {
+    "max_torque_front": 80000.0,
+    "max_torque_rear": 80000.0,
+    "handbrake_torque": 120000.0
+  },
+  "vehicle": {
+    "tracks": {
+      "steering": {
+        "mode": "differential",
+        "max_torque": 120000.0,
+        "pivot": true,
+        "pivot_speed": 1.0
+      },
+      "list": [
+        {
+          "name": "gauche",
+          "sprocket": {
+            "node": "barbotin_g",
+            "radius": 0.38
+          },
+          "idler": {
+            "node": "tendeur_g",
+            "radius": 0.34,
+            "travel": 0.12
+          },
+          "road_wheels": [
+            {
+              "node": "galet_g1",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_g2",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_g3",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_g4",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_g5",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            }
+          ],
+          "return_rollers": [
+            {
+              "node": "rouleau_g1",
+              "radius": 0.09
+            },
+            {
+              "node": "rouleau_g2",
+              "radius": 0.09
+            }
+          ],
+          "inertia": 120.0,
+          "samples_per_gap": 1,
+          "band": {
+            "node": "chenille_g",
+            "repeat": 0.25084,
+            "reverse": false,
+            "link": "maillon_g",
+            "pitch": 0.2
+          }
+        },
+        {
+          "name": "droite",
+          "sprocket": {
+            "node": "barbotin_d",
+            "radius": 0.38
+          },
+          "idler": {
+            "node": "tendeur_d",
+            "radius": 0.34,
+            "travel": 0.12
+          },
+          "road_wheels": [
+            {
+              "node": "galet_d1",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_d2",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_d3",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_d4",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            },
+            {
+              "node": "galet_d5",
+              "radius": 0.3,
+              "suspension": {
+                "rest_length": 0.2,
+                "max_travel": 0.2,
+                "stiffness": 80.0,
+                "damping_compression": 10.0,
+                "damping_rebound": 12.0,
+                "max_force": 250000.0
+              }
+            }
+          ],
+          "return_rollers": [
+            {
+              "node": "rouleau_d1",
+              "radius": 0.09
+            },
+            {
+              "node": "rouleau_d2",
+              "radius": 0.09
+            }
+          ],
+          "inertia": 120.0,
+          "samples_per_gap": 1,
+          "band": {
+            "node": "chenille_d",
+            "repeat": 0.25084,
+            "reverse": false,
+            "link": "maillon_d",
+            "pitch": 0.2
+          }
+        }
+      ]
+    }
+  },
+  "moving_surfaces": [
+    {
+      "name": "bande_g",
+      "node": "bande_g_collider",
+      "velocity": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "max_angle": 0.6,
+      "ground_contact": false,
+      "command": {
+        "source": "track.gauche.speed",
+        "scale": 0.025
+      }
+    },
+    {
+      "name": "bande_d",
+      "node": "bande_d_collider",
+      "velocity": [
+        0.0,
+        0.0,
+        -40.0
+      ],
+      "max_angle": 0.6,
+      "ground_contact": false,
+      "command": {
+        "source": "track.droite.speed",
+        "scale": 0.025
+      }
+    }
+  ],
+  "seats": [
+    {
+      "name": "conducteur",
+      "node": "siege",
+      "role": "driver",
+      "exit_offsets": [
+        [
+          -2.4,
+          0.0,
+          0.0
+        ],
+        [
+          2.4,
+          0.0,
+          0.0
+        ]
+      ],
+      "controls": [
+        "throttle",
+        "brake",
+        "steer"
+      ]
+    }
+  ]
+}

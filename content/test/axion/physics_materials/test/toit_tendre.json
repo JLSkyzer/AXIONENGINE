@@ -1,0 +1,5 @@
+{
+  "parent": "axion:sheet_metal",
+  "hardness_pressure": 100000.0,
+  "indenter_radius_ref": 0.35
+}

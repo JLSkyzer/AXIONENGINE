@@ -1,0 +1,182 @@
+{
+  "schema": 22,
+  "asset": "axion:models/test/casse/camion.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 20000.0,
+    "center_of_mass": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ],
+    "linear_damping": 0.05,
+    "angular_damping": 0.5
+  },
+  "bodies": [
+    {
+      "name": "caisse",
+      "root_node": "cadre"
+    }
+  ],
+  "wheels": [
+    {
+      "node": "roue_avant_gauche",
+      "steering": false,
+      "powered": false,
+      "radius": 0.55,
+      "width": 0.4,
+      "mass": 120.0,
+      "suspension": {
+        "rest_length": 0.3,
+        "max_travel": 0.2,
+        "stiffness": 40.0,
+        "damping_compression": 4.8,
+        "damping_rebound": 6.0,
+        "max_force": 250000.0
+      }
+    },
+    {
+      "node": "roue_avant_droite",
+      "steering": false,
+      "powered": false,
+      "radius": 0.55,
+      "width": 0.4,
+      "mass": 120.0,
+      "suspension": {
+        "rest_length": 0.3,
+        "max_travel": 0.2,
+        "stiffness": 40.0,
+        "damping_compression": 4.8,
+        "damping_rebound": 6.0,
+        "max_force": 250000.0
+      }
+    },
+    {
+      "node": "roue_milieu_gauche",
+      "steering": false,
+      "powered": false,
+      "radius": 0.55,
+      "width": 0.4,
+      "mass": 120.0,
+      "suspension": {
+        "rest_length": 0.3,
+        "max_travel": 0.2,
+        "stiffness": 40.0,
+        "damping_compression": 4.8,
+        "damping_rebound": 6.0,
+        "max_force": 250000.0
+      }
+    },
+    {
+      "node": "roue_milieu_droite",
+      "steering": false,
+      "powered": false,
+      "radius": 0.55,
+      "width": 0.4,
+      "mass": 120.0,
+      "suspension": {
+        "rest_length": 0.3,
+        "max_travel": 0.2,
+        "stiffness": 40.0,
+        "damping_compression": 4.8,
+        "damping_rebound": 6.0,
+        "max_force": 250000.0
+      }
+    },
+    {
+      "node": "roue_arriere_gauche",
+      "steering": false,
+      "powered": false,
+      "radius": 0.55,
+      "width": 0.4,
+      "mass": 120.0,
+      "suspension": {
+        "rest_length": 0.3,
+        "max_travel": 0.2,
+        "stiffness": 40.0,
+        "damping_compression": 4.8,
+        "damping_rebound": 6.0,
+        "max_force": 250000.0
+      }
+    },
+    {
+      "node": "roue_arriere_droite",
+      "steering": false,
+      "powered": false,
+      "radius": 0.55,
+      "width": 0.4,
+      "mass": 120.0,
+      "suspension": {
+        "rest_length": 0.3,
+        "max_travel": 0.2,
+        "stiffness": 40.0,
+        "damping_compression": 4.8,
+        "damping_rebound": 6.0,
+        "max_force": 250000.0
+      }
+    }
+  ],
+  "brakes": {
+    "max_torque_front": 30000.0,
+    "max_torque_rear": 30000.0
+  },
+  "parts": [
+    {
+      "name": "chassis",
+      "root_node": "cadre",
+      "material": "axion:steel",
+      "health": 3000.0,
+      "mass": 11000.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural",
+        "no_deform"
+      ]
+    },
+    {
+      "name": "cabine",
+      "root_node": "cabine",
+      "material": "axion:sheet_metal",
+      "health": 2000.0,
+      "mass": 4000.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural"
+      ]
+    },
+    {
+      "name": "pare_chocs",
+      "root_node": "pare_chocs",
+      "material": "axion:sheet_metal",
+      "health": 500.0,
+      "mass": 1000.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural"
+      ]
+    },
+    {
+      "name": "plateau",
+      "root_node": "plateau",
+      "material": "axion:sheet_metal",
+      "health": 2000.0,
+      "mass": 4000.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "deformation": {
+    "enabled": true,
+    "min_quality": "low"
+  }
+}

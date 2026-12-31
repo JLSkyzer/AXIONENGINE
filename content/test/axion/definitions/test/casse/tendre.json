@@ -1,0 +1,155 @@
+{
+  "schema": 22,
+  "asset": "axion:models/test/casse/ecrasee.glb",
+  "kind": "vehicle",
+  "physics": {
+    "mass": 1200.0,
+    "center_of_mass": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "ccd": true,
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ],
+    "linear_damping": 0.05,
+    "angular_damping": 0.4
+  },
+  "bodies": [
+    {
+      "name": "caisse",
+      "root_node": "caisse"
+    }
+  ],
+  "wheels": [
+    {
+      "node": "roue_avant_gauche",
+      "steering": false,
+      "powered": false,
+      "radius": 0.33,
+      "width": 0.24,
+      "mass": 18.0,
+      "suspension": {
+        "rest_length": 0.2,
+        "max_travel": 0.15,
+        "stiffness": 30.0,
+        "damping_compression": 3.5999999999999996,
+        "damping_rebound": 4.5,
+        "max_force": 30000.0
+      }
+    },
+    {
+      "node": "roue_avant_droite",
+      "steering": false,
+      "powered": false,
+      "radius": 0.33,
+      "width": 0.24,
+      "mass": 18.0,
+      "suspension": {
+        "rest_length": 0.2,
+        "max_travel": 0.15,
+        "stiffness": 30.0,
+        "damping_compression": 3.5999999999999996,
+        "damping_rebound": 4.5,
+        "max_force": 30000.0
+      }
+    },
+    {
+      "node": "roue_arriere_gauche",
+      "steering": false,
+      "powered": false,
+      "radius": 0.33,
+      "width": 0.24,
+      "mass": 18.0,
+      "suspension": {
+        "rest_length": 0.2,
+        "max_travel": 0.15,
+        "stiffness": 30.0,
+        "damping_compression": 3.5999999999999996,
+        "damping_rebound": 4.5,
+        "max_force": 30000.0
+      }
+    },
+    {
+      "node": "roue_arriere_droite",
+      "steering": false,
+      "powered": false,
+      "radius": 0.33,
+      "width": 0.24,
+      "mass": 18.0,
+      "suspension": {
+        "rest_length": 0.2,
+        "max_travel": 0.15,
+        "stiffness": 30.0,
+        "damping_compression": 3.5999999999999996,
+        "damping_rebound": 4.5,
+        "max_force": 30000.0
+      }
+    }
+  ],
+  "brakes": {
+    "max_torque_front": 2000.0,
+    "max_torque_rear": 2000.0,
+    "handbrake_torque": 3000.0,
+    "handbrake_wheels": [
+      "roue_arriere_gauche",
+      "roue_arriere_droite"
+    ]
+  },
+  "parts": [
+    {
+      "name": "chassis",
+      "root_node": "caisse",
+      "material": "axion:steel",
+      "health": 900.0,
+      "mass": 500.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural",
+        "no_deform"
+      ]
+    },
+    {
+      "name": "avant",
+      "root_node": "avant",
+      "material": "axion:test/toit_tendre",
+      "health": 500.0,
+      "mass": 200.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural"
+      ]
+    },
+    {
+      "name": "habitacle",
+      "root_node": "habitacle",
+      "material": "axion:test/toit_tendre",
+      "health": 500.0,
+      "mass": 350.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural"
+      ]
+    },
+    {
+      "name": "arriere",
+      "root_node": "arriere",
+      "material": "axion:test/toit_tendre",
+      "health": 500.0,
+      "mass": 150.0,
+      "structural_capacity": 60000.0,
+      "flags": [
+        "structural"
+      ]
+    }
+  ],
+  "deformation": {
+    "enabled": true,
+    "min_quality": "low"
+  }
+}

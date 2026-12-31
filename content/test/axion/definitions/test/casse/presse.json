@@ -1,0 +1,66 @@
+{
+  "schema": 22,
+  "asset": "axion:models/test/casse/presse.glb",
+  "kind": "static",
+  "physics": {
+    "collision_group": "assembly",
+    "collides_with": [
+      "world",
+      "assembly",
+      "entity_proxy",
+      "debris"
+    ]
+  },
+  "bodies": [
+    {
+      "name": "bati",
+      "root_node": "bati"
+    },
+    {
+      "name": "plateau",
+      "root_node": "plateau",
+      "mass": 3000.0
+    }
+  ],
+  "variables": {
+    "vitesse": {
+      "type": "float",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "write": "none"
+    }
+  },
+  "joints": [
+    {
+      "name": "verin",
+      "type": "prismatic",
+      "a": "bati",
+      "b_node": "plateau",
+      "anchor": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "limits": [
+        -1.5,
+        0.2
+      ],
+      "motor": {
+        "speed": 0.0,
+        "max_force": 4000000.0,
+        "max_speed": 0.4,
+        "command": {
+          "speed": {
+            "source": "var.vitesse"
+          }
+        }
+      }
+    }
+  ]
+}

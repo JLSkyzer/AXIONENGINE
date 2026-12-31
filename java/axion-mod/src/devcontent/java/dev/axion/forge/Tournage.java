@@ -74,7 +74,7 @@ final class Tournage {
     private final Path images;
     private final String signature;
     private final ThreadPoolExecutor ecriture;
-    private final long debut;
+    private long debut;
     private int[] tampons;
     private int tamponLargeur;
     private int tamponHauteur;
@@ -183,6 +183,14 @@ final class Tournage {
     /** {@return l'instant où le tournage a commencé, en nanosecondes de {@link System#nanoTime()}} */
     long debut() {
         return debut;
+    }
+
+    /**
+     * Reprend le film là où il s'était arrêté : le temps passé sans capturer (un décor qu'on pose, un monde qu'on
+     * rouvre) n'y entre pas.
+     */
+    void reprendreApresUnePause() {
+        debut = System.nanoTime() - imagesEcrites * IMAGE_NS;
     }
 
     /** {@return vrai si l'horloge du film attend une image : à 60 par seconde, depuis le début} */

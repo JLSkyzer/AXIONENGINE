@@ -140,6 +140,10 @@ minecraft {
                     jvmArg "-XX:StartFlightRecording=settings=profile,filename=${rootProject.file('.runs/server/mesure/profil.jfr')},dumponexit=true"
                 }
             }
+            // T-1764, l'arrêt d'un serveur dédié (tools/campagne/arret_dedie.py) : son propre monde, neuf à chaque campagne.
+            if (System.getenv('AXION_ARRET') != null) {
+                args '--world', 'arret-monde', '--port', '25599'
+            }
             // ADR-212 D2, mesure du chargement de trajectoire (MesureTrajectoire) : son propre monde, neuf.
             if (System.getenv('AXION_MESURE_TRAJECTOIRE') != null) {
                 args '--world', 'mesure-trajectoire-monde'
@@ -694,6 +698,21 @@ minecraft {
             // Le buggy et la glissiere d'exemple sont du contenu de demonstration (R-1790), eteint par defaut.
             property 'axion.content.examples', 'true'
             jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
+        filmCasse {
+            // Le film des scenes de casse de M6 (FilmDeLaCasse, vision V7 d'ADR-231) : camion, char, pelle et presse, avion,
+            // coque, epaves, joueur sur la tole et reouverture. -PfilmScene=<n> ne tourne qu'une scene.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-casse')
+            property 'axion.film', 'casse'
+            property 'axion.film.scene', (findProperty('filmScene') ?: '0').toString()
+            property 'axion.souris.libre', 'true'
+            // La glissiere d'exemple est du contenu de demonstration (R-1790), eteint par defaut.
+            property 'axion.content.examples', 'true'
+            // Les fils qui compressent les images tiennent le ramasse-miettes (GCLocker, JDK-8192647) : sans plus d'essais, une
+            // allocation de 7 Mo echoue en « Java heap space » alors que le tas est presque vide.
+            jvmArgs '-Xmx4G', '-XX:+UnlockDiagnosticVMOptions', '-XX:GCLockerRetryAllocationCount=1000'
             args '--width', '1920', '--height', '984'
         }
         filmBuggys {
@@ -1441,7 +1460,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
         'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmBoucle': 'boucle', 'runFilmPorteurs': 'porteurs', 'runFilmLargage': 'largage',
-        'runFilmExemplesRails': 'exemples-rails'].each { tache, scene ->
+        'runFilmExemplesRails': 'exemples-rails', 'runFilmCasse': 'casse'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {
