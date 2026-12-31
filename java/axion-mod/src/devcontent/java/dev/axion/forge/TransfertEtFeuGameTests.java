@@ -11,7 +11,7 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Deux chemins du dommage de bout en bout, sur le serveur et la vraie physique : la part d'un choc qu'une attache laisse passer
- * (T-895, ADR-243 D11) et la chaleur d'un feu de Minecraft (T-847, R-1181).
+ * (T-895, ADR-243 D11), et ce qu'un bloc fait à ce qu'il touche, un feu de Minecraft (T-847, R-1181, T-1737).
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)
@@ -120,6 +120,42 @@ public final class TransfertEtFeuGameTests {
                     helper.assertTrue(loin.partHealthOf(0) == 1f && loin.partHealthOf(1) == 1f,
                             "la caisse hors du feu reste intacte");
                 })
+                .thenSucceed();
+    }
+
+    /**
+     * T-1737 : un feu dans l'emprise de l'assembly, entre sa caisse et sa porte, mais hors de leurs colliders, n'abîme rien ; le même
+     * feu sous la porte abîme la porte, et non la caisse, qui est au centre de l'emprise.
+     */
+    @GameTest(template = "test/plancher_16", timeoutTicks = 400)
+    public static void t1737_UnFeuNAbimeQueCeQuIlTouche(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(8.0, DESSUS_DALLE, 8.0));
+        AxionEntity assembly = AssembliesDeTest.poser(helper, "axion:test/caisse_abimee",
+                new Vec3(4.5, DESSUS_DALLE, 4.5), DROIT);
+        BlockPos entre = new BlockPos(5, (int) DESSUS_DALLE - 1, 4);
+        BlockPos sousLaPorte = new BlockPos(6, (int) DESSUS_DALLE - 1, 4);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    helper.assertTrue(assembly.getBoundingBox().contains(Vec3.atCenterOf(helper.absolutePos(entre.above()))),
+                            "le feu sera dans l'emprise : " + assembly.getBoundingBox());
+                    helper.setBlock(entre, Blocks.NETHERRACK);
+                    helper.setBlock(entre.above(), Blocks.FIRE);
+                })
+                .thenExecuteFor(60, () -> helper.assertTrue(
+                        assembly.partHealthOf(0) == 1f && assembly.partHealthOf(1) == 1f && !assembly.isOnFire(),
+                        "un feu qui ne touche rien n'abîme rien : " + assembly.partHealthOf(0) + ", " + assembly.partHealthOf(1)))
+                .thenExecute(() -> {
+                    helper.setBlock(entre.above(), Blocks.AIR);
+                    helper.setBlock(sousLaPorte, Blocks.NETHERRACK);
+                    helper.setBlock(sousLaPorte.above(), Blocks.FIRE);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(assembly.partHealthOf(1) < 1f,
+                        "la porte au-dessus du feu perd de la santé : " + assembly.partHealthOf(1)))
+                .thenExecute(() -> helper.assertTrue(assembly.partHealthOf(0) > assembly.partHealthOf(1),
+                        "la porte souffre plus que la caisse : " + assembly.partHealthOf(1) + ", " + assembly.partHealthOf(0)))
+                .thenExecute(() -> helper.setBlock(sousLaPorte.above(), Blocks.AIR))
                 .thenSucceed();
     }
 }

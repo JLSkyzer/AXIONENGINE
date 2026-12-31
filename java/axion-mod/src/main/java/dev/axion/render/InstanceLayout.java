@@ -32,8 +32,9 @@ import java.nio.ByteOrder;
  * et un objet loin de l'origine du monde ne tremble pas.
  *
  * <p>La lumière garde l'empaquetage de Minecraft ({@code LevelRenderer.getLightColor}) : niveau de
- * bloc et niveau de ciel, chacun multiplié par 16. Palette, déformation et décalques restent à zéro
- * jusqu'à leurs composants (C-66, M6, C-69).
+ * bloc et niveau de ciel, chacun multiplié par 16. La palette dit où sont les os du mesh
+ * (C-66), la déformation où est son enregistrement dans la page liée (C-68, ADR-239) ; les décalques restent à zéro
+ * jusqu'à leur composant (C-69).
  */
 public final class InstanceLayout {
 

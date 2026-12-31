@@ -531,6 +531,11 @@ fn presses(
     deja: f32,
     vitesse: f32,
 ) -> Vec<Vec<ResolvedImpact>> {
+    sous_presse(&mut chargee(poids, deja, vitesse), ticks)
+}
+
+/// La scène de [`presses`], avant son premier tick.
+fn chargee(poids: &[(f32, f32, f32)], deja: f32, vitesse: f32) -> PhysicsWorld {
     let mut world = monde(-10.0);
     matieres(&mut world);
     world.impacts.settings.crush_speed = vitesse;
@@ -569,9 +574,14 @@ fn presses(
             deja,
         );
     }
+    world
+}
+
+/// Ce que chaque tick enfonce sur le dessus de la caisse.
+fn sous_presse(world: &mut PhysicsWorld, ticks: usize) -> Vec<Vec<ResolvedImpact>> {
     (0..ticks)
         .map(|_| {
-            impacts(&mut world, 1)
+            impacts(world, 1)
                 .0
                 .into_iter()
                 .filter(|i| i.desc.assembly == VOITURE && i.point.y > 0.5)
@@ -609,6 +619,26 @@ fn t1349_une_charge_tenue_enfonce_jusqu_a_l_equilibre_puis_plus_rien() {
     // Une charge que le pied porte déjà n'enfonce rien ; un creux déjà là non plus.
     assert!(presse(500.0, 60, 0.0, 0.5).iter().all(Vec::is_empty));
     assert!(presse(3000.0, 60, 0.2, 0.5).iter().all(Vec::is_empty));
+}
+
+/// La tôle redressée sous sa charge plie de nouveau, au même fond ; celle d'une autre part n'y change rien.
+#[test]
+fn t1736_une_tole_reparee_sous_sa_charge_plie_de_nouveau() {
+    let mut world = chargee(&[(0.0, 0.0, 3000.0)], 0.0, 0.5);
+    let fond =
+        |ticks: &[Vec<ResolvedImpact>]| -> f32 { ticks.iter().flatten().map(|i| i.depth).sum() };
+    let premier = fond(&sous_presse(&mut world, 100));
+    assert!(premier > 0.0 && world.dents(VOITURE) > 0);
+    assert_eq!(fond(&sous_presse(&mut world, 40)), 0.0, "l'équilibre tient");
+    world.clear_dents(VOITURE, Some(7));
+    assert_eq!(fond(&sous_presse(&mut world, 40)), 0.0, "une autre part");
+    world.clear_dents(VOITURE, None);
+    assert_eq!(world.dents(VOITURE), 0);
+    let second = fond(&sous_presse(&mut world, 100));
+    assert!(
+        (second - premier).abs() < 0.1 * premier,
+        "{premier} m, puis {second} m une fois réparée"
+    );
 }
 
 /// Deux pieds dans la même maille : chacun a son creux, et le moins chargé s'arrête aussi. Le registre n'en gardait qu'un par maille, le
@@ -669,16 +699,19 @@ fn t1710_le_registre_garde_chaque_creux_qu_un_autre_ne_couvre_pas() {
                 ..creux(0.05, 0.2)
             },
         );
-        assert_eq!(state.dents[&maille].len(), 1);
+        assert_eq!((state.dents[&maille].len(), state.held), (1, 1));
         // Un creux déjà couvert n'ajoute rien.
         state.keep_dent(maille, creux(0.1, 0.1));
-        assert_eq!(state.dents[&maille].len(), 1);
+        assert_eq!((state.dents[&maille].len(), state.held), (1, 1));
     }
     let mut state = AssemblyImpacts::default();
     for rang in 0..MAX_DENTS + 10 {
         state.keep_dent(maille, creux(rang as f32, 0.01 + rang as f32 * 1.0e-5));
     }
-    assert_eq!(state.dents[&maille].len(), MAX_DENTS);
+    assert_eq!(
+        (state.dents[&maille].len(), state.held),
+        (MAX_DENTS, MAX_DENTS)
+    );
     assert_eq!(
         state.dent_at(maille, Vec3::ZERO),
         0.0,
@@ -866,6 +899,7 @@ fn t1354_changer_de_grappe_garde_le_rang_les_cibles_et_les_creux() {
     assert!(arrivee.impacts.assemblies[&handle_key(VOITURE)]
         .dents
         .is_empty());
+    assert_eq!(arrivee.dents(VOITURE), 0);
 }
 
 #[test]

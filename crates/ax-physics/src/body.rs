@@ -165,8 +165,8 @@ impl CombineRule {
 ///
 /// `index` est le rang du matériau dans la table de la session (ADR-149) : c'est lui que
 /// portent les événements, et par lui qu'une table nouvelle se propage aux colliders déjà
-/// créés. Le reste de DM-07 (rayure, déformation, rupture…) traverse la frontière dans la
-/// table sans consommateur natif avant la déformation (M6).
+/// créés. Le reste de DM-07 sert ailleurs : dureté et limites à la chaîne de dommage
+/// (C-41, C-35) et au champ de déformation (C-42), rupture et usure à leurs composants (M7, M9).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ContactMaterial {
     /// Coefficient de frottement, plage DM-07 `[0, 2]`.

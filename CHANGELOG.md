@@ -9,6 +9,14 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- L'overlay de debug `network` montre, au-dessus d'un engin, les écarts de déformation que le serveur a corrigés chez ce joueur (recette de M6, amendement A426, §31.4, T-1721). Et une tôle réparée plie de nouveau
+  sous la charge posée dessus : le solveur gardait le creux d'avant (ADR-235 D4, T-1736).
+- Deux tôles cabossées ne partagent plus la même place dans la mémoire de la carte graphique (recette de M6, amendement A426, R-1240, T-903, T-1738) : après assez d'engins créés, cabossés et retirés, le pool des
+  pages du champ se trompait de longueur en découpant un trou, et prêtait une place deux fois ou la perdait. L'une montrait alors la bosse de l'autre.
+- Un feu ou un cactus abîme la pièce qu'il touche (recette de M6, amendement A426, R-1181, T-847, T-1737) : jusqu'ici, aucun bloc du monde n'atteignait un engin. L'étiquette de blocs `axion:harms_assemblies` dit lesquels.
+- Ce qui est monté sur une tôle la suit chez tous les joueurs (recette de M6, amendement A425, CAP-124, R-1282, T-1718 à T-1720) : le siège, la vue et les repères d'un engin cabossé se déplacent aussi chez le
+  client, et le conducteur d'un serveur distant prédit la roue grippée que le serveur grippe. Une région rompue l'est encore après une sauvegarde et chez un joueur arrivé plus tard. Une sauvegarde d'avant se relit ;
+  ni ABI, ni protocole ne changent.
 - Les cibles de forme d'un modèle se dessinent (recette de M6, ADR-247, amendement A421, R-1261, R-762, T-956, T-1700 à T-1709) : une *shape key* de Blender, déclarée dans
   `deformation.extras.morphs[]`, prend la forme que l'auteur a modelée à mesure que la tôle s'abîme. Elles se déclaraient sans effet depuis A409. L'import les lit, la section `MORF` du conteneur (1.3) les
   porte, les deux moteurs de rendu les montrent ; `axion-cli inspect` les nomme. Compilateur d'assets 19 : chaque asset se recompile une fois. Ni ABI, ni protocole, ni sauvegarde ne changent.

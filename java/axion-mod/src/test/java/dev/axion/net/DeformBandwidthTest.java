@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
  * T-1458 : dix véhicules qui se heurtent devant un joueur, du serveur au client, par les vrais messages et leurs trames, sous
  * le débit par défaut (ADR-240 D11). Le mouvement et les chocs sont inventés ; la taille d'un impact et celle
  * d'une région martelée sont celles que l'essai natif de même numéro mesure ; la seconde se rejoue aussi au pire, une grille de
- * 9 x 9 x 9 nœuds que rien ne compresse. Les octets s'écrivent dans la sortie de l'essai.
+ * 9 x 9 x 9 nœuds que rien ne compresse. Les octets s'écrivent dans la sortie de l'essai. T-829 joue la même scène à vingt engins,
+ * frappés cent fois par seconde chacun.
  */
 class DeformBandwidthTest {
 
@@ -87,12 +88,12 @@ class DeformBandwidthTest {
      * Joue la scène ; {@code chocs} impacts par engin et par tick pendant deux secondes, puis du calme jusqu'à ce que tout
      * soit parti, quatre secondes au moins.
      */
-    private static Bilan joue(ReplicationMode mode, int chocs, int octetsRegion) throws MalformedPacketException {
+    private static Bilan joue(ReplicationMode mode, int engins, int chocs, int octetsRegion) throws MalformedPacketException {
         PlayerSync joueur = new PlayerSync(new SnapshotSender(10, DEBIT), 1000);
         DeformSync sync = new DeformSync(new DeformSync.Settings(64, 4, 16, 3, 40), mode, "profils");
         joueur.replicateDeformation(sync);
         DeformFixtures champ = new DeformFixtures();
-        for (int engin = 1; engin <= ENGINS; engin++) {
+        for (int engin = 1; engin <= engins; engin++) {
             champ.engines.put(engin, new TreeMap<>());
             joueur.track(engin);
         }
@@ -113,7 +114,7 @@ class DeformBandwidthTest {
                 mouvement += trame.length;
             }
             if (tick <= 40) {
-                for (int engin = 1; engin <= ENGINS; engin++) {
+                for (int engin = 1; engin <= engins; engin++) {
                     Map<Integer, Integer> parRegion = new TreeMap<>();
                     for (int choc = 0; choc < chocs; choc++) {
                         parRegion.merge((int) ((tick / 7 + choc) % REGIONS), 1, Integer::sum);
@@ -148,7 +149,7 @@ class DeformBandwidthTest {
             retardMax = Math.max(retardMax, retard);
             parTick.add(octets);
         }
-        for (int engin = 1; engin <= ENGINS; engin++) {
+        for (int engin = 1; engin <= engins; engin++) {
             org.junit.jupiter.api.Assertions.assertArrayEquals(champ.digests(engin), client.empreintes(engin),
                     "l'engin " + engin + " est le même des deux côtés");
         }
@@ -174,22 +175,37 @@ class DeformBandwidthTest {
         for (int octets : OCTETS_REGION) {
             for (int chocs : new int[] {1, 4, 16}) {
                 for (ReplicationMode mode : ReplicationMode.values()) {
-                    Bilan bilan = joue(mode, chocs, octets);
-                    System.out.printf(java.util.Locale.ROOT, "T-1458 : %s, région de %d octets, %d choc(s) par engin et par tick :"
-                            + " pire seconde %d octets, mouvement %d, déformation %d en %d ticks (%d impacts, %d instantanés), attente la plus"
-                            + " longue %d ticks%n", mode, octets, chocs, bilan.pire(), bilan.mouvement(), bilan.deformation(), bilan.ticks(),
-                            bilan.sync().counters().impacts(), bilan.sync().counters().snapshots(), bilan.retardMax());
-                    assertEquals(0, bilan.sync().pending());
-                    assertEquals(0, bilan.sync().counters().divergences());
-                    // Le seau de R-1664 tient une seconde d'avance : le débit se tient en moyenne, une seconde peut en porter deux.
-                    long message = 6L * octets + 64;
-                    assertTrue(bilan.pire() <= 2 * DEBIT + message, "pire seconde : " + bilan.pire());
-                    assertTrue(bilan.total() <= DEBIT + bilan.ticks() * DEBIT / 20 + message, "la scène : " + bilan.total());
-                    if (mode == ReplicationMode.SNAPSHOT) {
-                        assertEquals(0, bilan.sync().counters().impacts());
-                    }
+                    borne("T-1458", mode, ENGINS, chocs, octets);
                 }
             }
+        }
+    }
+
+    @Test
+    @DisplayName("T-829 : vingt engins frappés cent fois par seconde chacun : le trafic est mesuré, borné, et les champs sont les mêmes")
+    void vingtEnginsCentImpactsParSeconde() throws MalformedPacketException {
+        for (int octets : OCTETS_REGION) {
+            for (ReplicationMode mode : ReplicationMode.values()) {
+                borne("T-829", mode, 20, 5, octets);
+            }
+        }
+    }
+
+    /** Joue la scène, en écrit les octets, et refuse ce qui dépasse le débit ou reste en route. */
+    private static void borne(String essai, ReplicationMode mode, int engins, int chocs, int octets) throws MalformedPacketException {
+        Bilan bilan = joue(mode, engins, chocs, octets);
+        System.out.printf(java.util.Locale.ROOT, "%s : %s, %d engins, région de %d octets, %d choc(s) par engin et par tick :"
+                + " pire seconde %d octets, mouvement %d, déformation %d en %d ticks (%d impacts, %d instantanés), attente la plus"
+                + " longue %d ticks%n", essai, mode, engins, octets, chocs, bilan.pire(), bilan.mouvement(), bilan.deformation(),
+                bilan.ticks(), bilan.sync().counters().impacts(), bilan.sync().counters().snapshots(), bilan.retardMax());
+        assertEquals(0, bilan.sync().pending());
+        assertEquals(0, bilan.sync().counters().divergences());
+        // Le seau de R-1664 tient une seconde d'avance : le débit se tient en moyenne, une seconde peut en porter deux.
+        long message = 6L * octets + 64;
+        assertTrue(bilan.pire() <= 2 * DEBIT + message, "pire seconde : " + bilan.pire());
+        assertTrue(bilan.total() <= DEBIT + bilan.ticks() * DEBIT / 20 + message, "la scène : " + bilan.total());
+        if (mode == ReplicationMode.SNAPSHOT) {
+            assertEquals(0, bilan.sync().counters().impacts());
         }
     }
 }

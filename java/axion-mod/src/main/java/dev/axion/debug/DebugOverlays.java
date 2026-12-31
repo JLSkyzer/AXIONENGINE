@@ -105,8 +105,8 @@ public final class DebugOverlays {
         /**
          * La pose interpolée et le dernier état reçu de chaque assembly (C-51, ADR-146 §1). Rang 32. En Java
          * seul : sa géométrie vient de l'interpolation du client, et son bit ne part pas au natif, qui refuse
-         * un overlay qu'il ne connaît pas ({@code abi.rs}). La divergence de champ du §31.4 vient avec la
-         * déformation, en M6.
+         * un overlay qu'il ne connaît pas ({@code abi.rs}). La divergence de champ du §31.4 est une étiquette au-dessus de
+         * l'engin, sur un serveur distant ({@link dev.axion.net.FieldDivergences}).
          */
         NETWORK("network", 1L << 32, Source.JAVA),
         /**

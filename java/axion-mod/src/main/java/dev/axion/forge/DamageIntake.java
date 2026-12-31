@@ -116,7 +116,14 @@ final class DamageIntake {
                     toward = direct.position();
                 }
             }
-            default -> { }
+            default -> {
+                // Un bloc chauffe ou pique la pièce qu'il touche, pas le centre de l'engin.
+                BlockHarm.Contact contact = target.blockContact();
+                if (contact != null) {
+                    point = nearest(box, contact.at());
+                    toward = point.add(contact.normal());
+                }
+            }
         }
         Vec3 outward = toward == null ? Vec3.ZERO : toward.subtract(point);
         if (outward.lengthSqr() < 1.0e-12) {

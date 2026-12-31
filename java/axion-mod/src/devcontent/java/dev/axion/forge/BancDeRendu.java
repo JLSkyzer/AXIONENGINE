@@ -334,6 +334,9 @@ public final class BancDeRendu {
     /** Décalage des panneaux le long de z, de part et d'autre du cube : relief au nord, plat au sud. */
     private static final double Z_RELIEF = -1.5;
     private static final double Z_PLAT = 1.5;
+
+    /** La tôle, un demi-bloc plus loin du cube : le bord que sa cible de forme écarte (0,3 bloc) ne passe pas derrière lui. */
+    private static final double Z_TOLE = 2.0;
     private static final float[] IDENTITE = {0f, 0f, 0f, 1f};
 
     /** Un demi-tour autour de y : l'avant d'un véhicule, son -Z, regarde vers +Z, à l'opposé de la caméra. */
@@ -2005,7 +2008,7 @@ public final class BancDeRendu {
             assembliesAvantTole = AxionRenderPass.lastFrame().assemblies();
         });
         serveur("poser la tôle", s -> tole = AssembliesDeTest.poser(
-                s.overworld(), TOLE, positionPanneau(Z_PLAT), QUART_DE_TOUR_A_DROITE));
+                s.overworld(), TOLE, positionPanneau(Z_TOLE), QUART_DE_TOUR_A_DROITE));
         jusqua("la tôle rendue, ses clips liés", 120, mc -> mc.level.getEntity(tole.getId()) != null
                 && dessinees(assembliesAvantTole + 1) && tole.hasPhysicalBounds() && !tole.animation().clips().isEmpty());
         stabiliser("la tôle intacte");

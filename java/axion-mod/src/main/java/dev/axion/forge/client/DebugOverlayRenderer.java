@@ -408,6 +408,9 @@ final class DebugOverlayRenderer {
         if (out != null) {
             frame.buffers().endBatch(type);
         }
+        if (network) {
+            drawDivergences(frame);
+        }
         // forces : les flèches partent souvent de l'intérieur d'un corps (son origine, son centre de masse) ; elles se
         // voient à travers les maillages, comme les overlays de l'animation.
         List<dev.axion.debug.ForceArrows.Arrow> arrows = forces ? forceArrows(frame) : List.of();
@@ -511,18 +514,56 @@ final class DebugOverlayRenderer {
         PoseStack pose = frame.pose();
         Vec3 eye = frame.camera();
         for (dev.axion.debug.ForceArrows.Arrow arrow : arrows) {
-            // Minecraft lit « § » comme un code de couleur, même dans un texte brut (leçon du 2026-12-04).
-            String text = arrow.label().replace('§', '?');
             double[] tip = arrow.to();
-            pose.pushPose();
-            pose.translate(tip[0] - eye.x, tip[1] - eye.y + 0.2, tip[2] - eye.z);
-            pose.mulPose(facing);
-            pose.scale(-0.025f, -0.025f, 0.025f);
-            font.drawInBatch(text, -font.width(text) / 2f, 0f, 0xFF000000 | arrow.rgb(), false, pose.last().pose(),
-                    frame.buffers(), net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0, 0xF000F0);
-            pose.popPose();
+            drawLabel(frame, font, facing, arrow.label(), tip[0] - eye.x, tip[1] - eye.y + 0.2, tip[2] - eye.z, arrow.rgb());
         }
         frame.buffers().endBatch();
+    }
+
+    /** Écrit un texte à un point relatif à la caméra, face à elle et à travers les maillages. */
+    private static void drawLabel(RenderBackend.Frame frame, net.minecraft.client.gui.Font font,
+            org.joml.Quaternionf facing, String label, double x, double y, double z, int rgb) {
+        // Minecraft lit « § » comme un code de couleur, même dans un texte brut (leçon du 2026-12-04).
+        String text = label.replace('§', '?');
+        PoseStack pose = frame.pose();
+        pose.pushPose();
+        pose.translate(x, y, z);
+        pose.mulPose(facing);
+        pose.scale(-0.025f, -0.025f, 0.025f);
+        font.drawInBatch(text, -font.width(text) / 2f, 0f, 0xFF000000 | rgb, false, pose.last().pose(),
+                frame.buffers(), net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0, 0xF000F0);
+        pose.popPose();
+    }
+
+    /**
+     * {@code network} (31.4), la divergence de champ : au-dessus de chaque engin dont un instantané du serveur a corrigé la tôle
+     * depuis que l'overlay est allumé, combien de fois et dans quelles régions. En partie solo le natif est commun : jamais rien.
+     */
+    private static void drawDivergences(RenderBackend.Frame frame) {
+        boolean drawn = false;
+        Minecraft minecraft = Minecraft.getInstance();
+        Vec3 eye = frame.camera();
+        for (RenderBackend.Assembly assembly : frame.assemblies()) {
+            dev.axion.net.FieldDivergences.View seen = ClientDeformation.divergencesOf(assembly.entity().getId());
+            AxionEntity.NetworkView view = seen == null ? null : assembly.entity().networkView();
+            if (view == null) {
+                continue;
+            }
+            float[] top = view.shown().boundsMax();
+            drawLabel(frame, minecraft.font, minecraft.gameRenderer.getMainCamera().rotation(), divergenceLabel(seen),
+                    view.shown().x() - eye.x, view.shown().y() - eye.y + (top == null ? 0.0 : top[1]) + 0.4,
+                    view.shown().z() - eye.z, NETWORK_DIVERGED);
+            drawn = true;
+        }
+        if (drawn) {
+            frame.buffers().endBatch();
+        }
+    }
+
+    /** {@return l'étiquette des écarts de champ d'un engin} */
+    static String divergenceLabel(dev.axion.net.FieldDivergences.View seen) {
+        return "champ corrigé par le serveur : " + seen.count() + " fois, région" + (seen.regions().size() > 1 ? "s " : " ")
+                + seen.regions().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
     }
 
     /**
@@ -549,6 +590,9 @@ final class DebugOverlayRenderer {
         }
         return out;
     }
+
+    /** Couleur de l'étiquette des écarts de champ de l'overlay {@code network}. */
+    static final int NETWORK_DIVERGED = 0xFF4040;
 
     /** Longueur des axes du repère d'un socket, en blocs. */
     static final float SOCKET_AXIS = 0.3f;
@@ -1314,7 +1358,8 @@ final class DebugOverlayRenderer {
             case WORLD_TILES -> "gris : les colliders des tuiles du monde";
             case CENTER_OF_MASS -> "blanc : le centre de masse de chaque corps";
             case NETWORK -> "violet : l'emprise à la pose dessinée, interpolée ; orange : au dernier état reçu du"
-                    + " serveur ; le trait les relie";
+                    + " serveur ; le trait les relie ; texte rouge : les écarts de champ de déformation que le serveur a corrigés"
+                    + " depuis que l'overlay est allumé, sur un serveur distant seulement";
             case LOD -> "l'emprise de chaque assembly dessinée, par niveau de détail : turquoise 0, jaune 1, orange 2,"
                     + " rouge 3 et au-delà";
             case CULLING -> "vert : une assembly retenue par le culling ; rouge : écartée — hors du champ, trop"

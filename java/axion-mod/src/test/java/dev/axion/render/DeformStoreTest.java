@@ -226,6 +226,86 @@ class DeformStoreTest {
         assertEquals(store.capacity(Layer.PLASTIC), store.freePages(Layer.PLASTIC), "toutes les places sont rendues");
     }
 
+    /**
+     * Ce qu'un long serveur fait aux pools : des engins qui naissent, se cabossent, changent de résolution avec la distance, parfois
+     * avant que la nouvelle soit complète, perdent et retrouvent leurs couches fines avec le niveau, puis laissent leur index à un
+     * autre. Un plafond serré ferait déborder le pool à la moindre place perdue.
+     */
+    @Test
+    @DisplayName("T-903 : dix mille cycles de chocs, de changements de résolution et de niveau, sur les trois couches, ne fuient aucune page")
+    void pagePoolsNeverLeak() {
+        Recorder gpu = new Recorder();
+        DeformStore store = new DeformStore(gpu, 4, new int[] {128, 128, 128});
+        int[][] resolutions = {{10, 10, 10}, RES_6, {8, 8, 8}};
+        for (int cycle = 0; cycle < 10_000; cycle++) {
+            int assembly = cycle % 7;
+            int visit = cycle / 7 % 3;
+            int generation = cycle / 21 + 1;
+            int region = visit % 2;
+            int[] res = resolutions[visit];
+            byte[] plastic = plastic(assembly, generation, region, res, cycle, cycle);
+            // La troisième visite revient sur la région de la première, à une autre résolution ; une fois sur deux, elle n'arrive pas entière.
+            boolean cut = visit == 2 && cycle % 2 == 0;
+            store.feed(plastic, 0, cut ? DeformPage.HEADER_BYTES + Layer.PLASTIC.pageBytes() : plastic.length, a -> 2);
+            byte[] elastic = DeformTestPages.elastic(assembly, generation, region, res, 0.01f, cycle, node -> new float[] {0.25f, 0.0f, 0.0f});
+            store.feed(elastic, 0, elastic.length, a -> 2);
+            byte[] residuals = DeformTestPages.residuals(assembly, generation, region, cycle % 5, res, 0.01f, cycle, new int[][] {{1, 2, 3, 4}}, 1);
+            store.feed(residuals, 0, residuals.length, a -> 2);
+            store.drain(3);
+            if (cycle % 5 == 0) {
+                store.forget((cycle + 3) % 7);
+            }
+            if (cycle % 50 == 0) {
+                store.hold(cycle % 100 == 0 ? 1 : 4);
+            }
+        }
+        assertTrue(store.counters().promotions() > 100, "la scène change bien de résolution : " + store.counters());
+        assertEquals(0, store.counters().poolFull(), "aucun pool n'a débordé");
+        store.hold(4);
+        store.retainOnly(Set.of());
+        assertEquals(0, store.assemblies());
+        assertEquals(0, store.pending());
+        assertEquals(0, store.drain(256));
+        for (Layer layer : Layer.values()) {
+            assertEquals(store.capacity(layer), store.freePages(layer), "toutes les places sont rendues : " + layer);
+            assertEquals(gpu.capacity[layer.ordinal()], store.capacity(layer), "le GPU a la taille du pool : " + layer);
+        }
+    }
+
+    @Test
+    @DisplayName("T-1738 : le pool ne prête jamais une place déjà prise et compte toutes les autres, quel que soit l'ordre des retours")
+    void aPlaceIsLentOnce() {
+        java.util.Random random = new java.util.Random(1738);
+        DeformStore.Slots slots = new DeformStore.Slots(16, 256);
+        boolean[] taken = new boolean[256];
+        java.util.List<int[]> lent = new java.util.ArrayList<>();
+        for (int step = 0; step < 20_000; step++) {
+            if (lent.isEmpty() || random.nextInt(5) < 3) {
+                int pages = 1 + random.nextInt(16);
+                int start = slots.allocate(pages);
+                if (start < 0) {
+                    int doubled = slots.doubled();
+                    if (doubled > 0) {
+                        slots.grow(doubled);
+                    }
+                } else {
+                    for (int place = start; place < start + pages; place++) {
+                        assertTrue(place < slots.capacity() && !taken[place], "la place " + place + " prêtée deux fois, au pas " + step);
+                        taken[place] = true;
+                    }
+                    lent.add(new int[] {start, pages});
+                }
+            } else {
+                int[] back = lent.remove(random.nextInt(lent.size()));
+                java.util.Arrays.fill(taken, back[0], back[0] + back[1], false);
+                slots.release(back[0], back[1]);
+            }
+            int used = lent.stream().mapToInt(run -> run[1]).sum();
+            assertEquals(slots.capacity() - used, slots.freePages(), "les places libres, au pas " + step);
+        }
+        assertEquals(256, slots.capacity(), "la scène va jusqu'au plafond");
+    }
+
     @Test
     @DisplayName("T-1423 : une génération d'assembly périmée, une région hors de l'asset, une assembly inconnue sont refusées")
     void staleAndUnknown() {

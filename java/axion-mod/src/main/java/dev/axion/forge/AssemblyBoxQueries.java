@@ -89,6 +89,11 @@ final class AssemblyBoxQueries {
         return Optional.ofNullable(best);
     }
 
+    /** {@return ce que cette boîte immobile touche de cette assembly, sous la forme que sa déformation a refaite, ou {@code null}} */
+    static BoxHit touch(AxionEntity assembly, AABB box) {
+        return test(assembly, NativeBridge.COLLIDE_PENETRATION, box, Vec3.ZERO);
+    }
+
     /** {@return ce que la boîte touche de cette assembly, ou {@code null}} */
     private static BoxHit test(AxionEntity assembly, int mode, AABB box, Vec3 motion) {
         long key = assembly.collisionKey();

@@ -14,12 +14,11 @@
 //! # Ce que ce crate ne fait pas
 //!
 //! R-481 décrit une chaîne complète en cas de dépassement du budget de
-//! déformation : compactage des champs saturés, puis éviction des assemblies
-//! les plus lointaines, puis refus. Les deux premières étapes relèvent de C-42
-//! (jalon M6) : elles supposent de connaître les champs et les assemblies, que
-//! l'allocateur ignore par construction. Ici, le dépassement refuse
-//! l'allocation avec [`MemoryError::BudgetExceeded`] ; C-42 branchera ses
-//! stratégies de récupération avant ce refus.
+//! déformation : abandon des couches transitoires, puis éviction des champs vus
+//! il y a le plus longtemps, puis refus. Les deux premières étapes sont celles
+//! de `ax-deform` (C-42) : elles supposent de connaître les champs et les
+//! assemblies, que l'allocateur ignore par construction. Ici, le dépassement
+//! refuse l'allocation avec [`MemoryError::BudgetExceeded`].
 //!
 //! [`CountingAllocator`] est l'allocateur compteur que la bibliothèque native
 //! installe comme `#[global_allocator]` : **toute** allocation native y est

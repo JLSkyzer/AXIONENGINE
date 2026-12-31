@@ -4,10 +4,14 @@ import dev.axion.bootstrap.BootstrapOutcome;
 import dev.axion.bridge.BufferKinds;
 import dev.axion.bridge.NativeBridge;
 import dev.axion.diag.JavaMetrics;
+import dev.axion.forge.AssemblyRuntime;
+import dev.axion.forge.AxionEntity;
 import dev.axion.lifecycle.AxionRuntime;
+import dev.axion.physics.FollowReader;
 import dev.axion.render.DeformFeed;
 import java.nio.ByteBuffer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,6 +30,7 @@ final class DeformFeedTick {
     private static final JavaMetrics.Metric LOST = JavaMetrics.GLOBAL.counter("axion.render.deform_feeds_lost", "count");
 
     private static DeformFeed feed;
+    private static FollowReader follow;
     private static long feedContext;
     /** Une perte est déjà au journal : les suivantes se comptent seulement. */
     private static boolean warned;
@@ -47,10 +52,17 @@ final class DeformFeedTick {
         long context = outcome.context();
         if (feed == null || feedContext != context) {
             feed = new DeformFeed(new Crossing(context), DeformClient::feed, BufferKinds.DEFORM_OUT_SCHEMA);
+            follow = new FollowReader(context);
             feedContext = context;
             warned = false;
         }
         pump(feed);
+        // CAP-124 : en solo, l'entité du client n'est pas celle du serveur ; elle lit le même champ.
+        for (Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof AxionEntity assembly) {
+                assembly.pollFollow(assembly.getId(), AssemblyRuntime.GENERATION, follow);
+            }
+        }
     }
 
     /**

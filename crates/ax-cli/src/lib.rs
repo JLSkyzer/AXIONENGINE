@@ -16,8 +16,8 @@
 //!
 //! `compile`, `inspect`, `diff`, `validate`, `lod` et `bench-asset` sont celles
 //! que la chaîne d'assets (C-21..C-24) permet ; `deform` applique des impacts par le champ du jeu (C-42).
-//! `replay` dépend de composants à venir de la M6 et viendra avec eux ; elle n'est pas encore
-//! déclarée, plutôt que reconnue et refusée.
+//! `replay` rejouerait un incident que le jeu aurait enregistré (`debug.record_incidents`) : rien ne
+//! l'enregistre encore, et elle n'est pas déclarée, plutôt que reconnue et refusée.
 
 mod args;
 mod bench_cmd;
@@ -109,7 +109,7 @@ OPTIONS DE COMPILATION (PARTIE 6.4) :
     Comme le jeu, compile, validate et bench-asset lisent le <source>.axion.json
     voisin de la source s'il existe ; --options en désigne un autre.
 
-La commande replay arrive avec la reconstruction du réseau (M6).";
+La commande replay viendra avec l'enregistrement des incidents dans le jeu.";
 
 /// Ce qui empêche une commande d'aboutir.
 #[derive(Debug, Clone, PartialEq)]

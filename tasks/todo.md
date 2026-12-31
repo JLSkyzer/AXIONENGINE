@@ -5149,8 +5149,10 @@ Chantiers :
           **Écrasement** (A424, ADR-248, R-1054, T-1711 à T-1717) : une plaque légère sous un engin ne se creuse plus sans fin, n'est plus éjectée par une chenille et passe toute la charge à ce qui la porte ; une pièce
           coincée s'endort (FM-22 étendu) ; une pièce tombée dans le vide n'emporte plus l'origine de l'assembly ; un engin garé laisse son chunk se décharger. Suite native : 2 409 essais verts.
           **Couverture des essais de M6** (relevé du 2026-12-31) : reste B-25 (T-1435 réservé). Reportés à M7 par le CDC : la réparation de 808b, la rupture de 838, `break_joint`, `detach_part` et `spawn_debris` de 845.
-          **Trouvé le 2026-12-31, à corriger avant de demander le prononcé** : (1) CAP-124 chez un client : rien ne relit ce que la tôle emporte (siège, vue, repère restent à leur place nominale), et le monde prédit du
-          conducteur d'un serveur distant n'attache pas le suivi, donc ignore une roue grippée ; (2) une région rompue ne redonne pas sa rupture après une sauvegarde, ni chez un client qui arrive plus tard.
+          **Ce que la tôle emporte, chez tous** (A425) : siège, vue et repère d'un engin cabossé se déplacent aussi chez un client, le conducteur d'un serveur distant prédit une roue grippée, une région rompue
+          redonne sa rupture après une sauvegarde et chez un client qui arrive plus tard. Huit sabotages, huit tués.
+          **Relecture des promesses faites à M6** (A426, T-1721, T-1736, T-1737) : le calque `network` dit les écarts de champ ; une tôle réparée sous sa charge plie de nouveau ; un feu ou un cactus abîme la pièce
+          qu'il touche, ce qu'aucun bloc du monde ne faisait. T-829 et T-903 ont leur essai. L'écouteur de réparation, qui refuse ou laisse passer, part à **M7** avec `repair_rule` (ADR-174).
           **Vitesses à l'échelle des distances et état gardé à la sortie de zone** (A420, T-1646 à T-1648) : codé, essais sans jeu verts ; Java seul.
         · Restent : films, mesures au calme, grille D7.
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans

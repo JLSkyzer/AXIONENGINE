@@ -48,6 +48,9 @@ const PRESS_TICKS: usize = 3;
 const RATED_LOADS: f32 = 3.0;
 /// Creux retenus au plus par assembly ; au-delà, le moins profond part.
 pub const MAX_DENTS: usize = 1024;
+
+/// Jusqu'où, autour des colliders d'une assembly réparée, un corps endormi se réveille, en mètres.
+const REACH: Vec3 = Vec3::splat(0.05);
 /// Impacts gardés au plus en attendant leur lecture.
 const MAX_WAITING: usize = 65_536;
 /// Une normale plus verticale que ce cosinus, contre le terrain, est une chute (13.2).
@@ -268,6 +271,8 @@ pub(super) struct AssemblyImpacts {
     pusher: Remembered,
     /// Par maille, les creux qu'aucun autre ne couvre.
     dents: BTreeMap<DentKey, Vec<Dent>>,
+    /// Leur nombre, toutes mailles : le recompter à chaque choc coûterait autant que le registre est plein.
+    held: usize,
 }
 
 impl AssemblyImpacts {
@@ -301,11 +306,21 @@ impl AssemblyImpacts {
         {
             return;
         }
+        let before = cell.len();
         cell.retain(|kept| dent.depth_at(kept.point) < kept.depth);
-        if self.dents.values().map(Vec::len).sum::<usize>() >= MAX_DENTS {
+        self.held -= before - cell.len();
+        if self.held >= MAX_DENTS {
             self.forget_shallowest();
         }
         self.dents.entry(key).or_default().push(dent);
+        self.held += 1;
+    }
+
+    /// Oublie les creux d'une part, ou tous.
+    fn forget_dents(&mut self, part: Option<u16>) {
+        self.dents
+            .retain(|(of, _, _), _| part.is_some_and(|part| part != *of));
+        self.held = self.dents.values().map(Vec::len).sum();
     }
 
     /// Oublie le moins profond des creux.
@@ -323,6 +338,7 @@ impl AssemblyImpacts {
         if let Some((key, rank)) = shallowest {
             let cell = self.dents.get_mut(&key).expect("maille lue à l'instant");
             cell.remove(rank);
+            self.held -= 1;
             if cell.is_empty() {
                 self.dents.remove(&key);
             }
@@ -706,13 +722,35 @@ impl PhysicsWorld {
         }
     }
 
-    /// Oublie les creux d'une part, ou de toute l'assembly : une réparation (M7).
+    /// Oublie les creux d'une part, ou de toute l'assembly : sa tôle vient d'être réparée, et une charge posée dessus l'enfonce de
+    /// nouveau (ADR-235 D4). L'assembly et ce qui la touche se réveillent : endormie sur l'ancienne forme, une charge ne se
+    /// résoudrait plus jamais contre la nouvelle.
     pub fn clear_dents(&mut self, assembly: Handle, part: Option<u16>) {
         if let Some(state) = self.impacts.assemblies.get_mut(&handle_key(assembly)) {
-            state
-                .dents
-                .retain(|(of, _, _), _| part.is_some_and(|part| part != *of));
+            state.forget_dents(part);
         }
+        let boxes: Vec<_> = self
+            .members
+            .get(&handle_key(assembly))
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.inner.bodies.get(id.handle()))
+            .flat_map(|body| body.colliders())
+            .filter_map(|collider| self.inner.colliders.get(*collider))
+            .map(|collider| collider.compute_aabb())
+            .collect();
+        for aabb in boxes {
+            self.wake_bodies_in(aabb.mins - REACH, aabb.maxs + REACH);
+        }
+    }
+
+    /// Le nombre de creux que le solveur retient d'une assembly.
+    #[must_use]
+    pub fn dents(&self, assembly: Handle) -> usize {
+        self.impacts
+            .assemblies
+            .get(&handle_key(assembly))
+            .map_or(0, |state| state.held)
     }
 
     /// Les impacts résolus depuis la dernière lecture, dans l'ordre de R-670 de chaque tick, et leurs compteurs.

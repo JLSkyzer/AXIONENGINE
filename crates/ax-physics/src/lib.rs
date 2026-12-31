@@ -30,9 +30,9 @@
 //!   — requêtes spatiales (C-39) ; `debug` — géométrie des overlays du debug
 //!   renderer (C-67, ADR-121 et son amendement A1).
 //!
-//! Hors de ce crate pour l'instant : liaisons et leurs défaillances (C-34),
-//! matériaux de contact des assemblies (DM-07 ; contact neutre en attendant),
-//! chaîne de dommage (C-41..C-45, M6).
+//! Hors de ce crate : le champ de déformation (C-42, `ax-deform`), les colliders
+//! refaits et ce que la tôle emporte (C-45, CAP-124, `ax-refit`), l'intégrité
+//! structurelle et la rupture (C-43, C-44, M7).
 //!
 //! Exigences : R-460, R-462, R-610, R-611, R-990, R-1020, R-1753 ; PARTIE 10.
 //! Correspondance avec `rapier` 0.35 : `docs/decisions/ADR-112.md`.

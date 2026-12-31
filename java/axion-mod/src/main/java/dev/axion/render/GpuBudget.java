@@ -8,8 +8,8 @@ import java.util.Map;
  * au-delà de {@code budgets.gpu_mem_bytes}, le premier à décharger est le moins récemment vu parmi
  * ceux qui ne le sont pas à la frame courante. Un asset visible n'est jamais déchargé.
  *
- * <p>Les leviers suivants de R-750 — LOD forcé, qualité de déformation — arrivent avec C-64 et la
- * M6 ; c'est l'appelant qui dit, au journal, qu'ils manquent.
+ * <p>Les leviers suivants de R-750 — LOD forcé, qualité de déformation — sont ceux de {@link GpuDegradation}, que l'appelant
+ * tire quand décharger ne suffit pas.
  *
  * <p>Logique pure, render thread seul.
  *

@@ -27,6 +27,9 @@ pub mod field_flags {
     pub const TORN: u32 = 1 << 1;
     /// Un nœud au moins est à son déplacement maximal.
     pub const SATURATED: u32 = 1 << 2;
+    /// La région a cédé : trop de ses cellules sont déchirées (R-1282), ou la rupture est dépassée là où rien ne se déchire
+    /// (R-1283). Reste jusqu'à ce qu'elle soit réparée ; passe dans les instantanés.
+    pub const RUPTURED: u32 = 1 << 3;
 }
 
 /// L'état d'un champ de déformation (DM-12). Les positions comptent en octets depuis le début du champ, dans l'arène.

@@ -138,6 +138,8 @@ struct Tracked {
     published: Vec<RuptureNote>,
     drag_scale: f32,
     version: u32,
+    /// Le monde physique ne tient pas ce qui est publié : ses corps sont neufs, ou il garde le décalage d'avant.
+    stale: bool,
 }
 
 type Key = (u32, u32);
@@ -151,6 +153,8 @@ fn key(handle: Handle) -> Key {
 pub struct FollowStore {
     limits: FollowLimits,
     assemblies: BTreeMap<Key, Tracked>,
+    /// Le dernier numéro de version donné, toutes assemblies : aucun ne sert deux fois.
+    versions: u32,
     /// À regarder au prochain pas, champ bougé ou non : une assembly qu'on vient d'attacher.
     fresh: BTreeSet<Key>,
     plastic: Vec<Vec<Step3>>,
@@ -234,6 +238,7 @@ impl FollowStore {
     pub fn attach(&mut self, handle: Handle, rest: Arc<FollowRest>) {
         let nodes = rest.nodes.len();
         let wheels = rest.effects.wheels.len();
+        let before = self.assemblies.remove(&key(handle));
         self.assemblies.insert(
             key(handle),
             Tracked {
@@ -244,9 +249,19 @@ impl FollowStore {
                 published: Vec::new(),
                 drag_scale: 1.0,
                 version: 0,
+                stale: before.is_some_and(|tracked| tracked.version != 0),
             },
         );
         self.fresh.insert(key(handle));
+    }
+
+    /// La physique vient de refaire les corps d'une assembly dont le champ est tenu (ADR-240 D1) : ils sont neufs, et ce que la
+    /// tôle change à la conduite s'y repose au prochain pas.
+    pub fn reembody(&mut self, handle: Handle) {
+        if let Some(tracked) = self.assemblies.get_mut(&key(handle)) {
+            tracked.stale = true;
+            self.fresh.insert(key(handle));
+        }
     }
 
     /// Oublie une assembly.
@@ -375,12 +390,34 @@ impl FollowStore {
             _ => vec![Vec3::ZERO; rest.nodes.len()],
         };
 
-        // Une rupture dont la région s'est réparée — plus de plastique, plus de cellule déchirée — n'est plus une rupture.
-        tracked.ruptures.retain(|note| {
-            fields
-                .info(handle, note.region)
-                .is_some_and(|info| info.ruptured || info.torn > 0 || info.max_plastic > 0.0)
-        });
+        // Le champ dit quelles régions sont rompues : une note dont la région s'est réparée s'efface, et une région rompue sans
+        // signal — relue d'une sauvegarde, reçue d'un serveur — a la sienne.
+        let broken = fields.ruptured(handle);
+        let place = |region: u16| broken.binary_search_by_key(&region, |(rank, _)| *rank);
+        tracked.ruptures.retain(|note| place(note.region).is_ok());
+        if let Some(definition) = &definition {
+            for (region, torn) in &broken {
+                let known = tracked
+                    .ruptures
+                    .binary_search_by_key(region, |note| note.region);
+                if let (Err(at), true) = (known, tracked.ruptures.len() < MAX_RUPTURES) {
+                    tracked.ruptures.insert(
+                        at,
+                        RuptureNote {
+                            region: *region,
+                            part: definition.regions()[usize::from(*region)].part(),
+                            cause: if *torn > 0 {
+                                RuptureCause::Torn
+                            } else {
+                                RuptureCause::Overload
+                            },
+                            torn: *torn,
+                            energy: 0.0,
+                        },
+                    );
+                }
+            }
+        }
 
         let effects = &rest.effects;
         let jammed: Vec<bool> = effects
@@ -416,14 +453,18 @@ impl FollowStore {
             || jammed != tracked.jammed
             || drag_scale != tracked.drag_scale
             || tracked.ruptures != tracked.published;
-        if !changed {
+        if !changed && !tracked.stale {
             return false;
         }
-        tracked.offsets = offsets;
-        tracked.jammed = jammed;
-        tracked.drag_scale = drag_scale;
-        tracked.version = tracked.version.wrapping_add(1).max(1);
-        tracked.published = tracked.ruptures.clone();
+        tracked.stale = false;
+        if changed {
+            tracked.offsets = offsets;
+            tracked.jammed = jammed;
+            tracked.drag_scale = drag_scale;
+            self.versions = self.versions.wrapping_add(1).max(1);
+            tracked.version = self.versions;
+            tracked.published = tracked.ruptures.clone();
+        }
 
         if effects.flags
             & (follow_flags::WHEELS
@@ -456,7 +497,7 @@ impl FollowStore {
             };
             physics.apply_vehicle_follow(handle, &shift);
         }
-        true
+        changed
     }
 
     /// Oublie tout.

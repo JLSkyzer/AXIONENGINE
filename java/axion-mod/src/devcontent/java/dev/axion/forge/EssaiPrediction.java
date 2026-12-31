@@ -1079,7 +1079,25 @@ public final class EssaiPrediction {
         }
         java.util.zip.CRC32 somme = new java.util.zip.CRC32();
         somme.update(bloc);
-        return String.format(Locale.ROOT, "%08x/%d", somme.getValue(), bloc.length);
+        // CAP-124 : ce que ce champ emporte (sièges, vues, repères, roues) doit se lire pareil des deux côtés.
+        dev.axion.entity.FollowBlock suivi = assembly.follow();
+        java.util.zip.CRC32 emporte = new java.util.zip.CRC32();
+        for (float decalage : suivi.offsets()) {
+            emporte.update(java.nio.ByteBuffer.allocate(4).putFloat(decalage).array());
+        }
+        return String.format(Locale.ROOT, "%08x/%d+suivi:%08x/%d", somme.getValue(), bloc.length, emporte.getValue(),
+                suivi.ruptures().size());
+    }
+
+    /** {@return le plus grand décalage, en mètres, de ce qui est monté sur la tôle} */
+    private static double emporte(AxionEntity assembly) {
+        float[] decalages = assembly.follow().offsets();
+        double plus = 0.0;
+        for (int i = 0; i + 2 < decalages.length; i += 3) {
+            plus = Math.max(plus, Math.sqrt((double) decalages[i] * decalages[i]
+                    + (double) decalages[i + 1] * decalages[i + 1] + (double) decalages[i + 2] * decalages[i + 2]));
+        }
+        return plus;
     }
 
     /** Le client : la conduite, les relevés, le banc des rejeux, le rapport, l'arrêt. */
@@ -2970,6 +2988,7 @@ public final class EssaiPrediction {
         private static double vitesseAvantLeChoc;
         private static int tickBosse = -1;
         private static double creux;
+        private static double emporte;
         private static String champ = "aucun";
         private static boolean champDistant;
 
@@ -2977,6 +2996,7 @@ public final class EssaiPrediction {
             creux = dev.axion.forge.client.ReleveDeformation.creux(vehicule);
             champDistant |= dev.axion.forge.client.ReleveDeformation.distant();
             champ = empreinte(vehicule);
+            emporte = emporte(vehicule);
             if (tickBosse >= 0) {
                 return;
             }
@@ -2998,8 +3018,10 @@ public final class EssaiPrediction {
         private static String choc() {
             boolean reussi = tickBosse > 0 && creux >= CREUX_VISIBLE && champDistant;
             return String.format(Locale.ROOT, "CHOC : %s — bosse au rendu dès le tick %d, creux de %.3f m à la fin (au moins"
-                    + " %.2f), vitesse %.2f m/s au plus avant elle, champ tenu par ce client %b, champ %s",
-                    reussi ? "réussi" : "ÉCHOUÉ", tickBosse, creux, CREUX_VISIBLE, vitesseAvantLeChoc, champDistant, champ);
+                    + " %.2f), vitesse %.2f m/s au plus avant elle, ce qui est monté dessus déplacé de %.3f m au plus,"
+                    + " champ tenu par ce client %b, champ %s",
+                    reussi ? "réussi" : "ÉCHOUÉ", tickBosse, creux, CREUX_VISIBLE, vitesseAvantLeChoc, emporte, champDistant,
+                    champ);
         }
 
         /** Les ticks passés hors du volant après le départ, et le tick où le saut se voit ; -1 avant. */

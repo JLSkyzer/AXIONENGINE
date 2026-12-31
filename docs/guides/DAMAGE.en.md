@@ -1,7 +1,7 @@
 # Impacts and damage
 
 What the engine computes when something hits, crushes or presses on an assembly (C-41, [ADR-235](../decisions/ADR-235.md)), and what that
-energy does to the health of its parts (C-35, [ADR-236](../decisions/ADR-236.md)). It also bends the collision along the deformation field; what is shown comes with the other work items of M6.
+energy does to the health of its parts (C-35, [ADR-236](../decisions/ADR-236.md)). It also bends the collision along the deformation field and moves whatever is mounted on it.
 
 ## What an impact carries
 
@@ -54,7 +54,8 @@ one therefore names the pusher. The engine remembers it for `damage.author_memor
 ## Collision follows the metal
 
 A dent can be seen, and touched: the solver, players and mobs, standing passengers and rays all read the bent shape of **this** machine. An intact
-assembly shares the shapes of its definition and costs nothing; fully repaired, it goes back to them.
+assembly shares the shapes of its definition and costs nothing; fully repaired, it goes back to them. A load left on a repaired sheet
+dents it again, to the same depth.
 
 - Every collider of a deformable part follows, on a dynamic, **fixed** (a guard rail) or **driven** (a platform) body. To freeze one, put
   [`no_refit`](ASSETS.en.md) on it: a chassis that must stay straight, for instance.
@@ -171,7 +172,13 @@ Anything that calls `hurt` on an assembly — sword, arrow, explosion, fire, lav
 
 `sample_mode` says where the point comes from: `center`, `direct_entity` (the position of the direct entity, a projectile), `attacker_aim` (the attacker's view),
 `explosion` (the engine samples the envelope from the explosion's centre, which Minecraft announces through `ExplosionEvent`; the reach is recovered from the damage dealt, the distance and the assembly's exposure). A damage type with no file gives a blunt impact of `damage.default_energy_per_point` joules
-per point at the centre of mass, with one warning. Server and client must hold the same files: their fingerprint is in the handshake, and a client that differs is refused,
+per point at the centre of mass, with one warning.
+
+A block that hurts whatever touches it (a fire, a cactus) acts on the part whose collider it touches, every tick, if it is in the `axion:harms_assemblies` block tag. A
+datapack or a mod adds its own through `data/axion/tags/blocks/harms_assemblies.json`; the block must deal its damage to any entity (`entityInside`), not only to living
+ones as a campfire does.
+
+Server and client must hold the same files: their fingerprint is in the handshake, and a client that differs is refused,
 with the reason.
 
 ### The budget
@@ -327,8 +334,8 @@ which the definition tunes ([ADR-242](../decisions/ADR-242.md), CAP-124).
 - **A door that follows its animation**: at schema 21, `drives_joint` makes the animated pose the target of the joint's motor (a position servo, with a `max_force`). Physics
   takes over when the animation ends; a door whose hinge is dented does not reach its target, and it shows.
 
-Limits: **another player's** vehicle gets no shift on a client yet (chantier 7); an attachment's physical frame does not follow the dent, only its gap test sees it; none of this
-has been played in game yet. `/axion metrics` gives `axion.follow.*`: nodes changed, ruptures, jammed wheels, assemblies, duration.
+Every player sees it, driving or not: each client reads what its own copy of the field carries along. A jammed wheel and a lost socket stay so after a save, until repaired.
+Limit: an attachment's physical frame does not follow the dent, only its gap test sees it. `/axion metrics` gives `axion.follow.*`: nodes changed, ruptures, jammed wheels, assemblies, duration.
 
 ## Assumptions and limits
 
@@ -339,9 +346,9 @@ pressure under a sphere, the print is a shallow cap (at most half the radius), a
 - The conversion values (`damage.energy_per_health_point`, `damage.default_energy_per_point`, the `energy_per_damage_point` of the example files) are **design values, to
   be tuned by eye**: none is measured.
 - Part health and stages are saved, and travel to the clients ([Networking](NETWORKING.en.md)).
-- The field of a resting wreck is not compressed yet: it no longer counts toward `budgets.max_deformed_assemblies`, but keeps its memory (work item 12).
+- The field of a resting wreck no longer counts toward `budgets.max_deformed_assemblies`. It keeps its memory as long as room is left; when room runs out, it is compressed without loss and wakes up at the first look.
 - A zone that only designates a region resolves against the regions of the asset; if the asset has no such region, the definition is refused and says so.
-- `DETACHED` is reached by nothing in M6.
+- `DETACHED` is not reached by anything yet: a part only comes off from M7 on.
 - A listener's factor on physical impacts reduces what damage and the field receive; it reduces **neither** the C-41 impact report (which mods read through events) **nor**
   what the assembly does to entities and occupants (CAP-21), which the definition sets.
 - An attachment's transfer is not replayed on clients: it is damage, server only.

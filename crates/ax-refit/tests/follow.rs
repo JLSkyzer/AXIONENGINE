@@ -591,6 +591,118 @@ fn t1488_une_surcharge_sans_dechirure_reste_une_rupture() {
     assert_eq!(reading.ruptures[0].torn, 0);
 }
 
+/// T-1718 — une région rompue le reste après une sauvegarde, et chez un client arrivé plus tard : le champ relu la dit, sans que
+/// le signal de l'instant ne revienne ; la roue qu'elle porte est encore grippée. Déchirée ou surchargée.
+#[test]
+fn t1718_une_rupture_survit_a_l_instantane() {
+    let rest = [0.2, HALF[1], 0.1];
+    for (flags, tear, energy, cause) in [
+        (
+            region_flags::ALLOW_TEAR,
+            true,
+            400_000.0,
+            RuptureCause::Torn,
+        ),
+        (0, false, 60_000.0, RuptureCause::Overload),
+    ] {
+        let scene = || {
+            Scene::new(
+                flags,
+                tear,
+                FollowLimits {
+                    max_misalignment: 100.0,
+                },
+                one(rest, wheel(follow_flags::WHEELS)),
+            )
+        };
+        let mut before = scene();
+        before.strike(0.2, 0.1, energy);
+        before.step();
+        let told = before.follow.reading(CAR).expect("suivi").ruptures[0];
+        assert_eq!(told.cause, cause);
+        let mut blob = Vec::new();
+        assert!(before.fields.write_snapshot(CAR, None, &mut blob));
+
+        let mut after = scene();
+        after.step();
+        assert_eq!(after.follow.jammed(CAR), &[false]);
+        after.fields.apply_snapshot(CAR, &blob).expect("relu");
+        let report = after.step();
+        assert_eq!(
+            report.ruptures, 0,
+            "aucun signal : c'est le champ qui le dit"
+        );
+        let reading = after.follow.reading(CAR).expect("suivi");
+        assert_eq!(reading.ruptures.len(), 1, "{cause:?}");
+        let note = reading.ruptures[0];
+        assert_eq!(
+            (note.region, note.part, note.cause, note.torn),
+            (told.region, told.part, told.cause, told.torn)
+        );
+        assert_eq!(after.follow.jammed(CAR), &[true], "{cause:?}");
+
+        // Réparée, elle ne l'est plus, et l'instantané d'après ne le dit plus.
+        after.fields.repair(CAR, None, 1.0).expect("réparation");
+        after.step();
+        assert_eq!(after.follow.jammed(CAR), &[false]);
+        assert!(after
+            .follow
+            .reading(CAR)
+            .expect("suivi")
+            .ruptures
+            .is_empty());
+    }
+}
+
+/// T-1719 — les corps d'une assembly dont le champ reste tenu sont refaits : ce que la tôle change à la conduite se repose sur les
+/// neufs, sans qu'aucun décalage n'ait changé ni que Java ait à relire.
+#[test]
+fn t1719_des_corps_refaits_reprennent_le_decalage() {
+    let rest = [0.2, HALF[1], 0.1];
+    let mut scene = Scene::plain(one(rest, wheel(follow_flags::WHEELS))).soft();
+    let mut sink = Recorder::default();
+    scene.strike(0.2, 0.1, 60_000.0);
+    scene.step_into(&mut sink);
+    assert_eq!(sink.calls.len(), 1);
+    let version = scene.follow.reading(CAR).expect("suivi").version;
+    scene.step_into(&mut sink);
+    assert_eq!(sink.calls.len(), 1, "rien n'a changé, rien ne se repose");
+
+    scene.follow.reembody(CAR);
+    let report = scene.step_into(&mut sink);
+    assert_eq!(sink.calls.len(), 2);
+    assert_eq!(sink.calls[1], sink.calls[0]);
+    assert_eq!(report.changed, 0);
+    assert_eq!(scene.follow.reading(CAR).expect("suivi").version, version);
+}
+
+/// T-1719 — une assembly suivie de nouveau sous le même handle ne reprend jamais un numéro déjà donné : un lecteur qui tient
+/// l'ancien relit. Son champ remis à plat, le décalage posé aux corps s'efface avec lui.
+#[test]
+fn t1719_un_numero_de_version_ne_sert_qu_une_fois() {
+    let rest = [0.2, HALF[1], 0.1];
+    let mut scene = Scene::plain(one(rest, wheel(follow_flags::WHEELS))).soft();
+    let mut sink = Recorder::default();
+    scene.strike(0.2, 0.1, 60_000.0);
+    scene.step_into(&mut sink);
+    let version = scene.follow.reading(CAR).expect("suivi").version;
+    scene
+        .follow
+        .attach(CAR, Arc::new(one(rest, wheel(follow_flags::WHEELS))));
+    scene.step_into(&mut sink);
+    let reading = scene.follow.reading(CAR).expect("suivi");
+    assert_ne!(reading.version, version);
+    assert_ne!(reading.offsets[0], Vec3::ZERO);
+
+    scene.fields.repair(CAR, None, 1.0).expect("réparation");
+    scene
+        .follow
+        .attach(CAR, Arc::new(one(rest, wheel(follow_flags::WHEELS))));
+    scene.step_into(&mut sink);
+    let last = sink.calls.last().expect("posé");
+    assert_eq!(last.1.wheels, vec![Vec3::ZERO]);
+}
+
 /// T-1488 — une assembly garde 64 régions rompues au plus, pas une de plus.
 #[test]
 fn t1488_une_assembly_garde_soixante_quatre_ruptures_au_plus() {

@@ -316,11 +316,12 @@ fn t1471_un_vehicule_qui_suit_la_tole_se_relit_par_nom_et_suit_encore() {
 
     strike(ctx, source);
     tick(ctx, &[]);
-    let (_, offset, drag, _, length) = follow(ctx, source, 0).expect("elle suit");
+    let (_, offset, drag, ruptures, length) = follow(ctx, source, 0).expect("elle suit");
     assert!(
         offset[1] < -0.001 && drag > 1.0,
         "la tôle a bougé : {offset:?} {drag}"
     );
+    assert!(ruptures > 0, "elle a cédé");
     // La jumelle intacte ne suit rien de plus que le repos.
     assert_eq!(follow(ctx, reborn, 0).expect("elle suit").1, [0.0; 3]);
 
@@ -338,11 +339,7 @@ fn t1471_un_vehicule_qui_suit_la_tole_se_relit_par_nom_et_suit_encore() {
         follow(ctx, reborn, 0).expect("elle suit");
     assert_eq!(offset_again, offset, "le même décalage");
     assert_eq!(drag_again, drag, "la même traînée");
-    // Une rupture est un événement du natif (R-1282), pas un état du champ : la sauvegarde ne la rejoue pas, la relue n'en a
-    // aucune tant qu'un nouveau choc n'en signale pas une. Limite dite par ADR-241, pas un oubli de ce test.
-    assert_eq!(ruptures_again, 0, "aucune rupture rejouée");
-    assert!(
-        length > length_again,
-        "la source en garde une, la relue non"
-    );
+    // Ce qui a cédé le reste (A425) : sinon une roue grippée roulerait de nouveau, et un socket perdu reviendrait.
+    assert_eq!(ruptures_again, ruptures, "les mêmes régions rompues");
+    assert_eq!(length_again, length);
 }

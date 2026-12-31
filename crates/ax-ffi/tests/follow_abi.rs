@@ -2,6 +2,9 @@
 //! (section `FOLLOW` du `DEFN` 16), un choc par `DEFORM_IN`, et `axion_follow_read` qui rend le décalage du node et la traînée,
 //! puis seulement l'en-tête tant que rien ne change.
 //!
+//! T-1720 — chez un client qui tient le champ d'un engin pour le serveur qui le raconte (ADR-240), avec ou sans corps dans son
+//! monde, la même lecture rend la même chose : le siège, la vue et le repère du véhicule d'un autre joueur suivent sa tôle.
+//!
 //! Son propre binaire : la session native est globale au processus.
 
 // On exerce des points d'entrée `unsafe extern "C"` : c'est l'objet du test.
@@ -15,7 +18,7 @@ use ax_asset::import::{ImportLimits, SourceFormat};
 use ax_asset::options::AssetOptions;
 use ax_det::{ImpactCodes, QuantizedImpact};
 use ax_model::buffer::{BufferHeader, BufferKind, HEADER_BYTES};
-use ax_model::dm::commands::{opcode, CommandStreamHeader};
+use ax_model::dm::commands::{deform_regions_flags, opcode, CommandStreamHeader};
 use ax_model::dm::definition::{part_flags, Definition, DefinitionPart};
 use ax_model::dm::deform::DeformBlock;
 use ax_model::dm::follow::{follow_flags, FollowDesc};
@@ -24,9 +27,11 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::{BodyDesc, PhysicsMaterial};
 use axion_native::abi::{
     axion_asset_load, axion_asset_unload, axion_buffer_acquire, axion_definition_compile,
-    axion_deform_apply, axion_follow_read, axion_init, axion_last_error, axion_sim_collect,
-    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AXION_E_INVALID_BUFFER,
-    AXION_E_INVALID_HANDLE, AXION_OK, AXION_SECTION_NODE, AXION_SECTION_PHYS, AXION_SIDE_SERVER,
+    axion_deform_apply, axion_deform_replay, axion_deform_snapshot_apply,
+    axion_deform_snapshot_write, axion_follow_read, axion_init, axion_last_error,
+    axion_sim_collect, axion_sim_submit, AxionBufferInfo, AxionCollectResult,
+    AXION_E_INVALID_BUFFER, AXION_E_INVALID_HANDLE, AXION_OK, AXION_SECTION_NODE,
+    AXION_SECTION_PHYS, AXION_SIDE_SERVER,
 };
 use common::{creation, ecrire, relacher, Modele};
 use core::fmt::Write as _;
@@ -284,6 +289,79 @@ fn follow(ctx: u64, handle: Handle, since: u32) -> Result<(u32, [f32; 3], f32, u
     Ok((version, offset, drag, ruptures, length))
 }
 
+/// Tient chez un client le champ de `handle`, sur les régions de `definition` ; `0` le rend.
+fn hold(handle: Handle, definition: u64) -> (u32, Vec<u8>) {
+    let flags = deform_regions_flags::REPLAYED | deform_regions_flags::FROM_DEFINITION;
+    let mut payload: Vec<u8> = [handle.index, handle.generation, 0, 0, 8, flags]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    payload.extend_from_slice(&definition.to_le_bytes());
+    (opcode::SET_DEFORM_REGIONS, payload)
+}
+
+fn replay(ctx: u64) {
+    let mut pages = 0;
+    // SAFETY: `pages` est une variable locale.
+    let code = unsafe { axion_deform_replay(ctx, 0, &raw mut pages) };
+    assert_eq!(code, AXION_OK, "{}", last_error(ctx));
+}
+
+fn gone(handle: Handle) -> (u32, Vec<u8>) {
+    let payload = [handle.index.to_le_bytes(), handle.generation.to_le_bytes()].concat();
+    (opcode::REMOVE_ASSEMBLY, payload)
+}
+
+/// T-1720 — ce que le serveur lit de `server`, un client qui en a reçu le champ le lit aussi.
+fn t1720_un_client_lit_ce_que_le_serveur_lit(ctx: u64, server: Handle) {
+    let (_, offset, drag, ruptures, length) = follow(ctx, server, 0).expect("le serveur");
+    assert!(ruptures > 0, "la tôle a cédé");
+    let held = Handle::new(12, 1);
+    tick(ctx, &[hold(held, FOLLOWING)]);
+    replay(ctx);
+    assert_eq!(follow(ctx, held, 0), Ok((0, [0.0; 3], 1.0, 0, 32)), "neuf");
+
+    let mut size = 0u32;
+    // SAFETY: `size` est une variable locale.
+    let code = unsafe { axion_deform_snapshot_write(ctx, raw(server), &raw mut size) };
+    assert_eq!(code, AXION_OK);
+    let out = common::acquerir(ctx, BufferKind::NetOut, 0);
+    // SAFETY: le tampon est acquis, et la vue meurt avant qu'il ne soit rendu.
+    let view =
+        unsafe { std::slice::from_raw_parts(out.ptr, usize::try_from(out.capacity).unwrap()) };
+    let blob = view[HEADER_BYTES..HEADER_BYTES + size as usize].to_vec();
+    relacher(ctx, out);
+    // SAFETY: `blob` vit pendant l'appel.
+    let code = unsafe { axion_deform_snapshot_apply(ctx, raw(held), blob.as_ptr(), blob.len()) };
+    assert_eq!(code, AXION_OK, "{}", last_error(ctx));
+    replay(ctx);
+    let seen = follow(ctx, held, 0).expect("le client");
+    assert_eq!(
+        (seen.1, seen.2, seen.3, seen.4),
+        (offset, drag, ruptures, length)
+    );
+
+    // Son monde prédit crée le corps, le refait et le retire : le champ reste, et ce qu'il emporte avec lui.
+    for commands in [
+        vec![create(held.index, FOLLOWING).1],
+        vec![gone(held)],
+        vec![create(held.index, FOLLOWING).1],
+        vec![gone(held)],
+    ] {
+        tick(ctx, &commands);
+        replay(ctx);
+        assert_eq!(follow(ctx, held, 0), Ok(seen));
+    }
+    // Tenu sur une definition où rien ne suit, puis rendu : plus rien à lire.
+    for definition in [PLAIN, 0] {
+        tick(ctx, &[hold(held, definition)]);
+        assert_eq!(follow(ctx, held, 0), Err(AXION_E_INVALID_HANDLE));
+        tick(ctx, &[hold(held, FOLLOWING)]);
+        assert!(follow(ctx, held, 0).is_ok());
+    }
+    tick(ctx, &[hold(held, 0)]);
+}
+
 #[test]
 fn t1493_le_node_suit_la_tole_par_la_frontiere() {
     let mut ctx = 0u64;
@@ -376,12 +454,9 @@ fn t1493_le_node_suit_la_tole_par_la_frontiere() {
     };
     assert_eq!((code, needed, short), (AXION_OK, length, [0xAA; 8]));
 
+    t1720_un_client_lit_ce_que_le_serveur_lit(ctx, follower);
+
     // Retirée, elle ne suit plus rien.
-    let gone = [
-        follower.index.to_le_bytes(),
-        follower.generation.to_le_bytes(),
-    ]
-    .concat();
-    tick(ctx, &[(opcode::REMOVE_ASSEMBLY, gone)]);
+    tick(ctx, &[gone(follower)]);
     assert_eq!(follow(ctx, follower, 0), Err(AXION_E_INVALID_HANDLE));
 }

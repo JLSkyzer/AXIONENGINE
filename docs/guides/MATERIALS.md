@@ -113,7 +113,7 @@ Quand deux colliders se touchent :
   se combine comme le frottement. Tourner sur place autour de la normale du contact n'est pas rouler.
 
 Un rechargement qui change un matériau atteint les corps et les tuiles déjà posés. Les autres groupes
-servent à la déformation, à la rupture et à l'usure, avec leurs composants (M6 et suivants).
+servent à la déformation ([Les chocs et le dommage](DAMAGE.md)), puis à la rupture et à l'usure, avec leurs composants (M7 et M9).
 
 En jeu, `/axion registry materials [identifiant]` dit les matériaux tels que le moteur les applique ([ADR-193](../decisions/ADR-193.md) D1).
 

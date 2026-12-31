@@ -3,6 +3,7 @@ package dev.axion.forge.client;
 import dev.axion.bootstrap.BootstrapOutcome;
 import dev.axion.bridge.BufferKinds;
 import dev.axion.bridge.NativeBridge;
+import dev.axion.debug.DebugOverlays;
 import dev.axion.definition.Definition;
 import dev.axion.definition.PartVariants;
 import dev.axion.definition.PhysicsMaterialTable;
@@ -15,8 +16,10 @@ import dev.axion.net.AckMessage;
 import dev.axion.net.ClientSession;
 import dev.axion.net.DamageStateMessage;
 import dev.axion.net.DeformInbox;
+import dev.axion.net.FieldDivergences;
 import dev.axion.net.ServerHandshake;
 import dev.axion.physics.DeformCommands;
+import dev.axion.physics.FollowReader;
 import dev.axion.physics.NativeSimulation;
 import dev.axion.physics.PredictedWorld;
 import dev.axion.physics.SimCommandStream;
@@ -68,6 +71,9 @@ final class ClientDeformation {
      *     {@code null}, toutes intactes, comme un champ qui vient de naître
      */
     private record Spares(int[] parts, int[] told) {}
+
+    /** Ce que les instantanés du serveur ont corrigé, tant que l'overlay {@code network} est allumé (§31.4). */
+    private static final FieldDivergences DIVERGENCES = new FieldDivergences();
 
     private static DeformInbox inbox = new DeformInbox(PredictedWorld.GENERATION);
     private static byte[] scratch = new byte[1024];
@@ -125,6 +131,9 @@ final class ClientDeformation {
             return;
         }
         apply(context, inbox.take(HELD::containsKey, ticks));
+        // CAP-124 : le siège, la vue et les repères suivent la tôle que ce rejeu vient de plier.
+        FollowReader reader = new FollowReader(context);
+        held.forEach(assembly -> assembly.pollFollow(assembly.getId(), PredictedWorld.GENERATION, reader));
         int every = server.deformDigestTicks();
         if (every > 0 && ticks % every == 0) {
             held.sort(Comparator.comparingDouble(player::distanceToSqr));
@@ -211,13 +220,27 @@ final class ClientDeformation {
         return code == NativeBridge.OK;
     }
 
+    /** {@return les écarts de champ corrigés sur un engin, {@code null} s'il n'y en a pas ou si l'overlay est éteint} */
+    static FieldDivergences.View divergencesOf(int handle) {
+        return DIVERGENCES.of(handle);
+    }
+
     private static void apply(long context, DeformInbox.Batch batch) {
+        // R-2280 : éteint, l'overlay ne coûte que ce test ; rallumé, il repart de zéro.
+        boolean watched = AxionRenderPass.overlays().isOn(DebugOverlays.Overlay.NETWORK);
+        if (!watched) {
+            DIVERGENCES.clear();
+        }
         for (DeformInbox.Snapshot snapshot : batch.snapshots()) {
             int handle = snapshot.handle();
+            byte[] before = watched ? digests(context, handle) : null;
             int code = NativeBridge.applyDeformSnapshot(context,
                     NativeBridge.deformAssembly(handle, PredictedWorld.GENERATION), snapshot.blob());
             if (code == NativeBridge.OK) {
                 REFUSALS.remove(handle);
+                if (watched) {
+                    DIVERGENCES.compare(handle, before, digests(context, handle));
+                }
             } else if (REFUSALS.merge(handle, 1, Integer::sum) <= MAX_REFUSALS) {
                 LOGGER.warn("AXION : l'instantané de déformation de l'entité {} est refusé (code {})", handle, code);
                 inbox.resend(handle);
@@ -300,6 +323,7 @@ final class ClientDeformation {
     static void forget(int handle) {
         inbox.forget(handle);
         REFUSALS.remove(handle);
+        DIVERGENCES.forget(handle);
     }
 
     /** La connexion se ferme : le natif rend tous les champs, la suivante repart de rien. */
@@ -316,6 +340,7 @@ final class ClientDeformation {
         HELD.clear();
         SPARES.clear();
         REFUSALS.clear();
+        DIVERGENCES.clear();
         inbox = new DeformInbox(PredictedWorld.GENERATION);
         ticks = 0;
     }

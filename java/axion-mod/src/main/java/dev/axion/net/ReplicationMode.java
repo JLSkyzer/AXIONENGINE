@@ -3,8 +3,8 @@ package dev.axion.net;
 /**
  * Mode de réplication de la déformation, choisi par le serveur au handshake (5.12bis, ADR-150 D4).
  *
- * <p>En M4, il ne change rien de visible : la déformation vient en M6. Il est décidé dès la connexion,
- * journalisé une fois et affiché par {@code /axion status}, pour que M6 trouve la négociation faite.
+ * <p>Il est décidé dès la connexion, journalisé une fois et affiché par {@code /axion status}. {@link DeformSync} l'applique engin
+ * par engin (ADR-240), et passe un engin aux instantanés quand ses champs divergent trop souvent.
  */
 public enum ReplicationMode {
 

@@ -651,12 +651,11 @@ public final class NativeSimulation {
         return at > Integer.MAX_VALUE ? -1 : at;
     }
 
-    /** Réutilisé à chaque lecture de la tôle : le plus grand bloc que le natif écrive. */
-    private final byte[] followScratch = new byte[FollowBlock.MAX_BYTES];
+    /** Relit ce que la tôle d'une assembly emporte ; fait à la première lecture. */
+    private FollowReader follow;
 
     /**
-     * Relit ce que la tôle d'une assembly emporte (CAP-124, ADR-242 D3) : une traversée de la frontière, qui ne rend que
-     * l'en-tête quand rien n'a changé depuis {@code since}.
+     * Relit ce que la tôle d'une assembly emporte ({@link FollowReader}).
      *
      * @param index index du handle de l'assembly
      * @param generation génération du handle
@@ -664,9 +663,10 @@ public final class NativeSimulation {
      * @return le bloc, ou {@code null} si rien ne suit la tôle de cette assembly, ou si le natif a rendu un bloc illisible
      */
     public FollowBlock followOf(int index, int generation, int since) {
-        int length = NativeBridge.readFollow(
-                context, NativeBridge.deformAssembly(index, generation), since, followScratch);
-        return length < 0 || length > followScratch.length ? null : FollowBlock.decode(followScratch, length);
+        if (follow == null) {
+            follow = new FollowReader(context);
+        }
+        return follow.read(index, generation, since);
     }
 
     /** Lit les {@code event_count} événements d'{@code EVENTS}, puis relâche (R-322). */

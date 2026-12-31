@@ -115,11 +115,13 @@ public final class DeformStore {
         /** {@return la première place de {@code pages} places contiguës, ou -1 si le pool ne les a pas} */
         int allocate(int pages) {
             for (Map.Entry<Integer, Integer> hole : free.entrySet()) {
-                if (hole.getValue() >= pages) {
-                    int start = hole.getKey();
+                // La longueur se lit avant le retrait : un TreeMap peut ranger le trou suivant dans l'entrée qu'il retire.
+                int start = hole.getKey();
+                int length = hole.getValue();
+                if (length >= pages) {
                     free.remove(start);
-                    if (hole.getValue() > pages) {
-                        free.put(start + pages, hole.getValue() - pages);
+                    if (length > pages) {
+                        free.put(start + pages, length - pages);
                     }
                     return start;
                 }

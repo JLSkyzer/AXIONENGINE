@@ -3313,13 +3313,14 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
 
     /**
      * Relit ce que la tôle emporte (CAP-124, ADR-242 D3) : une traversée de la frontière par tick, qui ne rend que l'en-tête
-     * tant que rien n'a changé. Sans effet pour une definition qui ne suit pas sa tôle.
+     * tant que rien n'a changé. Sans effet pour une definition qui ne suit pas sa tôle. Le serveur l'appelle à la fin du pas,
+     * un client après le rejeu de ses champs : chacun sur ses propres entités, à son propre fil.
      *
      * @param index index du handle de l'assembly
+     * @param generation génération du handle, propre au côté qui tient le champ
      * @param source d'où relire
      */
-    void pollFollow(int index, dev.axion.physics.FollowSource source) {
-        AuthoritativeThread.require();
+    public void pollFollow(int index, int generation, dev.axion.physics.FollowSource source) {
         Definition definition = document();
         if (definition == null || !dev.axion.definition.Follow.requested(definition.root())) {
             if (follow != dev.axion.entity.FollowBlock.NONE) {
@@ -3327,11 +3328,10 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             }
             return;
         }
-        dev.axion.entity.FollowBlock block = source.read(index, AssemblyRuntime.GENERATION, follow.version());
-        if (block == null || block.unchanged()) {
-            return;
+        dev.axion.entity.FollowBlock block = source.read(index, generation, follow.version());
+        if (block == null || !block.unchanged()) {
+            follow = block == null ? dev.axion.entity.FollowBlock.NONE : block;
         }
-        follow = block;
     }
 
     /** {@return ce que la tôle emporte, au dernier collect (CAP-124) ; {@link dev.axion.entity.FollowBlock#NONE} sans} */
@@ -8964,6 +8964,7 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
             settlePassengers();
             // ADR-214 D9 : l'aspiration des propulseurs, sur des entités de Minecraft.
             ThrusterIntakes.pull(this);
+            BlockHarm.apply(this);
         }
         breatheSealedSeats();
         if (interpolation == null) {
@@ -9540,6 +9541,25 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         explosionTick = Long.MIN_VALUE;
         return center;
     }
+
+    /** Le bloc dont {@code hurt} reçoit le coup, le temps de ce coup (serveur) ; {@code null} hors de là. */
+    private BlockHarm.Contact blockContact;
+
+    /** Laisse un bloc agir sur l'assembly (serveur) : ce que {@code hurt} reçoit pendant ce temps vient de lui. */
+    void harmedBy(BlockHarm.Contact contact, Runnable harm) {
+        blockContact = contact;
+        try {
+            harm.run();
+        } finally {
+            blockContact = null;
+        }
+    }
+
+    /** {@return le bloc dont vient le coup en cours, ou {@code null}} */
+    BlockHarm.Contact blockContact() {
+        return blockContact;
+    }
+
     private static final int MAX_PENDING_HITS = 256;
 
     /**

@@ -1853,7 +1853,7 @@ public final class AssemblyRuntime implements SimCommandProvider, SimStateSink {
     public void applyFollow(long tick, dev.axion.physics.FollowSource source) {
         AuthoritativeThread.require();
         // CAP-124, ADR-242 D3 : ce que la tôle emporte, relu une fois par assembly qui la suit.
-        ledger.forEachBody((index, assembly) -> assembly.pollFollow(index, source));
+        ledger.forEachBody((index, assembly) -> assembly.pollFollow(index, GENERATION, source));
     }
 
     @Override

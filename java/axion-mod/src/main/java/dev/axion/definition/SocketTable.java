@@ -52,7 +52,7 @@ public record SocketTable(List<Spec> sockets) {
      * @param winchVariable {@code winch} : la variable qui le pilote, {@code null} sans
      * @param magnetVariable {@code magnet} : la variable qui l'allume, {@code null} sans
      * @param power la prise de force : variable de cette definition vers variable de l'autre
-     * @param damage la part d'un choc qui traverse l'attache (branchée en M6)
+     * @param damage la part d'un choc qui traverse l'attache (CAP-15, ADR-243)
      */
     public record Spec(String name, int node, Set<String> accepts, String tag, Set<String> mates, double maxForce,
             double maxTorque, double misalignment, boolean anchor, double cone, double ropeLength, double winchSpeed,

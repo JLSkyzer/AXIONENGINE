@@ -182,7 +182,8 @@ pub(crate) fn apply_saved(
         }
     }
     if !regionless {
-        seed_dents(session, handle);
+        let seeded = seed_dents(session, handle);
+        session.deform().persist.dents_seeded += u64::from(seeded);
     }
     if message.is_empty() {
         session.clear_last_error_with(REPORT_PREFIX);
@@ -212,7 +213,14 @@ fn deepest_first(candidates: &mut [Candidate]) {
     });
 }
 
-/// Amorce le registre des creux de C-41 depuis le champ relu (ADR-235 D4, ADR-241 D6) : une charge posée sur un champ
+/// Le champ vient d'être réparé : le registre des creux redit ce qu'il en reste, et une charge posée enfonce de nouveau ce qui a été
+/// redressé (ADR-235 D4).
+pub(crate) fn redent(session: &mut Session, handle: Handle, part: Option<u16>) {
+    session.physics().clear_dents(handle, part);
+    seed_dents(session, handle);
+}
+
+/// Amorce le registre des creux de C-41 depuis le champ (ADR-235 D4, ADR-241 D6) : une charge posée sur un champ
 /// relu ne le recreuse pas. Un creux par nœud déplacé : son point est le nœud au repos, sa profondeur le déplacement
 /// plastique, son rayon la maille de la région. Les plus profonds d'abord, au plus `MAX_DENTS`. Rend le nombre amorcé.
 fn seed_dents(session: &mut Session, handle: Handle) -> u32 {
@@ -273,7 +281,6 @@ fn seed_dents(session: &mut Session, handle: Handle) -> u32 {
             seeded += 1;
         }
     }
-    session.deform().persist.dents_seeded += u64::from(seeded);
     seeded
 }
 

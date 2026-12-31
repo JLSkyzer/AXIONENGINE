@@ -2504,6 +2504,19 @@ impl SimDriver {
             })
     }
 
+    /// Oublie les creux d'une part, ou de toute l'assembly : sa tôle vient d'être réparée (ADR-235 D4).
+    pub fn clear_dents(&mut self, handle: Handle, part: Option<u16>) {
+        if let Some(world) = self.assembly_world(handle) {
+            world.clear_dents(handle, part);
+        }
+    }
+
+    /// Le nombre de creux que le solveur d'impacts retient d'une assembly.
+    pub fn dents(&mut self, handle: Handle) -> usize {
+        self.assembly_world(handle)
+            .map_or(0, |world| world.dents(handle))
+    }
+
     /// Dit qu'un creux existe déjà sous `point`, en espace de part (ADR-235 D4, ADR-241 D6). Faux si l'assembly est inconnue.
     pub fn seed_dent(
         &mut self,

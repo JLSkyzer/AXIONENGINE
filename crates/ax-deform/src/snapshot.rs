@@ -45,9 +45,10 @@ const HEADER: usize = 4;
 const REGION_HEADER: usize = 2 + 3 + 4 + 1 + 4 + 4 + 8;
 
 /// Drapeaux admis dans un instantané : les résidus n'y sont pas (R-213).
-const FLAGS: u8 = TORN | SATURATED;
+const FLAGS: u8 = TORN | KEPT;
 const TORN: u8 = field_flags::TORN as u8;
-const SATURATED: u8 = field_flags::SATURATED as u8;
+/// Ceux que le champ porte tels quels ; `TORN`, lui, se déduit du masque.
+const KEPT: u8 = (field_flags::SATURATED | field_flags::RUPTURED) as u8;
 
 /// Ce qui fait refuser un instantané.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +144,7 @@ pub(crate) fn write(
         out.extend_from_slice(&blob.region.to_le_bytes());
         out.extend_from_slice(&region.lattice.res());
         out.extend_from_slice(&region.law.step().to_le_bytes());
-        out.push(blob.flags & SATURATED | torn);
+        out.push(blob.flags & KEPT | torn);
         out.extend_from_slice(&blob.last_seq.to_le_bytes());
         out.extend_from_slice(&(frame.len() as u32).to_le_bytes());
         out.extend_from_slice(&region.name_hash().to_le_bytes());

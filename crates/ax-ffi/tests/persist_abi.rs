@@ -23,7 +23,7 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::{BodyDesc, PhysicsMaterial};
 use axion_native::abi::{
     axion_asset_load, axion_asset_unload, axion_buffer_acquire, axion_definition_compile,
-    axion_deform_apply, axion_deform_digest, axion_deform_snapshot_apply,
+    axion_deform_apply, axion_deform_digest, axion_deform_repair, axion_deform_snapshot_apply,
     axion_deform_snapshot_write, axion_init, axion_last_error, axion_sim_collect, axion_sim_submit,
     AxionBufferInfo, AxionCollectResult, AXION_OK, AXION_SECTION_NODE, AXION_SECTION_PHYS,
     AXION_SIDE_SERVER,
@@ -338,6 +338,24 @@ fn t1471_le_champ_sauvegarde_revient_par_nom_amorce_ses_creux_et_se_dit() {
     courte.truncate(courte.len() - 1);
     assert_ne!(relire(ctx, relue, &courte), AXION_OK);
     assert_eq!(digest(ctx, relue).expect("champ"), marque);
+
+    // T-1736 : réparée à moitié, la tôle garde ses creux au registre des chocs ; réparée en entier, il est vide, et une charge
+    // posée dessus l'enfonce de nouveau. Une réparation n'est pas une relecture : la métrique de celle-ci ne bouge pas.
+    let creux = |handle: Handle| {
+        context::with(ctx, false, |session| session.physics().dents(handle)).expect("session")
+    };
+    let amorces = metrique(ctx, "axion.deform.restore_dents_seeded");
+    let reparer = |amount: f32| {
+        // SAFETY: aucun pointeur.
+        unsafe { axion_deform_repair(ctx, raw(relue), u32::MAX, amount) }
+    };
+    assert!(creux(relue) > 0);
+    assert_eq!(reparer(0.5), AXION_OK);
+    assert!(creux(relue) > 0, "il en reste la moitié");
+    assert_eq!(reparer(1.0), AXION_OK);
+    assert_eq!(digest(ctx, relue), Ok(Vec::new()));
+    assert_eq!(creux(relue), 0);
+    assert_eq!(metrique(ctx, "axion.deform.restore_dents_seeded"), amorces);
 
     for kind in [
         BufferKind::SimIn,

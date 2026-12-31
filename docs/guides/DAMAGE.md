@@ -1,7 +1,7 @@
 # Les chocs et le dommage
 
 Ce que le moteur calcule quand quelque chose heurte, écrase ou presse une assembly (C-41, [ADR-235](../decisions/ADR-235.md)), et ce que
-cette énergie fait de la santé de ses parts (C-35, [ADR-236](../decisions/ADR-236.md)). Il plie aussi la collision avec le champ de déformation ; ce qui se voit arrive avec les autres chantiers de M6.
+cette énergie fait de la santé de ses parts (C-35, [ADR-236](../decisions/ADR-236.md)). Il plie aussi la collision avec le champ de déformation et déplace ce qui est monté dessus.
 
 ## Ce qu'un choc transmet
 
@@ -55,7 +55,8 @@ autre désigne donc le pousseur. Le moteur s'en souvient `damage.author_memory_s
 ## La collision suit la tôle
 
 Un creux se voit, et il se touche : le solveur, les joueurs et les mobs, les passagers debout et les rayons lisent la forme pliée de **cet** engin.
-Une assembly intacte partage les formes de sa definition et ne coûte rien ; réparée jusqu'au bout, elle les reprend.
+Une assembly intacte partage les formes de sa definition et ne coûte rien ; réparée jusqu'au bout, elle les reprend. Une charge restée posée sur une
+tôle réparée l'enfonce de nouveau, au même fond.
 
 - Tout collider d'une part déformable suit, sur un corps dynamique, **fixe** (une glissière) ou **mené** (une plateforme). Pour en figer un,
   pose [`no_refit`](ASSETS.md) sur lui : un châssis qui doit rester droit, par exemple.
@@ -173,7 +174,13 @@ Tout ce qui appelle `hurt` sur une assembly — épée, flèche, explosion, feu,
 
 `sample_mode` dit d'où vient le point : `center` (le centre), `direct_entity` (la position de l'entité directe, un projectile), `attacker_aim` (le regard de
 l'attaquant), `explosion` (le moteur échantillonne l'enveloppe depuis le centre de l'explosion, que Minecraft annonce par `ExplosionEvent` ; la portée se retrouve des dégâts infligés, de la distance et de l'exposition de l'assembly). Un type de dégâts sans fichier donne un impact contondant de
-`damage.default_energy_per_point` joules par point, au centre de masse, et un avertissement une seule fois. Le serveur et le client doivent avoir les mêmes fichiers : leur
+`damage.default_energy_per_point` joules par point, au centre de masse, et un avertissement une seule fois.
+
+Un bloc qui blesse ce qui le touche (un feu, un cactus) agit sur la pièce dont il touche le collider, à chaque tick, s'il est dans l'étiquette de blocs
+`axion:harms_assemblies`. Un datapack ou un mod y ajoute les siens par `data/axion/tags/blocks/harms_assemblies.json` ; le bloc doit infliger ses dégâts à toute entité
+(`entityInside`), et non aux seuls êtres vivants comme le feu de camp.
+
+Le serveur et le client doivent avoir les mêmes fichiers : leur
 empreinte est dans le handshake, et un client qui diffère est refusé en le disant.
 
 ### Le budget
@@ -332,8 +339,8 @@ qu'un seul mécanisme, que la definition règle ([ADR-242](../decisions/ADR-242.
 - **Une porte qui suit son animation** : au schéma 21, `drives_joint` fait de la pose animée la cible du moteur du joint (un servo de position, avec un `max_force`). La
   physique reprend la main quand l'animation finit ; une porte dont la charnière est enfoncée n'atteint pas sa cible, et on le voit.
 
-Limites : le véhicule d'**un autre joueur** ne reçoit pas encore de décalage chez un client (chantier 7) ; le repère physique d'une attache ne suit pas la bosse, seul son
-test d'écart la voit ; rien de tout cela n'est encore joué en jeu. `/axion metrics` donne `axion.follow.*` : nodes changés, ruptures, roues grippées, assemblies, durée.
+Tous les joueurs le voient, conducteur ou non : chaque client relit ce que sa copie du champ emporte. Une roue grippée et un socket perdu le restent après une sauvegarde, jusqu'à la réparation.
+Limite : le repère physique d'une attache ne suit pas la bosse, seul son test d'écart la voit. `/axion metrics` donne `axion.follow.*` : nodes changés, ruptures, roues grippées, assemblies, durée.
 
 ## Hypothèses et limites
 
@@ -344,9 +351,9 @@ ne compte pas. Le détail est dans [ADR-235](../decisions/ADR-235.md).
 - Les trois valeurs de conversion (`damage.energy_per_health_point`, `damage.default_energy_per_point`, les `energy_per_damage_point` du fichier d'exemple) sont des
   **valeurs de conception, à régler à l'œil** : aucune n'est mesurée.
 - La santé et les étapes des parts se sauvegardent et voyagent jusqu'aux clients ([Réseau](NETWORKING.md)).
-- Un champ d'épave au repos n'est pas encore compressé : il ne compte plus pour `budgets.max_deformed_assemblies`, mais garde sa mémoire (chantier 12).
+- Le champ d'une épave au repos ne compte plus pour `budgets.max_deformed_assemblies`. Il garde sa mémoire tant que la place ne manque pas ; quand elle manque, il se compresse sans perte et se réveille au premier regard.
 - Une zone qui ne désigne qu'une région se résout contre les régions de l'asset ; si l'asset n'a pas cette région, la definition est refusée en la nommant.
-- `DETACHED` n'est atteint par rien en M6.
+- `DETACHED` n'est encore atteint par rien : une pièce ne se détache qu'à partir de M7.
 - Le facteur d'un écouteur sur les chocs physiques réduit ce que le dommage et le champ reçoivent ; il ne réduit **ni** le rapport d'impact de C-41 (que les mods lisent par les
   événements) **ni** ce que l'assembly fait aux entités et aux occupants (CAP-21), qui se règlent par la definition.
 - Le transfert d'une attache n'est pas rejoué sur les clients : c'est du dommage, serveur seul.

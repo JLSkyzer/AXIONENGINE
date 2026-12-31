@@ -976,6 +976,11 @@ impl DeformStore {
                         stress: core::mem::take(&mut field.peak),
                     };
                     self.stats.ruptures += 1;
+                    // Un choc plus petit que la maille peut dépasser la rupture sans rien laisser au champ : signalé, il ne
+                    // rend pas rompue une région intacte (ADR-245).
+                    if torn > 0 || work.plastic.iter().any(|q| *q != [0; 3]) {
+                        field.set_flag(field_flags::RUPTURED, true);
+                    }
                     let place = |r: &Rupture| (r.assembly.index, r.assembly.generation, r.region);
                     match self.ruptures.binary_search_by_key(&place(&rupture), place) {
                         Ok(at) => {
@@ -1709,8 +1714,8 @@ impl DeformStore {
                 field.mark_gaps();
             }
             if field.torn.held() == 0 && scratch.plastic.iter().all(|q| *q == [0; 3]) {
-                // Un instantané a pu la dire déchirée sans dire où : à plat, elle ne l'est plus.
-                field.set_flag(field_flags::TORN, false);
+                // Un instantané a pu la dire déchirée sans dire où : à plat, elle ne l'est plus. Ni rompue.
+                field.set_flag(field_flags::TORN | field_flags::RUPTURED, false);
             }
             if scratch.plastic == scratch.before && !mended {
                 continue;
@@ -1730,6 +1735,32 @@ impl DeformStore {
             changed += 1;
         }
         changed
+    }
+
+    /// Les régions qui ont cédé et ne sont pas réparées, avec leurs cellules déchirées, rangs croissants : ce que le champ en
+    /// garde, endormi, relu ou reçu d'un serveur compris, quand [`Self::take_ruptures`] ne dit que l'instant.
+    #[must_use]
+    pub fn ruptured(&self, handle: Handle) -> Vec<(u16, u32)> {
+        let Some(assembly) = self.assemblies.get(key(handle)) else {
+            return Vec::new();
+        };
+        if assembly.dormant.is_some() {
+            return self
+                .blobs(assembly)
+                .iter()
+                .filter(|blob| u32::from(blob.flags) & field_flags::RUPTURED != 0)
+                .map(|blob| (blob.region, torn_count(&blob.torn)))
+                .collect();
+        }
+        (0u16..)
+            .zip(&assembly.fields)
+            .filter(|(_, field)| {
+                field
+                    .as_ref()
+                    .is_some_and(|f| f.flags & field_flags::RUPTURED != 0)
+            })
+            .map(|(rank, _)| (rank, torn_count(&self.torn(handle, rank))))
+            .collect()
     }
 
     /// Écrit au plus `max` pages de champ à la fin de `out`, au format de `DEFORM_OUT`, et rend leur nombre. Ce qui reste

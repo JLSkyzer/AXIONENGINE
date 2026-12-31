@@ -28,7 +28,7 @@ use ax_model::config::{self, ConfigScope, ParsedValue};
 use crate::assembly;
 use crate::asset_store::{decode_render_asset, requested_sections};
 use crate::context;
-use crate::deform::{Deformation, RegionsError};
+use crate::deform::RegionsError;
 use crate::render;
 use ax_asset::a3d::{announced_total_size, A3dLimits, HEADER_BYTES as A3D_HEADER_BYTES};
 use ax_asset::compile::CompileOptions;
@@ -1594,8 +1594,12 @@ pub unsafe extern "C" fn axion_deform_repair(
             },
         };
         let outcome = context::with(ctx, false, |session| {
-            let deform: &mut Deformation = session.deform();
-            deform.store.repair(assembly_of(assembly), part, amount)
+            let handle = assembly_of(assembly);
+            let repaired = session.deform().store.repair(handle, part, amount);
+            if repaired.is_ok_and(|regions| regions > 0) {
+                crate::persist::redent(session, handle, part);
+            }
+            repaired
         });
         match outcome {
             Ok(Ok(_)) => AXION_OK,
@@ -2741,10 +2745,11 @@ fn submit_commands(session: &mut context::Session, command_count: u32, impact_co
     for payload in &removed {
         if let Some(handle) = read_handle_at(payload, 0) {
             session.forget_animation(handle);
+            // Tenu pour le serveur qui le raconte, son champ reste, et avec lui ce qu'il emporte (ADR-240 D1).
             if session.deform().forget(handle) {
                 session.refit().detach(handle);
+                session.follow().detach(handle);
             }
-            session.follow().detach(handle);
         }
     }
     for (op, payload) in &deformation {
@@ -2793,10 +2798,14 @@ fn hold_field(
     definition: u64,
     tears: bool,
 ) -> Result<(), RegionsError> {
-    let compiled = session
-        .definition(definition)
-        .map(|compiled| (compiled.regions.clone(), compiled.rest.clone()));
-    let (regions, rest) = compiled.unwrap_or((None, None));
+    let compiled = session.definition(definition).map(|compiled| {
+        (
+            compiled.regions.clone(),
+            compiled.rest.clone(),
+            compiled.follow.clone(),
+        )
+    });
+    let (regions, rest, follow) = compiled.unwrap_or((None, None, None));
     // Sans région, le client ne tient que les colliders de rechange, qui suivent l'étape des parts (R-1275).
     let rest = rest.filter(|rest| regions.is_some() || rest.staged());
     match (&regions, &rest) {
@@ -2805,6 +2814,7 @@ fn hold_field(
         (None, None) => {
             if session.deform().release(handle) {
                 session.refit().detach(handle);
+                session.follow().detach(handle);
             }
             return Ok(());
         }
@@ -2812,6 +2822,11 @@ fn hold_field(
     match rest {
         Some(rest) => session.refit().hold(handle, rest),
         None => session.refit().detach(handle),
+    }
+    // CAP-124 : le siège, la vue et le repère du véhicule d'un autre joueur suivent sa tôle, comme chez le serveur.
+    match follow.filter(|_| regions.is_some()) {
+        Some(follow) => session.follow().attach(handle, follow),
+        None => session.follow().detach(handle),
     }
     Ok(())
 }
@@ -3093,6 +3108,7 @@ fn apply_create_assembly(session: &mut context::Session, payload: &[u8]) {
     // ADR-240 D1 : son champ est déjà là, tenu pour le serveur qui le raconte ; ses corps neufs en reprennent la forme.
     if session.deform().holds(header.handle, header.definition) {
         session.refit().reembody(header.handle);
+        session.follow().reembody(header.handle);
         return;
     }
     // ADR-245 D6 : ses régions de déformation, proxies compris. Un SET_DEFORM_REGIONS du même flux les remplacera.
