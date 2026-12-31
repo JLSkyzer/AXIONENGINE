@@ -24,8 +24,14 @@ public final class DeformGeometry {
     /** Octets de l'en-tête de {@code DEFM}. */
     private static final int DEFM_HEADER = 32;
 
+    /** Disposition de {@code DEFM} que ce code lit : 2 depuis la tôle découpée (A416). */
+    private static final int DEFM_LAYOUT = 2;
+
     /** Octets d'une région de {@code DEFM}. */
     private static final int REGION_BYTES = 88;
+
+    /** Octets d'un mesh découpé de {@code DEFM} : le rang de sa source, puis le sien. */
+    private static final int REFINED_BYTES = 8;
 
     /** Octets de l'en-tête de {@code STRC}, et d'une part. */
     private static final int STRC_HEADER = 16;
@@ -89,17 +95,27 @@ public final class DeformGeometry {
         }
     }
 
+    /**
+     * Un mesh et sa version découpée à la maille du champ (ADR-234 D11), deux rangs de la table des meshes.
+     *
+     * @param source le mesh de l'auteur, ou son niveau de détail
+     * @param mesh sa version découpée
+     */
+    public record Refined(int source, int mesh) {}
+
     private final List<Region> regions;
     private final List<String> names;
+    private final List<Refined> refined;
     private final long[] partHashes;
     private final int[] partRoots;
     /** La pose de repos de chaque node dans l'asset : un {@code mat4x3} colonne-major, douze flottants. */
     private final float[][] worlds;
 
-    private DeformGeometry(List<Region> regions, List<String> names, long[] partHashes, int[] partRoots,
-            float[][] worlds) {
+    private DeformGeometry(List<Region> regions, List<String> names, List<Refined> refined, long[] partHashes,
+            int[] partRoots, float[][] worlds) {
         this.regions = regions;
         this.names = names;
+        this.refined = refined;
         this.partHashes = partHashes;
         this.partRoots = partRoots;
         this.worlds = worlds;
@@ -120,7 +136,7 @@ public final class DeformGeometry {
             return null;
         }
         ByteBuffer d = ByteBuffer.wrap(defm).order(ByteOrder.LITTLE_ENDIAN);
-        if (d.getInt(0) != 1) {
+        if (d.getInt(0) != DEFM_LAYOUT) {
             return null;
         }
         long count = Integer.toUnsignedLong(d.getInt(4));
@@ -178,16 +194,31 @@ public final class DeformGeometry {
         if (names == null) {
             return null;
         }
-        return new DeformGeometry(List.of(built), names, partHashes, roots, worlds);
+        return new DeformGeometry(List.of(built), names, refined(d, (int) count), partHashes, roots, worlds);
+    }
+
+    /** Le début de la table des meshes découpés : après les régions, les ancrages, les liaisons et les coutures. */
+    private static long refinedStart(ByteBuffer d, int count) {
+        long anchors = Integer.toUnsignedLong(d.getInt(8));
+        long bindings = Integer.toUnsignedLong(d.getInt(12));
+        long seams = Integer.toUnsignedLong(d.getInt(16));
+        return DEFM_HEADER + (long) count * REGION_BYTES + ((anchors + 3) / 4) * 4 + bindings * 20 + seams * 8;
+    }
+
+    /** Les meshes découpés ; à lire une fois la taille de la section vérifiée par {@link #names}. */
+    private static List<Refined> refined(ByteBuffer d, int count) {
+        int at = (int) refinedStart(d, count);
+        Refined[] refined = new Refined[d.getInt(24)];
+        for (int rank = 0; rank < refined.length; rank++) {
+            refined[rank] = new Refined(d.getInt(at + rank * REFINED_BYTES), d.getInt(at + rank * REFINED_BYTES + 4));
+        }
+        return List.of(refined);
     }
 
     /** Les noms de région, en fin de section : un octet de longueur, puis les octets du nom. */
     private static List<String> names(byte[] defm, ByteBuffer d, int count) {
-        long anchors = Integer.toUnsignedLong(d.getInt(8));
-        long bindings = Integer.toUnsignedLong(d.getInt(12));
-        long seams = Integer.toUnsignedLong(d.getInt(16));
         long namesBytes = Integer.toUnsignedLong(d.getInt(20));
-        long at = DEFM_HEADER + (long) count * REGION_BYTES + ((anchors + 3) / 4) * 4 + bindings * 20 + seams * 8;
+        long at = refinedStart(d, count) + Integer.toUnsignedLong(d.getInt(24)) * REFINED_BYTES;
         if (at + namesBytes != defm.length) {
             return null;
         }
@@ -308,6 +339,11 @@ public final class DeformGeometry {
     /** {@return le nom de chaque région, dans l'ordre des rangs : celui d'une région pavée porte son suffixe de tuile} */
     public List<String> names() {
         return names;
+    }
+
+    /** {@return les meshes qui ont une version découpée à la maille du champ (ADR-234 D11), rangs bruts de la section} */
+    public List<Refined> refined() {
+        return refined;
     }
 
     /**

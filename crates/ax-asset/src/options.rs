@@ -129,6 +129,9 @@ pub struct DeformOptions {
     pub max_regions: u32,
     /// Épaisseur d'une région volumique, en mètres.
     pub sheet_thickness: f32,
+    /// Triangles que la découpe des pièces déformables à la maille du champ peut ajouter, tout l'asset confondu ; 0 : aucune
+    /// découpe, un creux ne se voit que là où le modèle a des sommets (ADR-234 D11).
+    pub max_added_triangles: u32,
 }
 
 impl DeformOptions {
@@ -142,6 +145,7 @@ impl DeformOptions {
         anchor_borders: true,
         max_regions: 32,
         sheet_thickness: 0.002,
+        max_added_triangles: 40_000,
     };
 }
 
@@ -933,7 +937,7 @@ impl Reader {
     }
 
     fn deformation(&mut self, value: &Json, path: &str, options: &mut DeformOptions) {
-        const KEYS: [&str; 9] = [
+        const KEYS: [&str; 10] = [
             "enabled",
             "auto_regions",
             "target_cell_size",
@@ -943,6 +947,7 @@ impl Reader {
             "anchor_borders",
             "max_regions",
             "sheet_thickness",
+            "max_added_triangles",
         ];
         let Some(entries) = self.object(value, path) else {
             return;
@@ -988,6 +993,16 @@ impl Reader {
                         ax_model::dm::integrity::REGIONS_FORMAT_MAX as u32,
                     ) {
                         options.max_regions = count;
+                    }
+                }
+                "max_added_triangles" => {
+                    if let Some(count) = self.integer(
+                        value,
+                        &path,
+                        0,
+                        (ax_model::dm::limits::MAX_INDICES / 3) as u32,
+                    ) {
+                        options.max_added_triangles = count;
                     }
                 }
                 "max_resolution" => self.max_resolution(value, &path, &mut options.max_resolution),
@@ -1211,7 +1226,8 @@ mod tests {
             r#"{ "schema": 1,
                  "deformation": { "enabled": false, "auto_regions": false, "anchor_borders": false,
                                   "target_cell_size": 0.5, "rigid_margin": 0.1, "sheet_thickness": 0.004,
-                                  "max_regions": 100, "max_resolution": [8, 8, 4] },
+                                  "max_regions": 100, "max_resolution": [8, 8, 4],
+                                  "max_added_triangles": 0 },
                  "structure": { "auto_links": false, "default_link": "bolt",
                                 "max_gap": 0.2, "max_link_area": 2.5 } }"#,
         )
@@ -1223,6 +1239,7 @@ mod tests {
         assert_eq!(d.sheet_thickness, 0.004);
         assert_eq!(d.max_regions, 100);
         assert_eq!(d.max_resolution, [8, 8, 4]);
+        assert_eq!(d.max_added_triangles, 0);
         let st = lu.options.structure;
         assert!(!st.auto_links);
         assert_eq!(st.default_link, LinkKind::Bolt);

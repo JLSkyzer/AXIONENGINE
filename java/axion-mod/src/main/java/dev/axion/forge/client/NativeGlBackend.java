@@ -225,7 +225,8 @@ final class NativeGlBackend implements RenderBackend {
 
     @Override
     public long gpuBytes() {
-        return meshes.gpuBytes();
+        // R-750 : toute allocation GPU est comptée, les tampons du champ de déformation compris.
+        return meshes.gpuBytes() + deformBytes();
     }
 
     @Override
@@ -568,7 +569,11 @@ final class NativeGlBackend implements RenderBackend {
                 DeformPart deform = deformed == null ? null
                         : deformPart(deformed, placed, draw, mesh, gpu, carried, streamed,
                                 asset.torn(draw.mesh()) != null);
-                parts.add(new Part(asset, gpu, mesh, draw.mesh(), look, rows, at.light(),
+                // ADR-234 D11 : une pièce abîmée se dessine découpée à la maille du champ, sur les mêmes sommets ; son rang,
+                // qui dit son matériau, reste celui de l'auteur.
+                GeometryTransfer.Mesh shown = deform == null ? mesh
+                        : asset.mesh().meshes().get(deformed.asset().drawn(draw.mesh()));
+                parts.add(new Part(asset, gpu, shown, draw.mesh(), look, rows, at.light(),
                         skinned ? assembly.palette() : RenderPrepCodec.NO_PALETTE, assembly.looks(), rank, streamed,
                         deform));
             }

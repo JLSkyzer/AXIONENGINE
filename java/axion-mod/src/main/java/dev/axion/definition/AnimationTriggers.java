@@ -18,7 +18,7 @@ import java.util.Map;
  *   var:&lt;variable&gt;          la variable devient non nulle (le clip joue) ; revenue à 0, il s'arrête
  *   seat:&lt;siège&gt;:enter      une entité s'assoit dans ce siège
  *   seat:&lt;siège&gt;:exit       une entité le quitte
- *   stage:&lt;part&gt;:&lt;étape&gt;   la part atteint cette étape de dommage (M6 ; accepté, sans effet avant)
+ *   stage:&lt;part&gt;:&lt;étape&gt;   la part entre dans cette étape de dommage (R-1440, amendement A418)
  * </pre>
  *
  * <p>Sans grammaire, pas de machine à états (R-1440) : un déclencheur ne lit qu'un fait, jamais un autre clip.
@@ -42,7 +42,7 @@ public record AnimationTriggers(List<Trigger> triggers) {
         SEAT_ENTER,
         /** Une descente d'un siège. */
         SEAT_EXIT,
-        /** Une étape de dommage (M6). */
+        /** L'entrée d'une part dans une étape de dommage. */
         STAGE
     }
 
@@ -163,6 +163,28 @@ public record AnimationTriggers(List<Trigger> triggers) {
         for (Trigger trigger : triggers) {
             if (trigger.kind() == kind && trigger.key().equals(key)) {
                 matched.add(trigger);
+            }
+        }
+        return matched;
+    }
+
+    /**
+     * {@return les déclencheurs {@code stage:} d'une part qui change d'étape, dans l'ordre des étapes où elle entre} Une part
+     * qu'un choc mène d'un coup de {@code INTACT} à {@code HEAVY} joue aussi ceux de {@code SCRATCHED} et {@code DAMAGED},
+     * comme {@code on_part_stage}.
+     *
+     * @param part le nom de la part
+     * @param from l'étape d'avant, au rang de {@link Damage#STAGES}
+     * @param to l'étape d'après
+     */
+    public List<Trigger> entering(String part, int from, int to) {
+        List<Trigger> matched = new ArrayList<>();
+        if (triggers.isEmpty()) {
+            return matched;
+        }
+        for (int stage : Damage.entered(from, to)) {
+            if (stage >= 0 && stage < Damage.STAGES.size()) {
+                matched.addAll(matching(Kind.STAGE, part + ":" + Damage.STAGES.get(stage)));
             }
         }
         return matched;

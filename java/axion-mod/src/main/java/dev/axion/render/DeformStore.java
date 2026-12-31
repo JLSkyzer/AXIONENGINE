@@ -29,6 +29,14 @@ import java.util.TreeMap;
  * à côté de l'ancienne, qui reste montrée jusqu'à ce que toutes les pages plastiques de la nouvelle soient là.
  * Le champ ne disparaît jamais le temps du changement (R-1231, T-852).
  *
+ * <p><b>Une page jamais reçue est nulle.</b> Le natif n'envoie que les pages qu'un choc touche (R-1293) : les autres ne viennent
+ * jamais. Le miroir les lit à zéro ; un tampon GPU neuf, lui, contient n'importe quoi, et une place reprise ce que son ancien
+ * champ y a laissé. Chaque suite de places prise est donc effacée avant de servir (R-1240, T-1622).
+ *
+ * <p><b>Couches tenues.</b> Au-dessous de Q-2 l'élastique ne se lit pas, au-dessous de Q-3 les résidus non plus
+ * ({@link #shown}) : {@link #hold} rend alors leur tampon au GPU (R-750, T-1635). Le miroir garde tout ; le niveau remonté,
+ * les couches y repartent.
+ *
  * <p>Render thread seul, comme tout ce qui touche au GPU (INV-12).
  */
 public final class DeformStore {
@@ -52,6 +60,23 @@ public final class DeformStore {
          * @param page ses {@link Layer#pageBytes()} octets
          */
         void write(Layer layer, int slot, byte[] page);
+
+        /**
+         * Met des places à zéro : une suite qui vient d'être prise, ou que le GPU de remplacement n'a jamais écrite.
+         *
+         * @param layer la couche
+         * @param slot la première place
+         * @param pages leur nombre
+         */
+        void clear(Layer layer, int slot, int pages);
+
+        /**
+         * Remplace le tampon d'une couche par un neuf, plus petit, son contenu perdu.
+         *
+         * @param layer la couche
+         * @param pages sa nouvelle taille, en pages
+         */
+        void shrink(Layer layer, int pages);
     }
 
     /**
@@ -189,6 +214,10 @@ public final class DeformStore {
     }
 
     private final Slots[] pools = new Slots[3];
+    private final int[] initial = new int[3];
+    private final int[] ceilings = new int[3];
+    /** Les couches qui ont des places au GPU ; le plastique, toujours. */
+    private final boolean[] held = {true, true, true};
     private Uploader uploader;
     private final Map<Integer, Assembly> assemblies = new HashMap<>();
     private final LinkedHashSet<Gen> dirtyGens = new LinkedHashSet<>();
@@ -208,9 +237,81 @@ public final class DeformStore {
         this.uploader = uploader;
         for (Layer layer : Layer.values()) {
             int ceiling = Math.max(1, ceilingPages[layer.ordinal()]);
-            pools[layer.ordinal()] = new Slots(Math.min(initialPages, ceiling), ceiling);
+            ceilings[layer.ordinal()] = ceiling;
+            initial[layer.ordinal()] = Math.min(initialPages, ceiling);
+            pools[layer.ordinal()] = new Slots(initial[layer.ordinal()], ceiling);
             uploader.grow(layer, pools[layer.ordinal()].capacity());
         }
+    }
+
+    /** {@return vrai si ce niveau de rendu lit cette couche} */
+    private static boolean reads(int level, Layer layer) {
+        return switch (layer) {
+            case PLASTIC -> true;
+            case ELASTIC -> level >= 2;
+            case RESIDUAL -> level >= 3;
+        };
+    }
+
+    /**
+     * Ne garde au GPU que les couches que ce niveau lit. Une couche rendue libère son tampon ; reprise, elle y repart du
+     * miroir, à la prochaine frame.
+     *
+     * @param level le niveau le plus haut que le rendu montrera, de 0 à 4
+     */
+    public void hold(int level) {
+        for (Layer layer : Layer.values()) {
+            int at = layer.ordinal();
+            boolean wanted = reads(level, layer);
+            if (held[at] == wanted) {
+                continue;
+            }
+            held[at] = wanted;
+            for (Assembly assembly : assemblies.values()) {
+                for (Field field : assembly.regions) {
+                    if (field == null) {
+                        continue;
+                    }
+                    for (Gen gen : new Gen[] {field.live, field.next}) {
+                        if (gen != null && wanted) {
+                            restore(gen, at, assembly);
+                        } else if (gen != null) {
+                            gen.slot[at] = -1;
+                            gen.slotPages[at] = 0;
+                            gen.dirty[at] = 0;
+                        }
+                    }
+                }
+                assembly.recordsVersion = ++version;
+            }
+            if (!wanted) {
+                pools[at] = new Slots(initial[at], ceilings[at]);
+                uploader.shrink(layer, initial[at]);
+            }
+        }
+    }
+
+    /** Redonne ses places à une couche que le miroir a gardée. */
+    private void restore(Gen gen, int layer, Assembly assembly) {
+        if (gen.received[layer] == 0) {
+            return;
+        }
+        int last = 31 - Integer.numberOfLeadingZeros(gen.received[layer]);
+        if (ensureRun(gen, layer, runPages(gen, layer, last), assembly)) {
+            dirtyGens.add(gen);
+        }
+    }
+
+    /** {@return les octets que {@link #hold} rendrait au GPU en ne gardant que ce que ce niveau lit} */
+    public long reclaimable(int level) {
+        long bytes = 0;
+        for (Layer layer : Layer.values()) {
+            int at = layer.ordinal();
+            if (held[at] && !reads(level, layer)) {
+                bytes += (long) (pools[at].capacity() - initial[at]) * layer.pageBytes();
+            }
+        }
+        return bytes;
     }
 
     /**
@@ -234,7 +335,10 @@ public final class DeformStore {
                         continue;
                     }
                     for (int layer = 0; layer < 3; layer++) {
-                        gen.dirty[layer] = gen.received[layer];
+                        gen.dirty[layer] = held[layer] ? gen.received[layer] : 0;
+                        if (gen.slot[layer] >= 0) {
+                            uploader.clear(Layer.values()[layer], gen.slot[layer], gen.slotPages[layer]);
+                        }
                     }
                     dirtyGens.add(gen);
                 }
@@ -323,12 +427,14 @@ public final class DeformStore {
             pagesRefused++;
             return;
         }
-        if (!ensureRun(gen, layer, runPages(gen, layer, page.page()), assembly)) {
+        if (held[layer] && !ensureRun(gen, layer, runPages(gen, layer, page.page()), assembly)) {
             return;
         }
         gen.mirror[layer][page.page()] = page.data();
         gen.received[layer] |= 1 << page.page();
-        gen.dirty[layer] |= 1 << page.page();
+        if (held[layer]) {
+            gen.dirty[layer] |= 1 << page.page();
+        }
         gen.quantStep = page.quantStep();
         gen.version = page.version();
         if (layer == Layer.RESIDUAL.ordinal()) {
@@ -398,6 +504,7 @@ public final class DeformStore {
         int oldPages = gen.slotPages[layer];
         gen.slot[layer] = start;
         gen.slotPages[layer] = wanted;
+        uploader.clear(Layer.values()[layer], start, wanted);
         if (old >= 0) {
             pool.release(old, oldPages);
         }

@@ -954,8 +954,8 @@ public record Seating(List<Seat> seats, List<Interaction> interactions, List<Str
         EMIT_EVENT("emit_event", null),
         /** Poser une variable de contenu (ADR-163 D2). */
         SET_VARIABLE("set_variable", null),
-        /** Réparer. */
-        REPAIR("repair", "le dommage (M6)"),
+        /** Réparer : l'API répare déjà, l'interaction vient avec les matériaux et la durée d'une réparation (C-46). */
+        REPAIR("repair", "la réparation (M7)"),
         /** Attacher un socket au socket le plus proche d'une autre assembly, ou au bloc visé (ADR-171 D4). */
         ATTACH("attach", null),
         /** Défaire l'attache d'un socket (ADR-171 D4). */

@@ -8,10 +8,12 @@ import java.util.Optional;
  * Les sous-systèmes de la table 24.2, dans l'ordre des champs du {@code QualityProfile} de DM-18.
  *
  * <p>Un sous-système n'a de niveaux que lorsque son composant est livré (R-1810, ADR-144 §1) : d'ici là il
- * n'en a aucun, et le demander se refuse en nommant le jalon qui l'apporte.
+ * n'en a aucun, et le demander se refuse en nommant le jalon qui l'apporte. {@link #COLLIDER_REFIT} est livré mais ne
+ * se règle pas ici : la collision est au serveur, une option commune la règle pour tous (R-1812, A418).
  */
 public enum QualitySubsystem {
-    DEFORMATION(null, "M6"),
+    /** Les cinq niveaux du champ que ce client montre (C-68, A418). */
+    DEFORMATION(QualityLevel.ULTRA, null),
     PARTICLES(null, "M8"),
     SHADOWS(null, "M9"),
     DECALS(null, "M9"),
@@ -20,7 +22,7 @@ public enum QualitySubsystem {
     LIGHTING(QualityLevel.LOW, "M9"),
     /** Les cinq niveaux (ADR-192 D1). */
     SKINNING(QualityLevel.ULTRA, null),
-    COLLIDER_REFIT(null, "M6"),
+    COLLIDER_REFIT(null, null),
     REFLECTIONS(null, "M9"),
     PARALLAX(null, "M9");
 
@@ -40,6 +42,11 @@ public enum QualitySubsystem {
     /** {@return l'option qui force son niveau, ou vide : le refit n'en a pas} */
     public Optional<String> option() {
         return this == COLLIDER_REFIT ? Optional.empty() : Optional.of("quality." + token());
+    }
+
+    /** {@return l'option commune qui le règle au serveur, pour tous, ou vide : il se règle chez chaque joueur} */
+    public Optional<String> serverOption() {
+        return this == COLLIDER_REFIT ? Optional.of("deformation.collider_refit_threshold") : Optional.empty();
     }
 
     /** {@return vrai si ce sous-système a des niveaux} */
@@ -68,6 +75,9 @@ public enum QualitySubsystem {
      * @param texts la langue
      */
     public Optional<String> refusal(QualityLevel level, Texts texts) {
+        if (serverOption().isPresent()) {
+            return Optional.of(texts.get("axion.diag.quality.server_side", token(), serverOption().get()));
+        }
         if (highest == null) {
             return Optional.of(texts.get("axion.diag.quality.arrives", token(), later));
         }

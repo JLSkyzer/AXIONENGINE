@@ -251,6 +251,18 @@ public final class EssaiPrediction {
     /** Le décalage en x de la piste d'arrivée, en blocs : au-delà de la portée de chargement du départ. */
     private static final int DECALAGE_TP = 640;
     private static final String REMPLACEE = "axion:test/vehicule_remplace";
+    /**
+     * A415, ADR-240 : sous {@code AXION_ESSAI_CHOC=1}, le serveur dresse un mur de pierre devant le véhicule en pleine conduite,
+     * à {@link #AVANT_LE_MUR} ticks du premier accélérateur ; le client distant, sous {@code -Daxion.essai.choc}, juge que la
+     * bosse que le serveur calcule arrive jusqu'à son rendu (verdict {@code CHOC}).
+     */
+    private static final boolean CHOC = "1".equals(System.getenv("AXION_ESSAI_CHOC"));
+    private static final boolean CHOC_CLIENT = Boolean.getBoolean("axion.essai.choc");
+    private static final int AVANT_LE_MUR = 50;
+    /** Le mur se dresse à une seconde de route, plus la demi-longueur du véhicule : le client le reçoit avant de le heurter. */
+    private static final double DEMI_LONGUEUR = 3.0;
+    /** Le creux, en mètres, qu'un choc frontal doit laisser pour se voir. */
+    private static final double CREUX_VISIBLE = 0.02;
 
     /**
      * CAP-14 : sous {@code AXION_ESSAI_PASSAGER=1}, un joueur simulé se tient sur le toit du véhicule pendant que le client
@@ -474,6 +486,11 @@ public final class EssaiPrediction {
             if (CHARGE > 0 && depuisLAccelerateur == AVANT_LE_GEL) {
                 charger(CHARGE / 2);
             }
+            if (CHOC && depuisLAccelerateur == AVANT_LE_MUR) {
+                dresserLeMur();
+            } else if (CHOC && depuisLAccelerateur > AVANT_LE_MUR && depuisLAccelerateur % 10 == 0) {
+                LOGGER.info("[essai] serveur : champ {}", empreinte(vehicule));
+            }
             if (GEL && depuisLAccelerateur == AVANT_LE_GEL) {
                 vehicule.setFrozen(true);
                 LOGGER.info("[essai] serveur : véhicule figé à {}", vehicule.position());
@@ -481,6 +498,22 @@ public final class EssaiPrediction {
                 LOGGER.info("[essai] serveur : véhicule rendu au moteur à {}", vehicule.position());
                 vehicule.setFrozen(false);
             }
+        }
+
+        /** Un mur de pierre en travers de la piste, à une seconde de route du véhicule. */
+        private static void dresserLeMur() {
+            net.minecraft.server.level.ServerLevel monde = (net.minecraft.server.level.ServerLevel) vehicule.level();
+            double vitesse = ForgeAxionApi.view(vehicule).linearVelocity().length();
+            int z = (int) Math.floor(vehicule.getZ() - DEMI_LONGUEUR - vitesse);
+            for (int x = 0; x < SOL_LARGEUR; x++) {
+                for (int y = SOL_Y + 1; y <= SOL_Y + 3; y++) {
+                    for (int epaisseur = 0; epaisseur < 2; epaisseur++) {
+                        monde.setBlockAndUpdate(new BlockPos(x + LOIN, y, z - epaisseur), Blocks.STONE_BRICKS.defaultBlockState());
+                    }
+                }
+            }
+            LOGGER.info(String.format(Locale.ROOT, "[essai] serveur : mur dressé en z %d, véhicule en %.2f à %.2f m/s", z,
+                    vehicule.getZ(), vitesse));
         }
 
         /** Pose cette masse sur la première charge que la definition du véhicule déclare (ADR-217 D7). */
@@ -898,11 +931,11 @@ public final class EssaiPrediction {
                     obstacle = RAILS ? AssembliesDeTest.poser(monde, VOIE,
                             new Vec3(LOIN + 8.5, SOL_Y + 1.0, SOL_LONGUEUR - 12.0), new float[] {0f, 0f, 0f, 1f})
                             : AssembliesDeTest.poser(monde, VEHICULE,
-                            new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || VITESSE > 0 || !PASSAGER.isEmpty()
-                                    ? 14.0 : 8.5),
+                            new Vec3(LOIN + (RECHARGE || GLACE || EAU || LEVIER || LONGUE > 0 || VITESSE > 0 || CHOC
+                                    || !PASSAGER.isEmpty() ? 14.0 : 8.5),
                             SOL_Y + (EAU ? 0.5 : 1.0),
                             // Sur la piste longue, derrière le départ : un engin large le prenait dans son aile en roulant.
-                            LONGUE > 0 || VITESSE > 0 ? SOL_LONGUEUR - 4.0 : SOL_LONGUEUR - 12.0 - OBSTACLE),
+                            LONGUE > 0 || VITESSE > 0 || CHOC ? SOL_LONGUEUR - 4.0 : SOL_LONGUEUR - 12.0 - OBSTACLE),
                             new float[] {0f, 0f, 0f, 1f});
                 } catch (IllegalStateException refus) {
                     LOGGER.error("[essai] ÉCHEC : obstacle non posé — {}", refus.getMessage());
@@ -985,7 +1018,7 @@ public final class EssaiPrediction {
                     conduit = -1;
                 }
             }
-            if ((GEL || TP || ECHELLE > 0 || CHARGE > 0) && assis) {
+            if ((GEL || TP || ECHELLE > 0 || CHARGE > 0 || CHOC) && assis) {
                 perturber();
             }
             if (RAILS && assis) {
@@ -1032,6 +1065,21 @@ public final class EssaiPrediction {
                 }
             }
         }
+    }
+
+    /**
+     * {@return l'empreinte du champ de déformation que ce processus tient pour l'assembly} Celle du serveur et celle du client se
+     * comparent (R-1693), une fois l'engin arrêté.
+     */
+    private static String empreinte(AxionEntity assembly) {
+        byte[] bloc = DeformFields.digests(RuntimeAccess.get().outcome().context(), AssemblyRuntime.handleIndexOf(assembly),
+                AssemblyRuntime.GENERATION, new byte[1024]);
+        if (bloc == null || bloc.length == 0) {
+            return "aucun";
+        }
+        java.util.zip.CRC32 somme = new java.util.zip.CRC32();
+        somme.update(bloc);
+        return String.format(Locale.ROOT, "%08x/%d", somme.getValue(), bloc.length);
     }
 
     /** Le client : la conduite, les relevés, le banc des rejeux, le rapport, l'arrêt. */
@@ -1844,7 +1892,7 @@ public final class EssaiPrediction {
                     : !LEVIER_CLIENT && (VITESSE_CLIENT > 0 ? tick >= ATTENTE && tickFinDeVitesse < 0
                     : LONGUE > 0 ? tick >= ATTENTE && tickArrivee < 0
                     : tick >= ATTENTE && tick < ATTENTE + ACCELERE + BRAQUE);
-            boolean gauche = !RAILS_CLIENT && !LEVIER_CLIENT && LONGUE == 0 && VITESSE_CLIENT == 0
+            boolean gauche = !RAILS_CLIENT && !LEVIER_CLIENT && !CHOC_CLIENT && LONGUE == 0 && VITESSE_CLIENT == 0
                     && tick >= ATTENTE + ACCELERE && tick < ATTENTE + ACCELERE + BRAQUE;
             if (BASCULE < ATTENTE) {
                 minecraft.options.keyJump.setDown(tick < ATTENTE);
@@ -1870,6 +1918,9 @@ public final class EssaiPrediction {
             }
             if (TP_CLIENT) {
                 suivreLaTeleportation(minecraft, assembly);
+            }
+            if (CHOC_CLIENT) {
+                suivreLeChoc(assembly);
             }
             if (DISTANCES_CLIENT > 0) {
                 distancesMax = Math.max(distancesMax, assembly.distanceScale());
@@ -2795,6 +2846,9 @@ public final class EssaiPrediction {
             if (TP_CLIENT) {
                 rapport.add(teleportation());
             }
+            if (CHOC_CLIENT) {
+                rapport.add(choc());
+            }
             if (VITESSE_CLIENT > 0) {
                 rapport.add(vitesse());
             }
@@ -2910,6 +2964,42 @@ public final class EssaiPrediction {
             }
             fermerRelais();
             minecraft.stop();
+        }
+
+        /** La vitesse la plus haute avant la bosse, le tick où le rendu en tient une (-1 avant), son creux et son empreinte. */
+        private static double vitesseAvantLeChoc;
+        private static int tickBosse = -1;
+        private static double creux;
+        private static String champ = "aucun";
+        private static boolean champDistant;
+
+        private static void suivreLeChoc(AxionEntity vehicule) {
+            creux = dev.axion.forge.client.ReleveDeformation.creux(vehicule);
+            champDistant |= dev.axion.forge.client.ReleveDeformation.distant();
+            champ = empreinte(vehicule);
+            if (tickBosse >= 0) {
+                return;
+            }
+            BodyState racine = ClientPrediction.predictedRoot();
+            if (racine != null) {
+                float[] v = racine.linearVelocity();
+                vitesseAvantLeChoc = Math.max(vitesseAvantLeChoc,
+                        Math.sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]));
+            }
+            if (creux > 0.0) {
+                tickBosse = tick;
+            }
+        }
+
+        /**
+         * {@return le verdict du choc chez un client distant (A415, ADR-240)} La bosse que le serveur a calculée est dans le magasin que
+         * le rendu dessine, assez creuse pour se voir, et elle vient du champ que ce client tient lui-même.
+         */
+        private static String choc() {
+            boolean reussi = tickBosse > 0 && creux >= CREUX_VISIBLE && champDistant;
+            return String.format(Locale.ROOT, "CHOC : %s — bosse au rendu dès le tick %d, creux de %.3f m à la fin (au moins"
+                    + " %.2f), vitesse %.2f m/s au plus avant elle, champ tenu par ce client %b, champ %s",
+                    reussi ? "réussi" : "ÉCHOUÉ", tickBosse, creux, CREUX_VISIBLE, vitesseAvantLeChoc, champDistant, champ);
         }
 
         /** Les ticks passés hors du volant après le départ, et le tick où le saut se voit ; -1 avant. */

@@ -95,11 +95,15 @@ pub fn validate_container(bytes: &[u8], limits: A3dLimits) -> Result<Vec<String>
         .map_err(CliError::Container)?
     {
         let deform = decode_deform(&payload).map_err(CliError::Container)?;
+        deform
+            .check_refined(&decoded.geometry.meshes)
+            .map_err(CliError::Container)?;
         lines.push(format!(
-            "  déformation : {} région(s), {} liaison(s) d'enveloppe, {} nœud(s) de couture",
+            "  déformation : {} région(s), {} liaison(s) d'enveloppe, {} nœud(s) de couture, {} mesh(s) découpé(s)",
             deform.regions.len(),
             deform.bindings.len(),
-            deform.seams.len()
+            deform.seams.len(),
+            deform.refined.len()
         ));
     }
     if let Some(payload) = file
@@ -185,12 +189,24 @@ f 1//1 3//1 4//1
             lignes[0].starts_with("valide : conteneur A3D v1.2"),
             "{texte}"
         );
+        // Un carré d'un mètre : sa version découpée est dans le fichier, et ne se dessine pas au repos (R-1244).
         assert!(texte.contains("nodes : 1, 1 dessin(s) au repos"), "{texte}");
+        assert!(texte.contains("géométrie : 2 mesh(s), "), "{texte}");
+        assert!(texte.contains(", 1 mesh(s) découpé(s)"), "{texte}");
+        assert!(texte.contains("aucune section PHYS"), "{texte}");
+
+        let mut opts = options("carre.obj", CARRE_OBJ.as_bytes(), false);
+        opts.authored.deformation.max_added_triangles = 0;
+        let entier = compile_source(CARRE_OBJ.as_bytes(), SourceFormat::Obj, |_| None, &opts)
+            .expect("compilation");
+        let texte = validate_container(&entier.bytes, limits())
+            .unwrap()
+            .join("\n");
         assert!(
             texte.contains("1 mesh(s), 4 sommet(s), 6 indice(s)"),
             "{texte}"
         );
-        assert!(texte.contains("aucune section PHYS"), "{texte}");
+        assert!(texte.contains(", 0 mesh(s) découpé(s)"), "{texte}");
     }
 
     #[test]

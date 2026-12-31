@@ -45,6 +45,10 @@ public final class QualityCommands {
         List<String> lines = new ArrayList<>();
         StringJoiner later = new StringJoiner(" ; ");
         for (QualitySubsystem subsystem : QualitySubsystem.values()) {
+            if (subsystem.serverOption().isPresent()) {
+                lines.add(subsystem.refusal(QualityLevel.OFF, texts).orElseThrow());
+                continue;
+            }
             if (!subsystem.delivered()) {
                 later.add(subsystem.refusal(QualityLevel.OFF, texts).orElseThrow());
                 continue;
@@ -112,9 +116,13 @@ public final class QualityCommands {
             line.append(forced != null ? forced : texts.get("axion.diag.quality.backend"));
         } else {
             line.append(forced != null ? forced : texts.get("axion.diag.quality.automatic"));
-            line.append(controller.cpuSkinning()
-                    ? texts.get("axion.diag.quality.cpu")
-                    : texts.get("axion.diag.quality.palettes", controller.skinnedCap()));
+            if (subsystem == QualitySubsystem.DEFORMATION) {
+                line.append(texts.get("axion.diag.quality.deformation_" + level.value()));
+            } else {
+                line.append(controller.cpuSkinning()
+                        ? texts.get("axion.diag.quality.cpu")
+                        : texts.get("axion.diag.quality.palettes", controller.skinnedCap()));
+            }
         }
         controller.constraint(subsystem, texts)
                 .ifPresent(constraint -> line.append(texts.get("axion.diag.quality.constraint", constraint)));

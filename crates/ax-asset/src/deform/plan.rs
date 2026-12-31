@@ -1,6 +1,7 @@
 //! Le plan des régions d'un groupe de sommets : OBB, résolution, pavage des grandes pièces (ADR-234 D2 et D3).
 
 use super::frame::{add, dot, quaternion_of_axes, scale, snapped_axes, sub, Vec3};
+use super::refine::Cell;
 use crate::import::{DeclaredMode, DeclaredRegion};
 use crate::options::DeformOptions;
 use ax_model::dm::integrity::{region_flags, LATTICE_MAX_RES, LATTICE_MIN_RES};
@@ -82,6 +83,31 @@ pub(crate) struct GroupPlan {
     pub regions: Vec<Planned>,
     /// La grille de tuiles ne couvre-t-elle pas l'OBB entière ? (Un pavage.)
     pub tiled: bool,
+}
+
+impl GroupPlan {
+    /// La cellule de ses lattices : toutes ses tuiles ont la même, à la grille globale près.
+    pub(crate) fn cell(&self) -> Cell {
+        let region = &self.regions[0];
+        Cell {
+            axes: region.axes,
+            size: [0, 1, 2]
+                .map(|axis| 2.0 * region.half[axis] / f64::from(region.res[axis].max(2) - 1)),
+        }
+    }
+
+    /// Le rang de la tuile qui tient un point, comme la compilation y range un sommet : sur un bord commun, la suivante.
+    pub(crate) fn tile_of(&self, p: Vec3) -> usize {
+        // Les tuiles vont dans l'ordre de leurs coordonnées : la dernière qui commence avant le point sur chaque axe pavé.
+        self.regions
+            .iter()
+            .rposition(|region| {
+                (0..3).all(|axis| {
+                    !region.tiled[axis] || p[axis] >= region.center[axis] - region.half[axis]
+                })
+            })
+            .unwrap_or(0)
+    }
 }
 
 /// Le plus petit pas d'une grille de pavage : 2⁻¹⁰ m.

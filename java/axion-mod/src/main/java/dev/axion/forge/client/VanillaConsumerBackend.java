@@ -385,6 +385,8 @@ final class VanillaConsumerBackend implements RenderBackend {
                     vertices.first());
             if (moved != null) {
                 vertices = new Vertices(moved[0], moved[1], base, mesh.uvs());
+                // ADR-234 D11 : abîmé, le mesh se dessine découpé à la maille du champ, sur les mêmes sommets.
+                desc = mesh.meshes().get(prepared.asset().drawn(part.draw().mesh()));
             }
         }
         int end = desc.indexOffset() + desc.indexCount();

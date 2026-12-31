@@ -15,18 +15,22 @@
 //! | T-1337 | déterminisme de compilation (T-807) |
 //! | T-1338 | capacités des liaisons dimensionnellement exactes (T-806b) |
 //! | T-1339 | grandes pièces : pavage, coutures égales au bit près (CAP-128) |
+//! | T-1625 | la tôle découpée : aucune arête au-delà de la maille, aucune fente, la même surface |
+//! | T-1626 | ce que la découpe ne touche pas : les données de l'auteur, une pièce rigide, un modèle déjà fin |
+//! | T-1627 | le budget de triangles tient, et l'avertissement le dit |
 
 use ax_asset::a3d::{
     decode_colliders, decode_deform, decode_geometry, decode_nodes, decode_structure, A3dFile,
-    A3dLimits, DeformSection, SectionTag, StructureSection,
+    A3dLimits, DecodedGeometry, DeformSection, SectionTag, StructureSection,
 };
 use ax_asset::collider::ColliderMode;
 use ax_asset::compile::{compile, source_hash, CompileOptions, CompiledAsset};
 use ax_asset::import::{ImportLimits, SourceFormat};
 use ax_asset::options::{AssetOptions, CollisionOptions, StructureOptions};
-use ax_model::dm::integrity::{region_flags, DeformRegionDesc, LinkKind};
+use ax_model::dm::geometry::Vertex;
+use ax_model::dm::integrity::{region_flags, DeformRegionDesc, LinkKind, RefinedMeshDesc};
 use ax_model::dm::scene::NONE_U16;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Le décor : des boîtes, écrites en glTF.
@@ -598,6 +602,7 @@ fn t1332_sans_groupe_de_sommets_tout_est_pleinement_deformable_hors_des_bords() 
     let nodes = decode_nodes(&fichier.section(SectionTag::NODE).unwrap().unwrap()).unwrap();
     let noeud = nodes.names.iter().position(|n| n == "chassis").unwrap();
     let mesh = geometrie.meshes[nodes.nodes[noeud].meshes().start as usize];
+    let (mut dessous, mut a_cote) = (0, 0);
     for k in 0..mesh.vertex_count as usize {
         let sommet = &geometrie.vertices[mesh.vertex_offset as usize + k];
         // Le dessous du châssis est loin de tout ce qui le tient : poids plein. Sa face supérieure porte le capot.
@@ -608,10 +613,22 @@ fn t1332_sans_groupe_de_sommets_tout_est_pleinement_deformable_hors_des_bords() 
                 sommet.position
             );
         }
-        if sommet.position[1] > 0.2 && sommet.position[0] > 0.7 && sommet.position[0] < 1.7 {
-            assert!(sommet.def_w < 255, "sous le capot en {:?}", sommet.position);
+        // Le capot va de x = 0,6 à 1,8 et de z = -0,45 à 0,45. La face n'est tenue que là (A417) : son bord, à 0,9, reste souple.
+        let [x, y, z] = sommet.position;
+        if y > 0.2 && x > 0.7 && x < 1.7 {
+            if z.abs() < 0.45 {
+                assert!(sommet.def_w < 255, "sous le capot en {:?}", sommet.position);
+                dessous += 1;
+            } else if z.abs() > 0.8 {
+                assert_eq!(sommet.def_w, 255, "loin du capot en {:?}", sommet.position);
+                a_cote += 1;
+            }
         }
     }
+    assert!(
+        dessous > 0 && a_cote > 0,
+        "{dessous} sous le capot, {a_cote} à côté"
+    );
 }
 
 #[test]
@@ -1444,6 +1461,285 @@ fn t1339_les_sommets_de_la_coque_appartiennent_chacun_a_une_tuile_qui_les_contie
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T-1625 à T-1627 — la tôle découpée (ADR-234 D11).
+// ---------------------------------------------------------------------------------------------------------------
+
+fn geometrie_de(compiled: &CompiledAsset) -> DecodedGeometry {
+    let fichier = A3dFile::open(&compiled.bytes, A3dLimits::new(1 << 28)).expect("conteneur");
+    decode_geometry(&fichier.section(SectionTag::GEOM).unwrap().unwrap()).expect("GEOM décodable")
+}
+
+/// Les triangles d'un mesh, par la place de leurs sommets.
+fn triangles(geometrie: &DecodedGeometry, mesh: u32) -> Vec<[[f32; 3]; 3]> {
+    let mesh = &geometrie.meshes[mesh as usize];
+    let debut = mesh.index_offset as usize;
+    geometrie.indices[debut..debut + mesh.index_count as usize]
+        .chunks_exact(3)
+        .map(|t| {
+            [t[0], t[1], t[2]]
+                .map(|i| geometrie.vertices[(mesh.vertex_offset + i) as usize].position)
+        })
+        .collect()
+}
+
+fn aire(triangles: &[[[f32; 3]; 3]]) -> f64 {
+    triangles
+        .iter()
+        .map(|t| {
+            let c = |k: usize, axe: usize| f64::from(t[k][axe]) - f64::from(t[0][axe]);
+            let n = [
+                c(1, 1) * c(2, 2) - c(1, 2) * c(2, 1),
+                c(1, 2) * c(2, 0) - c(1, 0) * c(2, 2),
+                c(1, 0) * c(2, 1) - c(1, 1) * c(2, 0),
+            ];
+            (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() * 0.5
+        })
+        .sum()
+}
+
+/// Les arêtes d'une surface qu'un seul triangle borde, sommets confondus par leur place, au bit près : une fente.
+fn aretes_ouvertes(triangles: &[[[f32; 3]; 3]]) -> usize {
+    let mut solde: BTreeMap<([u32; 3], [u32; 3]), i64> = BTreeMap::new();
+    for t in triangles {
+        let bits = t.map(|p| p.map(|c| (c + 0.0).to_bits()));
+        for k in 0..3 {
+            let (a, b) = (bits[k], bits[(k + 1) % 3]);
+            // Deux triangles voisins parcourent leur arête en sens contraires : la somme est nulle.
+            *solde.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+        }
+    }
+    solde.values().filter(|s| **s != 0).count()
+}
+
+/// La plus longue arête d'une surface, en cellules du lattice de `region`.
+fn plus_longue_arete(triangles: &[[[f32; 3]; 3]], region: &DeformRegionDesc) -> f64 {
+    let axes = {
+        let [x, y, z, w] = region.obb_rot.map(f64::from);
+        [
+            [
+                1.0 - 2.0 * (y * y + z * z),
+                2.0 * (x * y + w * z),
+                2.0 * (x * z - w * y),
+            ],
+            [
+                2.0 * (x * y - w * z),
+                1.0 - 2.0 * (x * x + z * z),
+                2.0 * (y * z + w * x),
+            ],
+            [
+                2.0 * (x * z + w * y),
+                2.0 * (y * z - w * x),
+                1.0 - 2.0 * (x * x + y * y),
+            ],
+        ]
+    };
+    let mut pire = 0.0f64;
+    for t in triangles {
+        for k in 0..3 {
+            let e = [0, 1, 2].map(|c| f64::from(t[(k + 1) % 3][c]) - f64::from(t[k][c]));
+            for (rang, axe) in axes.iter().enumerate() {
+                let cellule =
+                    2.0 * f64::from(region.obb_half[rang]) / f64::from(region.res[rang] - 1);
+                let long = (0..3).map(|c| e[c] * axe[c]).sum::<f64>().abs();
+                pire = pire.max(long / cellule);
+            }
+        }
+    }
+    pire
+}
+
+#[test]
+fn t1625_une_tole_de_douze_triangles_se_decoupe_a_la_maille_sans_fente() {
+    // Le châssis est pavé, le capot et le toit tiennent chacun dans une région : les deux cas.
+    let compiled = compile_scene(&carrosserie(), AssetOptions::DEFAULT);
+    let deform = relis(&compiled).deform;
+    let geometrie = geometrie_de(&compiled);
+    let mut sans = AssetOptions::DEFAULT;
+    sans.deformation.max_added_triangles = 0;
+    let d_auteur = geometrie_de(&compile_scene(&carrosserie(), sans));
+    deform
+        .check_refined(&geometrie.meshes)
+        .expect("table juste");
+    let niveau = |entree: &RefinedMeshDesc| geometrie.meshes[entree.source as usize].lod;
+    assert_eq!(
+        deform.refined.iter().filter(|e| niveau(e) == 0).count(),
+        3,
+        "les trois pièces"
+    );
+    assert!(
+        deform.refined.iter().any(|e| niveau(e) > 0),
+        "leurs niveaux de détail aussi"
+    );
+    let resume = compiled.deform.as_ref().unwrap();
+    assert_eq!(resume.refined_meshes, deform.refined.len());
+    let mut ajoutes = 0;
+    for entree in &deform.refined {
+        let source = triangles(&geometrie, entree.source);
+        let fine = triangles(&geometrie, entree.refined);
+        assert!(source.len() <= 12, "la pièce est une boîte");
+        ajoutes += fine.len() - source.len();
+        let region = &deform.regions[usize::from(geometrie.meshes[entree.source as usize].region)];
+        // Une cellule au niveau 0, le double à chaque niveau de détail.
+        let permis = 1.011 * f64::from(1u32 << niveau(entree));
+        assert!(
+            plus_longue_arete(&source, region) > permis,
+            "elle est trop grossière"
+        );
+        let longue = plus_longue_arete(&fine, region);
+        assert!(
+            longue <= permis,
+            "une arête fait {longue} cellule(s), {permis} permises"
+        );
+        // Un niveau de détail peut avoir perdu la tranche d'une tôle mince : lui seul a le droit d'être ouvert.
+        if niveau(entree) == 0 {
+            assert_eq!(aretes_ouvertes(&source), 0);
+            assert_eq!(aretes_ouvertes(&fine), 0, "une fente");
+        }
+        let (avant, apres) = (aire(&source), aire(&fine));
+        assert!(
+            (avant - apres).abs() < 1e-5 * avant,
+            "{avant} m² puis {apres} m²"
+        );
+        // Chaque sommet ajouté se déforme : il porte une région et un poids.
+        let mesh = &geometrie.meshes[entree.refined as usize];
+        let sommets =
+            &geometrie.vertices[mesh.vertex_offset as usize..][..mesh.vertex_count as usize];
+        assert!(sommets
+            .iter()
+            .all(|v| usize::from(v.region) < deform.regions.len()));
+        let d_origine = d_auteur.meshes[entree.source as usize].vertex_count as usize;
+        assert!(sommets[d_origine..].iter().any(|v| v.def_w == 255));
+        assert!(sommets.iter().all(|v| v.weight_sum() == Vertex::WEIGHT_SUM));
+    }
+    assert_eq!(resume.added_triangles, ajoutes);
+    // Le capot tient dans une région. Deux triangles par cellule sur chacune des six faces serait le minimum ; la découpe en fait
+    // au plus le double, là où des moitiés successives en feraient jusqu'à quatre fois plus.
+    let rang = rang_de(&deform, "capot");
+    let capot = deform
+        .refined
+        .iter()
+        .find(|e| niveau(e) == 0 && usize::from(geometrie.meshes[e.source as usize].region) == rang)
+        .expect("le capot découpé");
+    let [x, y, z] = deform.regions[rang]
+        .res
+        .map(|noeuds| usize::from(noeuds) - 1);
+    let minimum = 2 * 2 * (x * y + y * z + z * x);
+    let obtenus = triangles(&geometrie, capot.refined).len();
+    assert!(
+        (minimum..=2 * minimum).contains(&obtenus),
+        "{obtenus} triangles pour un minimum de {minimum}"
+    );
+    assert_eq!(
+        geometrie.vertices.len(),
+        d_auteur.vertices.len() + resume.added_vertices
+    );
+    assert!(
+        ajoutes < 40_000
+            && compiled
+                .warnings
+                .iter()
+                .all(|w| !w.contains("max_added_triangles"))
+    );
+}
+
+#[test]
+fn t1626_la_decoupe_ne_change_rien_aux_donnees_de_l_auteur() {
+    let mut sans = AssetOptions::DEFAULT;
+    sans.deformation.max_added_triangles = 0;
+    let (avant, apres) = (
+        compile_scene(&avec_colliders(), sans),
+        compile_scene(&avec_colliders(), AssetOptions::DEFAULT),
+    );
+    let (d0, mut d1) = (relis(&avant).deform, relis(&apres).deform);
+    let (g0, g1) = (geometrie_de(&avant), geometrie_de(&apres));
+    assert!(d0.refined.is_empty() && !d1.refined.is_empty());
+    assert_eq!(avant.deform.as_ref().unwrap().added_vertices, 0);
+    // Régions, ancrages, liaisons d'enveloppe, coutures, noms : au bit près.
+    d1.refined.clear();
+    assert_eq!(d0, d1);
+    // Les triangles de l'auteur gardent leurs rangs, et ses sommets leur place dans leur mesh.
+    assert_eq!(g1.indices[..g0.indices.len()], g0.indices[..]);
+    for (rang, mesh) in g0.meshes.iter().enumerate() {
+        let autre = &g1.meshes[rang];
+        assert_eq!(
+            (mesh.index_offset, mesh.index_count, mesh.material, mesh.lod),
+            (
+                autre.index_offset,
+                autre.index_count,
+                autre.material,
+                autre.lod
+            )
+        );
+        let n = mesh.vertex_count as usize;
+        assert_eq!(
+            g0.vertices[mesh.vertex_offset as usize..][..n],
+            g1.vertices[autre.vertex_offset as usize..][..n]
+        );
+    }
+}
+
+#[test]
+fn t1626_une_piece_rigide_ou_deja_fine_n_a_pas_de_version_decoupee() {
+    let rigide = compile_scene(
+        &[
+            piece("bloc", [0.0; 3], [0.5, 0.5, 0.5]).axion(r#""no_deform":true"#),
+            piece("tole", [3.0, 0.0, 0.0], [0.5, 0.005, 0.5]),
+        ],
+        AssetOptions::DEFAULT,
+    );
+    let geometrie = geometrie_de(&rigide);
+    let decoupes = relis(&rigide).deform.refined;
+    assert!(!decoupes.is_empty());
+    for entree in &decoupes {
+        let mesh = &geometrie.meshes[entree.source as usize];
+        assert!(mesh.aabb_max[1] < 0.1, "la tôle, pas le bloc");
+    }
+
+    // Une grille de 5 cm sous une maille de 10 cm : le modèle a déjà ce qu'il faut, et ses LOD une maille qui double.
+    let fine = compile_scene(
+        &[piece("tole", [0.0; 3], [0.5, 0.005, 0.5]).decoupe(20)],
+        AssetOptions::DEFAULT,
+    );
+    let geometrie = geometrie_de(&fine);
+    assert!(
+        relis(&fine)
+            .deform
+            .refined
+            .iter()
+            .all(|entree| geometrie.meshes[entree.source as usize].lod > 0),
+        "le niveau 0 reste celui de l'auteur"
+    );
+}
+
+#[test]
+fn t1627_le_budget_de_triangles_tient_et_l_avertissement_le_dit() {
+    let mut authored = AssetOptions::DEFAULT;
+    authored.deformation.max_added_triangles = 400;
+    let compiled = compile_scene(&carrosserie(), authored);
+    let resume = compiled.deform.as_ref().unwrap();
+    assert!(
+        resume.added_triangles > 50 && resume.added_triangles <= 400,
+        "{} triangle(s) ajouté(s)",
+        resume.added_triangles
+    );
+    assert!(
+        compiled
+            .warnings
+            .iter()
+            .any(|w| w.contains("deformation.max_added_triangles")),
+        "{:?}",
+        compiled.warnings
+    );
+    // Le lattice, lui, garde sa maille : c'est le dessin qui est plus grossier, pas le champ.
+    assert_eq!(
+        relis(&compiled).deform.regions,
+        relis(&compile_scene(&carrosserie(), AssetOptions::DEFAULT))
+            .deform
+            .regions
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

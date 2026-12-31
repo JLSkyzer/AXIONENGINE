@@ -980,6 +980,16 @@ fn finish(
                     crate::impacts::owner(asset.nodes, &parts, &materials, placement.root as usize)
                 })
                 .collect(),
+            bodies: compiled
+                .placements()
+                .iter()
+                .map(|placement| {
+                    prepared
+                        .anatomy
+                        .get(placement.root as usize)
+                        .map_or(NONE_U32, |node| node.body)
+                })
+                .collect(),
             compiled: std::sync::Arc::clone(compiled),
         })
     });

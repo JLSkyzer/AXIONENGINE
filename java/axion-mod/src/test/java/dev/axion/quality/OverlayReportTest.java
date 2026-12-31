@@ -20,7 +20,7 @@ class OverlayReportTest {
             5);
     private static final OverlayReport.Render RENDER = new OverlayReport.Render(
             "backend NATIVE (OpenGL 4.6)", List.of("disponibles : éclairage"), 9, 8, 34_000, 14, 12L << 20,
-            3L << 20);
+            3L << 20, new OverlayReport.Deformed(2, 1L << 20, 0, 0));
     private static final OverlayReport.Health SAIN = new OverlayReport.Health(Optional.empty(), List.of(),
             Optional.empty(), Optional.empty());
 
@@ -77,7 +77,8 @@ class OverlayReportTest {
                 "assemblies : 12 connues du client, dont 5 endormies ; corps actifs : 7 sur 12",
                 "dessin : 9 assemblies (8 avec leur asset), 34000 triangles, 14 appels de dessin",
                 "mémoire : native 42.0 Mio ; GPU : textures 12.0 Mio, maillages 3.0 Mio",
-                "déformation (assemblies déformées, mémoire) : avec la M6",
+                "deformation : Q-4 (ultra), automatique",
+                "déformation : 2 assemblies déformées, 1.0 Mio sur le GPU\n",
                 "sim_ns_per_tick : 1.20 ms / 5.00 ms, 3 dépassement(s)",
                 "query_ns_per_tick : 0.04 ms, sans limite",
                 "persistence.journal_ns_per_tick : 0.00 ms / 0.50 ms",
@@ -112,10 +113,12 @@ class OverlayReportTest {
     @DisplayName("TPS estimé ou inconnu, appels de dessin hors du backend natif, export absent")
     void inconnus() {
         var client = new OverlayReport.Client(30, OptionalDouble.of(14.26), true, 0, 0);
-        var render = new OverlayReport.Render("backend VANILLA (shaderpack)", List.of(), 0, 0, 0, -1, 0, 0);
+        var render = new OverlayReport.Render("backend VANILLA (shaderpack)", List.of(), 0, 0, 0, -1, 0, 0,
+                new OverlayReport.Deformed(3, 0, 90_000, 12_000));
         String report = String.join("\n", OverlayReport.lines(client, render, natif(), SAIN, null, LIMITS, Texts.FRENCH));
         has(report, "TPS ~14.3 (estimé)", "appels de dessin inconnus sous ce backend", "mémoire : native inconnue",
-                "corps actifs : inconnus", "budgets : export natif absent");
+                "corps actifs : inconnus", "budgets : export natif absent",
+                "déformation : 3 assemblies déformées, 0.0 Mio sur le GPU, 90000 sommets au CPU, 12000 laissés plats");
         var sans = new OverlayReport.Client(30, OptionalDouble.empty(), true, 0, 0);
         has(String.join("\n", OverlayReport.lines(sans, render, natif(), SAIN, null, LIMITS, Texts.FRENCH)), "TPS inconnu");
     }

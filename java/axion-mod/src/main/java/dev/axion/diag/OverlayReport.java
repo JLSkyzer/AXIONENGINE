@@ -49,9 +49,24 @@ public final class OverlayReport {
      * @param drawCalls appels de dessin du backend natif, ou -1 sous un autre
      * @param textureBytes octets des textures d'AXION sur le GPU
      * @param meshBytes octets de ses maillages
+     * @param deformed ce que la déformation a coûté
      */
     public record Render(String backend, List<String> capabilities, int drawn, int withAsset, long triangles, int drawCalls,
-            long textureBytes, long meshBytes) {}
+            long textureBytes, long meshBytes, Deformed deformed) {}
+
+    /**
+     * La déformation de la dernière image (C-68).
+     *
+     * @param assemblies assemblies déformées dessinées
+     * @param gpuBytes octets de leur champ sur le GPU
+     * @param cpuVertices sommets déformés au CPU, sous le backend vanilla
+     * @param cpuRefused sommets que le plafond du CPU a laissés non déformés
+     */
+    public record Deformed(int assemblies, long gpuBytes, long cpuVertices, long cpuRefused) {
+
+        /** Rien de déformé. */
+        public static final Deformed NONE = new Deformed(0, 0, 0, 0);
+    }
 
     /**
      * Ce qui ne va pas, hors de la qualité du rendu.
@@ -95,7 +110,11 @@ public final class OverlayReport {
                 nativeMemory == null ? texts.get("axion.diag.overlay.memory_unknown")
                         : mebibytes(value(nativeMemory), texts),
                 mebibytes(render.textureBytes(), texts), mebibytes(render.meshBytes(), texts)));
-        lines.add(texts.get("axion.diag.overlay.deformation"));
+        lines.add(texts.get("axion.diag.overlay.deformation", render.deformed().assemblies(),
+                mebibytes(render.deformed().gpuBytes(), texts))
+                + (render.deformed().cpuVertices() + render.deformed().cpuRefused() == 0 ? ""
+                        : texts.get("axion.diag.overlay.deformation_cpu", render.deformed().cpuVertices(),
+                                render.deformed().cpuRefused())));
         budgets(lines, metrics, limits, texts);
         lines.addAll(render.capabilities());
         // Le signe de section ouvre un code de couleur dans la police de Minecraft.

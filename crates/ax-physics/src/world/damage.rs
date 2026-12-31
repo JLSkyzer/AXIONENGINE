@@ -423,6 +423,15 @@ impl PhysicsWorld {
         )
     }
 
+    /// Vrai si une part de l'assembly n'a plus toute sa santé.
+    #[must_use]
+    pub fn is_damaged(&self, assembly: Handle) -> bool {
+        self.damage
+            .assemblies
+            .get(&handle_key(assembly))
+            .is_some_and(|own| (0..own.parts.len()).any(|part| own.fraction(part) < 1.0))
+    }
+
     /// L'énergie de structure et d'usure qu'une part a reçue depuis sa dernière pleine santé, en joules (ce que C-43 et
     /// C-47 liront).
     #[must_use]

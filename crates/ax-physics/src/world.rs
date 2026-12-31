@@ -4197,7 +4197,8 @@ impl PhysicsWorld {
     /// l'emprise du corps de `states[i]`, par construction.
     ///
     /// Flags peuplés : SLEEPING, TOUCHING_GROUND (un contact actif avec une collision du monde au dernier sous-pas,
-    /// ADR-204 D5), IN_FLUID, CLAMPED (garde-fou R-180 du tick) et SUSPENDED. DEFORMED et DAMAGED viendront avec M6. La
+    /// ADR-204 D5), IN_FLUID, CLAMPED (garde-fou R-180 du tick) et SUSPENDED. DEFORMED et DAMAGED sont ceux de l'assembly
+    /// entière : la session les ajoute, elle seule tient les champs (A415). La
     /// part immergée de chaque corps va à `environments`, au même rang ; elle n'est pas nulle si et seulement si
     /// IN_FLUID est posé : un seul échantillonnage donne les deux.
     #[must_use]

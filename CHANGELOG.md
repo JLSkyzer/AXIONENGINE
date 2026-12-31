@@ -9,6 +9,9 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- La qualité de la déformation se règle (recette de M6, amendement A418, R-750, R-844 à R-847, T-1634, T-1635) : `/axion deform quality`, l'option `quality.deformation` du joueur, celle de l'installation
+  (`deformation.quality`) quand il laisse `auto`. Sous surcharge, le rendu la baisse avant les niveaux de détail, jamais au point de perdre une bosse ; le dernier palier du budget de mémoire GPU rend les tampons du retour
+  élastique et des plis fins. La mémoire du champ compte enfin dans ce budget, et le diagnostic l'affiche. Une animation déclenchée par `stage:<part>:<étape>` se joue : elle était acceptée et jamais tirée (R-1440, T-1633).
 - Le régime d'une hélice ou d'un rotor se lit (lot d'avant la recette de M6, amendement A412, R-1097, CAP-17, T-1593 à T-1599) : la source `thruster.<n>.rpm` (schéma de definition 22) donne les tr/min de l'arbre qui mène
   le propulseur, autorotation moteur coupé comprise, au tableau de bord, aux pistes et à `VehicleView.thrusterRpm(nom)`, au serveur et chez tous les clients ; un propulseur direct n'en a pas. Deux octets par état de
   véhicule envoyé quand l'arbre tourne, aucun sinon. Le sous-marin d'exemple affiche le régime de son hélice. ABI 87, `SIM_OUT` 27, descripteur de snapshot 27, protocole `AXION-43` : client et serveur se mettent à jour
@@ -270,6 +273,19 @@ Definition of Done (PARTIE 37.3).
   rien n'est prononcé).
 
 ### Corrige
+- Une pièce tenue par ses voisines se déforme enfin (recette de M6, ADR-234 D4 précision du 2026-12-31, amendement A417, R-594, T-1631, T-1632) : la compilation ancrait une face entière dès que la boîte d'une pièce
+  voisine l'effleurait, et 86 des 310 régions des modèles d'exemple et de test ne pouvaient garder aucune bosse (une glissière, les roues, la fourche d'une moto). Une soudure tient maintenant là où elle touche ;
+  `axion-cli inspect` dit combien de nœuds de chaque région sont ancrés. La glissière et la moto d'exemple passent en `axion:sheet_metal`, et la glissière se déclare en coque.
+- `axion-cli lod` et `axion-cli validate` lisent un modèle à tôle découpée : l'aperçu des niveaux de détail comptait les versions découpées comme des meshes de l'auteur.
+- Un creux se voit même sur un modèle simple (recette de M6, ADR-234 D11, amendement A416, R-593, R-1244, T-1623 à T-1630) : le champ déplace des sommets, et un capot de quelques triangles n'en a pas là où le choc tombe. La
+  compilation prépare une version découpée de chaque pièce déformable, à la maille du lattice ; le jeu la dessine quand la pièce est abîmée, et garde tes triangles sinon. Rien à annoter ; `deformation.max_added_triangles`
+  (40 000 par défaut, `0` : aucune découpe) la borne. Compilateur 18 : les assets se recompilent au premier lancement ; ni protocole ni sauvegarde ne changent.
+- Une pièce déformée ne lance plus de pointes de tôle au hasard (recette de M6, ADR-246 précision du 2026-12-31, amendement A415, T-1622) : la mémoire du GPU réservée au champ d'une pièce est effacée avant de servir.
+- Les bosses s'affichent, et ne disparaissent plus quand on détourne la tête (recette de M6, ADR-246 précision du 2026-12-30, amendement A415, T-1617 à T-1620) : le tampon qui porte la déformation au rendu annonçait zéro octet, et rien ne se dessinait ; le rendu oubliait la déformation de tout véhicule sorti de l'image, et le moteur ne la
+  renvoyait jamais. Il la garde, et la redemande en entier pour un véhicule qui revient dans le monde du joueur. `/axion deform <cible> show` dit enfin si une assembly est déformée ou endommagée.
+- Un choc laisse enfin une bosse visible (recette de M6, ADR-242 et ADR-245 précisions du 2026-12-30, amendement A415, T-1615, T-1616) : contre un mur, le buggy d'exemple ne gardait aucun creux, de 4 à 20 m/s. Il est
+  maintenant en `axion:sheet_metal`, dont la limite d'élasticité baisse à 1 MPa avec la dureté ; à 12 m/s, il garde un creux d'environ 9 cm (mesuré au natif, sans jeu). Un choc creuse aussi les autres pièces du même
+  corps à sa portée : le capot et la carrosserie s'enfoncent avec le châssis. **Un moddeur déclare `axion:sheet_metal` sur ce qui doit se cabosser** ; l'acier plein reste sans marque. Ni protocole ni format ne changent.
 - À grande vitesse, l'engin prédit ne heurte plus un chunk que le client n'a pas encore reçu (recette de M6, ADR-212, amendement A414, R-647, R-1683, T-1610 à T-1614) : la garde de la prédiction regarde toute la
   course jusqu'au présent du client, et non plus 48 blocs ; loin au-dessus du sol des chunks voisins, un chunk manquant est vide chez le client comme au serveur. Près du sol, la prédiction se coupe le temps
   que le chunk arrive. Le client applique la marge par défaut (96 blocs) ; ni protocole ni format ne changent.

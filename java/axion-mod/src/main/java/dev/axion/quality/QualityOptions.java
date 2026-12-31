@@ -23,4 +23,17 @@ public final class QualityOptions {
         }
         return forced;
     }
+
+    /**
+     * {@return les mêmes niveaux, celui que l'installation propose pour la déformation ({@code deformation.quality}, option
+     * commune) compris quand le joueur laisse {@code quality.deformation} en {@code auto} (A418)}
+     *
+     * @param value la valeur d'une option du client, par son chemin
+     * @param installation la valeur de {@code deformation.quality}
+     */
+    public static Map<QualitySubsystem, QualityLevel> forced(Function<String, String> value, String installation) {
+        Map<QualitySubsystem, QualityLevel> forced = forced(value);
+        QualityLevel.parse(installation).ifPresent(level -> forced.putIfAbsent(QualitySubsystem.DEFORMATION, level));
+        return forced;
+    }
 }

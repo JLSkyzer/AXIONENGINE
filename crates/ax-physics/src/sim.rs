@@ -2572,6 +2572,13 @@ impl SimDriver {
         self.assembly_world_ref(handle)?.part_health(handle)
     }
 
+    /// Vrai si une part de l'assembly n'a plus toute sa santé.
+    #[must_use]
+    pub fn is_damaged(&self, handle: Handle) -> bool {
+        self.assembly_world_ref(handle)
+            .is_some_and(|world| world.is_damaged(handle))
+    }
+
     /// Les énergies de structure et d'usure qu'une part a reçues, en joules, en nombres complets (ADR-241 D4) ; `None` si
     /// l'assembly ou la part est inconnue.
     #[must_use]

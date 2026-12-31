@@ -294,6 +294,9 @@ minecraft {
             property 'axion.essai.gel', project.hasProperty('essaiGel').toString()
             // -PessaiTp : le client juge la téléportation au volant (ADR-183 D2 ; le serveur sous AXION_ESSAI_TP=1).
             property 'axion.essai.tp', project.hasProperty('essaiTp').toString()
+            // -PessaiChoc (prediction.py --choc) : le client juge que la bosse du choc arrive à son rendu (A415 ; le serveur sous
+            // AXION_ESSAI_CHOC=1).
+            property 'axion.essai.choc', project.hasProperty('essaiChoc').toString()
             // -PessaiEchelle=<facteur> : le client juge le changement d'échelle au volant (ADR-189 ; le serveur sous
             // AXION_ESSAI_ECHELLE=<facteur>).
             property 'axion.essai.echelle', project.findProperty('essaiEchelle') ?: '0'
@@ -679,6 +682,20 @@ minecraft {
             args '--width', '1920', '--height', '984'
         }
 
+        filmChocs {
+            // Le film des chocs de M6 (FilmDesChocs, CDC 14.14) : cinq vitesses contre un mur, les avants vus de pres, le choc
+            // repete, une glissiere. -PfilmDefinition=<definition> lance un autre vehicule.
+            parent minecraft.runs.client
+            workingDirectory rootProject.file('.runs/film-chocs')
+            property 'axion.film', 'chocs'
+            property 'axion.film.definition', (findProperty('filmDefinition') ?: 'axion:example/buggy').toString()
+            property 'axion.film.court', project.hasProperty('filmCourt').toString()
+            property 'axion.souris.libre', 'true'
+            // Le buggy et la glissiere d'exemple sont du contenu de demonstration (R-1790), eteint par defaut.
+            property 'axion.content.examples', 'true'
+            jvmArgs '-Xmx4G'
+            args '--width', '1920', '--height', '984'
+        }
         filmBuggys {
             // Le film des buggys d'exemple (FilmDesBuggys) : monter au clic droit et des roues qui tournent dans le sens
             // de la marche. -PfilmTemoin=<definition> joue d'abord la même scène sur un témoin de l'ancien comportement.

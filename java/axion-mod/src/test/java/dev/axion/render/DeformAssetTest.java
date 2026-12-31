@@ -83,6 +83,33 @@ class DeformAssetTest {
     }
 
     @Test
+    @DisplayName("T-1629 : un mesh abîmé se dessine par sa version découpée, jamais par un mesh d'une autre plage de sommets")
+    void drawnMesh() {
+        // Cinq meshes : le 3 est la version découpée du 0, le 4 celle du 1 ; ils partagent la plage de leur source.
+        byte[] bytes = TestGeometry.bytes(TestGeometry.white(0, 0), TestGeometry.white(0, 0), TestGeometry.white(0, 0),
+                TestGeometry.white(0, 0), TestGeometry.white(0, 0));
+        ByteBuffer out = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(16 + 3 * 48, 0);
+        out.putInt(16 + 4 * 48, 3);
+        int first = 16 + 5 * 48;
+        for (int vertex = 0; vertex < 15; vertex++) {
+            bytes[first + vertex * 48 + 40] = (byte) (vertex < 6 ? vertex / 3 : 255);
+            bytes[first + vertex * 48 + 41] = (byte) (vertex < 6 ? 255 : 0);
+        }
+        GeometryTransfer mesh = GeometryTransfer.parse(bytes);
+        List<DeformTestGeometry.Region> two = List.of(
+                DeformTestGeometry.region("panel", 0, 3, 0, 0, 0, 1), DeformTestGeometry.region("hood", 1, 3, 0, 0, 0, 1));
+        DeformAsset asset = new DeformAsset(DeformTestGeometry.twoParts(two, new int[][] {{0, 3}, {1, 4}}), mesh);
+        assertArrayEquals(new int[] {3, 4, 2, 3, 4}, java.util.stream.IntStream.range(0, 5).map(asset::drawn).toArray());
+        assertEquals(6, asset.deformableVertices(), "une plage partagée compte une fois (R-1243)");
+        // Une table qui désigne une autre plage, ou un mesh absent : le mesh de l'auteur.
+        DeformAsset wrong = new DeformAsset(DeformTestGeometry.twoParts(two, new int[][] {{0, 4}, {1, 9}, {-1, 3}}), mesh);
+        assertArrayEquals(new int[] {0, 1, 2, 3, 4}, java.util.stream.IntStream.range(0, 5).map(wrong::drawn).toArray());
+        assertArrayEquals(new int[] {0, 1, 2}, java.util.stream.IntStream.range(0, 3)
+                .map(new DeformAsset(regions(), geometry())::drawn).toArray(), "sans table, rien ne change");
+    }
+
+    @Test
     @DisplayName("T-1426 : la recherche d'un résidu n'est dans la variante que d'un mesh dont une région en a, au niveau Q-3")
     void residualVariant() {
         DeformGeometry regions = regions();

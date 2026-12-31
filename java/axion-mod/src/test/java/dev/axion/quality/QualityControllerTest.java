@@ -299,11 +299,69 @@ class QualityControllerTest {
     }
 
     @Test
+    @DisplayName("T-1634 : la déformation part de Q-4, un niveau forcé la tient, et rien d'autre n'y touche (R-840)")
+    void laDeformationSeForce() {
+        QualityController controller = chaine(true, Map.of());
+        assertEquals(QualityLevel.ULTRA, controller.level(QualitySubsystem.DEFORMATION));
+        controller.deformationShown(true);
+        controller.force(QualitySubsystem.DEFORMATION, QualityLevel.HIGH);
+        List<QualityChange> changes = windows(controller, OVER, 30);
+        assertEquals("LOD 0>1", steps(changes).get(0), "le cran d'un niveau forcé se passe");
+        controller.squeezeDeformation(true);
+        assertEquals(QualityLevel.HIGH, controller.level(QualitySubsystem.DEFORMATION));
+
+        controller.force(QualitySubsystem.DEFORMATION, QualityLevel.OFF);
+        assertEquals(QualityLevel.OFF, controller.level(QualitySubsystem.DEFORMATION));
+        controller.auto(QualitySubsystem.DEFORMATION);
+        assertEquals(QualityLevel.LOW, controller.level(QualitySubsystem.DEFORMATION), "le budget GPU la tient encore");
+        controller.squeezeDeformation(false);
+        assertEquals(QualityLevel.ULTRA, controller.level(QualitySubsystem.DEFORMATION));
+    }
+
+    @Test
+    @DisplayName("T-1634 : une déformation à l'image cède ses crans d'abord (19.12, étape 6), et les reprend en dernier")
+    void laDeformationCedeDAbord() {
+        QualityController controller = chaine(true, Map.of());
+        controller.deformationShown(true);
+        assertEquals(16, controller.renderSteps());
+        List<QualityChange> down = windows(controller, OVER, 160);
+        List<String> ladder = new ArrayList<>(List.of("DEFORMATION 4>3", "DEFORMATION 3>2", "DEFORMATION 2>1"));
+        ladder.addAll(NATIVE_LADDER);
+        assertEquals(ladder, steps(down));
+        assertEquals(QualityLevel.LOW, controller.level(QualitySubsystem.DEFORMATION), "jamais jusqu'aux variantes");
+        assertEquals(Optional.of(down.get(2)), controller.lastChange(QualitySubsystem.DEFORMATION));
+        assertTrue(down.get(0).describe().contains("qualité déformation Q-4 (ultra) → Q-3 (high)"), down.get(0).describe());
+
+        // Le champ sorti de l'image, les crans pris restent, et se rendent les derniers.
+        controller.deformationShown(false);
+        assertEquals(16, controller.renderDepth());
+        List<String> up = steps(windows(controller, CALM, 400)).stream().filter(step -> !step.startsWith("SKINNING")).toList();
+        assertEquals(List.of("DEFORMATION 1>2", "DEFORMATION 2>3", "DEFORMATION 3>4"), up.subList(up.size() - 3, up.size()));
+        assertEquals(QualityLevel.ULTRA, controller.level(QualitySubsystem.DEFORMATION));
+    }
+
+    @Test
+    @DisplayName("T-1634 : rien de déformé à l'image, ou trop de triangles : le cran ne rendrait rien, il se passe (R-847)")
+    void leCranDeDeformationSePasse() {
+        QualityController nothing = chaine(true, Map.of());
+        assertEquals("LOD 0>1", steps(windows(nothing, OVER, 3)).get(0));
+        assertEquals(QualityLevel.ULTRA, nothing.level(QualitySubsystem.DEFORMATION));
+
+        QualityController triangles = chaine(true, Map.of());
+        triangles.deformationShown(true);
+        triangles.triangleBudget(TRIANGLE_BUDGET);
+        assertEquals("LOD 0>1", steps(windows(triangles, CALM, 4_000_000, 3)).get(0));
+    }
+
+    @Test
     void leProfilSuitLOrdreDeDm18() {
         QualityController controller = controller(true, 128, Map.of());
         byte[] expected = new byte[QualityProfile.BYTES];
         expected[5] = 1;
         expected[6] = 2;
+        assertArrayEquals(expected, controller.profile().encode());
+        // A418 : le niveau de la déformation part assembly par assembly ; ce que personne ne regarde n'écrit rien.
+        controller.force(QualitySubsystem.DEFORMATION, QualityLevel.HIGH);
         assertArrayEquals(expected, controller.profile().encode());
     }
 }

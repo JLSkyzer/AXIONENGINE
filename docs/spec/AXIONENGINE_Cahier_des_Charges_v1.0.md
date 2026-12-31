@@ -1966,19 +1966,24 @@ C. POIDS DE DÉFORMATION
  6. def_w par sommet = produit de :
        - le vertex group Blender "axion_deform" s'il existe (valeur 0..1)
        - un facteur de rigidité de bord : smoothstep(d_bord / rigid_margin)
-         où d_bord est la distance au plus proche bord ANCRÉ de la région
+         où d_bord est la distance à la plus proche ZONE TENUE de la région
          (précisé par A397 : la formule `1 - smoothstep` rendait les bords plus
          souples que le centre ; une face de couture n'est pas un bord ; une
-         région sans face ancrée a un facteur de 1)
+         région que rien ne tient a un facteur de 1 ; précisé par A417 : la zone
+         tenue est la place des nœuds ancrés, non la face entière)
        - 0 si le sommet appartient à un node NO_DEFORM (extras `no_deform`) ou
          à un matériau NON_DEFORMABLE (jugé par la definition, qui connaît le
          registre ; la compilation d'asset ne le voit pas)
  7. quantifier en u8
 
 D. ANCRAGES
- 8. les nœuds de lattice situés hors de l'enveloppe de la part, ou marqués par
-    l'auteur, ou appartenant à une face déclarée ANCHORED_BORDER, sont ancrés :
-    leur déplacement est forcé à zéro (les bords soudés ne bougent pas)
+ 8. sont ancrés, déplacement forcé à zéro (les bords soudés ne bougent pas) :
+       - les nœuds des faces déclarées par l'auteur (`anchor_faces`), entières
+       - sur une face soudable, les nœuds devant lesquels passe un triangle
+         d'une part liée : la place d'un nœud est une demi-maille de part et
+         d'autre, sans sortir de la face, à `struct.max_gap` près (A417, R-594)
+       - des soudures automatiques qui tiendraient TOUS les nœuds n'en tiennent
+         aucun
 
 E. LIAISON POINTS D'ENVELOPPE -> LATTICE
  9. pour chaque collider REFITTABLE de la part : ses points d'enveloppe reçoivent
@@ -2010,10 +2015,26 @@ G. VALIDATION FINALE
     résolutions de lattice), avec avertissement, jusqu'à respecter les limites ;
     si même la maille la plus grossière ne tient pas, les groupes les moins
     prioritaires restent rigides, un avertissement chacun
+
+H. TÔLE DÉCOUPÉE (A416, après tout le reste, qu'elle ne change pas)
+14. pour chaque mesh dont les sommets ont une région souple, niveaux de détail
+    compris : une seconde liste de triangles, sur la même surface, dont aucune
+    arête ne dépasse la cellule du lattice sur aucun de ses axes (à 1 % près) ;
+    une cellule de plus par niveau de détail, en puissances de deux
+    - une arête trop longue se coupe en un nombre entier de parts, en un point
+      que ses seuls bouts décident : aucune fente entre deux triangles voisins
+    - les sommets ajoutés suivent ceux de leur mesh ; région et def_w par les
+      étapes 4 et 6, autres attributs mêlés le long de l'arête
+    - la liste est un mesh de plus ; DEFM dit lequel remplace lequel
+    - au plus deformation.max_added_triangles pour tout l'asset (défaut 40 000,
+      0 : aucune découpe) ; au-delà la maille visée, celle du lattice exceptée,
+      grandit par pas de 1,25, avec avertissement
 ```
 
 - R-590 : la compilation de déformation est **entièrement hors ligne** (compilation d'asset). Aucun calcul de liaison n'a lieu au runtime.
 - R-591 : la génération automatique de région et de liaison structurelle rend le système utilisable **sans aucune annotation d'auteur** : un GLB brut d'une carrosserie devient déformable avec des défauts raisonnables. Les annotations servent à contrôler, pas à activer.
+- R-593 : un creux se voit quel que soit le modèle (A416, ADR-234 D11). Le champ déplace des sommets ; un panneau de deux triangles n'en a qu'à ses coins. La tôle découpée en ajoute à la maille du champ, sans que l'auteur ait à découper quoi que ce soit, et sans rien coûter à un objet intact, qui se dessine avec les triangles de l'auteur (R-1244).
+- R-594 : une soudure tient une face **là où la part voisine la touche**, au triangle près, jamais la face entière ni la boîte englobante de la voisine (A417, ADR-234 D4). Une soudure automatique ne fige jamais une région : si toutes ses faces étaient tenues en tout point, elle n'en tiendrait aucun nœud. Seul l'auteur peut figer une pièce, par `anchor_faces` (la compilation l'avertit alors) ou `no_deform`.
 - R-592 : le compilateur est déterministe (même entrée, même sortie bit à bit), table de coutures comprise : `f64` pour la géométrie, rien d'autre que `+ − × ÷ √`, aucun FMA, aucune itération sur une table de hachage, ordres fixes. Les deux nœuds d'une couture se placent aux mêmes bits (`DeformRegionDesc::node_position` est la formule normative), et la validation le rejoue (A397).
 
 **Budget.** Compilation : `assets.max_compile_ms` partagé avec le reste du pipeline.
@@ -2023,6 +2044,8 @@ G. VALIDATION FINALE
 **Metrics.** `axion.deform.regions_compiled`, `axion.deform.lattice_nodes`, `axion.deform.compile_ms`, `axion.struct.links_generated`.
 
 **Tests (suite, A397).** T-1330 à T-1339 (compilateur 17, `deform_compile.rs` : T-1330 régions automatiques et déclarées, panneau mince qui plie plus que son épaisseur ; T-1331 LOD ; T-1332 poids ; T-1333 ancrages ; T-1334 liaisons d'enveloppe ; T-1335 réseau et boucles ; T-1336 limites de taille et de régions ; T-1337 déterminisme sur plusieurs fils ; T-1338 capacités par l'aire ; T-1339 pavage, coutures au bit, validation d'une couture altérée).
+
+**Tests (A416, A417).** T-1623 à T-1628, T-1630 : la tôle découpée. T-1631, T-1632 : les ancrages là où une part touche l'autre.
 
 **Tests.** T-800 (région auto sur une carrosserie de référence), T-801 (LOD conserve les régions), T-802 (poids de déformation cohérents avec les vertex groups), T-803 (ancrages générés sur les bords soudés), T-804 (liaisons de points d'enveloppe complètes), T-805 (graphe structurel auto acyclique), T-806 (réduction automatique sous la limite de taille), T-807 (déterminisme de compilation).
 
@@ -2461,7 +2484,7 @@ Spécifié intégralement en **PARTIE 19**.
 - libération différée : 3 frames sans usage
 ```
 
-- R-750 : toute allocation GPU est comptée ; dépassement de `budgets.gpu_mem_bytes` → déchargement LRU des assets non visibles, puis réduction forcée de LOD, puis réduction du niveau de qualité de déformation.
+- R-750 : toute allocation GPU est comptée ; dépassement de `budgets.gpu_mem_bytes` → déchargement LRU des assets non visibles, puis réduction forcée de LOD, puis réduction du niveau de qualité de déformation : `Q-1`, les tampons de l'élastique et des résidus rendus, le plastique gardé (R-1231) ; ce dernier palier se passe quand il ne rendrait rien. Les tampons du champ comptent dans le budget (amendement A418).
 - R-751 : toute ressource GL est libérée sur le render thread (INV-12).
 - R-752 : changement de resource pack → libération et reconstruction complètes.
 
@@ -2675,10 +2698,10 @@ Spécifié en **PARTIE 27**.
 - R-841 : le gouverneur n'affecte **jamais** la simulation autoritative serveur d'une façon qui changerait le résultat du jeu : côté serveur, il n'agit que sur des paramètres explicitement déclarés comme sans effet sur la correction (résolution de refit de collider, fréquence d'usure, LOD de particules serveur). La liste de ces paramètres est fermée et documentée ; elle est vide en M5 (ADR-192 D4) : aucun profil ne change la simulation, T-983 et T-984 comparant ses états au bit près sous chaque niveau de chaque champ de DM-18.
 - R-842 : `/axion render quality <subsystem> <level>` et `/axion deform quality <level>` permettent le pilotage manuel.
 - R-843 : **le profil traverse par `axion_set_quality`** (ADR-192 D6, amendement A44). La logique du gouverneur est en Java (`dev.axion.quality`) ; le natif reçoit le `QualityProfile` de DM-18, seize octets, au changement. Un niveau au-delà de Q-4 ou un octet réservé non nul se refuse (`E-2002`) ; le profil vaut jusqu'au suivant, et borne les palettes d'os d'une frame au nombre de la table 24.2 sous `render.max_skinned_instances` — au skinning CPU (Q-0), à ce seul plafond.
-- R-844 : **ce que M5 gouverne** (ADR-192 D1, D3, amendement A44). `skinning` : Q-0 au CPU sous `render.vanilla_max_skinned_vertices`, **dans les deux backends**, Q-1 à Q-4 à 16, 32, 64, 128 instances en palettes GPU sous `render.max_skinned_instances` ; le gouverneur ne descend jamais à Q-0 sous le backend natif. `lighting` : Q-0 vanilla-compat, Q-1 PBR sans sonde ; le forcer choisit le backend, un `render.backend` explicite l'emporte, et le gouverneur n'en change pas en route. Un sous-système pas encore livré n'a aucun niveau, et le demander se refuse en nommant son jalon (R-1810).
-- R-845 : **la machine du rendu** (ADR-192 D2, D9) : fenêtres de 100 images, de leur préparation de rendu et des triangles qu'elles dessinent, décision au p95 ; trois fenêtres au-dessus de `budgets.render_prep_ns` ou de `budgets.max_triangles_frame` font prendre un cran de la chaîne de R-847, 30 s sous 60 % des deux budgets rendent le dernier pris puis, sans cran, montent `skinning`, au plus un changement toutes les 10 s ; un budget nul ne limite rien. Les triangles comptés sont ceux des dessins montrés, au niveau de détail choisi. Chaque changement est journalisé avec sa cause ; `axion.quality.skinning_level`, `axion.quality.lighting_level`, `axion.quality.render_depth` et `axion.quality.changes` le mesurent.
-- R-846 : **le profil initial et le pilotage** (ADR-192 D7, D8) : `skinning` part de Q-2, `lighting` est celui du backend ; le journal dit le profil, les cœurs et la mémoire vidéo (`GL_NVX_gpu_memory_info` ou `GL_ATI_meminfo`, sinon inconnue). La commande de R-842 est propre au client et vaut pour la session ; l'option `quality.<sous-système>` la rend durable ; `/axion deform quality` arrive avec la déformation (M6).
-- R-847 : **la chaîne de dégradation du rendu** (ADR-192 D3, amendement A44) : les étapes 8 à 12 du §19.12, dans cet ordre et un cran à la fois — biais de LOD +1 puis +2 (le plus sévère avec la mémoire GPU) ; `render.max_distance` réduite de 16 blocs en 16 jusqu'à 32 ; nodes de détail et d'intérieur masqués — au schéma 11, ceux que `render.detail_nodes` nomme, avec leurs descendants ; l'assembly où le joueur est monté garde les siens — ; `skinning` descendu jusqu'à Q-1 ; `budgets.max_visible_instances` divisé par deux jusqu'à 64 —, rendus dans l'ordre inverse. Un levier qui ne peut rien est passé, comme `skinning` contre le budget de triangles, qu'il ne réduit pas. Les étapes 1 à 7 s'insèrent devant avec M6 et M9.
+- R-844 : **ce que M5 gouverne** (ADR-192 D1, D3, amendement A44). `skinning` : Q-0 au CPU sous `render.vanilla_max_skinned_vertices`, **dans les deux backends**, Q-1 à Q-4 à 16, 32, 64, 128 instances en palettes GPU sous `render.max_skinned_instances` ; le gouverneur ne descend jamais à Q-0 sous le backend natif. `lighting` : Q-0 vanilla-compat, Q-1 PBR sans sonde ; le forcer choisit le backend, un `render.backend` explicite l'emporte, et le gouverneur n'en change pas en route. Un sous-système pas encore livré n'a aucun niveau, et le demander se refuse en nommant son jalon (R-1810). **Depuis M6** (amendement A418), `deformation` va de Q-0 à Q-4, part de Q-4 et ne descend jamais de lui-même sous Q-1 ; `quality.deformation` du joueur prime, et `auto` prend le niveau que propose `deformation.quality`, l'option de l'installation. `collider_refit` ne se règle pas au client : le demander se refuse en nommant l'option du serveur, `deformation.collider_refit_threshold` (R-1812).
+- R-845 : **la machine du rendu** (ADR-192 D2, D9) : fenêtres de 100 images, de leur préparation de rendu et des triangles qu'elles dessinent, décision au p95 ; trois fenêtres au-dessus de `budgets.render_prep_ns` ou de `budgets.max_triangles_frame` font prendre un cran de la chaîne de R-847, 30 s sous 60 % des deux budgets rendent le dernier pris puis, sans cran, montent `skinning`, au plus un changement toutes les 10 s ; un budget nul ne limite rien. Les triangles comptés sont ceux des dessins montrés, au niveau de détail choisi. Chaque changement est journalisé avec sa cause ; `axion.quality.skinning_level`, `axion.quality.lighting_level`, `axion.quality.deformation_level`, `axion.quality.render_depth` et `axion.quality.changes` le mesurent.
+- R-846 : **le profil initial et le pilotage** (ADR-192 D7, D8) : `skinning` part de Q-2, `lighting` est celui du backend ; le journal dit le profil, les cœurs et la mémoire vidéo (`GL_NVX_gpu_memory_info` ou `GL_ATI_meminfo`, sinon inconnue). La commande de R-842 est propre au client et vaut pour la session ; l'option `quality.<sous-système>` la rend durable ; `/axion deform quality [<niveau>|auto]` est la même commande pour `deformation` (amendement A418).
+- R-847 : **la chaîne de dégradation du rendu** (ADR-192 D3, amendement A44) : les étapes 8 à 12 du §19.12, dans cet ordre et un cran à la fois — biais de LOD +1 puis +2 (le plus sévère avec la mémoire GPU) ; `render.max_distance` réduite de 16 blocs en 16 jusqu'à 32 ; nodes de détail et d'intérieur masqués — au schéma 11, ceux que `render.detail_nodes` nomme, avec leurs descendants ; l'assembly où le joueur est monté garde les siens — ; `skinning` descendu jusqu'à Q-1 ; `budgets.max_visible_instances` divisé par deux jusqu'à 64 —, rendus dans l'ordre inverse. Un levier qui ne peut rien est passé, comme `skinning` contre le budget de triangles, qu'il ne réduit pas. L'étape 6 passe devant (amendement A418) : `deformation` de Q-4 à Q-1, un cran à la fois, passée quand aucune assembly déformée n'est à l'image, quand le niveau est forcé, et contre le budget de triangles. Les étapes 1 à 5 et 7 s'insèrent avec M8 et M9.
 - R-848 : **un mod peut forcer un niveau** (ADR-192 D10, amendement A46). `AxionApi.forceQuality(modId, sous-système, niveau)`, sur le thread principal du client, ne tient que ce que le joueur laisse en automatique : un sous-système qu'une option `quality.*`, la commande de R-842 ou, pour `lighting`, un `render.backend` explicite fixent se refuse en le disant, comme un sous-système qu'un mod tient déjà. Le niveau tenu vaut comme un niveau forcé (R-840) ; le joueur qui force pendant la prise passe devant, et elle reprend quand il revient à l'automatique. La prise se rend par le mod ou au départ du monde ; chaque prise et chaque retour sont journalisés en nommant le mod.
 
 **Budget.** Coût propre négligeable, mesuré, sous 0,1 % d'un cœur.
@@ -2798,7 +2821,8 @@ Spécifié en **PARTIE 19.9**.
     "rigid_margin": 0.05,
     "anchor_borders": true,
     "max_regions": 32,
-    "sheet_thickness": 0.002
+    "sheet_thickness": 0.002,
+    "max_added_triangles": 40000
   },
   "structure": { "auto_links": true, "default_link": "weld",
                  "max_gap": 0.05, "max_link_area": 4.0 },
@@ -2810,6 +2834,7 @@ Spécifié en **PARTIE 19.9**.
 - R-870 : toute option a un défaut ; le fichier est facultatif.
 - R-871 : `up_axis: "z"` applique une rotation de −90° autour de X (exports Blender en Z-up).
 - Options de déformation et de structure effectives depuis le compilateur 17 (A397) : `deformation.max_regions` (de 1 à 254, défaut 32 = R-190 : une règle de compilation, non un format), `deformation.sheet_thickness` (m, épaisseur d'une pièce pleine), `structure.max_gap` (m) et `structure.max_link_area` (m²) ; `deformation.default_material` se lit mais est sans effet à la compilation d'asset (la definition en dispose) et le dit. La clé de configuration `assets.max_deform_bytes` se règle par `ImportLimits::with_max_deform_bytes` ; son câblage jusqu'à l'ABI relève du chantier qui touche `abi.rs`.
+- `deformation.max_added_triangles` (de 0 au tiers des indices admis, défaut 40 000 ; A416) : les triangles que la tôle découpée peut ajouter à l'asset, niveaux de détail compris (5.21, étape 14). C'est une valeur de conception, que rien de mesuré ne fonde encore ; `0` rend le dessin d'avant, où un creux ne se voit que là où le modèle a des sommets.
 - R-872 : `deformation.enabled: false` produit un asset sans section `DEFM` : l'objet reste rendu et simulé, mais n'est pas déformable. C'est un choix d'auteur explicite, pas un défaut.
 - R-873 : `definition_scale` (de 0,1 à 10, 1 par défaut) est posé par le moteur d'après le champ `scale` d'une definition (R-634), jamais par l'auteur d'un asset. Il se compose par produit avec `scale` ; un texte qui ne porte que `schema` et lui laisse la parole au bloc `axion` des `extras` glTF. Le compilateur cuit aussi l'échelle dans les translations des clips et la liaison des os (`COMPILER_VERSION` 16).
 
@@ -2881,7 +2906,7 @@ Spécifié en **PARTIE 19.9**.
 | `SKEL` | `BoneDesc[]` | ✔ | ✔ |
 | `ANIM` | `AnimationDesc[]`, `TrackDesc[]`, clés | ✔ | ✔ |
 | `PART` | `PartDesc[]`, `DamageZoneDesc[]` (avec sous-zones) | ✔ | ✔ |
-| **`DEFM`** | `DeformRegionDesc[]`, bitsets d'ancrage, liaisons de points d'enveloppe, table de coutures, noms (disposition 1, A397) | ✔ | ✔ |
+| **`DEFM`** | `DeformRegionDesc[]`, bitsets d'ancrage, liaisons de points d'enveloppe, table de coutures, meshes découpés, noms (disposition 2, A416) | ✔ | ✔ |
 | **`STRC`** | parts, `StructuralLinkDesc[]`, ordre topologique du réseau de parts (disposition 1, A397) | ✔ | ✔ |
 | **`WEAR`** | zones de surface, `WearProfileDesc` référencés | ✔ | ✔ |
 | **`PART_SET`** | `ParticleSetDesc[]`, contraintes, ancrages, proxies | ✔ (si autorité serveur) | ✔ |
@@ -2892,7 +2917,7 @@ Spécifié en **PARTIE 19.9**.
 | `EXTR` | extras auteur non interprétés, exposés à l'API | ✔ | ✔ |
 
 - `DEFM` et `STRC` se lisent au natif avec `PHYS`, sans bit de section ; une table refusée laisse l'asset se charger, sans région, et un avertissement le dit (A408, ADR-245 D6).
-- `DEFM` et `STRC`, disposition 1 (A397, ADR-234 D9), petit-boutiste, chaque tableau annoncé dans un en-tête borné avant toute allocation (R-901). `DEFM` : en-tête de 32 octets (`layout`, `region_count`, `anchor_bytes`, `binding_count`, `seam_count`, `names_bytes`, 8 octets nuls), `DeformRegionDesc[]` (88 octets), bitsets d'ancrage (un bit par nœud, complétés à 4 octets), `HullBindingDesc[]` (20 octets : collider, point, cellule, position dans la cellule), `SeamNodeDesc[]` (8 octets : région, nœud, région propriétaire, nœud propriétaire), noms (un octet de longueur puis les octets). `STRC` : en-tête de 16 octets, `StructuralPartDesc[]` (24 octets : empreinte du nom, node racine, parent, plage de régions), `StructuralLinkDesc[]` (56 octets), `order: u16[]`. Le conteneur passe en 1.2 : un fichier 1.1, qui n'a pas ces sections, se relit tel quel (R-880, R-891).
+- `DEFM`, disposition 2 (A416), et `STRC`, disposition 1 (A397, ADR-234 D9), petit-boutiste, chaque tableau annoncé dans un en-tête borné avant toute allocation (R-901). `DEFM` : en-tête de 32 octets (`layout`, `region_count`, `anchor_bytes`, `binding_count`, `seam_count`, `names_bytes`, `refined_count`, 4 octets nuls), `DeformRegionDesc[]` (88 octets), bitsets d'ancrage (un bit par nœud, complétés à 4 octets), `HullBindingDesc[]` (20 octets : collider, point, cellule, position dans la cellule), `SeamNodeDesc[]` (8 octets : région, nœud, région propriétaire, nœud propriétaire), `RefinedMeshDesc[]` (8 octets : le rang d'un mesh, celui de sa version découpée ; par source croissante, même plage de sommets et même matériau, vérifié au chargement), noms (un octet de longueur puis les octets). `STRC` : en-tête de 16 octets, `StructuralPartDesc[]` (24 octets : empreinte du nom, node racine, parent, plage de régions), `StructuralLinkDesc[]` (56 octets), `order: u16[]`. Le conteneur passe en 1.2 : un fichier 1.1, qui n'a pas ces sections, se relit tel quel (R-880, R-891).
 - R-880 : tout lecteur ignore proprement une section de tag inconnu.
 - R-881 : sections alignées sur 16 octets pour l'accès direct aux structures `repr(C)`.
 - R-882 : CRC32C vérifié au chargement ; une section corrompue invalide l'asset (`E-3007`) et déclenche la recompilation si la source est disponible.
@@ -4461,7 +4486,7 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
  8. marquer les tranches modifiées dans dirty_slabs ; version += 1
 ```
 
-- R-1219 : **les termes de ce noyau** (ADR-237, amendement A400). `cell_size` : la plus grande arête d'une cellule. `max_radius` : la plus grande dimension de l'OBB. `R.max_strain` : une borne supérieure de ‖F − I‖ sur les cellules touchées. `max_disp` borne la **longueur** du déplacement d'un nœud, dans toute direction (INV-18). L'étape 5 juge les jacobiens des huit coins de chaque cellule touchée, sur le plastique **quantifié seul** ; un nœud à corriger revient à mi-chemin de sa valeur d'avant l'impact, quatre fois au plus, puis à cette valeur : l'état d'avant étant sain, le champ le reste toujours. Un déplacement plastique de moins d'un demi-pas s'arrondit à zéro et ne s'accumule pas : de tout petits chocs répétés ne font pas de bosse.
+- R-1219 : **les termes de ce noyau** (ADR-237, amendement A400). `cell_size` : la plus grande arête d'une cellule. `max_radius` : la plus grande dimension de l'OBB. `R.max_strain` : une borne supérieure de ‖F − I‖ sur les cellules touchées. `max_disp` borne la **longueur** du déplacement d'un nœud, dans toute direction (INV-18). L'étape 5 juge les jacobiens des huit coins de chaque cellule touchée, sur le plastique **quantifié seul** ; un nœud à corriger revient à mi-chemin de sa valeur d'avant l'impact, quatre fois au plus, puis à cette valeur : l'état d'avant étant sain, le champ le reste toujours. Un déplacement plastique de moins d'un demi-pas s'arrondit à zéro et ne s'accumule pas : de tout petits chocs répétés ne font pas de bosse. **Ce qu'un choc creuse** (ADR-245 D7, amendement A415, T-1615) : la région frappée, les tuiles de la même pièce à sa portée, et les autres pièces du **même corps rigide** à sa portée, chacune dans son repère et selon son matériau, les 32 plus touchées au plus. Une pièce qu'un joint détache n'est pas creusée par le choc de sa voisine. Le serveur fait ces copies ; chacune voyage comme un impact ordinaire.
 - R-1220 : toutes les opérations de ce noyau utilisent exclusivement `+ - * / sqrt` et les fonctions de `det` (C-16). Aucune fonction transcendante. Ordre d'itération des nœuds fixé par index croissant.
 - R-1221 : le retour élastique est intégré chaque tick : `d_élastique_i *= (1 - M.damping·dt)`, avec seuil d'annulation. Au niveau `Q-4`, un ressort amorti est intégré à la place, produisant une oscillation de tôle.
 - R-1222 : l'accumulation est **naturellement correcte** : deux impacts successifs au même endroit s'additionnent dans le champ plastique, en saturant à `max_disp` (T-812).
@@ -4525,10 +4550,11 @@ CHEMIN COMPUTE (optionnel, H-05)
   Ce chemin est une OPTIMISATION : le rendu est identique sans lui.
 ```
 
-- R-1240 : la déformation n'entraîne **aucune reconstruction de mesh** ni réallocation de VBO. La géométrie source reste partagée entre toutes les instances (R-960).
+- R-1240 : la déformation n'entraîne **aucune reconstruction de mesh** ni réallocation de VBO. La géométrie source reste partagée entre toutes les instances (R-960). **Le client garde le champ de toute assembly présente dans son monde**, dans l'image ou non ; il ne l'oublie que quand elle en part, et une assembly qu'il découvre ou retrouve se fait réécrire en entier, par un passage au niveau 0 (amendement A415, ADR-246). **Une place prise dans la mémoire du GPU est effacée avant de servir** : le natif n'écrit que les pages qui portent quelque chose, et une page jamais écrite montrerait ce que le pilote y a laissé (T-1622).
 - R-1241 : les 8 lectures TBO sont partagées entre le calcul de `D` et celui de `F` (les mêmes valeurs de nœuds servent aux deux), ce qui borne le coût à **8 lectures par couche présente** et par sommet déformé (ADR-239, amendement A402) : 8 pour le plastique, 8 de plus pour l'élastique (`Q ≥ 2`), puis au plus ⌈log₂(n + 1)⌉ pour le résidu (`Q ≥ 3`, recherche dichotomique dans la plage de la région, 16 sondes au plus). Le compteur d'instrumentation de T-911 les compte pour chaque couche.
 - R-1242 : un mesh dont aucun sommet n'a de région (`region == 255` partout) est compilé avec la variante de shader **non déformée** : il ne paie aucune lecture de champ ni aucun calcul de gradient. C'est un coût GPU **identique à celui d'un mesh non déformable**, et non un coût nul au sens absolu (14.11bis).
 - R-1243 : en backend `VANILLA_CONSUMER`, la déformation est appliquée sur CPU au moment de l'émission des sommets, avec le plafond `render.vanilla_max_deformed_vertices` ; au-delà, l'instance est émise non déformée et un compteur est incrémenté. Les assemblies les plus proches sont déformées d'abord ; le compteur est `axion.render.vanilla_deformed_capped` (ADR-239, amendement A402).
+- R-1244 : un mesh dont une région **montre un champ** se dessine par sa version découpée (R-593), sur les mêmes sommets, avec le même matériau ; sinon par les triangles de l'auteur. Le choix se fait par dessin et par frame, sans envoi au GPU : les deux listes sont dans l'arène de l'asset (amendement A416). Un mesh sans champ montré (`Q-0`, hors du plafond de R-1243, ou intact) paie ce qu'il payait.
 
 ## 14.7 LOD de déformation
 
@@ -5257,7 +5283,7 @@ T-945  1000 ensembles VISUAL : dégradation propre, framerate borné
 - crossfade linéaire sur une durée déclarée
 ```
 
-- R-1440 : le nombre de couches est figé à 4. Une machine à états d'animation complète est hors périmètre V1.0 ; elle est remplacée par des couches, des poids pilotables et des variables déclaratives, ce qui couvre les besoins sans introduire un langage de graphe. Au schéma 7, le `trigger` d'une animation suit une grammaire fermée, évaluée au serveur — `interact:<node>`, `event:<événement>`, `var:<variable>` (non nulle : le clip joue ; revenue à 0 : il s'arrête), `seat:<siège>:enter`, `seat:<siège>:exit`, `stage:<part>:<étape>` (M6) —, et ce qu'il nomme existe ; un déclencheur ne lit qu'un fait, jamais un autre clip (ADR-174 D4, amendement A25). Le poids d'une couche se pilote par la `weight_source` d'une animation, une source de l'ANNEXE A.4 que chaque client évalue à l'image et que le serveur ne réplique pas — une couche au plus par source, commande native `SET_WEIGHT` (ABI 28) —, et une couche se restreint aux nodes de son `mask`, que le descripteur 10 réplique avec elle.
+- R-1440 : le nombre de couches est figé à 4. Une machine à états d'animation complète est hors périmètre V1.0 ; elle est remplacée par des couches, des poids pilotables et des variables déclaratives, ce qui couvre les besoins sans introduire un langage de graphe. Au schéma 7, le `trigger` d'une animation suit une grammaire fermée, évaluée au serveur — `interact:<node>`, `event:<événement>`, `var:<variable>` (non nulle : le clip joue ; revenue à 0 : il s'arrête), `seat:<siège>:enter`, `seat:<siège>:exit`, `stage:<part>:<étape>` (la part entre dans l'étape : chacune de celles qu'un choc franchit, dans l'ordre, et la seule où elle se retrouve quand elle s'allège ; amendement A418) —, et ce qu'il nomme existe ; un déclencheur ne lit qu'un fait, jamais un autre clip (ADR-174 D4, amendement A25). Le poids d'une couche se pilote par la `weight_source` d'une animation, une source de l'ANNEXE A.4 que chaque client évalue à l'image et que le serveur ne réplique pas — une couche au plus par source, commande native `SET_WEIGHT` (ABI 28) —, et une couche se restreint aux nodes de son `mask`, que le descripteur 10 réplique avec elle.
 
 ## 18.3 Animation procédurale déclarative
 
@@ -6406,6 +6432,44 @@ T-1613 à 350 m/s et 291 blocs, chaque chunk arrivant au tick où l'engin y entr
        (A414, `WorldTileServiceTest`) ; à deux processus, `prediction.py --vitesse 350 --terrain-genere`
 T-1614 le code du client ne lit que des réglages qu'un client distant a : aucune clé d'`axion-server.toml` (A414, `ClientConfigKeysTest`) ; le
        terrain du client se construit sans la configuration du serveur (`UnloadedTerrainTest`)
+T-1615 un choc creuse les pièces du même corps à sa portée, au même endroit de l'asset à un pas de quantification près, chacune selon son
+       matériau ; ni un autre corps, ni une pièce éloignée ; 32 voisines au plus (A415, `ax-deform/tests/handoff.rs`)
+T-1616 le choc de référence de 14.14, sans jeu : le buggy d'exemple compilé, lancé contre un mur de pierre à 4, 8, 12, 16 et 20 m/s ; le creux
+       croît avec la vitesse, se voit à 12 m/s (5 cm au moins), s'accumule et reste borné (A415, `ax-ffi/tests/choc_de_reference.rs`)
+T-1617 une assembly que le rendu découvre, ou retrouve, passe par le niveau 0 : le natif réécrit tout son champ (A415, `DeformCommandsTest`)
+T-1618 `DEFORMED` et `DAMAGED` d'un `BodyState` disent vrai pour tous les corps de l'assembly, avant et après un choc (A415, idem T-1616)
+T-1619 en jeu, cinq vitesses contre un mur : chaque véhicule lancé est déformé, l'intact non, et le rendu tient encore chaque champ quand la
+       caméra a regardé ailleurs (A415, `gradlew runFilmChocs`, verdict de `FilmDesChocs`)
+T-1620 l'en-tête d'un tampon écrit par le natif dit la longueur de sa charge (R-271, A415, `ax-core` `buffers.rs`, `deform_abi.rs`)
+T-1621 un engin chenillé posé sur un buggy en marque la tôle, puis l'écrasement s'arrête, l'engin toujours dessus (CAP-125,
+       CAP-126, `EcrasementGameTests`)
+T-1622 une place prise au pool est effacée avant de servir, à la création comme à la reprise : rien de ce que le GPU y gardait ne se dessine
+       (R-1240, A415, `DeformStoreTest`)
+T-1623 un sommet ajouté mêle chaque attribut de ses deux bouts, poids d'os de somme 255 ; une arête se coupe en parts entières, pareil dans les
+       deux sens (A416, R-593, `ax-asset` `deform/refine.rs`)
+T-1624 la table des meshes découpés fait l'aller-retour, bornée avant allocation ; une entrée hors table, d'une autre plage de sommets ou d'un
+       autre matériau est refusée (A416, `a3d/deform.rs`)
+T-1625 une carrosserie de boîtes de douze triangles : aucune arête au-delà de la cellule, aucune fente, la même aire, au plus deux fois le
+       minimum de triangles (A416, R-593, `deform_compile.rs`)
+T-1626 la découpe ne change ni les régions, ni les ancrages, ni les liaisons, ni les sommets et triangles de l'auteur ; une pièce rigide ou
+       déjà fine n'a pas de version découpée (A416, idem)
+T-1627 le budget de triangles tient, la maille visée grandit et l'avertissement le dit ; le lattice garde la sienne (A416, idem)
+T-1628 un panneau de deux triangles montre un creux en son milieu ; sans découpe, rien (A416, `ax-cli` `deform_cmd.rs`)
+T-1629 le rendu lit la table, prend la version découpée d'un mesh abîmé, jamais un mesh d'une autre plage, et compte une plage partagée une
+       seule fois au plafond du CPU (A416, R-1243, R-1244, `DeformGeometryTest`, `DeformAssetTest`)
+T-1630 le creux du choc de référence se dessine : à 12 m/s et plus, un sommet dessiné du buggy bouge de 5 cm au moins, et quatre fois plus de
+       sommets que chez l'auteur bougent d'un centimètre (A416, R-1244, 14.14, `choc_de_reference.rs`)
+T-1631 une glissière fixe percutée par le buggy de référence plie, davantage à 12 m/s qu'à 6, et son corps ne bouge pas (A417, R-594, 14.14,
+       `glissiere_de_reference.rs`)
+T-1632 un nœud est tenu là où un triangle de la voisine passe devant sa place, pas ailleurs sur la face ; l'écart admis suit l'échelle de la
+       part ; des soudures automatiques ne tiennent jamais tous les nœuds, une face déclarée le peut ; la souplesse d'un sommet se mesure
+       depuis la zone tenue (A417, R-594, `ax-asset` `deform/anchors.rs`)
+T-1633 `stage:<part>:<étape>` joue son animation quand la part entre dans l'étape, même franchie d'un coup, jamais pour une autre part ni une
+       étape non atteinte (A418, R-1440, `AnimationTriggersTest`, `DommageGameTests`)
+T-1634 la déformation cède ses crans la première quand elle est à l'image, de Q-4 à Q-1, et les reprend la dernière ; un niveau forcé tient ;
+       le niveau de l'installation vaut quand le joueur laisse `auto` (A418, R-840, R-844, R-847, `QualityControllerTest`, `QualityCommandsTest`)
+T-1635 le dernier palier du budget GPU rend les tampons de l'élastique et des résidus, garde la bosse, et tout repart du miroir à la remontée ;
+       il se passe quand il ne rendrait rien (A418, R-750, R-1231, `GpuDegradationTest`, `DeformStoreTest`)
 ```
 
 - T-415 (amendement A76) : le véhicule prédit a répondu quand sa position **horizontale** s'est écartée d'au moins
@@ -7120,7 +7184,7 @@ fermée du schéma s'étend par un registre de l'API (ADR-160 D5).
 
 - R-1810 : chaque niveau est **implémenté et testé**. Un niveau n'est jamais un placeholder.
 - R-1811 : le gouverneur (C-77) choisit et ajuste ; l'utilisateur peut forcer par sous-système.
-- R-1812 : les niveaux serveur (`deformation` refit, `particles`, `collider_refit`) n'affectent jamais la correction de la simulation (R-841).
+- R-1812 : les niveaux serveur (`deformation` refit, `particles`, `collider_refit`) n'affectent jamais la correction de la simulation (R-841). `collider_refit` se règle au serveur, pour tous, par `deformation.collider_refit_threshold` : la ligne de la table donne la valeur de chaque niveau, et aucun client ne la change (amendement A418).
 
 ## 24.3 Chargement à la demande
 
@@ -7166,7 +7230,7 @@ La surcharge est ce que le moteur fait quand le budget est dépassé ; le repli,
 | Soumission FFI | `budgets.submit_ns` | 200 000 | both | les créations d'assemblies s'étalent sur les ticks suivants (R-280) | quatre créations par tick au moins ; les autres commandes partent toujours |
 | Mémoire native | `budgets.native_mem_bytes` | 512 MiB | both | l'arène persistante refuse l'asset qui la dépasserait | boîte de remplacement à sa place |
 | Mémoire de déformation | `budgets.deform_mem_bytes` | 128 MiB | both | couches transitoires rendues, puis champs endormis sans perte (R-481) | refus avec `E-8001` |
-| Mémoire GPU | `budgets.gpu_mem_bytes` | 512 MiB | client | déchargement LRU des assets non visibles, puis LOD et mips réduits (R-750) | le dépassement restant se dit au journal ; la qualité de déformation s'y ajoute en M6 |
+| Mémoire GPU | `budgets.gpu_mem_bytes` | 512 MiB | client | déchargement LRU des assets non visibles, puis LOD et mips réduits, puis la déformation à `Q-1` (R-750) | le dépassement restant se dit au journal |
 | Bodies actifs | `budgets.max_active_bodies` | 2048 | serveur | les plus éloignés et les plus anciens s'endorment, un ensemble attaché en entier (R-613) | ils restent endormis, jamais supprimés |
 | Assemblies déformées | `budgets.max_deformed_assemblies` | 256 | both | une assembly intacte au-delà du compte ne se déforme pas (14.11) | elles reçoivent toujours le dommage structurel |
 | Refits de collider par tick | `budgets.max_collider_refits_per_tick` | 8 | serveur | les refits en trop attendent, par ordre de priorité (14.9), M6 | le collider garde sa forme (R-1271) |
@@ -9562,6 +9626,10 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A412 | 2026-12-30 | ADR-204, ADR-214 et ADR-223 D5, précision (lot d'avant la recette de M6 ; choix recommandés, sous l'autonomie donnée par Killian) : le régime de l'arbre des propulseurs | 12.1 : R-1097 (le rapport, la réplication, la source, l'API) ; A.4 : `thruster.<n>.rpm` ; 21.11 : T-1593 à T-1599 ; 23.2 : `VehicleView.thrusterRpm` (méthode `default`, surface `@Experimental`) | `SIM_OUT` 26 → 27 et ABI 86 → 87 (deux octets réservés de `ThrusterReport` prennent un sens, 20 octets inchangés) ; protocole `AXION-43`, descripteur de snapshot 27 (bit 7 du nombre de propulseurs, puis deux octets) ; source au schéma de definition 22, non publié ; ni opcode, ni `DEFN`, ni bloc d'état, ni sauvegarde, ni noyau déterministe, ni clé de configuration ; client et serveur se mettent à jour ensemble ; rien n'est joué en jeu avant la recette de M6 |
 | A413 | 2026-12-30 | ADR-202 D6 : un corps rapide arrêté sur un coin tournait autour de lui et traversait un sol d'un bloc | 5.23 : la CCD balaie aussi le cœur de chaque pièce convexe d'un corps déjà en contact ; 22 : T-1600 à T-1605 | ni ABI, ni protocole, ni schéma, ni format de sauvegarde, ni clé de configuration ; Rapier embarqué : correctif P10 (ADR-152) ; trajets d'un corps posé inchangés au bit près ; coût non mesuré |
 | A414 | 2026-12-30 | recette de M6 : à 350 m/s sur terrain neuf, le monde prédit heurtait un chunk en retard que le serveur avait (choix recommandé, sous l'autonomie donnée par Killian) | 5.30 : R-647 (le cas 3 vaut au client, par les chunks voisins) ; R-1683 (la garde regarde toute la course) ; 22 : T-1610 à T-1614 ; limites connues | ni ABI, ni protocole, ni schéma, ni format de sauvegarde, ni clé de configuration ; le client applique les défauts de `world.terrain.ground_estimate` et `ground_margin` |
+| A415 | 2026-12-30 | recette de M6, 14.14 : le choc de référence ne laissait aucune bosse (choix recommandé, sous l'autonomie donnée par Killian : la déformation doit se voir) | 14.4 : R-1219 (un choc creuse aussi les pièces voisines du même corps) ; 14.6 : R-1240 (le champ gardé hors du cadre, une place effacée avant de servir) ; DM-08 : `DEFORMED` et `DAMAGED` sont posés ; 22 : T-1615 à T-1622 | ni ABI, ni protocole, ni schéma, ni format de sauvegarde, ni clé de configuration ; contenu d'exemple : `axion:sheet_metal` gagne `yield_strength` = 1e6 Pa, le buggy passe en tôle |
+| A416 | 2026-12-31 | recette de M6, 14.14 (choix recommandé, sous l'autonomie donnée par Killian : la déformation doit se voir) : la tôle découpée | 5.21 : étape 14, R-593 ; 6.4 : `deformation.max_added_triangles` ; 7.3 : `DEFM` disposition 2 ; 14.6 : R-1244 ; 21.11 : T-1623 à T-1630 | `COMPILER_VERSION` 18 : les assets se recompilent ; ni ABI, ni protocole, ni schéma de definition, ni format de sauvegarde, ni clé de configuration ; aucun changement du champ : même noyau, mêmes empreintes |
+| A417 | 2026-12-31 | recette de M6, 14.14 (choix recommandé, sous l'autonomie donnée par Killian : la déformation doit se voir) : une soudure tient là où elle touche | 5.21 : étapes 6 et 8, R-594 ; 21.11 : T-1631, T-1632 | la règle d'avant ancrait une face entière dès que la boîte d'une voisine l'effleurait : 86 des 310 régions relevées sur les modèles d'exemple et de test ne pouvaient pas se déformer du tout, aucune désormais ; `COMPILER_VERSION` 18, celle d'A416 ; ni ABI, ni protocole, ni schéma de definition, ni format de sauvegarde ; les poids, les ancrages et donc le champ d'un choc changent |
+| A418 | 2026-12-31 | recette de M6, relevé de ce que M6 hérite (ADR-231) : ce qui annonçait encore « avec M6 » | R-1440 : `stage:` est tiré ; R-750 et la table 25.2 : le dernier palier du budget GPU, les tampons du champ comptés ; R-844 à R-847, R-1812 : `deformation` a ses niveaux, `collider_refit` renvoie au serveur ; 21.11 : T-1633 à T-1635 | le déclencheur d'étape était accepté par le vérificateur et jamais tiré ; aucun niveau de déformation ne se réglait par le gouverneur ; ni ABI, ni protocole, ni format ; l'octet `deformation` du profil DM-18 reste à 0, le niveau partant assembly par assembly (ADR-239 D4) |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

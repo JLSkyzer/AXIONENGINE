@@ -32,7 +32,9 @@ pub mod tear;
 pub use compiled::{CompiledError, CompiledRegions};
 pub use level::{DeformLevel, View};
 pub use pool::Pool;
-pub use region::{DeformDefinition, DeformMaterial, RegionDef, RegionError, Sample};
+pub use region::{
+    DeformDefinition, DeformMaterial, RegionDef, RegionError, RegionPlace, Sample, MAX_NEIGHBOURS,
+};
 pub use snapshot::{RestoreReport, SnapshotError};
 pub use store::{
     Clock, DeformSettings, DeformStats, DeformStore, RegionInfo, RepairError, Rupture,

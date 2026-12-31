@@ -69,6 +69,7 @@ fn section(regions: Vec<DeformRegionDesc>) -> DeformSection {
         anchor_masks: masks,
         bindings: Vec::new(),
         seams: Vec::new(),
+        refined: Vec::new(),
     }
 }
 
@@ -149,11 +150,16 @@ fn t1546_une_part_a_l_echelle_donne_une_region_en_metres() {
     assert!(bare.samples()[0].is_empty());
 
     // La definition : la part et les ancrages demandés, et un matériau absent nommé.
-    let built = regions.build(|_| 7, |_| Some(STEEL)).expect("definition");
+    let built = regions
+        .build(|_| 7, |_| Some(STEEL), |_| Some(0))
+        .expect("definition");
     assert_eq!(built.regions()[0].part(), 7);
     assert!(built.regions()[0].anchored(0) && !built.regions()[0].anchored(1));
     assert_eq!(built.regions()[0].samples().len(), 2);
-    assert_eq!(regions.build(|_| 0, |_| None).err(), Some((0, None)));
+    assert_eq!(
+        regions.build(|_| 0, |_| None, |_| None).err(),
+        Some((0, None))
+    );
 }
 
 /// Une échelle inégale, un miroir ou un cisaillement laisse la région telle quelle, sans maille : aucun choc ne la vise.
@@ -224,7 +230,9 @@ fn t1546_une_table_incoherente_se_refuse() {
     table.regions[1].obb_half[2] = 0.0;
     let regions = CompiledRegions::new(table, &[part(0)], &nodes, None).expect("table lue");
     assert_eq!(regions.cells(1), None);
-    let (rank, error) = regions.build(|_| 0, |_| Some(STEEL)).expect_err("refusée");
+    let (rank, error) = regions
+        .build(|_| 0, |_| Some(STEEL), |_| None)
+        .expect_err("refusée");
     assert_eq!(rank, 1);
     assert!(matches!(error, Some(RegionError::Lattice)), "{error:?}");
 }

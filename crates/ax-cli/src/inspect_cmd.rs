@@ -116,11 +116,20 @@ fn describe_deform(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), Cl
         .zip(&deform.names)
         .take(NODE_NAMES_SHOWN)
     {
+        // Un nœud ancré ne bouge jamais (T-818) : une région qui n'en a pas d'autre ne se déformera pas.
+        let first = region.anchor_mask_offset as usize;
+        let bytes = region.node_count.div_ceil(8) as usize;
+        let anchored: u32 = deform
+            .anchor_masks
+            .get(first..first + bytes)
+            .map_or(0, |mask| mask.iter().map(|byte| byte.count_ones()).sum());
         lines.push(format!(
-            "        - {name} : lattice {}×{}×{}, épaisseur {:.4} m, max_disp {:.4} m (plafond {:.4} m){}",
+            "        - {name} : lattice {}×{}×{}, {anchored} nœud(s) ancré(s) sur {}, épaisseur {:.4} m, \
+             max_disp {:.4} m (plafond {:.4} m){}",
             region.res[0],
             region.res[1],
             region.res[2],
+            region.node_count,
             region.thickness,
             region.max_disp,
             region.max_disp_limit(),

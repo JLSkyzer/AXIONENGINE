@@ -3,7 +3,8 @@
 use crate::compiled::anchor_mask;
 use crate::task::units;
 use crate::tear::{cell_count, reach};
-use ax_det::{Dent, DentLaw, DentMaterial, KernelImpact, Lattice};
+use ax_asset::deform::Affine;
+use ax_det::{Dent, DentLaw, DentMaterial, ImpactCodes, KernelImpact, Lattice, QuantizedImpact};
 use ax_model::dm::integrity::{region_flags, DeformRegionDesc};
 
 /// Régions d'une definition au plus : le rang voyage en `u16`, dont la dernière valeur dit « aucune ».
@@ -220,10 +221,27 @@ impl RegionDef {
     }
 }
 
+/// Où une région est dans l'asset au repos, et le corps qui la porte : ce qu'il faut pour qu'un choc trouve les pièces d'à côté
+/// (amendement A415).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RegionPlace {
+    /// De l'espace de la région à celui de l'asset, un repère rigide.
+    pub to_asset: Affine,
+    /// Et retour.
+    pub to_region: Affine,
+    /// Le corps rigide qui la porte : deux régions du même corps gardent leurs places l'une par rapport à l'autre.
+    pub body: u32,
+}
+
+/// Les pièces d'à côté qu'un choc creuse au plus, en plus de celle qu'il frappe et de ses tuiles : les plus touchées.
+pub const MAX_NEIGHBOURS: usize = 32;
+
 /// Les régions d'une definition, dans l'ordre de leurs rangs. Partagée par toutes ses assemblies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeformDefinition {
     regions: Vec<RegionDef>,
+    /// La place de chaque région ; vide quand personne ne les a dites. Une région sans place n'a pas de voisine.
+    places: Vec<Option<RegionPlace>>,
 }
 
 impl DeformDefinition {
@@ -236,7 +254,83 @@ impl DeformDefinition {
         if regions.is_empty() || regions.len() > MAX_REGIONS {
             return Err(RegionError::Count);
         }
-        Ok(Self { regions })
+        Ok(Self {
+            regions,
+            places: Vec::new(),
+        })
+    }
+
+    /// Dit où sont les régions, une place par région : un choc creuse alors aussi les pièces d'à côté ([`copies`](Self::copies)).
+    ///
+    /// # Erreurs
+    ///
+    /// [`RegionError::Count`] si les places ne vont pas aux régions.
+    pub fn with_places(mut self, places: Vec<Option<RegionPlace>>) -> Result<Self, RegionError> {
+        if places.len() != self.regions.len() {
+            return Err(RegionError::Count);
+        }
+        self.places = places;
+        Ok(self)
+    }
+
+    /// Ce qu'un choc creuse (ADR-245 D7, amendement A415) : une copie pour sa région, une pour chaque tuile de la même pièce qu'il
+    /// atteint, puis une pour chaque autre pièce du **même corps** à sa portée, vue de son repère, [`MAX_NEIGHBOURS`] au plus.
+    ///
+    /// Un pare-chocs percuté ne s'enfonce pas seul dans une carrosserie intacte. Chaque pièce cède selon son propre matériau. Ce
+    /// qu'un joint détache (une porte, une benne) n'est pas creusé : sa place au repos n'est pas forcément la sienne.
+    ///
+    /// Vide si la région est hors de la table.
+    #[must_use]
+    pub fn copies(&self, impact: &QuantizedImpact) -> Vec<QuantizedImpact> {
+        let struck = impact.codes().region;
+        let mut tiles = Vec::new();
+        self.touched(struck, &impact.kernel(), &mut tiles);
+        // Les mêmes entiers, une autre région : le jugement d'un impact n'y change rien.
+        let mut out: Vec<QuantizedImpact> = tiles
+            .into_iter()
+            .filter_map(|region| {
+                let codes = ImpactCodes {
+                    region,
+                    ..*impact.codes()
+                };
+                QuantizedImpact::from_codes(codes).ok()
+            })
+            .collect();
+        let Some(Some(from)) = self.places.get(usize::from(struck)) else {
+            return out;
+        };
+        let hit = &self.regions[usize::from(struck)];
+        let mut beside: Vec<(f32, QuantizedImpact)> = Vec::new();
+        for (rank, (region, place)) in self.regions.iter().zip(&self.places).enumerate() {
+            let tile_of_hit = region.flags & hit.flags & region_flags::TILED != 0
+                && (region.part, region.root_node) == (hit.part, hit.root_node);
+            let Some(to) = place.filter(|place| place.body == from.body) else {
+                continue;
+            };
+            if rank == usize::from(struck) || tile_of_hit {
+                continue;
+            }
+            let seen = impact.seen_from(
+                rank as u16,
+                |p| through(&to.to_region, through(&from.to_asset, p)),
+                |d| turned(&to.to_region, turned(&from.to_asset, d)),
+            );
+            // Un point que le format ne sait plus écrire est à des kilomètres : la pièce n'est pas à portée.
+            let Ok(seen) = seen else { continue };
+            let weight = reach(region, &Dent::new(&seen.kernel(), &region.law));
+            if weight > 0.0 {
+                beside.push((weight, seen));
+            }
+        }
+        // Les plus touchées d'abord, le plus petit rang à égalité.
+        beside.sort_by(|a, b| b.0.total_cmp(&a.0));
+        out.extend(
+            beside
+                .into_iter()
+                .take(MAX_NEIGHBOURS)
+                .map(|(_, seen)| seen),
+        );
+        out
     }
 
     /// Les régions.
@@ -274,4 +368,18 @@ impl DeformDefinition {
     pub fn region_count(&self) -> u16 {
         self.regions.len() as u16
     }
+}
+
+/// Un point, d'un repère à l'autre.
+fn through(frame: &Affine, p: [f32; 3]) -> [f32; 3] {
+    frame.apply(p.map(f64::from)).map(|c| c as f32)
+}
+
+/// Une direction, d'un repère rigide à l'autre.
+fn turned(frame: &Affine, d: [f32; 3]) -> [f32; 3] {
+    let rotation = Affine {
+        translation: [0.0; 3],
+        ..*frame
+    };
+    through(&rotation, d)
 }

@@ -13,7 +13,8 @@ A raw GLB of a car body becomes deformable with reasonable defaults. Compilation
 2. **covers each part with a region**: an oriented box around it, and a grid of nodes (a *lattice*) whose cell follows the thickness — a thin sheet gets a fine
    grid in its plane, a solid block a coarser one;
 3. **gives each vertex a weight**: 255 (fully deformable) in the heart of a part, 0 on its borders welded to another;
-4. **anchors** the nodes of the faces that a neighbouring part touches: the sheet of a bonnet resting on a chassis is held at its edges, free in its middle;
+4. **anchors** the nodes **where a neighbouring part touches it** (within `structure.max_gap`), not the whole face: a guard rail is held in front of its two
+   posts and bends between them. A part held from every side is never frozen by its neighbours: only you can freeze it (`anchor_faces`, `no_deform`);
 5. **binds the points of the collision hulls** to the lattice of their part, so that colliders follow the deformation;
 6. **links the parts together** with links whose breaking capacity comes from the contact area and a generic material.
 
@@ -30,6 +31,9 @@ You read the result with the command-line tool's `inspect` command (the values b
 
 The values compilation **estimates** (capacity, strength, lever arm) are written in clear: you can judge them, and replace them if a real part is weaker or
 stronger.
+
+**A part does not dent?** `inspect` says, region by region, how many nodes are anchored ("15 nœud(s) ancré(s) sur 72": 15 of 72). All of them: your `anchor_faces`
+freeze it, and compilation warns you. Few or none: look at its material instead (`axion:sheet_metal` takes marks, solid steel does not) and at its `max_disp`.
 
 ## A thin part bends further than its thickness
 
@@ -73,7 +77,7 @@ Example, a door held by a hinge and a latch:
 With `"deform_region": { "allow_tear": true }`, a hit stronger than the material's fracture strength (`fracture_strength`) opens a slit where it lands. It also
 takes `deformation.tear_enabled = true`, and quality `Q-3` or higher to see it.
 
-- The slit moves existing vertices apart; no face is added. A panel with very few cuts therefore shows little: give it vertices.
+- The slit moves existing vertices apart; no face is added. The refined version of the part (below) gives it some at the lattice cell; for a cleaner slit, cut it finer.
 - **The torn edge is a material you name**: for a material `sheet`, add a material `sheet_torn` to the model. Without it, the sheet keeps its own.
   Many exporters drop a material nothing uses: put it on a small hidden face. In game, a triangle whose three vertices are torn takes that material (textures, factors, normals) at `Q-3` and above; its vertex colour, blend mode and emission stay those of `sheet` ([ADR-246](../decisions/ADR-246.md)).
 - When too many cells are torn (`tear_max_cells_per_region`, 8% by default), the region counts as broken. Detaching the part will come with structural damage.
@@ -113,6 +117,17 @@ the wanted cell size, the part is **tiled**: several neighbouring regions, on a 
 
 A region with a **declared resolution** is never tiled: you said the grid, it is kept.
 
+## A dent shows, even on a simple model
+
+A deformation field moves **vertices**. A bonnet made of two triangles only has some at its corners: without help, a hit in its middle would show nothing. Compilation therefore prepares, for every deformable part, a
+**refined version**: the same surface, in triangles the size of the lattice cell (10 cm by default).
+
+- You have nothing to do, and your model does not change: an intact object is drawn with **your** triangles. The refined version is only used for damaged parts.
+- It keeps your textures, normals, colours and bones, and leaves no crack between two triangles.
+- It costs memory to every deformable asset (48 bytes per added vertex, once for all copies), and triangles to damaged objects only. `axion-cli compile` says how many, on its `tôle découpée` line.
+- For a finer dent, lower `deformation.target_cell_size`: the lattice and the refinement follow together. For fewer triangles, lower `deformation.max_added_triangles`; at `0`, nothing is refined.
+- A part you already cut finely enough has no refined version: your mesh is used in both cases.
+
 ## Compile options
 
 In `<model>.axion.json` (see [Compile options](ASSETS.md#compilation-options)).
@@ -123,10 +138,11 @@ In `<model>.axion.json` (see [Compile options](ASSETS.md#compilation-options)).
 | `deformation.auto_regions` | `true` | generates the regions of parts that declare none |
 | `deformation.target_cell_size` | automatic | target cell, in m; otherwise `max(4 × thickness, 0.10 m)` |
 | `deformation.max_resolution` | `[16, 16, 16]` | at most this many nodes per axis in a region |
-| `deformation.rigid_margin` | 0.05 m | width over which the weight rises from 0 to 1 away from an anchored border |
-| `deformation.anchor_borders` | `true` | anchors the welded faces |
+| `deformation.rigid_margin` | 0.05 m | width over which the weight rises from 0 to 1 away from an anchored area |
+| `deformation.anchor_borders` | `true` | anchors a part where its neighbours touch it; `false`: only the faces of `anchor_faces` hold |
 | `deformation.sheet_thickness` | 0.002 m | thickness of a solid part, for the link computation |
 | `deformation.max_regions` | 32 | at most this many regions per asset, up to 254 |
+| `deformation.max_added_triangles` | 40,000 | triangles the refined version may add to the asset; `0`: no refinement |
 | `structure.auto_links` | `true` | generates links between parts |
 | `structure.default_link` | `weld` | kind of a generated link |
 | `structure.max_gap` | 0.05 m | largest gap between two parts for them to hold each other |
@@ -139,9 +155,10 @@ The generated breaking values start from a generic steel; capacities are **energ
 
 - **Too many regions, or data too heavy** (`assets.max_deform_bytes`, 4 MiB by default, set in `axion-common.toml`; the game and `axion-cli` apply the same value).
   Compilation **grows the cell** by 25 % at a time until it fits and says so in its warnings. If even the coarsest cell does not fit, the lowest-priority parts stay rigid, one warning line each. Nothing is removed silently.
+- **Too many triangles for the refined version** (`deformation.max_added_triangles`): it gets coarser, by 25 % at a time, and a warning says so. The field keeps its cell: only the drawing loses detail.
 - **A part with no link**: "no path connects it" (said only when the asset declares at least one link; otherwise organs that do not touch are ordinary); add a declared link, or bring it within `structure.max_gap`.
 - **A vertex shared between several nodes** (an instanced mesh): the region is that of the first node that carries it.
 
 ## Recompiling
 
-Changing the compiler version recompiles assets: this is the case here (compiler 17, A3D container 1.2, `DEFM` and `STRC` sections).
+Changing the compiler version recompiles assets: this is the case here (compiler 18, A3D container 1.2, `DEFM` and `STRC` sections).

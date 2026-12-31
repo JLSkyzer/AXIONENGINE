@@ -171,13 +171,16 @@ class BlockMaterialMappingsTest {
                 "axion:concrete", "axion:carbon_fiber")) {
             assertTrue(materials.knows(id), "bibliothèque de base de R-1030 : " + id);
         }
-        // ADR-242 D6 : la tôle creuse hérite de l'acier, dont elle ne change que la pression d'indentation, de conception et
-        // non mesurée ; une roue de 5 kN sur 0,02 m² appuie à 2,5e5 Pa, la pression qui la marque doit donc lui être proche.
+        // ADR-242 D6 : la tôle creuse hérite de l'acier, dont elle change la pression d'indentation et la limite d'élasticité, de
+        // conception ; une roue de 5 kN sur 0,02 m² appuie à 2,5e5 Pa, la pression qui la marque doit donc lui être proche. À la
+        // limite de l'acier plein, tout choc de route restait élastique et ne laissait aucune bosse (T-1616, A415).
         assertTrue(materials.knows("axion:sheet_metal"), "la tôle creuse");
         Object pressure = materials.get("axion:sheet_metal").orElseThrow().values().get(PhysicsMaterials.Field.HARDNESS_PRESSURE);
         assertEquals(3.0e5, (Double) pressure, 0.0, "pression d'indentation de la tôle");
-        assertEquals(materials.get("axion:steel").orElseThrow().values().get(PhysicsMaterials.Field.YIELD_STRENGTH),
-                materials.get("axion:sheet_metal").orElseThrow().values().get(PhysicsMaterials.Field.YIELD_STRENGTH), "le reste, de l'acier");
+        assertEquals(1.0e6, (Double) materials.get("axion:sheet_metal").orElseThrow().values()
+                .get(PhysicsMaterials.Field.YIELD_STRENGTH), 0.0, "limite d'élasticité de la tôle");
+        assertEquals(materials.get("axion:steel").orElseThrow().values().get(PhysicsMaterials.Field.FRACTURE_STRENGTH),
+                materials.get("axion:sheet_metal").orElseThrow().values().get(PhysicsMaterials.Field.FRACTURE_STRENGTH), "le reste, de l'acier");
 
         BlockMaterialMappings.Result result = BlockMaterialMappings.load(
                 source(data, BlockMaterialMappings.PREFIX), materials);

@@ -32,11 +32,14 @@ class QualityViewsTest {
         List<SubsystemQuality> subsystems = QualityViews.subsystems(
                 controller(Map.of(QualitySubsystem.SKINNING, QualityLevel.HIGH)));
 
-        assertEquals(List.of("lighting", "skinning"), subsystems.stream().map(SubsystemQuality::name).toList());
-        assertEquals(new SubsystemQuality("lighting", 1, false, Optional.empty(), Optional.empty()),
+        assertEquals(List.of("deformation", "lighting", "skinning"),
+                subsystems.stream().map(SubsystemQuality::name).toList());
+        assertEquals(new SubsystemQuality("deformation", 4, false, Optional.empty(), Optional.empty()),
                 subsystems.get(0));
-        assertEquals(new SubsystemQuality("skinning", 3, true, Optional.empty(), Optional.empty()),
+        assertEquals(new SubsystemQuality("lighting", 1, false, Optional.empty(), Optional.empty()),
                 subsystems.get(1));
+        assertEquals(new SubsystemQuality("skinning", 3, true, Optional.empty(), Optional.empty()),
+                subsystems.get(2));
     }
 
     @Test

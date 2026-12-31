@@ -49,4 +49,28 @@ class AnimationTriggersTest {
         root.addProperty("schema", 6);
         assertEquals(AnimationTriggers.NONE, AnimationTriggers.of(root), "avant le schéma 7, trigger est un texte libre");
     }
+
+    @Test
+    @DisplayName("T-1633 : stage: se déclenche à chaque étape où la part entre, dans l'ordre, et pour cette part seule")
+    void lesEtapesDUnePart() {
+        JsonObject root = JsonParser.parseString("{\"schema\": 7, \"animations\": {"
+                + "\"casse\": {\"trigger\": \"stage:capot:HEAVY\"},"
+                + " \"raye\": {\"trigger\": \"stage:capot:SCRATCHED\"},"
+                + " \"neuf\": {\"trigger\": \"stage:capot:INTACT\"},"
+                + " \"porte\": {\"trigger\": \"stage:porte:HEAVY\"}}}").getAsJsonObject();
+        AnimationTriggers triggers = AnimationTriggers.of(root);
+
+        assertEquals(List.of("raye", "casse"), names(triggers.entering("capot", 0, 3)), "franchies d'un coup, dans l'ordre");
+        assertEquals(List.of("casse"), names(triggers.entering("capot", 2, 3)));
+        assertEquals(List.of(), names(triggers.entering("capot", 3, 4)), "aucune animation sous DESTROYED");
+        assertEquals(List.of("neuf"), names(triggers.entering("capot", 3, 0)), "réparée : la seule où elle se retrouve");
+        assertEquals(List.of(), names(triggers.entering("capot", 3, 3)));
+        assertEquals(List.of("porte"), names(triggers.entering("porte", 0, 5)));
+        assertEquals(List.of(), names(triggers.entering("coffre", 0, 5)));
+        assertEquals(List.of(), names(AnimationTriggers.NONE.entering("capot", 0, 5)));
+    }
+
+    private static List<String> names(List<AnimationTriggers.Trigger> triggers) {
+        return triggers.stream().map(AnimationTriggers.Trigger::animation).toList();
+    }
 }

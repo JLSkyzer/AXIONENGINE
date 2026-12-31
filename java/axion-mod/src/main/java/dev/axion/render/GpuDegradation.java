@@ -11,8 +11,9 @@ import java.util.concurrent.TimeUnit;
  * d'abord, puis forcer le LOD, puis réduire la qualité de déformation. Le LOD forcé (ADR-154,
  * décision de Killian) tient en deux paliers : chacun descend d'un niveau de détail de plus et
  * retire un mip de plus aux textures d'AXION — un LOD ne coûte que des indices (ADR-107), ce sont
- * les textures qui rendent de la mémoire. La qualité de déformation vient avec la M6 ; au-delà du
- * second palier, un dépassement se tient à {@link Level#UNRESOLVED}, et le dit.
+ * les textures qui rendent de la mémoire. La déformation descend ensuite à Q-1 (A418) : les tampons de l'élastique et des
+ * résidus se rendent, le plastique reste — une bosse ne disparaît jamais pour faire de la place (R-1231). Le palier se passe
+ * quand il ne rendrait rien. Au-delà, un dépassement se tient à {@link Level#UNRESOLVED}, et le dit.
  *
  * <p>Le §19.12 veut chaque palier journalisé et réversible avec hystérésis, celle de la machine de
  * dégradation (SM-02, §25.6) : la remontée se fait d'un palier à la fois, au plus une toutes les
@@ -42,14 +43,16 @@ public final class GpuDegradation {
         FORCED_LOD_1,
         /** Deuxième levier, renforcé : deux niveaux de plus, deux mips retirés. */
         FORCED_LOD_2,
-        /** Les leviers jusqu'au LOD forcé ne suffisent pas ; la qualité de déformation vient en M6. */
+        /** Troisième levier : la déformation à Q-1, les tampons de l'élastique et des résidus rendus. */
+        DEFORMATION,
+        /** Aucun levier ne suffit. */
         UNRESOLVED;
 
         /** {@return le décalage de niveau de détail que le palier impose} */
         public int lodBias() {
             return switch (this) {
                 case FORCED_LOD_1 -> 1;
-                case FORCED_LOD_2, UNRESOLVED -> 2;
+                case FORCED_LOD_2, DEFORMATION, UNRESOLVED -> 2;
                 default -> 0;
             };
         }
@@ -95,6 +98,9 @@ public final class GpuDegradation {
                 case UNLOADING -> degrades()
                         ? texts.get("axion.diag.gpu.unloading", from, to, evicted, cause)
                         : texts.get("axion.diag.gpu.held", from, to, cause);
+                case DEFORMATION -> degrades()
+                        ? texts.get("axion.diag.gpu.deformation", from, to, cause)
+                        : texts.get("axion.diag.gpu.held", from, to, cause);
                 case UNRESOLVED -> texts.get("axion.diag.gpu.unresolved", from, to, cause);
                 case NOMINAL -> texts.get("axion.diag.gpu.held", from, to, cause);
             };
@@ -111,6 +117,8 @@ public final class GpuDegradation {
     /** Instant de la dernière remontée ; absent avant la première. */
     private long lastStepUp;
     private boolean steppedUp;
+    /** Vrai tant que la déformation est tenue à Q-1 : du palier qui l'a prise à celui qui la rend. */
+    private boolean squeezing;
 
     /**
      * Crée l'automate au palier nominal.
@@ -126,14 +134,20 @@ public final class GpuDegradation {
         return level;
     }
 
+    /** {@return vrai si la déformation doit se tenir à Q-1} */
+    public boolean squeezesDeformation() {
+        return squeezing;
+    }
+
     /**
      * Observe ce que la tenue du budget a fait à une frame.
      *
      * @param frame résultat de {@link MeshCache#enforceBudget}
+     * @param deformationBytes ce que la déformation à Q-1 rendrait, en octets ; nul : le palier se passe
      * @param nowNanos horloge monotone, en nanosecondes
      * @return le changement de palier que la frame provoque, ou {@code null}
      */
-    public Transition observe(MeshCache.Residency frame, long nowNanos) {
+    public Transition observe(MeshCache.Residency frame, long deformationBytes, long nowNanos) {
         if (frame.exceeded()) {
             calmSince = -1;
             if (frame.bytes() <= budgetBytes) {
@@ -149,6 +163,10 @@ public final class GpuDegradation {
                 return null;
             }
             lastForced = nowNanos;
+            if (level == Level.FORCED_LOD_2) {
+                squeezing = deformationBytes > 0;
+                return move(squeezing ? Level.DEFORMATION : Level.UNRESOLVED, frame);
+            }
             return move(Level.values()[level.ordinal() + 1], frame);
         }
         if (calmSince < 0) {
@@ -161,6 +179,12 @@ public final class GpuDegradation {
         }
         lastStepUp = nowNanos;
         steppedUp = true;
+        if (level == Level.UNRESOLVED && !squeezing) {
+            return move(Level.FORCED_LOD_2, frame);
+        }
+        if (level == Level.DEFORMATION) {
+            squeezing = false;
+        }
         return move(Level.values()[level.ordinal() - 1], frame);
     }
 

@@ -146,13 +146,15 @@ polypropylene) is brought back to it.
 | `slime` | inherits from `rubber` (game block) | | | | | | |
 | `honey` | game block, contact only | | | | | | |
 | `ski` | skids of the example plane: inherits `aluminium`, friction 0.1 combined by `min` (by design) | | | | | | |
-| `sheet_metal` | hollow body sheet: inherits `steel`, changes only `hardness_pressure` = 3.0e5 Pa (**design value, not measured**) | | | | | | |
+| `sheet_metal` | hollow body sheet: inherits `steel`, with `hardness_pressure` = 3.0e5 Pa and `yield_strength` = 1.0e6 Pa (**design values**) | | | | | | |
 
 **The hollow sheet** (`sheet_metal`, ADR-242 D6). Solid steel has an indentation pressure of 7.5e8 Pa (`3 × yield_strength`): a
 5 kN wheel on 0.02 m², i.e. 2.5e5 Pa, never marks it. A body panel is a hollow sheet, which buckles far earlier. `sheet_metal`
-takes steel and brings the indentation pressure down to 3.0e5 Pa, the order of what a wheel applies. **That value is a design
-value: no measurement of a real sheet backs it, and none was made.** Calibrate it on the vehicle that uses it; declare a part as
-`axion:sheet_metal` so a wheel or an elbow marks its body panel without tearing it.
+takes steel, brings the indentation pressure down to 3.0e5 Pa, the order of what a wheel applies, and the yield strength down to
+1.0e6 Pa. **The two go together**: with the hardness alone, the dent forms then springs back, and nothing is left. They are design
+values, chosen on simulated crashes and not on a real sheet. The example buggy (340 kg) gets a dent of about 1 cm at 4 m/s, 9 cm at
+12 m/s and 16 cm at 20 m/s against a wall; in `axion:steel` it keeps none. **So declare as `axion:sheet_metal` any part that must
+dent**: solid steel, the default material, is not marked on the road.
 
 Derived fracture energies come from fracture toughness, `Gc = K_IC² / E` (plane stress);
 derived strains at fracture, from `σ_fracture / E`. Block contact (friction,

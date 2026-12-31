@@ -5128,9 +5128,23 @@ Chantiers :
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
         · **En cours le 2026-12-30, sur le mini PC.** GameTests complets : 442 sur 442, au commit `0fbe78da` (deux attaches rouges avant, un test remplaçait le registre du lot par défaut).
         · **Prédiction à deux processus** (36 familles, 100 ms par sens) : deux défauts de M6 trouvés que ni la CI ni les GameTests ne voyaient, et un rouge à instruire. (1) Un client plantait à la déconnexion, `ClientDeformation.reset`, corrigé
-          (`cb0ffc04`). (2) À 350 m/s sur terrain neuf, l'engin prédit heurtait un chunk en retard : régression du lot « dix avions » (ADR-197 D4), corrigée (A414, T-1610 à T-1613) ; **reste à rejouer** en cinq passes, avec les
-          familles que la garde touche (`v160`, `v250`, `loin`, `eloigne`). (3) `marcheur-pilote` : T-415 à 4 ticks au lieu de 2 sur une passe ; le client, sorti d'un gel au chargement avec 5 ou 6 entrées en file, en a retenu
-          deux juste après l'appui (`InputPacing`, règle inchangée depuis M5b) ; **à rejouer en cinq passes** pour en connaître la fréquence.
+          (`cb0ffc04`). (2) À 350 m/s sur terrain neuf, l'engin prédit heurtait un chunk en retard : régression du lot « dix avions » (ADR-197 D4), corrigée (A414, T-1610 à T-1613).
+          Ce correctif a cassé la prédiction de tout client distant deux heures durant (`53bc2211`, une clé du serveur lue chez le client), réparé (`1c1da249`, T-1614, CI verte sur toutes les plateformes).
+          Rejoué : `v350` 4 passes sur 5 (la cinquième porte la signature de la limite acceptée par Killian, R-649), `v350` sur terrain chargé 3 sur 3, `buggy` vert. (3) `marcheur-pilote` : T-415 à 4 ticks sur une passe,
+          rejoué 5 sur 5. **Restent à rejouer** : `v160`, `v250`, `loin`, `eloigne`, `train`, `loin1M`, `echelle`, `recharge`, `energie`, `sol-mixte`.
+        · **Déformation, premier film des chocs** : aucune bosse ne s'affichait, sur aucun véhicule, depuis le chantier 6. Cinq causes, corrigées ensemble (A415, T-1615 à T-1620) : la tôle du contenu ne gardait aucun creux ; une
+          seule région se creusait par choc ; les drapeaux « déformé » et « abîmé » n'étaient jamais posés ; le tampon du rendu annonçait zéro octet ; le rendu effaçait le champ d'une assembly sortie du cadre.
+          Creux mesurés au natif à 4, 8, 12, 16 et 20 m/s : 1,2, 5,0, 9,1, 12,8 et 16,5 cm au châssis.
+          Deux suites, trouvées aux films suivants : des pointes de tôle au hasard (mémoire du GPU jamais effacée, T-1622), et un creux juste mais invisible faute de sommets dans le modèle :
+          la compilation découpe la tôle à la maille du champ (A416, ADR-234 D11, T-1623 à T-1630, compilateur 18). À 12 m/s, 628 sommets dessinés bougent d'un centimètre, contre 94 par les triangles de l'auteur.
+          **Choc à deux processus** (`prediction.py --choc`) : réussi, même champ chez le serveur et chez le client distant, creux de 2,5 cm au rendu à 7,3 m/s.
+          **Ancrages** (A417, ADR-234 D4, R-594, T-1631, T-1632) : la glissière ne pliait jamais. Une face entière était ancrée dès que la boîte d'une voisine l'effleurait ; 86 régions sur 310 étaient figées, aucune
+          désormais. Au natif, la glissière garde 3,5 cm au dessin à 6 m/s, 6,9 à 12 et 7,7 à 20.
+          Le capot du buggy reste plat : il est soudé sur tout son pourtour, et un bord soudé ne bouge pas (CDC 5.21). Le capot qui cède vient avec les ruptures (M7).
+          **Ce que M6 devait aux jalons d'avant** (A418, T-1633 à T-1635) : une animation `stage:` n'était jamais tirée, la qualité de la déformation ne se réglait pas, le budget GPU ne comptait pas le champ. Fait.
+          **Clés de definition acceptées et jamais lues** (relevé du 2026-12-31, lot A419 à faire) : `deformation.enabled` et `min_quality`, drapeau de part `no_deform`, `parts[].meshes`, `hide_when_destroyed`,
+          `parts[].collider_variants`. Une clé qui attend M7 ou M8 doit se dire au chargement, et un essai doit relever toute clé que rien ne lit.
+          **Couverture des essais de M6** (relevé du 2026-12-31) : absents T-842 et B-25 ; partiels T-845, T-826, T-908, T-895, T-847, T-824, B-24, T-910, T-493, T-950, T-810b, T-913, T-851 (avec A419).
         · Restent : films, mesures au calme, grille D7.
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :

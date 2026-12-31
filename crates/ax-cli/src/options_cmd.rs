@@ -113,13 +113,15 @@ pub fn describe_options(options: &AssetOptions) -> Vec<String> {
         ),
         if deformation.enabled {
             format!(
-                "  déformation : maille {}, au plus {} région(s) · régions automatiques {} · liaisons automatiques {}",
+                "  déformation : maille {}, au plus {} région(s) · régions automatiques {} · liaisons automatiques {} · \
+                 découpe d'au plus {} triangle(s)",
                 deformation
                     .target_cell_size
                     .map_or_else(|| "automatique".to_owned(), |cell| format!("{cell} m")),
                 deformation.max_regions,
                 oui(deformation.auto_regions),
-                oui(options.structure.auto_links)
+                oui(options.structure.auto_links),
+                deformation.max_added_triangles
             )
         } else {
             "  déformation : désactivée".to_owned()

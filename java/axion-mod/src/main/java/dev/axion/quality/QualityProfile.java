@@ -7,6 +7,10 @@ import java.util.function.Function;
  * Le profil de qualité de DM-18, tel que le natif le reçoit par {@code axion_set_quality} : un octet par
  * sous-système, dans l'ordre de {@link QualitySubsystem}, puis six octets nuls. Un sous-système pas encore
  * livré y vaut zéro.
+ *
+ * <p>La déformation y vaut zéro aussi (A418). Son niveau part assembly par assembly ({@code SET_DEFORM_LEVEL}), déjà
+ * borné par celui du gouverneur ; celui du profil ne vaut que pour les assemblies que le rendu n'a pas demandées, et un
+ * champ que personne ne voit n'a rien à écrire.
  */
 public final class QualityProfile {
 
@@ -22,7 +26,9 @@ public final class QualityProfile {
         levels = new byte[BYTES];
         for (QualitySubsystem subsystem : QualitySubsystem.values()) {
             levels[subsystem.ordinal()] =
-                    subsystem.delivered() ? (byte) level.apply(subsystem).value() : 0;
+                    subsystem.delivered() && subsystem != QualitySubsystem.DEFORMATION
+                            ? (byte) level.apply(subsystem).value()
+                            : 0;
         }
     }
 

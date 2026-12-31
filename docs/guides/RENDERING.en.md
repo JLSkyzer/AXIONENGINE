@@ -115,10 +115,11 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
 - **vanilla backend**: the CPU deforms each mesh when emitting vertices, like skinning, under
   `render.vanilla_max_deformed_vertices` (100,000 per frame), nearest assemblies first; the others stay undeformed, counted
   by `axion.render.vanilla_deformed_capped`.
-- **Level**: `deformation.quality` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) caps the global level; apparent size
+- **Level**: `quality.deformation` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) caps the global level; apparent size
   lowers it per assembly (14.7: 200, 80, 30 and 10 pixels, 10 % hysteresis), **never below `Q-1`**: the plastic stays
   visible at any distance (R-1250). At `Q-0` the field is held but not shown, and the damage-stage mesh variants carry the
-  effect (R-1232). The quality governor is not wired to it yet: `auto` takes the highest level distances allow.
+  effect (R-1232). `auto` takes the level the installation proposes (`deformation.quality`), otherwise the highest, and the
+  quality governor lowers it under load, never below `Q-1`. `/axion deform quality [<level>|auto]` sets it for the session.
 - **Bones and morphs** (R-1260 to R-1262): procedural tracks read `region.<name>.{mean_disp, max_disp, max_strain,
   version}` and `deform.<part>.{mean_disp, max_disp, max_strain}`, computed on the held field, and drive the bones of an
   existing skeleton. No extra GPU cost over an already skinned mesh. Morph targets load only if declared, under
@@ -143,32 +144,35 @@ geometry stays shared between instances (R-1240), and only the **changed pages**
 
 ## Quality
 
-The quality governor (C-77, [ADR-192](../decisions/ADR-192.md)) tunes what rendering can already vary. In
-M5, two subsystems have levels, from Q-0 to Q-4 (`off`, `low`, `medium`, `high`, `ultra`):
+The quality governor (C-77, [ADR-192](../decisions/ADR-192.md)) tunes what rendering can already vary.
+Three subsystems have levels, from Q-0 to Q-4 (`off`, `low`, `medium`, `high`, `ultra`):
 
 | Subsystem | Levels | Automatic choice |
 |---|---|---|
 | `skinning` | `off`: on the CPU; `low` to `ultra`: 16, 32, 64, 128 instances on the GPU | starts at `medium`, between `low` and `ultra` |
 | `lighting` | `off`: vanilla backend; `low`: native backend | that of the running backend |
+| `deformation` | `off`: mesh variants; `low`: dents; `medium`: + elastic rebound; `high`: + fine creases and tears; `ultra`: everything | starts at `ultra`, between `low` and `ultra` |
 
-The others (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `collider_refit`, `reflections`,
+`collider_refit` is set on the server, for every player, by `deformation.collider_refit_threshold`: asking for it on the
+client is refused, naming that option. The others (`particles`, `shadows`, `decals`, `occlusion`, `reflections`,
 `parallax`) have no level yet: asking for one is refused, naming the milestone that brings it.
 
 Over windows of 100 frames, the governor measures the CPU time of AXION's passes and the triangles they
 draw, and decides on their p95: above `budgets.render_prep_ns` or `budgets.max_triangles_frame` for three
 windows in a row, it takes one degradation step; with both below 60 % of their budget for 30 s, it gives back
-the last step taken; never two changes within 10 s. Against triangles, the `skinning` step, which removes
-none, is skipped. Every change is logged with its cause. A budget of 0 limits nothing.
+the last step taken; never two changes within 10 s. Against triangles, the `deformation` and `skinning` steps,
+which remove none, are skipped. Every change is logged with its cause. A budget of 0 limits nothing.
 
 Steps follow the render degradation order, one at a time:
 
 | Order | Step | Detail |
 |---|---|---|
-| 1 | LOD bias | +1 then +2; with the GPU memory degradation, the stronger of the two applies |
-| 2 | render distance | `render.max_distance` reduced 16 blocks at a time, down to 32 |
-| 3 | detail and interior nodes | those the definition annotates, hidden with their descendants |
-| 4 | `skinning` | lowered down to `low` (Q-1), never to the CPU; skipped under the vanilla backend or when forced |
-| 5 | instance cap | `budgets.max_visible_instances` halved, down to 64 |
+| 1 | `deformation` | lowered down to `low` (Q-1): the dent stays; skipped when nothing deformed is on screen, or when forced |
+| 2 | LOD bias | +1 then +2; with the GPU memory degradation, the stronger of the two applies |
+| 3 | render distance | `render.max_distance` reduced 16 blocks at a time, down to 32 |
+| 4 | detail and interior nodes | those the definition annotates, hidden with their descendants |
+| 5 | `skinning` | lowered down to `low` (Q-1), never to the CPU; skipped under the vanilla backend or when forced |
+| 6 | instance cap | `budgets.max_visible_instances` halved, down to 64 |
 
 With no step taken, calm raises `skinning` up to the highest useful level. A forced level is never changed.
 `axion.quality.render_depth` counts the steps taken.
@@ -282,7 +286,7 @@ From schema 7, an animation declares what plays it (`trigger`), in a closed gram
 | `event:<event>` | this content event is emitted |
 | `var:<variable>` | the variable becomes non-zero; back to 0, the clip stops |
 | `seat:<seat>:enter`, `seat:<seat>:exit` | an entity sits in this seat, or leaves it |
-| `stage:<part>:<stage>` | the part reaches this damage stage (accepted, effective in M6) |
+| `stage:<part>:<stage>` | the part enters this damage stage; an impact that crosses several plays them all, in order |
 
 ```json
 "animations": {
@@ -401,8 +405,9 @@ shift a node's texture coordinates: a track band, a conveyor, a flowing liquid.
   (§19.12) — `NOMINAL`, `UNLOADING` (non-visible assets are unloaded), `FORCED_LOD_1` and
   `FORCED_LOD_2` (the excess assets are visible: one, then two levels of detail coarser, and as many of the
   finest mips removed from AXION's textures, which reload four times smaller per mip — since a LOD only
-  costs indices, it is the textures that give memory back), `UNRESOLVED` (forced LOD is not enough;
-  deformation quality, the last lever of R-750, comes with M6). Between two forced-LOD steps, 10 s: the
+  costs indices, it is the textures that give memory back), `DEFORMATION` (deformation is held at `Q-1` and
+  gives back the buffers of the elastic rebound and fine creases; dents stay; skipped when it would give nothing
+  back), `UNRESOLVED` (no lever left). Between two forced-LOD steps, 10 s: the
   time for textures to reload. Stepping down is immediate; stepping back up happens one step at a time,
   after 30 s under the threshold and at least 10 s after the previous one (SM-02). The current step is the
   gauge `axion.render.gpu_degradation_level`.
@@ -437,7 +442,7 @@ overruns (`budgets.gpu_mem_bytes`), the instances and triangles drawn
 (`budgets.max_visible_instances`, `budgets.max_triangles_frame`), and the `axion.render.*` gauges:
 active backend, texture and mesh bytes, evictions, degradation step, live GL objects, state of the
 native backend's shaders, and quality levels (`axion.quality.skinning_level`, `axion.quality.lighting_level`,
-`axion.quality.render_depth`, `axion.quality.changes`). On a client connected to a remote server, where the command runs on the server,
+`axion.quality.deformation_level`, `axion.quality.render_depth`, `axion.quality.changes`). On a client connected to a remote server, where the command runs on the server,
 `/axion metrics export client` writes the client's export (ADR-144 §2). Under the native backend, the
 GPU time of its opaque and translucent passes is recorded with GPU timestamps, read a few frames later
 without ever waiting for the GPU (`axion.render.gpu_opaque_ns`, `axion.render.gpu_translucent_ns`, lost

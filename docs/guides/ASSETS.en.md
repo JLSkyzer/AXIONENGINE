@@ -32,8 +32,8 @@ Out-of-scope or excluded formats are converted with Blender, which imports them 
 
 ## What each format does not carry, and what it changes
 
-**Deformation compilation is delivered** (compiler 17): a model without metadata has its deformation regions, weights, anchors and structural graph
-**generated automatically**, and what each format lets you tune is said below. Details are in
+**Deformation compilation is delivered** (compilers 17 and 18): a model without metadata has its deformation regions, weights, anchors and structural graph
+**generated automatically**, plus a version of every part cut finely enough for a dent to show, and what each format lets you tune is said below. Details are in
 [Making a model deformable](DEFORMATION_COMPILER.en.md).
 
 ### glTF / GLB

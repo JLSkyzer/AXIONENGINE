@@ -2,7 +2,10 @@ package dev.axion.render;
 
 import dev.axion.asset.GeometryTransfer;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Ce que le rendu déformé sait d'un asset (C-68) : ses régions et, par mesh, celles que ses sommets touchent. Une
@@ -60,6 +63,9 @@ public final class DeformAsset {
     private final DeformGeometry geometry;
     private final GeometryTransfer mesh;
     private final long[][] meshRegions;
+    /** Pour chaque mesh, celui que l'on dessine quand il est abîmé : sa version découpée, ou lui-même. */
+    private final int[] drawn;
+
     private record Key(int mesh, int node, int flags, boolean skinned) {}
 
     private final Map<Key, Draw> draws = new HashMap<>();
@@ -72,11 +78,44 @@ public final class DeformAsset {
         this.geometry = geometry;
         this.mesh = mesh;
         this.meshRegions = new long[mesh.meshes().size()][];
+        this.drawn = drawn(geometry, mesh.meshes());
+    }
+
+    /**
+     * Les meshes à dessiner une fois abîmés (ADR-234 D11). Une entrée qui ne désigne pas deux meshes de la même plage de
+     * sommets est ignorée : les indices de l'un liraient les sommets d'un autre, et le mesh de l'auteur reste juste.
+     */
+    private static int[] drawn(DeformGeometry geometry, List<GeometryTransfer.Mesh> meshes) {
+        int[] drawn = java.util.stream.IntStream.range(0, meshes.size()).toArray();
+        for (DeformGeometry.Refined entry : geometry.refined()) {
+            int source = entry.source();
+            int refined = entry.mesh();
+            if (source >= 0 && source < drawn.length && refined >= 0 && refined < drawn.length
+                    && meshes.get(source).vertexOffset() == meshes.get(refined).vertexOffset()
+                    && meshes.get(source).vertexCount() == meshes.get(refined).vertexCount()) {
+                drawn[source] = refined;
+            }
+        }
+        return drawn;
+    }
+
+    /**
+     * {@return le mesh à dessiner à la place de {@code meshRank} quand une de ses régions montre un champ} Sa version découpée
+     * à la maille du champ, dont les triangles sont assez petits pour qu'un creux se voie (ADR-234 D11), ou lui-même : le
+     * compilateur n'a rien eu à découper. Même plage de sommets, même matériau, même surface au repos.
+     */
+    public int drawn(int meshRank) {
+        return drawn[meshRank];
     }
 
     /** {@return les régions de l'asset} */
     public DeformGeometry geometry() {
         return geometry;
+    }
+
+    /** {@return la géométrie de l'asset} */
+    public GeometryTransfer mesh() {
+        return mesh;
     }
 
     /** {@return les régions que touche un mesh, un bit chacune, calculées à la première demande} */
@@ -89,12 +128,18 @@ public final class DeformAsset {
         return known;
     }
 
-    /** {@return les sommets des meshes qui peuvent se déformer : ce que le CPU déformerait (R-1243)} */
+    /**
+     * {@return les sommets des meshes qui peuvent se déformer : ce que le CPU déformerait (R-1243)} Une plage de sommets
+     * compte une fois : les niveaux de détail d'un mesh et leurs versions découpées la partagent, et une frame n'en dessine
+     * qu'un.
+     */
     public int deformableVertices() {
         int total = 0;
+        Set<Integer> counted = new HashSet<>();
         for (int rank = 0; rank < meshRegions.length; rank++) {
-            if (deformable(rank)) {
-                total += mesh.meshes().get(rank).vertexCount();
+            GeometryTransfer.Mesh of = mesh.meshes().get(rank);
+            if (deformable(rank) && counted.add(of.vertexOffset())) {
+                total += of.vertexCount();
             }
         }
         return total;

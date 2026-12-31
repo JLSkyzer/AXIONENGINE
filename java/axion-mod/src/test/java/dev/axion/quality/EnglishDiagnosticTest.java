@@ -53,7 +53,7 @@ class EnglishDiagnosticTest {
                 BackendSelection.select("auto", true, false, true))) {
             RenderCapabilities capabilities = RenderCapabilities.of(selection);
             var render = new OverlayReport.Render(capabilities.backendLine(ENGLISH), capabilities.summary(ENGLISH), 2,
-                    1, 12_000, 3, 1L << 20, 1L << 20);
+                    1, 12_000, 3, 1L << 20, 1L << 20, new OverlayReport.Deformed(1, 1L << 20, 500, 20));
             var health = new OverlayReport.Health(Optional.of("context lost"), List.of("render"),
                     Optional.of(SimulationJournal.describe(2, 9_000_000, 5_000_000, ENGLISH)), Optional.empty());
             var client = new OverlayReport.Client(60, OptionalDouble.of(19.5), true, 4, 1);
@@ -61,7 +61,8 @@ class EnglishDiagnosticTest {
                     key -> key.endsWith("query_ns_per_tick") ? 0 : 1_000_000, ENGLISH));
             said.addAll(OverlayReport.lines(
                     new OverlayReport.Client(60, OptionalDouble.empty(), false, 0, 0),
-                    new OverlayReport.Render(render.backend(), List.of(), 0, 0, 0, -1, 0, 0), controller,
+                    new OverlayReport.Render(render.backend(), List.of(), 0, 0, 0, -1, 0, 0,
+                            OverlayReport.Deformed.NONE), controller,
                     new OverlayReport.Health(Optional.empty(), List.of(), Optional.empty(), Optional.empty()), null,
                     key -> -1, ENGLISH));
         }
@@ -98,6 +99,16 @@ class EnglishDiagnosticTest {
             frames.window(100_000, (nanos, now) -> triangles.observe(nanos, 1_000, now));
         }
         commands(triangles);
+        QualityController deformed = controller(true, Map.of());
+        deformed.deformationShown(true);
+        for (int window = 0; window < 40; window++) {
+            frames.window(3_000_000, (nanos, now) -> deformed.observe(nanos, 0, now));
+            commands(deformed);
+        }
+        for (QualityLevel level : QualityLevel.values()) {
+            said.addAll(QualityCommands.set(deformed, QualitySubsystem.DEFORMATION, level.token(), ENGLISH).lines());
+        }
+        said.addAll(QualityCommands.set(deformed, QualitySubsystem.COLLIDER_REFIT, "low", ENGLISH).lines());
 
         QualityController held = controller(true, Map.of());
         ModQuality mods = new ModQuality(held, () -> {}, line -> {});

@@ -22,7 +22,7 @@
 //!
 //! Exigences : R-270, R-271, R-320.
 
-use ax_model::buffer::{BufferKind, HEADER_BYTES};
+use ax_model::buffer::{BufferHeader, BufferKind, HEADER_BYTES};
 
 /// Unité d'allocation du stockage, choisie pour son alignement de 16 octets.
 type Chunk = u128;
@@ -213,7 +213,8 @@ impl BufferPool {
 
     /// Écrit une charge utile dans un tampon, en l'acquérant si besoin.
     ///
-    /// Rend le nombre d'octets écrits. Le tampon est agrandi si nécessaire, ce
+    /// L'en-tête dit la longueur écrite (R-271) : un lecteur qui n'a que le tampon, comme le rendu de la déformation, sait
+    /// où la charge s'arrête. Rend le nombre d'octets écrits. Le tampon est agrandi si nécessaire, ce
     /// qui fait avancer sa génération et invalide la vue que Java détenait
     /// (R-270) — c'est précisément pour cela qu'elle est réacquise à chaque
     /// tick.
@@ -222,9 +223,18 @@ impl BufferPool {
         self.acquire(kind, len);
 
         let buffer = self.slots[Self::index(kind)].as_mut()?;
+        let header = BufferHeader {
+            kind,
+            generation: buffer.generation,
+            schema_version: kind.schema_version(),
+            payload_len: len,
+            element_count: 0,
+            crc32c: 0,
+        };
         let slice = buffer.as_mut_slice();
         let end = HEADER_BYTES.checked_add(bytes.len())?;
         slice.get_mut(HEADER_BYTES..end)?.copy_from_slice(bytes);
+        header.write(slice);
         Some(len)
     }
 
@@ -288,6 +298,28 @@ mod tests {
         assert!(info.capacity >= 100 + HEADER_BYTES as u64);
         // L'alignement doit convenir aux f64 et au SIMD.
         assert_eq!(info.ptr as usize % 16, 0, "tampon mal aligné");
+    }
+
+    /// T-1620 — l'en-tête dit la longueur de ce qui vient d'être écrit, plus courte qu'avant comprise. Il disait zéro : le rendu,
+    /// qui la lit là, recevait un tampon vide à chaque tick et aucune bosse ne s'affichait (A415).
+    #[test]
+    fn t1620_l_en_tete_dit_la_longueur_ecrite() {
+        let mut pool = BufferPool::new();
+        for length in [300usize, 40, 0] {
+            pool.write_payload(BufferKind::DeformOut, &vec![7; length])
+                .expect("écrit");
+            let raw = pool
+                .get_mut(BufferKind::DeformOut)
+                .expect("tampon")
+                .as_slice();
+            let header = BufferHeader::read(raw).expect("en-tête");
+            assert_eq!(header.payload_len, length as u64);
+            assert_eq!(header.kind, BufferKind::DeformOut);
+            assert_eq!(
+                header.schema_version,
+                BufferKind::DeformOut.schema_version()
+            );
+        }
     }
 
     #[test]

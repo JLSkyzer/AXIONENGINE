@@ -8,7 +8,8 @@
 
 use crate::CliError;
 use ax_asset::a3d::{
-    decode_deform, decode_structure, A3dFile, A3dLimits, DecodedGeometry, SectionMask, SectionTag,
+    decode_deform, decode_structure, A3dFile, A3dLimits, DecodedGeometry, DeformSection,
+    SectionMask, SectionTag,
 };
 use ax_asset::deform::Affine;
 use ax_asset::load::decode_sections;
@@ -139,11 +140,22 @@ pub fn deform(bytes: &[u8], limits: A3dLimits, args: &DeformArgs) -> Result<Defo
     let geometry = &decoded.geometry;
     let draws = rest_draws(&decoded.nodes, geometry.meshes.len()).map_err(CliError::Scene)?;
 
+    // Ce que le jeu dessine d'une pièce abîmée : la version découpée d'un mesh, quand le compilateur en a écrit une.
+    let mut drawn: Vec<usize> = (0..geometry.meshes.len()).collect();
+    if let Some(section) = read_section(&file)? {
+        section
+            .check_refined(&geometry.meshes)
+            .map_err(CliError::Container)?;
+        for entry in &section.refined {
+            drawn[entry.source as usize] = entry.refined as usize;
+        }
+    }
+
     // Le modèle au repos, dans l'espace de l'asset. Une face garde le matériau de son mesh.
     let mut corners: Vec<Corner> = Vec::new();
     let mut faces: Vec<([usize; 3], u16)> = Vec::new();
     for draw in &draws {
-        let mesh = &geometry.meshes[draw.mesh as usize];
+        let mesh = &geometry.meshes[drawn[draw.mesh as usize]];
         let base = corners.len();
         let first = mesh.vertex_offset as usize;
         corners.extend(
@@ -200,8 +212,6 @@ pub fn deform(bytes: &[u8], limits: A3dLimits, args: &DeformArgs) -> Result<Defo
     });
     let handle = Handle::new(0, 1);
     store.declare(handle, Arc::clone(definition), Clock::Simulation);
-    let mut seq = 0;
-    let mut touched = Vec::new();
     for (rank, impact) in args.impacts.iter().enumerate() {
         let refused = |error: ax_det::ImpactError| usage(format!("impact {} : {error}", rank + 1));
         // La région la plus proche du choc le reçoit ; la première à égalité.
@@ -219,17 +229,12 @@ pub fn deform(bytes: &[u8], limits: A3dLimits, args: &DeformArgs) -> Result<Defo
         local.normal = transposed(to_asset, impact.normal);
         let mut wanted = desc(&local, 0);
         wanted.region = nearest as u16;
-        let first = QuantizedImpact::from_desc(&wanted).map_err(refused)?;
-        touched.clear();
-        definition.touched(nearest as u16, &first.kernel(), &mut touched);
-        for region in &touched {
-            seq += 1;
-            (wanted.region, wanted.seq) = (*region, seq);
-            store.queue(
-                handle,
-                QuantizedImpact::from_desc(&wanted).map_err(refused)?,
-            );
-        }
+        // Le même chemin que le serveur : la région, ses tuiles et les pièces d'à côté (ADR-245 D7, A415).
+        wanted.seq = rank as u32 + 1;
+        store.queue_tiled(
+            handle,
+            QuantizedImpact::from_desc(&wanted).map_err(refused)?,
+        );
         // Un impact à la fois : la file est bornée, la suite ne l'est pas.
         store.step(Clock::Simulation, 0.0, None, &Serial);
     }
@@ -329,6 +334,14 @@ pub fn deform(bytes: &[u8], limits: A3dLimits, args: &DeformArgs) -> Result<Defo
     })
 }
 
+/// La section `DEFM` du conteneur ; `None` s'il n'en porte pas.
+pub(crate) fn read_section(file: &A3dFile<'_>) -> Result<Option<DeformSection>, CliError> {
+    file.section(SectionTag::DEFM)
+        .map_err(CliError::Container)?
+        .map(|bytes| decode_deform(&bytes).map_err(CliError::Container))
+        .transpose()
+}
+
 /// Les régions que le compilateur a écrites ; `None` si l'asset n'en porte pas.
 fn read_regions(
     file: &A3dFile<'_>,
@@ -336,16 +349,9 @@ fn read_regions(
     geometry: &DecodedGeometry,
     tear: bool,
 ) -> Result<Option<Regions>, CliError> {
-    let Some(bytes) = file
-        .section(SectionTag::DEFM)
-        .map_err(CliError::Container)?
-    else {
+    let Some(section) = read_section(file)?.filter(|section| !section.regions.is_empty()) else {
         return Ok(None);
     };
-    let section = decode_deform(&bytes).map_err(CliError::Container)?;
-    if section.regions.is_empty() {
-        return Ok(None);
-    }
     let parts = match file
         .section(SectionTag::STRC)
         .map_err(CliError::Container)?
@@ -359,7 +365,12 @@ fn read_regions(
         compiled.allow_tear();
     }
     let definition = compiled
-        .build(|rank| compiled.descs()[rank].part, |_| Some(GENERIC_STEEL))
+        .build(
+            |rank| compiled.descs()[rank].part,
+            |_| Some(GENERIC_STEEL),
+            // L'asset au repos est d'un seul tenant : la commande ne connaît pas les joints d'une definition.
+            |_| Some(0),
+        )
         .map_err(|(rank, error)| {
             CliError::Usage(format!(
                 "région {rank} : {}",
@@ -873,6 +884,30 @@ mod tests {
         let mut single = compiled(4.0e6, 3.5, false);
         single.resolution = Some([9, 9, 2]);
         assert!(deformed(&single).lines[0].contains("sur une région"));
+    }
+
+    /// T-1628 (A416) — une tôle d'un mètre en deux triangles n'a de sommet qu'à ses coins : sa version découpée montre le creux
+    /// d'un choc en plein milieu, que le modèle de l'auteur ne peut pas montrer.
+    #[test]
+    fn t1628_une_tole_de_deux_triangles_montre_un_creux_en_son_milieu() {
+        let obj = "o tole\nvn 0 0 1\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1//1 2//1 3//1\nf 1//1 3//1 4//1\n";
+        let low = |added: u32| {
+            let mut options = options("tole.obj", obj.as_bytes(), true);
+            options.authored.deformation.max_added_triangles = added;
+            let plate = compile_source(obj.as_bytes(), SourceFormat::Obj, |_| None, &options)
+                .expect("compilation")
+                .bytes;
+            let hit = deform(
+                &plate,
+                A3dLimits::new(1 << 24),
+                &compiled(4.0e6, 0.5, false),
+            )
+            .expect("déformée");
+            assert_eq!(hit.digests.len(), 1, "le champ est marqué, découpe ou non");
+            points(&hit.obj).iter().map(|p| p[2]).fold(0.0, f32::min)
+        };
+        assert_eq!(low(0), 0.0, "aucun sommet là où le choc tombe");
+        assert!(low(20_000) < -0.01, "{}", low(20_000));
     }
 
     /// T-1549 — la déchirure se demande, se compte, ne change pas le champ, et se voit dans l'OBJ : ses faces changent de

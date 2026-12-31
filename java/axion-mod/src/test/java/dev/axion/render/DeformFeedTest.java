@@ -144,6 +144,10 @@ class DeformFeedTest {
         lying.declaredLength = -5L;
         assertEquals(0, feed.pump());
         assertEquals(2, feed.failed(), "une longueur négative aussi");
+        lying.declaredLength = 0L;
+        assertEquals(0, feed.pump());
+        assertEquals(3, feed.failed(), "T-1620 : des pages annoncées dans un tampon vide aussi");
+        assertEquals(0, feed.fed());
 
         FakeNative absent = new FakeNative();
         absent.pages = 1;

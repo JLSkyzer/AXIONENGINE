@@ -4,17 +4,19 @@
 //!
 //! ```text
 //! offset  taille  champ
-//!      0       4  layout          1
+//!      0       4  layout          2
 //!      4       4  region_count
 //!      8       4  anchor_bytes    octets des bitsets d'ancrage, tous régions confondues
 //!     12       4  binding_count   liaisons de points d'enveloppe
 //!     16       4  seam_count      nœuds de couture non propriétaires
 //!     20       4  names_bytes     octets de la table des noms
-//!     24       8  réservé, à zéro
+//!     24       4  refined_count   meshes découpés à la maille du champ
+//!     28       4  réservé, à zéro
 //!     32     …  DeformRegionDesc[region_count]   88 octets chacune
 //!      …     …  bitsets d'ancrage                complétés de zéros jusqu'à un multiple de 4
 //!      …     …  HullBindingDesc[binding_count]   20 octets chacune
 //!      …     …  SeamNodeDesc[seam_count]         8 octets chacune
+//!      …     …  RefinedMeshDesc[refined_count]   8 octets chacune, par `source` croissant
 //!      …     …  noms : par région, un octet de longueur puis les octets du nom
 //! ```
 //!
@@ -24,13 +26,14 @@
 //! emploient (CAP-38) : l'empreinte de `DeformRegionDesc` ne les rend pas.
 
 use super::{A3dError, SectionTag};
+use ax_model::dm::geometry::MeshDesc;
 use ax_model::dm::integrity::{
-    DeformRegionDesc, HullBindingDesc, SeamNodeDesc, REGIONS_FORMAT_MAX,
+    DeformRegionDesc, HullBindingDesc, RefinedMeshDesc, SeamNodeDesc, REGIONS_FORMAT_MAX,
 };
 use ax_model::dm::limits;
 
-/// Disposition de la section que ce code écrit et lit.
-pub const DEFM_LAYOUT: u32 = 1;
+/// Disposition de la section que ce code écrit et lit : 2 depuis la tôle découpée (A416).
+pub const DEFM_LAYOUT: u32 = 2;
 
 /// Octets de l'en-tête.
 const HEADER_BYTES: usize = 32;
@@ -48,6 +51,9 @@ pub const MAX_HULL_BINDINGS: usize = limits::MAX_COLLIDERS * 256;
 /// Plafond des nœuds de couture d'un asset, avant toute allocation (R-901) : chaque nœud d'une région en est un au plus.
 pub const MAX_SEAM_NODES: usize = REGIONS_FORMAT_MAX * 4096;
 
+/// Plafond des meshes découpés d'un asset, avant toute allocation (R-901) : un mesh a trois indices au moins.
+pub const MAX_REFINED_MESHES: usize = limits::MAX_INDICES / 3;
+
 /// Ce que contient une section `DEFM`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DeformSection {
@@ -61,6 +67,40 @@ pub struct DeformSection {
     pub bindings: Vec<HullBindingDesc>,
     /// Les nœuds de couture, triés par `(region, node)`.
     pub seams: Vec<SeamNodeDesc>,
+    /// Les meshes qui ont une version découpée à la maille du champ, par `source` croissant (ADR-234 D11).
+    pub refined: Vec<RefinedMeshDesc>,
+}
+
+impl DeformSection {
+    /// Vérifie les meshes découpés contre la table des meshes : deux rangs qui existent, une version découpée par mesh au
+    /// plus, et la même plage de sommets — c'est elle que le rendu suppose en échangeant l'un pour l'autre.
+    ///
+    /// # Errors
+    ///
+    /// [`A3dError::MalformedSection`] au premier écart.
+    pub fn check_refined(&self, meshes: &[MeshDesc]) -> Result<(), A3dError> {
+        if self.refined.windows(2).any(|p| p[0].source >= p[1].source) {
+            return Err(malformed("meshes découpés dans le désordre"));
+        }
+        for entry in &self.refined {
+            let (Some(source), Some(refined)) = (
+                meshes.get(entry.source as usize),
+                meshes.get(entry.refined as usize),
+            ) else {
+                return Err(malformed("mesh découpé hors de la table des meshes"));
+            };
+            if entry.source == entry.refined
+                || source.vertex_offset != refined.vertex_offset
+                || source.vertex_count != refined.vertex_count
+                || source.material != refined.material
+            {
+                return Err(malformed(
+                    "mesh découpé d'une autre géométrie que sa source",
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Encode une section `DEFM`.
@@ -78,6 +118,7 @@ pub fn encode_deform(section: &DeformSection) -> Result<Vec<u8>, A3dError> {
     let anchor_bytes = u32::try_from(section.anchor_masks.len()).map_err(|_| unwritable())?;
     let binding_count = u32::try_from(section.bindings.len()).map_err(|_| unwritable())?;
     let seam_count = u32::try_from(section.seams.len()).map_err(|_| unwritable())?;
+    let refined_count = u32::try_from(section.refined.len()).map_err(|_| unwritable())?;
     let names_bytes: usize = section.names.iter().map(|name| 1 + name.len()).sum();
     if section
         .names
@@ -94,6 +135,7 @@ pub fn encode_deform(section: &DeformSection) -> Result<Vec<u8>, A3dError> {
             + section.anchor_masks.len()
             + section.bindings.len() * HullBindingDesc::BYTES
             + section.seams.len() * SeamNodeDesc::BYTES
+            + section.refined.len() * RefinedMeshDesc::BYTES
             + names_bytes as usize,
     );
     for value in [
@@ -103,7 +145,7 @@ pub fn encode_deform(section: &DeformSection) -> Result<Vec<u8>, A3dError> {
         binding_count,
         seam_count,
         names_bytes,
-        0,
+        refined_count,
         0,
     ] {
         out.extend_from_slice(&value.to_le_bytes());
@@ -126,6 +168,10 @@ pub fn encode_deform(section: &DeformSection) -> Result<Vec<u8>, A3dError> {
         for value in [seam.region, seam.node, seam.owner_region, seam.owner_node] {
             out.extend_from_slice(&value.to_le_bytes());
         }
+    }
+    for entry in &section.refined {
+        out.extend_from_slice(&entry.source.to_le_bytes());
+        out.extend_from_slice(&entry.refined.to_le_bytes());
     }
     for name in &section.names {
         // Un nom fait au plus 64 octets : l'octet de longueur le dit.
@@ -157,6 +203,7 @@ pub fn decode_deform(bytes: &[u8]) -> Result<DeformSection, A3dError> {
     let binding_count = read_u32(bytes, 12) as usize;
     let seam_count = read_u32(bytes, 16) as usize;
     let names_bytes = read_u32(bytes, 20) as usize;
+    let refined_count = read_u32(bytes, 24) as usize;
     if region_count > REGIONS_FORMAT_MAX {
         return Err(malformed("plus de régions que le format n'en désigne"));
     }
@@ -172,12 +219,16 @@ pub fn decode_deform(bytes: &[u8]) -> Result<DeformSection, A3dError> {
     if names_bytes > region_count * (1 + limits::MAX_NAME_BYTES) {
         return Err(malformed("table des noms démesurée"));
     }
+    if refined_count > MAX_REFINED_MESHES {
+        return Err(malformed("plus de meshes découpés qu'admis"));
+    }
     let anchors_padded = anchor_bytes.next_multiple_of(4);
     let expected = HEADER_BYTES
         + region_count * REGION_BYTES
         + anchors_padded
         + binding_count * HullBindingDesc::BYTES
         + seam_count * SeamNodeDesc::BYTES
+        + refined_count * RefinedMeshDesc::BYTES
         + names_bytes;
     if bytes.len() != expected {
         return Err(malformed("taille incohérente avec les dénombrements"));
@@ -214,6 +265,14 @@ pub fn decode_deform(bytes: &[u8]) -> Result<DeformSection, A3dError> {
         });
         cursor += SeamNodeDesc::BYTES;
     }
+    let mut refined = Vec::with_capacity(refined_count);
+    for _ in 0..refined_count {
+        refined.push(RefinedMeshDesc {
+            source: read_u32(bytes, cursor),
+            refined: read_u32(bytes, cursor + 4),
+        });
+        cursor += RefinedMeshDesc::BYTES;
+    }
     let names = read_names(&bytes[cursor..], region_count)?;
     Ok(DeformSection {
         regions,
@@ -221,6 +280,7 @@ pub fn decode_deform(bytes: &[u8]) -> Result<DeformSection, A3dError> {
         anchor_masks,
         bindings,
         seams,
+        refined,
     })
 }
 
@@ -374,6 +434,16 @@ mod tests {
                 owner_region: 0,
                 owner_node: 3,
             }],
+            refined: vec![
+                RefinedMeshDesc {
+                    source: 0,
+                    refined: 4,
+                },
+                RefinedMeshDesc {
+                    source: 2,
+                    refined: 5,
+                },
+            ],
         }
     }
 
@@ -395,7 +465,9 @@ mod tests {
         // 5 + 7 octets de noms, chacun précédé de sa longueur.
         assert_eq!(read_u32(&bytes, 20), 14, "names_bytes");
         // Les bitsets, complétés à un multiple de 4 : 10 octets deviennent 12.
-        let attendu = 32 + 2 * REGION_BYTES + 12 + 20 + 8 + 14;
+        assert_eq!(read_u32(&bytes, 24), 2, "refined_count");
+        assert_eq!(read_u32(&bytes, 28), 0, "réservé");
+        let attendu = 32 + 2 * REGION_BYTES + 12 + 20 + 8 + 16 + 14;
         assert_eq!(bytes.len(), attendu);
         // La première région : son empreinte, puis son nœud racine.
         assert_eq!(
@@ -437,6 +509,50 @@ mod tests {
         let mut bytes = encode_deform(&section()).expect("écriture");
         bytes[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(decode_deform(&bytes).is_err());
+        let mut bytes = encode_deform(&section()).expect("écriture");
+        bytes[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(decode_deform(&bytes).is_err());
+    }
+
+    #[test]
+    fn t1624_un_mesh_decoupe_partage_la_plage_de_sommets_de_sa_source() {
+        let mesh = |vertex_offset, vertex_count, material| MeshDesc {
+            vertex_offset,
+            vertex_count,
+            index_offset: 0,
+            index_count: 3,
+            material,
+            lod: 0,
+            flags: 0,
+            aabb_min: [0.0; 3],
+            aabb_max: [1.0; 3],
+            region: 0,
+            uv0_range: 0,
+        };
+        let table = |entries: &[(u32, u32)]| DeformSection {
+            refined: entries
+                .iter()
+                .map(|(source, refined)| RefinedMeshDesc {
+                    source: *source,
+                    refined: *refined,
+                })
+                .collect(),
+            ..DeformSection::default()
+        };
+        let meshes = [mesh(0, 8, 0), mesh(8, 4, 0), mesh(0, 8, 0), mesh(8, 4, 1)];
+        assert!(table(&[]).check_refined(&meshes).is_ok());
+        assert!(table(&[(0, 2)]).check_refined(&meshes).is_ok());
+        for (raison, entries) in [
+            ("un rang absent", vec![(0, 4)]),
+            ("une source absente", vec![(4, 0)]),
+            ("lui-même", vec![(0, 0)]),
+            ("une autre plage", vec![(0, 1)]),
+            ("un autre matériau", vec![(1, 3)]),
+            ("deux fois la même source", vec![(0, 2), (0, 2)]),
+            ("dans le désordre", vec![(2, 0), (0, 2)]),
+        ] {
+            assert!(table(&entries).check_refined(&meshes).is_err(), "{raison}");
+        }
     }
 
     #[test]

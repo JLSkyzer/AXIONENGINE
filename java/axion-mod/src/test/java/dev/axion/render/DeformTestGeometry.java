@@ -22,14 +22,21 @@ final class DeformTestGeometry {
     }
 
     static byte[] defm(List<Region> regions) {
+        return defm(regions, new int[0][]);
+    }
+
+    /** {@code DEFM} avec ses meshes découpés : une paire {@code {source, découpé}} chacun. */
+    static byte[] defm(List<Region> regions, int[][] refined) {
         int names = 0;
         for (Region region : regions) {
             names += 1 + region.name().getBytes(StandardCharsets.UTF_8).length;
         }
-        ByteBuffer out = ByteBuffer.allocate(32 + regions.size() * 88 + names).order(ByteOrder.LITTLE_ENDIAN);
-        out.putInt(0, 1);
+        ByteBuffer out = ByteBuffer.allocate(32 + regions.size() * 88 + refined.length * 8 + names)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(0, 2);
         out.putInt(4, regions.size());
         out.putInt(20, names);
+        out.putInt(24, refined.length);
         for (int rank = 0; rank < regions.size(); rank++) {
             Region region = regions.get(rank);
             int at = 32 + rank * 88;
@@ -45,6 +52,11 @@ final class DeformTestGeometry {
             }
         }
         int cursor = 32 + regions.size() * 88;
+        for (int[] entry : refined) {
+            out.putInt(cursor, entry[0]);
+            out.putInt(cursor + 4, entry[1]);
+            cursor += 8;
+        }
         for (Region region : regions) {
             byte[] name = region.name().getBytes(StandardCharsets.UTF_8);
             out.put(cursor++, (byte) name.length);
@@ -87,7 +99,12 @@ final class DeformTestGeometry {
 
     /** Deux parts, {@code door} (racine : node 1, à (10, 0, 0)) et {@code hood} (node 2, à (0, 5, 0) sous la racine). */
     static DeformGeometry twoParts(List<Region> regions) {
-        return DeformGeometry.parse(defm(regions), strc(new String[] {"door", "hood"}, new int[] {1, 2}),
+        return twoParts(regions, new int[0][]);
+    }
+
+    /** Les mêmes, avec des meshes découpés. */
+    static DeformGeometry twoParts(List<Region> regions, int[][] refined) {
+        return DeformGeometry.parse(defm(regions, refined), strc(new String[] {"door", "hood"}, new int[] {1, 2}),
                 nodes(List.of(node(-1, 0, 0, 0), node(0, 10, 0, 0), node(0, 0, 5, 0))));
     }
 

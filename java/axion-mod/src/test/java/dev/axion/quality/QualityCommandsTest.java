@@ -34,8 +34,31 @@ class QualityCommandsTest {
         assertTrue(report.contains("lighting : Q-1 (low), le backend"), report);
         assertTrue(report.contains("skinning : Q-2 (medium), automatique, 32 instances en palettes GPU au plus"),
                 report);
-        assertTrue(report.contains("deformation arrive en M6"), report);
+        assertTrue(report.contains("deformation : Q-4 (ultra), automatique, tout, vibrations comprises"), report);
+        assertTrue(report.contains(
+                "collider_refit se règle au serveur, pour tous : deformation.collider_refit_threshold"), report);
         assertTrue(report.contains("particles arrive en M8"), report);
+        assertFalse(report.contains("M6"), report);
+    }
+
+    @Test
+    @DisplayName("T-1634 : forcer la déformation se dit, niveau par niveau ; le refit de collision renvoie au serveur (R-1812)")
+    void laDeformation() {
+        QualityController controller = natif();
+        Map<String, String> said = Map.of("off", "Q-0 (off), forcé, variantes de mesh seules",
+                "low", "Q-1 (low), forcé, bosses seules", "medium", "Q-2 (medium), forcé, bosses et retour élastique",
+                "high", "Q-3 (high), forcé, plis fins et déchirures", "ultra", "Q-4 (ultra), forcé, tout");
+        said.forEach((word, expected) -> {
+            QualityCommands.Answer answer =
+                    QualityCommands.set(controller, QualitySubsystem.DEFORMATION, word, Texts.FRENCH);
+            assertTrue(answer.applied(), word);
+            assertTrue(joined(answer.lines()).contains(expected), joined(answer.lines()));
+            assertTrue(joined(answer.lines()).contains("quality.deformation"), "comment le rendre durable");
+        });
+        QualityCommands.Answer refit =
+                QualityCommands.set(controller, QualitySubsystem.COLLIDER_REFIT, "high", Texts.FRENCH);
+        assertFalse(refit.applied());
+        assertTrue(joined(refit.lines()).contains("se règle au serveur"), joined(refit.lines()));
     }
 
     @Test
@@ -94,9 +117,9 @@ class QualityCommandsTest {
     void refus() {
         QualityController controller = natif();
         for (String level : new String[] {"high", "auto"}) {
-            QualityCommands.Answer answer = QualityCommands.set(controller, QualitySubsystem.DEFORMATION, level, Texts.FRENCH);
+            QualityCommands.Answer answer = QualityCommands.set(controller, QualitySubsystem.PARTICLES, level, Texts.FRENCH);
             assertFalse(answer.applied(), level);
-            assertTrue(joined(answer.lines()).contains("deformation arrive en M6"), joined(answer.lines()));
+            assertTrue(joined(answer.lines()).contains("particles arrive en M8"), joined(answer.lines()));
         }
         QualityCommands.Answer above = QualityCommands.set(controller, QualitySubsystem.LIGHTING, "ultra", Texts.FRENCH);
         assertFalse(above.applied());
@@ -142,6 +165,19 @@ class QualityCommandsTest {
                 QualityLevel.LOW), QualityOptions.forced(config::get));
         assertEquals(Optional.empty(), QualitySubsystem.COLLIDER_REFIT.option());
         assertEquals(9, config.size());
+    }
+
+    @Test
+    @DisplayName("T-1634 : deformation.quality propose le niveau de l'installation, quality.deformation du joueur prime")
+    void leNiveauDeLInstallation() {
+        Map<String, String> config = new HashMap<>();
+        for (QualitySubsystem subsystem : QualitySubsystem.values()) {
+            subsystem.option().ifPresent(key -> config.put(key, "auto"));
+        }
+        assertEquals(Map.of(), QualityOptions.forced(config::get, "auto"));
+        assertEquals(Map.of(QualitySubsystem.DEFORMATION, QualityLevel.MEDIUM), QualityOptions.forced(config::get, "medium"));
+        config.put("quality.deformation", "high");
+        assertEquals(Map.of(QualitySubsystem.DEFORMATION, QualityLevel.HIGH), QualityOptions.forced(config::get, "medium"));
     }
 
     @Test

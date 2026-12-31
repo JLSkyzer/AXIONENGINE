@@ -619,8 +619,8 @@ impl DeformStore {
         queued
     }
 
-    /// Met un impact en attente sur sa région **et sur les tuiles de sa pièce** que sa portée atteint
-    /// ([`DeformDefinition::touched`], ADR-245 D7). Chaque copie ne change que sa région : son rang `seq` reste celui de
+    /// Met un impact en attente sur sa région, sur les tuiles de sa pièce **et sur les pièces d'à côté** que sa portée atteint
+    /// ([`DeformDefinition::copies`], ADR-245 D7, A415). Chaque copie garde le rang `seq` de l'impact : c'est celui de
     /// l'impact, car chaque champ compte les siens (`seq` plus grand que le dernier du champ), et deux copies ne sont jamais
     /// dans le même. Rend le nombre de copies mises en attente ; `0` pour une assembly inconnue ou un impact refusé.
     pub fn queue_tiled(&mut self, handle: Handle, impact: QuantizedImpact) -> usize {
@@ -631,25 +631,15 @@ impl DeformStore {
         else {
             return 0;
         };
-        let mut tiles = Vec::new();
-        definition.touched(impact.codes().region, &impact.kernel(), &mut tiles);
-        if tiles.is_empty() {
+        let copies = definition.copies(&impact);
+        if copies.is_empty() {
             // Une région hors de la table : le refus se compte, comme pour tout impact.
             return usize::from(self.queue(handle, impact));
         }
-        let mut queued = 0;
-        for region in tiles {
-            let mut codes = *impact.codes();
-            codes.region = region;
-            // Les mêmes entiers, une autre région : ce que `from_codes` juge est inchangé.
-            let Ok(copy) = QuantizedImpact::from_codes(codes) else {
-                continue;
-            };
-            if self.queue(handle, copy) {
-                queued += 1;
-            }
-        }
-        queued
+        copies
+            .into_iter()
+            .filter(|copy| self.queue(handle, *copy))
+            .count()
     }
 
     /// Un pas des assemblies de `clock` : applique les impacts en attente, puis avance le retour élastique de `dt` secondes.
@@ -1897,6 +1887,20 @@ impl DeformStore {
     #[must_use]
     pub const fn dormant_bytes(&self) -> usize {
         self.dormant_bytes
+    }
+
+    /// Vrai si cette assembly garde une bosse, endormie ou non. Une tôle qui ne fait que fléchir n'en a pas.
+    #[must_use]
+    pub fn is_deformed(&self, handle: Handle) -> bool {
+        self.deformed > 0
+            && self.assemblies.get(key(handle)).is_some_and(|assembly| {
+                assembly.dormant.is_some()
+                    || assembly
+                        .fields
+                        .iter()
+                        .flatten()
+                        .any(|field| field.plastic.held() > 0 || field.torn.held() > 0)
+            })
     }
 
     /// Assemblies qui portent un champ, endormies comprises.

@@ -256,4 +256,127 @@ class DeformStoreTest {
         assertEquals(-0.5f, e[1], 0.0f);
         assertEquals(0.125f, e[2], 0.0f);
     }
+
+    /**
+     * T-1622 : ce que le shader lit dans les tampons du GPU est ce que le CPU lit dans le miroir, nœud par nœud et résidu par
+     * résidu.
+     */
+    private static void assertGpuReadsTheMirror(DeformStore store, Recorder gpu, int index, int region, String when) {
+        DeformStore.Shown shown = store.shown(index, 1, region, 4);
+        assertNotNull(shown, when);
+        float[] plastic = store.plastic(index, 1, region);
+        float[] elastic = store.elastic(index, 1, region);
+        for (int node = 0; node < plastic.length / 3; node++) {
+            for (int c = 0; c < 3; c++) {
+                int texel = shown.plasticBase() + node;
+                byte raw = gpu.contents[0][texel / DeformPage.PAGE_NODES][texel % DeformPage.PAGE_NODES * 4 + c];
+                assertEquals(plastic[node * 3 + c], raw * shown.quantStep(), 0.0f, when + " : plastique du nœud " + node);
+                if (shown.elastic()) {
+                    texel = shown.elasticBase() + node;
+                    byte[] page = gpu.contents[1][texel / DeformPage.PAGE_NODES];
+                    int at = texel % DeformPage.PAGE_NODES * 8 + c * 2;
+                    assertEquals(elastic[node * 3 + c], DeformStore.half((page[at] & 0xFF) | (page[at + 1] & 0xFF) << 8), 0.0f,
+                            when + " : élastique du nœud " + node);
+                }
+            }
+        }
+        int[][] residuals = store.residuals(index, 1, region);
+        assertEquals(residuals.length, shown.residualCount(), when);
+        for (int rank = 0; rank < residuals.length; rank++) {
+            int texel = shown.residualBase() + rank;
+            byte[] page = gpu.contents[2][texel / DeformPage.PAGE_NODES];
+            int at = texel % DeformPage.PAGE_NODES * 8;
+            assertEquals(residuals[rank][0], page[at] & 0xFF, when + " : résidu " + rank);
+            assertEquals(residuals[rank][3], page[at + 6], when + " : résidu " + rank);
+        }
+    }
+
+    @Test
+    @DisplayName("T-1635 : au-dessous de Q-2 l'élastique et les résidus rendent leur tampon, et y repartent du miroir à la remontée")
+    void heldLayersGiveTheirMemoryBack() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        int[] res10 = {10, 10, 10};
+        for (int assembly = 0; assembly < 6; assembly++) {
+            feed(store, plastic(assembly, 1, 0, res10, 1, assembly));
+            feed(store, elastic(assembly, 1, res10, 0.25f));
+            feed(store, DeformTestPages.residuals(assembly, 1, 0, 0, res10, 0.01f, 1, new int[][] {{4, 1, 2, 3}, {9, -1, 0, 5}}, 2));
+        }
+        store.drain(256);
+        int elastic = store.capacity(Layer.ELASTIC);
+        assertTrue(elastic > 4, "le pool a grandi : " + elastic);
+        long wanted = (long) (elastic - 4) * Layer.ELASTIC.pageBytes()
+                + (long) (store.capacity(Layer.RESIDUAL) - 4) * Layer.RESIDUAL.pageBytes();
+        assertEquals(wanted, store.reclaimable(1));
+        assertEquals(0, store.reclaimable(3), "Q-3 lit les trois couches");
+
+        store.hold(1);
+        assertEquals(4, gpu.capacity[Layer.ELASTIC.ordinal()]);
+        assertEquals(4, gpu.capacity[Layer.RESIDUAL.ordinal()]);
+        assertEquals(0, store.reclaimable(1), "tout est rendu");
+        for (int assembly = 0; assembly < 6; assembly++) {
+            DeformStore.Shown shown = store.shown(assembly, 1, 0, 4);
+            assertNotNull(shown, "la bosse reste (R-1231)");
+            assertFalse(shown.elastic());
+            assertEquals(0, shown.residualCount());
+        }
+        // Une page reçue pendant ce temps attend dans le miroir, sans place ni téléversement.
+        feed(store, elastic(2, 1, res10, 0.5f));
+        assertEquals(0, store.pending());
+        assertEquals(4, gpu.capacity[Layer.ELASTIC.ordinal()]);
+
+        store.hold(4);
+        store.drain(256);
+        for (int assembly = 0; assembly < 6; assembly++) {
+            assertTrue(store.shown(assembly, 1, 0, 4).elastic());
+            assertEquals(2, store.shown(assembly, 1, 0, 4).residualCount());
+            assertGpuReadsTheMirror(store, gpu, assembly, 0, "assembly " + assembly + " remontée");
+        }
+        assertEquals(0.5f, store.elastic(2, 1, 0)[0], 0.0f);
+    }
+
+    private static void feed(DeformStore store, byte[] pages) {
+        assertTrue(store.feed(pages, 0, pages.length, a -> 1));
+    }
+
+    private static byte[] elastic(int assembly, int generation, int[] res, float value) {
+        return DeformTestPages.elastic(assembly, generation, 0, res, 0.01f, 1, node -> new float[] {value, -value, 0.125f});
+    }
+
+    @Test
+    @DisplayName("T-1622 : une page que le natif n'envoie pas est nulle au GPU comme au CPU, en mémoire neuve, reprise ou remplacée")
+    void pagesNeverReceivedAreZero() {
+        Recorder gpu = new Recorder();
+        DeformStore store = store(gpu);
+        int[] res10 = {10, 10, 10};
+        int plasticPage = DeformPage.HEADER_BYTES + Layer.PLASTIC.pageBytes();
+        int elasticPage = DeformPage.HEADER_BYTES + Layer.ELASTIC.pageBytes();
+        byte[] plastic = plastic(0, 1, 0, res10, 1, 5);
+        byte[] elastic = DeformTestPages.elastic(0, 1, 0, res10, 0.01f, 1, node -> new float[] {0.25f, -0.5f, 0.125f});
+        // Un choc sur le nez : une page sur quatre, de chaque couche (R-1293).
+        store.feed(plastic, plasticPage, plasticPage, a -> 1);
+        store.feed(elastic, 2 * elasticPage, elasticPage, a -> 1);
+        byte[] residuals = DeformTestPages.residuals(0, 1, 0, 0, res10, 0.01f, 1, new int[][] {{4, 1, 2, 3}, {9, -1, 0, 5}}, 2);
+        store.feed(residuals, 0, residuals.length, a -> 1);
+        store.drain(256);
+        assertGpuReadsTheMirror(store, gpu, 0, 0, "mémoire neuve");
+
+        // Un backend remplacé (R-752) repart d'une mémoire neuve lui aussi.
+        Recorder next = new Recorder();
+        store.attach(next);
+        store.drain(256);
+        assertGpuReadsTheMirror(store, next, 0, 0, "GPU remplacé");
+
+        // Une place reprise garde ce que l'ancien champ y a laissé : tout le champ d'une assembly, puis une page d'une autre.
+        store.feed(plastic, 0, plastic.length, a -> 1);
+        store.feed(elastic, 0, elastic.length, a -> 1);
+        store.drain(256);
+        store.forget(0);
+        byte[] other = plastic(1, 1, 0, res10, 1, 17);
+        byte[] otherElastic = DeformTestPages.elastic(1, 1, 0, res10, 0.01f, 1, node -> new float[] {0.5f, 0.0f, -1.0f});
+        store.feed(other, 0, plasticPage, a -> 1);
+        store.feed(otherElastic, 0, elasticPage, a -> 1);
+        store.drain(256);
+        assertGpuReadsTheMirror(store, next, 1, 0, "place reprise");
+    }
 }

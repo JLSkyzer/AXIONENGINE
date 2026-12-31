@@ -544,6 +544,7 @@ pub(crate) mod tests {
             anchor_masks: vec![0; 3],
             bindings: Vec::new(),
             seams: Vec::new(),
+            refined: Vec::new(),
         };
         CompiledRegions::new(section, &[part(0), part(1)], nodes, None).expect("régions")
     }

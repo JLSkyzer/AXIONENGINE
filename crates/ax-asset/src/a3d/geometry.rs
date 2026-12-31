@@ -343,7 +343,14 @@ f 2 7 3
             source_hash: 0,
             limits: ImportLimits::new(1 << 20),
             dynamic_body: true,
-            authored: AssetOptions::DEFAULT,
+            // Sans la tôle découpée (A416) : le banc compte les triangles de la source.
+            authored: AssetOptions {
+                deformation: crate::options::DeformOptions {
+                    max_added_triangles: 0,
+                    ..AssetOptions::DEFAULT.deformation
+                },
+                ..AssetOptions::DEFAULT
+            },
         };
         let compiled = compile(CUBE_OBJ.as_bytes(), SourceFormat::Obj, &options, |_| None)
             .expect("compilation refusée");

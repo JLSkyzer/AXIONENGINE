@@ -15,7 +15,11 @@ import java.util.TreeMap;
  * {@link #OBSERVE_TICKS} ticks. Ces deux cadences sont des choix, pas des mesures : l'ordre de cession des champs ne dépend
  * que du plus récemment vu, et un niveau perdu se retrouve en une seconde.
  *
- * <p>Sans rendu (serveur dédié), la boîte reste vide et ne coûte rien. Bornée par les assemblies vivantes que le rendu
+ * <p>Une assembly que le rendu découvre, ou retrouve après l'avoir oubliée, passe d'abord par le niveau 0 : le natif n'envoie
+ * que ce qui change, et ce passage lui fait réécrire tout le champ (amendement A415). Sans lui, une bosse faite pendant que
+ * personne ne regardait ne se verrait jamais.
+ *
+ * <p>Sans rendu (serveur dédié), la boîte reste vide et ne coûte rien. Bornée par les assemblies du monde que le rendu
  * retient ({@link #retainOnly}).
  */
 public final class DeformCommands {
@@ -37,6 +41,8 @@ public final class DeformCommands {
         int sentLevel = -2;
         long levelAt = Long.MIN_VALUE / 2;
         long observeAt = Long.MIN_VALUE / 2;
+        /** Vrai tant que le natif n'a pas été prié de réécrire tout son champ. */
+        boolean discovered = true;
     }
 
     /** {@return la boîte que le rendu et le serveur d'une même JVM partagent} */
@@ -60,7 +66,7 @@ public final class DeformCommands {
     /**
      * Oublie les assemblies que le rendu ne retient plus.
      *
-     * @param live les rangs de handle des assemblies de l'image
+     * @param live les rangs de handle des assemblies du monde, hors de l'image comprises
      */
     public synchronized void retainOnly(Set<Integer> live) {
         entries.keySet().retainAll(live);
@@ -88,6 +94,11 @@ public final class DeformCommands {
         int written = 0;
         for (Map.Entry<Integer, Entry> each : entries.entrySet()) {
             Entry entry = each.getValue();
+            if (entry.discovered && entry.level > 0) {
+                out.setDeformLevel(each.getKey(), generation, 0);
+                entry.discovered = false;
+                written++;
+            }
             if (entry.level != entry.sentLevel || tick - entry.levelAt >= LEVEL_RESEND_TICKS) {
                 out.setDeformLevel(each.getKey(), generation, entry.level);
                 entry.sentLevel = entry.level;

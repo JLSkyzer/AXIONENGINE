@@ -57,6 +57,25 @@ public final class Damage {
     public static final int DESTROYED = 4;
 
     /**
+     * Les étapes où une part entre en passant de l'une à l'autre (R-1170) : elle qui s'aggrave entre dans chacune de celles
+     * qu'elle franchit, dans l'ordre, la dernière comprise ; elle qui s'allège n'entre que dans celle où elle se retrouve.
+     *
+     * @param from l'étape d'avant, au rang de {@link #STAGES}
+     * @param to l'étape d'après
+     * @return les rangs des étapes, vide sans changement
+     */
+    public static List<Integer> entered(int from, int to) {
+        if (to < from) {
+            return List.of(to);
+        }
+        List<Integer> stages = new ArrayList<>();
+        for (int stage = from + 1; stage <= to; stage++) {
+            stages.add(stage);
+        }
+        return stages;
+    }
+
+    /**
      * Les actions d'étape qui arrivent avec C-43, C-44 et C-46 (M7) : refusées au schéma 19, nommées, plutôt qu'acceptées
      * sans rien faire (ADR-231, choix 13).
      */

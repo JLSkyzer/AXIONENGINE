@@ -70,8 +70,10 @@ use core::fmt;
 /// animations importées. 16 — l'échelle d'un asset suit aussi les translations de ses clips et la liaison de ses os, et
 /// l'échelle d'une definition s'y compose (ADR-188 D6) : un asset à l'échelle 1 garde ses octets. 17 — C-28 (ADR-234) : les
 /// sections `DEFM` et `STRC` s'écrivent, le conteneur passe en 1.2 ; chaque sommet porte sa région et son poids de déformation,
-/// chaque node sa part, chaque mesh sa région dominante, et un sommet que rien ne déforme garde un poids nul.
-pub const COMPILER_VERSION: u32 = 17;
+/// chaque node sa part, chaque mesh sa région dominante, et un sommet que rien ne déforme garde un poids nul. 18 — la tôle
+/// découpée (A416, ADR-234 D11) : un mesh déformable trop grossier pour sa maille a une version découpée, que désigne `DEFM`,
+/// disposition 2.
+pub const COMPILER_VERSION: u32 = 18;
 
 /// Empreinte FNV-1a 64 bits d'une source, champ `source_hash` de l'en-tête A3D.
 ///
@@ -165,9 +167,10 @@ pub struct CompileOptions {
 pub struct CompiledAsset {
     /// Le conteneur A3D, prêt à être mis en cache.
     pub bytes: Vec<u8>,
-    /// Nombre de sommets compilés.
+    /// Nombre de sommets du modèle compilé, sans ceux que la tôle découpée ajoute ([`DeformSummary::added_vertices`]).
     pub vertex_count: usize,
-    /// Nombre de meshes compilés.
+    /// Nombre de meshes du modèle compilé, niveaux de détail compris, sans les versions découpées
+    /// ([`DeformSummary::refined_meshes`]).
     pub mesh_count: usize,
     /// Boîte englobante de l'asset, en espace asset (C-23, étape 7) ; `None`
     /// si aucun node ne porte de géométrie.
@@ -309,13 +312,17 @@ pub fn compile(
         options,
     )?;
     timings.write_ns = elapsed(stage);
+    let deform = deformation.map(|built| Box::new(built.summary));
+    let (added_vertices, refined_meshes) = deform
+        .as_ref()
+        .map_or((0, 0), |d| (d.added_vertices, d.refined_meshes));
     Ok(CompiledAsset {
         bytes,
-        vertex_count: asset.vertices.len(),
-        mesh_count: asset.meshes.len(),
+        vertex_count: asset.vertices.len() - added_vertices,
+        mesh_count: asset.meshes.len() - refined_meshes,
         bounds: optimized.bounds,
         collider_count: asset.colliders.len(),
-        deform: deformation.map(|built| Box::new(built.summary)),
+        deform,
         warnings,
         timings,
     })
@@ -744,7 +751,14 @@ mod tests {
         source_hash: 0x5678,
         limits: ImportLimits::new(1 << 20),
         dynamic_body: true,
-        authored: AssetOptions::DEFAULT,
+        // Sans la tôle découpée (A416) : ces essais comptent les sommets et les meshes de la source.
+        authored: AssetOptions {
+            deformation: crate::options::DeformOptions {
+                max_added_triangles: 0,
+                ..AssetOptions::DEFAULT.deformation
+            },
+            ..AssetOptions::DEFAULT
+        },
     };
 
     /// Une grille plane de `cote × cote` carrés, en OBJ.
@@ -1248,7 +1262,7 @@ f 2 7 3
         let (compressee, contenu) = geom(&OPTIONS);
         let (brute, meme_contenu) = geom(&avec(AssetOptions {
             compress: false,
-            ..AssetOptions::DEFAULT
+            ..OPTIONS.authored
         }));
         assert!(compressee, "par défaut, la géométrie est compressée");
         assert!(!brute, "compress: false l'écrit telle quelle");

@@ -22,7 +22,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use ax_model::buffer::{BufferHeader, BufferKind, HEADER_BYTES};
+use ax_model::buffer::{BufferHeader, BufferKind, Direction, HEADER_BYTES};
 use ax_model::config::{self, ConfigScope, ParsedValue};
 
 use crate::assembly;
@@ -51,7 +51,7 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::impact::ExternalImpact;
 use ax_model::dm::impact_report::ImpactReport;
 use ax_model::dm::joints::{CouplingState, JointState};
-use ax_model::dm::physics::{BodyBounds, BodyEnvironment, BodyState};
+use ax_model::dm::physics::{body_state_flags, BodyBounds, BodyEnvironment, BodyState};
 use ax_model::dm::quality::QualityProfile;
 use ax_model::dm::scene::NONE_U32;
 use ax_model::dm::state::AssemblyStateReport;
@@ -2341,7 +2341,17 @@ pub unsafe extern "C" fn axion_buffer_acquire(
             // dans un état que `BufferHeader::read` refuserait. La version de
             // schéma est celle du kind (R-262) : elle dit à Java comment lire la
             // charge — pour SIM_OUT, si les emprises suivent les états (ADR-120).
-            if let Some(buffer) = buffers.get_mut(kind) {
+            // Ce que le natif y a écrit reste annoncé (A415) : remettre la longueur à zéro ici faisait lire au rendu un
+            // tampon vide à chaque tick, et aucune bosse ne s'affichait.
+            let written = |raw: &[u8]| {
+                kind.direction() == Direction::NativeToJava
+                    && BufferHeader::read(raw)
+                        .is_ok_and(|h| h.kind == kind && h.generation == info.generation)
+            };
+            if let Some(buffer) = buffers
+                .get_mut(kind)
+                .filter(|buffer| !written(buffer.as_slice()))
+            {
                 BufferHeader {
                     kind,
                     generation: info.generation,
@@ -3457,7 +3467,16 @@ pub unsafe extern "C" fn axion_sim_collect(
             };
             // Étape 15 (C-40) : la récolte des états et des événements, écrits pour Java.
             let serialization = std::time::Instant::now();
-            let reports = session.physics().collect_reports();
+            let mut reports = session.physics().collect_reports();
+            // A415 : ce que le champ et la santé d'une assembly disent à tous ses corps.
+            for state in &mut reports.states {
+                if session.deform().store.is_deformed(state.handle) {
+                    state.flags |= body_state_flags::DEFORMED;
+                }
+                if session.physics().is_damaged(state.handle) {
+                    state.flags |= body_state_flags::DAMAGED;
+                }
+            }
             // ADR-168 D1 : l'état complet des assemblies exportées, avec le statut de leur dernière restauration.
             let exported = session.physics().exported_states();
             let states = &reports.states;

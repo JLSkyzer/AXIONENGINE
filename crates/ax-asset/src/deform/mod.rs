@@ -10,20 +10,26 @@
 //!   pièces, D2 et D3) ou déclarées ;
 //! - le **poids** et la **région** de chaque sommet, dans `Vertex` (R-883) ;
 //! - les **ancrages** des faces soudées, les **liaisons** des points d'enveloppe des colliders, la table des **coutures** ;
-//! - le **réseau structurel** des parts (DM-14, 15.1bis), avec ses capacités.
+//! - le **réseau structurel** des parts (DM-14, 15.1bis), avec ses capacités ;
+//! - la **tôle découpée** : pour chaque mesh trop grossier pour montrer un creux, ses triangles recoupés à la maille du champ,
+//!   que le rendu ne dessine qu'une fois la pièce abîmée (D11, `refine`).
 
+mod anchors;
 mod frame;
 mod graph;
 mod parts;
 mod plan;
+mod refine;
 mod seams;
 
 use crate::a3d::{DeformSection, StructureSection};
 use crate::import::{ImportLimits, ImportedAsset};
 use crate::options::AssetOptions;
+use anchors::{Anchors, Triangle};
 use ax_model::dm::geometry::{mesh_flags, NO_REGION_U8};
 use ax_model::dm::integrity::{
-    region_flags, DeformRegionDesc, HullBindingDesc, StructuralPartDesc, REGIONS_FORMAT_MAX,
+    region_flags, DeformRegionDesc, HullBindingDesc, RefinedMeshDesc, StructuralPartDesc,
+    REGIONS_FORMAT_MAX,
 };
 use ax_model::dm::physics::{collider_flags, ColliderShape};
 use ax_model::dm::scene::{name_hash, part_flags, PartDesc, NONE_U16, NONE_U32};
@@ -31,6 +37,7 @@ use frame::{dot, Vec3};
 pub use frame::{world_transforms, Affine};
 use graph::{Box3, GraphInput};
 use plan::{plan_group, Group, GroupPlan, Planned, Point};
+use refine::{refine, Cell, Owner};
 use seams::{build_seams, seam_faces, SeamInfo};
 
 /// Ce que la compilation de déformation a produit.
@@ -63,6 +70,12 @@ pub struct DeformSummary {
     pub section_bytes: usize,
     /// Facteur dont la maille a grandi pour tenir dans les limites (1 : elle n'a pas bougé), D8.
     pub cell_growth: f64,
+    /// Meshes qui ont une version découpée à la maille du champ (D11).
+    pub refined_meshes: usize,
+    /// Triangles que ces versions ont de plus que leurs sources.
+    pub added_triangles: usize,
+    /// Sommets ajoutés pour elles.
+    pub added_vertices: usize,
     /// Les valeurs que le calcul a estimées pour les liaisons, une ligne chacune, en clair (R-1316).
     pub link_report: Vec<String>,
 }
@@ -85,6 +98,7 @@ fn section_bytes(
     seams: usize,
     parts: usize,
     links: usize,
+    refined: usize,
 ) -> usize {
     let anchors: usize = regions.iter().map(|(nodes, _)| nodes.div_ceil(8)).sum();
     let names: usize = regions.iter().map(|(_, name)| 1 + name).sum();
@@ -92,6 +106,7 @@ fn section_bytes(
         + anchors.next_multiple_of(4)
         + bindings * HullBindingDesc::BYTES
         + seams * 8
+        + refined * RefinedMeshDesc::BYTES
         + names
         + 16
         + parts * StructuralPartDesc::BYTES
@@ -192,6 +207,12 @@ pub(crate) fn compile_deformation(
         link.desc.anchor_local = local.map(|c| c as f32);
     }
 
+    // Au plus une version découpée par mesh : la table se compte avant de savoir lesquels en auront une.
+    let refined_meshes = if deform.max_added_triangles == 0 {
+        0
+    } else {
+        asset.meshes.len()
+    };
     // Octets que les deux sections prendraient pour ces plans, avant d'être écrites (ADR-234 D8).
     let estimate = |plans: &[Option<GroupPlan>]| -> (usize, usize) {
         let flat: Vec<(usize, &Planned)> = plans
@@ -214,6 +235,7 @@ pub(crate) fn compile_deformation(
             build_seams(&infos).len(),
             parts.list.len(),
             links.len(),
+            refined_meshes,
         );
         (flat.len(), bytes)
     };
@@ -270,7 +292,8 @@ pub(crate) fn compile_deformation(
     let mut anchor_masks: Vec<u8> = Vec::new();
     let mut first_region_of_group: Vec<Option<usize>> = vec![None; groups.len()];
     let mut region_range_of_part: Vec<(usize, usize)> = vec![(0, 0); parts.list.len()];
-    let mut anchored_faces: Vec<u8> = Vec::with_capacity(flat.len());
+    let mut anchors: Vec<Anchors> = Vec::with_capacity(flat.len());
+    let triangles = part_triangles(asset, &parts, &world);
     for (rank, (group_rank, planned)) in flat.iter().enumerate() {
         let group = &groups[*group_rank];
         let part_rank = group.part;
@@ -329,44 +352,59 @@ pub(crate) fn compile_deformation(
             None => limit,
         };
 
-        // Les faces ancrées : déclarées, ou soudées à une part liée. Une face de couture n'est jamais un bord.
-        let mut mask = declared_faces(group, planned) & !seam_mask[rank];
-        if deform.anchor_borders {
-            mask |= welded_faces(
-                &world[parts.list[part_rank].root_node],
-                planned,
-                seam_mask[rank],
-                part_rank,
-                &links,
-                &boxes,
-                f64::from(options.structure.max_gap),
-            );
-        }
-        anchored_faces.push(mask);
-        if mask != 0 {
+        // Les nœuds ancrés : les faces déclarées, et ce qu'une part liée touche des autres (A417). Une face de couture n'est
+        // jamais un bord.
+        let welded = links
+            .iter()
+            .filter(|_| deform.anchor_borders)
+            .filter_map(|link| {
+                let (a, b) = (usize::from(link.desc.part_a), usize::from(link.desc.part_b));
+                match (a == part_rank, b == part_rank) {
+                    (true, false) => Some(b),
+                    (false, true) => Some(a),
+                    _ => None,
+                }
+            })
+            .flat_map(|other| &triangles[other]);
+        let held = Anchors::new(
+            planned,
+            declared_faces(group, planned) & !seam_mask[rank],
+            seam_mask[rank],
+            &inverse_root[part_rank],
+            f64::from(options.structure.max_gap),
+            welded,
+        );
+        let count = held.write(planned, &mut anchor_masks);
+        if count > 0 {
             desc.flags |= region_flags::ANCHORED_BORDER;
         }
-        write_anchor_mask(&mut anchor_masks, planned, mask);
+        if count == planned.node_count() {
+            warnings.push(format!(
+                "région « {name} » : `anchor_faces` tient tous ses nœuds, elle ne se déformera jamais"
+            ));
+        }
+        anchors.push(held);
         regions.push(desc);
         names.push(name);
     }
 
-    // Les sommets : leur région, et leur poids.
+    // Les sommets : leur région, et leur poids. La découpe garde ce que chacun était avant.
+    let mut owners: Vec<Option<Owner>> = vec![None; asset.vertices.len()];
     let mut node_first_region: Vec<Option<usize>> = vec![None; asset.nodes.len()];
     for (rank, (group_rank, planned)) in flat.iter().enumerate() {
         let group = &groups[*group_rank];
-        let mask = anchored_faces[rank];
         for member in &planned.members {
             let point = group.points[*member];
             let vertex = &mut asset.vertices[point.vertex as usize];
             vertex.region = rank as u8;
-            let authored = f64::from(vertex.def_w) / 255.0;
-            let factor = if point.rigid {
-                0.0
-            } else {
-                authored * border_factor(planned, point.p, mask, deform.rigid_margin)
+            let owner = Owner {
+                group: *group_rank,
+                p: point.p,
+                rigid: point.rigid,
+                authored: f64::from(vertex.def_w) / 255.0,
             };
-            vertex.def_w = (factor * 255.0).round() as u8;
+            vertex.def_w = deform_weight(&owner, planned, &anchors[rank], deform.rigid_margin);
+            owners[point.vertex as usize] = Some(owner);
         }
     }
     clear_unassigned_weights(asset);
@@ -426,6 +464,41 @@ pub(crate) fn compile_deformation(
         }
     }
 
+    // La tôle découpée : elle vient après tout ce qui se décide sur la géométrie de l'auteur, et n'en change rien.
+    let cells: Vec<Option<Cell>> = plans
+        .iter()
+        .map(|plan| plan.as_ref().map(GroupPlan::cell))
+        .collect();
+    let refinement = refine(
+        asset,
+        &owners,
+        &cells,
+        deform.max_added_triangles as usize,
+        |owner| {
+            let (Some(plan), Some(first)) = (
+                plans[owner.group].as_ref(),
+                first_region_of_group[owner.group],
+            ) else {
+                return (NO_REGION_U8, 0);
+            };
+            let tile = plan.tile_of(owner.p);
+            let weight = deform_weight(
+                owner,
+                &plan.regions[tile],
+                &anchors[first + tile],
+                deform.rigid_margin,
+            );
+            ((first + tile) as u8, weight)
+        },
+    );
+    if refinement.growth > 1.0 {
+        warnings.push(format!(
+            "déformation : la tôle découpée l'est à {:.2} fois la maille du champ, pour ajouter au plus {} triangle(s) ; \
+             relevez `deformation.max_added_triangles` pour des creux plus fins",
+            refinement.growth, deform.max_added_triangles
+        ));
+    }
+
     // Les points d'enveloppe.
     let bindings = bind_hulls(
         asset,
@@ -472,6 +545,7 @@ pub(crate) fn compile_deformation(
         anchor_masks,
         bindings: ordered.into_iter().map(|(_, binding)| binding).collect(),
         seams: seam_table,
+        refined: refinement.meshes,
     };
 
     let mut link_report = Vec::new();
@@ -504,6 +578,9 @@ pub(crate) fn compile_deformation(
         bindings: deform_section.bindings.len(),
         section_bytes,
         cell_growth: cell_scale,
+        refined_meshes: deform_section.refined.len(),
+        added_triangles: refinement.added_triangles,
+        added_vertices: refinement.added_vertices,
         link_report,
     };
     Some(DeformBuild {
@@ -650,6 +727,36 @@ fn collect_groups(
     }
     groups.retain(|group| !group.points.is_empty());
     (groups, boxes)
+}
+
+/// Les triangles du plus fin niveau de chaque part, dans l'espace de l'asset : ce qui touche ses voisines.
+fn part_triangles(
+    asset: &ImportedAsset,
+    parts: &parts::Parts,
+    world: &[Affine],
+) -> Vec<Vec<Triangle>> {
+    let mut triangles = vec![Vec::new(); parts.list.len()];
+    for (part, out) in parts.list.iter().zip(&mut triangles) {
+        for &node in &part.nodes {
+            if !parts::has_geometry(asset, node) {
+                continue;
+            }
+            for mesh in asset.nodes[node].meshes() {
+                let Some(mesh) = asset.meshes.get(mesh as usize) else {
+                    continue;
+                };
+                let first = mesh.index_offset as usize;
+                let indices = &asset.indices[first..first + mesh.index_count as usize];
+                out.extend(indices.chunks_exact(3).map(|triangle| {
+                    [0, 1, 2].map(|corner| {
+                        let vertex = (mesh.vertex_offset + triangle[corner]) as usize;
+                        world[node].apply(asset.vertices[vertex].position.map(f64::from))
+                    })
+                }));
+            }
+        }
+    }
+    triangles
 }
 
 /// Retire les groupes les moins prioritaires tant que `fits` refuse les plans : D8, quand même la maille la plus grossière
@@ -894,123 +1001,11 @@ fn declared_faces(group: &Group, planned: &Planned) -> u8 {
     mask
 }
 
-/// Les faces libres d'une région qu'une part liée touche : soudées, donc tenues (5.21 étape 8).
-fn welded_faces(
-    root_world: &Affine,
-    planned: &Planned,
-    seam: u8,
-    part: usize,
-    links: &[graph::LinkOut],
-    boxes: &[Option<Box3>],
-    gap: f64,
-) -> u8 {
-    // Une coque ne se tient pas par ses surfaces : ses faces de la plus petite dimension ne sont pas des bords.
-    let thin_axis = (planned.flags & region_flags::SHELL != 0).then(|| {
-        (0..3)
-            .min_by(|a, b| planned.half[*a].total_cmp(&planned.half[*b]))
-            .unwrap_or(0)
-    });
-    let neighbours: Vec<Box3> = links
-        .iter()
-        .filter_map(|link| {
-            let (a, b) = (usize::from(link.desc.part_a), usize::from(link.desc.part_b));
-            let other = if a == part {
-                b
-            } else if b == part {
-                a
-            } else {
-                return None;
-            };
-            boxes[other]
-        })
-        .collect();
-    if neighbours.is_empty() {
+/// Le poids d'un sommet, sur un octet : ce que l'auteur lui donne, réduit près de ce qui tient la région ; nul s'il est rigide.
+fn deform_weight(owner: &Owner, planned: &Planned, anchors: &Anchors, margin: f32) -> u8 {
+    if owner.rigid {
         return 0;
     }
-    let mut mask = 0u8;
-    for axis in 0..3 {
-        for side in 0..2usize {
-            let bit = 1u8 << (axis * 2 + side);
-            if seam & bit != 0 || thin_axis == Some(axis) {
-                continue;
-            }
-            let (u, v) = match axis {
-                0 => (1, 2),
-                1 => (0, 2),
-                _ => (0, 1),
-            };
-            let sign = if side == 0 { -1.0 } else { 1.0 };
-            let mut lo = [f64::INFINITY; 3];
-            let mut hi = [f64::NEG_INFINITY; 3];
-            for (su, sv) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
-                let mut corner = planned.center;
-                for (a, s) in [(axis, sign), (u, su), (v, sv)] {
-                    corner = frame::add(corner, frame::scale(planned.axes[a], s * planned.half[a]));
-                }
-                let placed = root_world.apply(corner);
-                for k in 0..3 {
-                    lo[k] = lo[k].min(placed[k]);
-                    hi[k] = hi[k].max(placed[k]);
-                }
-            }
-            let touched = neighbours.iter().any(|other| {
-                (0..3).all(|k| lo[k] < other.max[k] + gap && hi[k] > other.min[k] - gap)
-            });
-            if touched {
-                mask |= bit;
-            }
-        }
-    }
-    mask
-}
-
-/// Écrit le bitset d'ancrage d'une région : un bit par nœud des faces ancrées, x d'abord.
-fn write_anchor_mask(out: &mut Vec<u8>, planned: &Planned, faces: u8) {
-    let [rx, ry, rz] = planned.res.map(usize::from);
-    let start = out.len();
-    out.resize(start + (rx * ry * rz).div_ceil(8), 0);
-    if faces == 0 {
-        return;
-    }
-    for z in 0..rz {
-        for y in 0..ry {
-            for x in 0..rx {
-                let coordinates = [x, y, z];
-                let res = [rx, ry, rz];
-                let anchored = (0..3).any(|axis| {
-                    (faces & (1 << (axis * 2)) != 0 && coordinates[axis] == 0)
-                        || (faces & (1 << (axis * 2 + 1)) != 0
-                            && coordinates[axis] + 1 == res[axis])
-                });
-                if anchored {
-                    let index = x + rx * (y + ry * z);
-                    out[start + index / 8] |= 1 << (index % 8);
-                }
-            }
-        }
-    }
-}
-
-/// Le facteur de rigidité d'un sommet : 0 sur une face ancrée, 1 au-delà de `margin` (`smoothstep`, A397).
-fn border_factor(planned: &Planned, p: Vec3, anchored: u8, margin: f32) -> f64 {
-    if anchored == 0 || margin <= 0.0 {
-        return 1.0;
-    }
-    let d = [
-        p[0] - planned.center[0],
-        p[1] - planned.center[1],
-        p[2] - planned.center[2],
-    ];
-    let mut nearest = f64::INFINITY;
-    for axis in 0..3 {
-        let u = dot(d, planned.axes[axis]);
-        if anchored & (1 << (axis * 2)) != 0 {
-            nearest = nearest.min(u + planned.half[axis]);
-        }
-        if anchored & (1 << (axis * 2 + 1)) != 0 {
-            nearest = nearest.min(planned.half[axis] - u);
-        }
-    }
-    let x = (nearest / f64::from(margin)).clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
+    let factor = owner.authored * anchors.slack(planned, owner.p, f64::from(margin));
+    (factor * 255.0).round() as u8
 }

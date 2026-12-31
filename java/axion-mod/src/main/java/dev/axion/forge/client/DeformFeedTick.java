@@ -3,10 +3,13 @@ package dev.axion.forge.client;
 import dev.axion.bootstrap.BootstrapOutcome;
 import dev.axion.bridge.BufferKinds;
 import dev.axion.bridge.NativeBridge;
+import dev.axion.diag.JavaMetrics;
 import dev.axion.lifecycle.AxionRuntime;
 import dev.axion.render.DeformFeed;
 import java.nio.ByteBuffer;
 import net.minecraft.client.Minecraft;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Une fois par tick du client, le champ de déformation passe du natif au rendu (ADR-246, C-68) : {@link DeformFeed} lit
@@ -17,8 +20,15 @@ import net.minecraft.client.Minecraft;
  */
 final class DeformFeedTick {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(DeformFeedTick.class);
+
+    private static final JavaMetrics.Metric FED = JavaMetrics.GLOBAL.counter("axion.render.deform_pages_fed", "count");
+    private static final JavaMetrics.Metric LOST = JavaMetrics.GLOBAL.counter("axion.render.deform_feeds_lost", "count");
+
     private static DeformFeed feed;
     private static long feedContext;
+    /** Une perte est déjà au journal : les suivantes se comptent seulement. */
+    private static boolean warned;
 
     private DeformFeedTick() {}
 
@@ -38,13 +48,41 @@ final class DeformFeedTick {
         if (feed == null || feedContext != context) {
             feed = new DeformFeed(new Crossing(context), DeformClient::feed, BufferKinds.DEFORM_OUT_SCHEMA);
             feedContext = context;
+            warned = false;
         }
-        feed.pump();
+        pump(feed);
+    }
+
+    /**
+     * Un passage du natif au rendu, compté : ce qui se perd se dit au journal, une fois. Le champ d'un serveur distant y passe
+     * aussi ({@link ClientDeformation}).
+     *
+     * @param bridge le pont
+     */
+    static void pump(DeformFeed bridge) {
+        long before = bridge.refused() + bridge.failed();
+        FED.add(bridge.pump());
+        long lost = bridge.refused() + bridge.failed() - before;
+        if (lost > 0) {
+            LOST.add(lost);
+            if (!warned) {
+                warned = true;
+                LOGGER.warn("AXION : le champ de déformation ne passe pas du natif au rendu : {} dépôt(s) refusé(s), {} appel(s)"
+                        + " en échec, dernier code {}", bridge.refused(), bridge.failed(), bridge.lastCode());
+            }
+        }
+    }
+
+    /** {@return où en est le pont, pour un diagnostic} */
+    static String state() {
+        return feed == null ? "aucun pont" : "pages confiées " + feed.fed() + ", refusées " + feed.refused() + ", échecs "
+                + feed.failed() + ", dernier code " + feed.lastCode();
     }
 
     /** Oublie le pont : le monde se ferme, ou le contexte change. */
     static void reset() {
         feed = null;
+        warned = false;
     }
 
     /** Le natif, par la frontière. */

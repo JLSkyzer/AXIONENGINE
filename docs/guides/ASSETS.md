@@ -32,8 +32,8 @@ Les formats hors périmètre ou exclus se convertissent dans Blender, qui les im
 
 ## Ce que chaque format ne transporte pas, et ce que cela change
 
-**La compilation de déformation est livrée** (compilateur 17) : un modèle sans métadonnées voit ses régions de déformation, ses poids,
-ses ancrages et son graphe structurel **générés automatiquement**, et ce que chaque format permet d'y régler est dit ci-dessous. Le détail est dans
+**La compilation de déformation est livrée** (compilateurs 17 et 18) : un modèle sans métadonnées voit ses régions de déformation, ses poids,
+ses ancrages et son graphe structurel **générés automatiquement**, avec une version de chaque pièce découpée assez fin pour qu'un creux s'y voie, et ce que chaque format permet d'y régler est dit ci-dessous. Le détail est dans
 [Rendre un modèle déformable](DEFORMATION_COMPILER.md).
 
 ### glTF / GLB
@@ -130,7 +130,7 @@ Une option inconnue ou invalide fait refuser le modèle (`E-7001`) ; un `schema`
 - Textures PNG, de préférence des puissances de deux, 2048 au plus recommandé (4096 est le maximum).
 - Triangule, applique les modificateurs et les échelles avant d'exporter.
 - Pour la déformation : une pièce, un matériau cohérent ; découpe la carrosserie en panneaux ; pose les panneaux à moins de
-  `structure.max_gap` de ce qui les tient (leurs bords soudés sont alors ancrés tout seuls).
+  `structure.max_gap` de ce qui les tient (ils sont alors ancrés tout seuls, là où ils touchent).
 
 ## Les limites
 

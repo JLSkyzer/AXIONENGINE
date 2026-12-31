@@ -261,6 +261,8 @@ public final class AxionRenderPass {
     // C-77 (ADR-192 D2) : les niveaux en vigueur et les changements qu'a décidés le gouverneur.
     private static final JavaMetrics.Metric SKINNING_LEVEL = METRICS.gauge("axion.quality.skinning_level", "level");
     private static final JavaMetrics.Metric LIGHTING_LEVEL = METRICS.gauge("axion.quality.lighting_level", "level");
+    private static final JavaMetrics.Metric DEFORMATION_LEVEL =
+            METRICS.gauge("axion.quality.deformation_level", "level");
     private static final JavaMetrics.Metric RENDER_DEPTH = METRICS.gauge("axion.quality.render_depth", "count");
     private static final JavaMetrics.Metric QUALITY_CHANGES = METRICS.counter("axion.quality.changes", "count");
     private static final JavaMetrics.Metric SHADER_REFUSED = METRICS.gauge("axion.render.shader.refused", "count");
@@ -419,7 +421,12 @@ public final class AxionRenderPass {
 
     /** {@return les octets des maillages d'AXION sur le GPU, ou 0 sans backend} */
     static long meshBytes() {
-        return backend == null ? 0 : backend.gpuBytes();
+        return backend == null ? 0 : backend.gpuBytes() - deformBytes();
+    }
+
+    /** {@return les octets que le champ de déformation tient au GPU, ou 0 hors du backend natif} */
+    static long deformBytes() {
+        return backend instanceof NativeGlBackend natif ? natif.deformBytes() : 0;
     }
 
     /** Palier de la tenue du budget GPU imposé par le banc de rendu (T-484) ; {@code null} hors essai. */
@@ -816,7 +823,15 @@ public final class AxionRenderPass {
             distances[rank] = distance;
             pixels[rank] = dev.axion.render.DeformLod.projectedPx(height, focal, radius, distance);
         }
-        DeformClient.prepare(entities, regions, distances, pixels, backend instanceof VanillaConsumerBackend);
+        java.util.Set<Integer> present = new java.util.HashSet<>();
+        for (Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof AxionEntity assembly && !assembly.isRemoved()) {
+                present.add(dev.axion.forge.AssemblyRuntime.handleIndexOf(assembly));
+            }
+        }
+        DeformClient.prepare(entities, regions, distances, pixels, present, backend instanceof VanillaConsumerBackend,
+                QUALITY.level(QualitySubsystem.DEFORMATION).value());
+        QUALITY.deformationShown(DeformClient.shown() > 0);
     }
 
     /**
@@ -836,8 +851,10 @@ public final class AxionRenderPass {
         }
         EVICTIONS.add(lastResidency.evicted());
         TEXTURE_BYTES.set(meshes.textureBytes());
-        MESH_BYTES.set(current.gpuBytes());
-        GpuDegradation.Transition transition = gpuDegradation.observe(lastResidency, System.nanoTime());
+        MESH_BYTES.set(meshBytes());
+        // R-840 : un niveau forcé ne se baisse pas ; le palier ne rendrait rien, et se passe.
+        long deformation = QUALITY.forced(QualitySubsystem.DEFORMATION).isPresent() ? 0 : DeformClient.reclaimable();
+        GpuDegradation.Transition transition = gpuDegradation.observe(lastResidency, deformation, System.nanoTime());
         if (transition != null) {
             if (transition.degrades()) {
                 lastGpuDegradation = transition;
@@ -849,6 +866,9 @@ public final class AxionRenderPass {
         GPU_LEVEL.set(gpuDegradation.level().ordinal());
         // R-750, LOD forcé : le palier décale le LOD de la frame et retire des mips aux textures d'AXION.
         meshes.setMipSkip(appliedGpuLevel().mipSkip());
+        QUALITY.squeezeDeformation(forcedGpuLevel != null
+                ? forcedGpuLevel == GpuDegradation.Level.DEFORMATION
+                : gpuDegradation.squeezesDeformation());
     }
 
     /**
@@ -864,7 +884,8 @@ public final class AxionRenderPass {
             if (assembly.asset() != null) {
                 for (int rank = 0; rank < assembly.draws().size(); rank++) {
                     if (!NodeLooks.hidden(assembly.looks(), rank)) {
-                        triangles += assembly.asset().mesh().meshes().get(assembly.draws().get(rank).mesh()).indexCount() / 3;
+                        int mesh = DeformClient.drawnMesh(assembly.entity(), assembly.draws().get(rank).mesh());
+                        triangles += assembly.asset().mesh().meshes().get(mesh).indexCount() / 3;
                     }
                 }
             }
@@ -876,6 +897,7 @@ public final class AxionRenderPass {
         GL_OBJECTS.set(NativeGlObjects.live());
         SKINNING_LEVEL.set(QUALITY.level(QualitySubsystem.SKINNING).value());
         LIGHTING_LEVEL.set(QUALITY.level(QualitySubsystem.LIGHTING).value());
+        DEFORMATION_LEVEL.set(QUALITY.level(QualitySubsystem.DEFORMATION).value());
         RENDER_DEPTH.set(QUALITY.renderDepth());
         if (backend instanceof NativeGlBackend natif) {
             NativeShaders.Stats stats = natif.shaderStats();
@@ -1716,11 +1738,10 @@ public final class AxionRenderPass {
         TextureAnisotropy.configure(config.getInt("render.anisotropy"));
         vanillaMaxSkinnedVertices = config.getInt("render.vanilla_max_skinned_vertices");
         configureQuality(config);
-        // Le client ne lit que sa propre configuration : le niveau demandé est `quality.deformation` ; que le serveur
-        // déforme ou non, c'est lui qui envoie ou n'envoie pas de pages (`deformation.enabled` est une option commune).
-        String deformQuality = config.getString("quality.deformation");
-        DeformClient.configure(!"off".equals(deformQuality), deformQuality,
-                config.getInt("render.max_deform_pages_per_frame"), config.getInt("render.vanilla_max_deformed_vertices"));
+        // Le niveau est au gouverneur (`configureQuality`) ; que le serveur déforme ou non, c'est lui qui envoie ou n'envoie
+        // pas de pages (`deformation.enabled` est une option commune).
+        DeformClient.configure(config.getInt("render.max_deform_pages_per_frame"),
+                config.getInt("render.vanilla_max_deformed_vertices"));
         lightingAtSelection = QUALITY.requestedNative();
         boolean vanillaLighting = lightingAtSelection.equals(Optional.of(false)) && !"native".equals(requested);
         NativeGlBackend candidate = shaderpackInUse || nativeRefused || vanillaLighting || "vanilla".equals(requested)
@@ -1765,7 +1786,11 @@ public final class AxionRenderPass {
         BootstrapOutcome outcome = runtime == null ? null : runtime.outcome();
         long budget = outcome == null || !outcome.isReady() ? 0 : outcome.config().getInt("budgets.render_prep_ns");
         int ceiling = (int) Math.min(Integer.MAX_VALUE, config.getInt("render.max_skinned_instances"));
-        for (String refused : QUALITY.configure(QualityOptions.forced(config::getString), ceiling, budget)) {
+        // `deformation.quality`, option commune, propose le niveau de l'installation ; `quality.deformation`, au joueur, prime.
+        String installation = outcome == null || !outcome.isReady()
+                ? "auto"
+                : outcome.config().getString("deformation.quality");
+        for (String refused : QUALITY.configure(QualityOptions.forced(config::getString, installation), ceiling, budget)) {
             LOGGER.warn("AXION : {}", refused);
         }
         QUALITY.triangleBudget(outcome == null || !outcome.isReady()

@@ -63,13 +63,13 @@
               "handbrake_wheels": ["roue_arriere_gauche", "roue_arriere_droite"] },
 
   "parts": [
-    { "name": "chassis", "root_node": "chassis", "material": "axion:steel",
+    { "name": "chassis", "root_node": "chassis", "material": "axion:sheet_metal",
       "health": 600.0, "structural_capacity": 60000.0, "mass": 220.0,
       "flags": ["structural", "critical"] },
-    { "name": "carrosserie", "root_node": "carrosserie", "material": "axion:steel",
+    { "name": "carrosserie", "root_node": "carrosserie", "material": "axion:sheet_metal",
       "health": 250.0, "structural_capacity": 15000.0, "propagation": 0.3, "mass": 60.0,
       "flags": ["repairable"] },
-    { "name": "capot", "root_node": "capot", "material": "axion:steel",
+    { "name": "capot", "root_node": "capot", "material": "axion:sheet_metal",
       "health": 80.0, "structural_capacity": 5000.0, "detach_threshold": 0.0,
       "propagation": 0.25, "mass": 12.0,
       "flags": ["detachable", "repairable"] }

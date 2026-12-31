@@ -201,7 +201,7 @@ final class ClientDeformation {
             impacts = 0;
         }
         Replay replay = new Replay(context, impacts);
-        new DeformFeed(replay, DeformClient::feed, BufferKinds.DEFORM_OUT_SCHEMA).pump();
+        DeformFeedTick.pump(new DeformFeed(replay, DeformClient::feed, BufferKinds.DEFORM_OUT_SCHEMA));
         if (replay.code != NativeBridge.OK) {
             // R-1693 : un bloc refusé ne se corrige pas ; le champ se recalcule chez le serveur et revient entier.
             batch.engines().stream().filter(handle -> REFUSALS.merge(handle, 1, Integer::sum) <= MAX_REFUSALS)

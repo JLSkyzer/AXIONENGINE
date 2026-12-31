@@ -30,7 +30,13 @@ explosion, projectile, fire, API) and its **nature**:
 | `indenter_radius_ref` | the radius of the print when the geometry gives no larger one |
 
 **Sheet metal is not solid steel.** `hardness_pressure` is that of the **solid** material: with steel (750 MPa), a car wheel leaves no
-mark. A car body is hollow: declare a much lower apparent hardness, around 0.3 MPa (a design value, to be tuned by eye).
+mark, and a road crash leaves no dent. A car body is hollow: declare its parts as `axion:sheet_metal`, or a material of your own whose
+hardness **and** yield strength (`yield_strength`) are much lower, around 0.3 and 1 MPa. With the hardness alone, the dent springs back
+(see [Materials](MATERIALS.en.md)).
+
+**A crash dents everything that is there.** The part that was hit, and the other parts of the same body within reach: the hood and the
+body panels sink with the chassis, each according to its material. A part that a joint sets apart, a door for instance, only takes its own
+hits. Health stays with the part that was hit.
 
 ## Slow loads
 
@@ -285,7 +291,7 @@ which the definition tunes ([ADR-242](../decisions/ADR-242.md), CAP-124).
 - **A wheel jams** (`JAMMED`, bit 1 of its report flags) when its anchor has moved by more than `vehicle.max_suspension_misalignment` (0.15 m) or when its region is
   ruptured: it no longer turns. It does not detach: detaching, breaking a joint and spawning debris are stage actions that schema 19 still refuses (M7).
 - **Hollow sheet metal.** Solid steel is not marked by a wheel (indentation pressure 7.5e8 Pa against 2.5e5 Pa under a 5 kN wheel on 0.02 m²). For a body panel, declare the
-  part as `axion:sheet_metal` (see [Materials](MATERIALS.en.md)): its indentation pressure is 3.0e5 Pa, **a design value that nothing measured backs**.
+  part as `axion:sheet_metal` (see [Materials](MATERIALS.en.md)): it gives way under much lower pressures, **design values**.
 - **A socket whose carrying part is lost** (destroyed, or one of its regions ruptured) is invalid, and its attachments are released with the cause `carrier_lost`
   ([Attachments](addons/attaches.en.md)). Its `misalignment()` says how far the panel moved it; an attachment whose gap exceeds its link's tolerance is released as "misaligned".
 - **A door that follows its animation**: at schema 21, `drives_joint` makes the animated pose the target of the joint's motor (a position servo, with a `max_force`). Physics

@@ -61,6 +61,10 @@ public final class QualityController {
     private QualityChange lastRenderChange;
     private QualityChange lastRenderDegradation;
     private boolean renderHeld;
+    /** Vrai si la dernière image a montré un champ de déformation : sans lui, en baisser le niveau ne rendrait rien. */
+    private boolean deformationShown;
+    /** Vrai tant que le budget de mémoire GPU tient la déformation au plus bas (R-750, dernier levier). */
+    private boolean deformationSqueezed;
 
     /**
      * Prend les options du client.
@@ -113,6 +117,25 @@ public final class QualityController {
     public void renderLimits(double distance, long instances) {
         maxDistance = distance;
         maxInstances = instances;
+    }
+
+    /**
+     * Dit si la dernière image a montré un champ de déformation : le cran de l'étape 6 (19.12) ne se prend que là.
+     *
+     * @param shown vrai si une assembly déformée au moins s'est dessinée
+     */
+    public void deformationShown(boolean shown) {
+        deformationShown = shown;
+    }
+
+    /**
+     * Prend ou rend le dernier levier du budget de mémoire GPU (R-750) : la déformation à Q-1, sans élastique ni résidus.
+     * Sans effet sur un niveau forcé, que rien ne contourne (R-840).
+     *
+     * @param squeezed vrai pour le tenir
+     */
+    public void squeezeDeformation(boolean squeezed) {
+        deformationSqueezed = squeezed;
     }
 
     /**
@@ -258,6 +281,7 @@ public final class QualityController {
      */
     public QualityLevel level(QualitySubsystem subsystem) {
         return switch (subsystem) {
+            case DEFORMATION -> forced(QualitySubsystem.DEFORMATION).orElseGet(this::governedDeformation);
             case LIGHTING -> nativeBackend ? QualityLevel.LOW : QualityLevel.OFF;
             case SKINNING -> nativeBackend
                     ? forced(QualitySubsystem.SKINNING).orElseGet(this::degradedSkinning)
@@ -342,6 +366,8 @@ public final class QualityController {
             }
             if (applied.step() == RenderStep.SKINNING) {
                 changes.put(QualitySubsystem.SKINNING, applied);
+            } else if (applied.step() == RenderStep.DEFORMATION) {
+                changes.put(QualitySubsystem.DEFORMATION, applied);
             }
         });
         return change;
@@ -357,7 +383,8 @@ public final class QualityController {
             return Optional.empty();
         }
         for (RenderStep step : RenderStep.values()) {
-            if (measure == QualityChange.Measure.TRIANGLES && step == RenderStep.SKINNING) {
+            if (measure == QualityChange.Measure.TRIANGLES
+                    && (step == RenderStep.SKINNING || step == RenderStep.DEFORMATION)) {
                 continue;
             }
             int count = count(step);
@@ -396,6 +423,10 @@ public final class QualityController {
     /** {@return les crans que ce levier peut prendre dans l'état présent} */
     private int available(RenderStep step) {
         return switch (step) {
+            // Rien de déformé à l'image : le cran ne rendrait rien, et on le passe (R-847). Ceux déjà pris restent.
+            case DEFORMATION -> governsDeformation() && (deformationShown || taken.getOrDefault(step, 0) > 0)
+                    ? QualityLevel.ULTRA.value() - QualityLevel.LOW.value()
+                    : 0;
             case LOD -> LOD_STEPS;
             case DISTANCE -> maxDistance > DISTANCE_FLOOR
                     ? (int) Math.ceil((maxDistance - DISTANCE_FLOOR) / DISTANCE_STEP)
@@ -420,6 +451,7 @@ public final class QualityController {
 
     private long value(RenderStep step) {
         return switch (step) {
+            case DEFORMATION -> steppedDeformation().value();
             case LOD -> lodBias();
             case DISTANCE -> Math.round(renderDistance());
             case DETAILS -> count(step);
@@ -431,6 +463,20 @@ public final class QualityController {
     /** {@return vrai si le gouverneur choisit le niveau de skinning : backend natif, rien de forcé} */
     private boolean governsSkinning() {
         return nativeBackend && forced(QualitySubsystem.SKINNING).isEmpty();
+    }
+
+    /** {@return vrai si le gouverneur choisit le niveau de déformation : rien de forcé} */
+    private boolean governsDeformation() {
+        return forced(QualitySubsystem.DEFORMATION).isEmpty();
+    }
+
+    /** {@return le niveau de déformation que laissent les crans pris : Q-4 sans eux, la distance le réduit ensuite} */
+    private QualityLevel steppedDeformation() {
+        return QualityLevel.values()[QualityLevel.ULTRA.ordinal() - count(RenderStep.DEFORMATION)];
+    }
+
+    private QualityLevel governedDeformation() {
+        return deformationSqueezed ? QualityLevel.LOW : steppedDeformation();
     }
 
     /** {@return les crans pris, tous leviers réunis} */

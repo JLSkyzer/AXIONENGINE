@@ -7,7 +7,7 @@
                "collides_with": ["world", "assembly", "entity_proxy", "debris"] },
 
   "parts": [
-    { "name": "glissiere", "root_node": "glissiere", "material": "axion:steel",
+    { "name": "glissiere", "root_node": "glissiere", "material": "axion:sheet_metal",
       "health": 400.0, "structural_capacity": 30000.0, "propagation": 0.4, "mass": 22.0,
       "flags": ["structural", "repairable"] },
     { "name": "poteau_gauche", "root_node": "poteau_gauche", "material": "axion:steel",

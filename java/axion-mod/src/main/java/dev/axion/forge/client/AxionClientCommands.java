@@ -68,8 +68,8 @@ public final class AxionClientCommands {
 
     /**
      * Ajoute {@code /axion debug <overlay> on|off}, {@code /axion metrics export client},
-     * {@code /axion render quality [<sous-système> [<niveau|auto>]]} et {@code /axion diag dump client} au répartiteur
-     * des commandes client.
+     * {@code /axion render quality [<sous-système> [<niveau|auto>]]}, {@code /axion deform quality [<niveau|auto>]} (R-842)
+     * et {@code /axion diag dump client} au répartiteur des commandes client.
      *
      * @param dispatcher répartiteur des commandes client
      */
@@ -96,15 +96,11 @@ public final class AxionClientCommands {
         }
         words.add("auto");
         for (QualitySubsystem subsystem : QualitySubsystem.values()) {
-            LiteralArgumentBuilder<CommandSourceStack> branch = Commands.literal(subsystem.token())
-                    .executes(context -> say(context.getSource(),
-                            List.of(QualityCommands.describe(AxionRenderPass.quality(), subsystem, I18n::get))));
-            for (String word : words) {
-                branch.then(Commands.literal(word)
-                        .executes(context -> setQuality(context.getSource(), subsystem, word)));
-            }
-            quality.then(branch);
+            quality.then(qualityOf(subsystem.token(), subsystem, words));
         }
+        // Les autres feuilles de `deform` sont au serveur, à qui Forge les transmet.
+        LiteralArgumentBuilder<CommandSourceStack> deform = Commands.literal("deform")
+                .then(qualityOf("quality", QualitySubsystem.DEFORMATION, words));
         LiteralArgumentBuilder<CommandSourceStack> diag = Commands.literal("diag")
                 .then(Commands.literal("dump")
                         .then(Commands.literal("client").executes(context -> dumpClient(context.getSource()))));
@@ -112,7 +108,21 @@ public final class AxionClientCommands {
                 .then(debug)
                 .then(metrics)
                 .then(diag)
+                .then(deform)
                 .then(Commands.literal("render").then(quality)));
+    }
+
+    /** {@return la branche qui dit le niveau d'un sous-système, et le règle} */
+    private static LiteralArgumentBuilder<CommandSourceStack> qualityOf(String name, QualitySubsystem subsystem,
+            List<String> words) {
+        LiteralArgumentBuilder<CommandSourceStack> branch = Commands.literal(name)
+                .executes(context -> say(context.getSource(),
+                        List.of(QualityCommands.describe(AxionRenderPass.quality(), subsystem, I18n::get))));
+        for (String word : words) {
+            branch.then(Commands.literal(word)
+                    .executes(context -> setQuality(context.getSource(), subsystem, word)));
+        }
+        return branch;
     }
 
     /** L'état de la qualité de ce client, et la machine qu'il décrit (ADR-192 D7, D8), dans la langue du jeu (D11). */

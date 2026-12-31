@@ -3,7 +3,9 @@
 //! Le compilateur écrit une région dans l'espace du node racine de sa part, échelle comprise. Un choc s'exprime en mètres, dans le
 //! repère rigide de ce node. L'échelle passe donc ici de l'espace aux régions : boîtes, épaisseurs, déplacements, sommets.
 
-use crate::region::{DeformDefinition, DeformMaterial, RegionDef, RegionError, Sample};
+use crate::region::{
+    DeformDefinition, DeformMaterial, RegionDef, RegionError, RegionPlace, Sample,
+};
 use ax_asset::a3d::{DecodedGeometry, DeformSection};
 use ax_asset::deform::{world_transforms, Affine};
 use ax_det::Lattice;
@@ -203,7 +205,8 @@ impl CompiledRegions {
         })
     }
 
-    /// Donne à chaque région sa part et son matériau, et les juge. `None` d'un matériau le refuse.
+    /// Donne à chaque région sa part, son matériau et le corps qui la porte, et les juge. `None` d'un matériau le refuse ; `None`
+    /// d'un corps laisse la région sans voisine (A415), comme un espace qui n'est pas rigide.
     ///
     /// # Erreurs
     ///
@@ -212,6 +215,7 @@ impl CompiledRegions {
         &self,
         part: impl Fn(usize) -> u16,
         material: impl Fn(usize) -> Option<DeformMaterial>,
+        body: impl Fn(usize) -> Option<u32>,
     ) -> Result<DeformDefinition, (usize, Option<RegionError>)> {
         let mut regions = Vec::with_capacity(self.descs.len());
         for (rank, desc) in self.descs.iter().enumerate() {
@@ -225,7 +229,21 @@ impl CompiledRegions {
                     .map_err(|error| (rank, Some(error)))?,
             );
         }
-        DeformDefinition::new(regions).map_err(|error| (0, Some(error)))
+        let places = self
+            .placements
+            .iter()
+            .enumerate()
+            .map(|(rank, place)| {
+                body(rank).filter(|_| place.rigid).map(|body| RegionPlace {
+                    to_asset: place.to_asset,
+                    to_region: place.to_region,
+                    body,
+                })
+            })
+            .collect();
+        DeformDefinition::new(regions)
+            .and_then(|definition| definition.with_places(places))
+            .map_err(|error| (0, Some(error)))
     }
 }
 

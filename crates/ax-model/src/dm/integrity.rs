@@ -434,6 +434,24 @@ impl SeamNodeDesc {
     pub const BYTES: usize = 8;
 }
 
+/// Un mesh et sa version découpée à la maille du champ (ADR-234 D11), deux rangs de la table des meshes.
+///
+/// Les deux partagent leur plage de sommets et leur matériau : seuls les triangles changent, et ils couvrent la même surface
+/// au repos. Le rendu dessine `refined` à la place de `source` quand une région du mesh montre un champ.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefinedMeshDesc {
+    /// Le mesh de l'auteur, ou son niveau de détail.
+    pub source: u32,
+    /// Sa version découpée.
+    pub refined: u32,
+}
+
+impl RefinedMeshDesc {
+    /// Taille d'une entrée écrite, en octets.
+    pub const BYTES: usize = 8;
+}
+
 /// Une part du graphe structurel (ADR-234 D5), telle que la section `STRC` la porte.
 ///
 /// Les liaisons ne désignent les parts que par leur rang, et la section `PART` n'est écrite que par la compilation des
@@ -595,6 +613,7 @@ mod tests {
         assert_eq!(size_of::<StructuralLinkDesc>(), 56);
         assert_eq!(size_of::<HullBindingDesc>(), HullBindingDesc::BYTES);
         assert_eq!(size_of::<SeamNodeDesc>(), SeamNodeDesc::BYTES);
+        assert_eq!(size_of::<RefinedMeshDesc>(), RefinedMeshDesc::BYTES);
         assert_eq!(size_of::<StructuralPartDesc>(), StructuralPartDesc::BYTES);
     }
 

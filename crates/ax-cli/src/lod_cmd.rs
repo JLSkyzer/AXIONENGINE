@@ -6,6 +6,7 @@
 //! ([`ax_asset::optimize::preview_lods`], R-830). L'erreur géométrique visée reste
 //! celle de la compilation (PARTIE 6.4, `lod.error_target`).
 
+use crate::deform_cmd::read_section;
 use crate::CliError;
 use ax_asset::a3d::{A3dFile, A3dLimits, SectionMask, SectionTag};
 use ax_asset::load::decode_sections;
@@ -40,11 +41,28 @@ pub fn lod(bytes: &[u8], limits: A3dLimits, ratios: &[f32]) -> Result<Vec<String
     };
 
     // Les LOD générés suivent les sources dans `GEOM`, indices compris : `LODM` a
-    // une ligne par mesh source.
+    // une ligne par mesh source. Les versions découpées viennent après tout le reste.
+    let refined = read_section(&file)?.map_or(0, |section| section.refined.len());
     let sources = table
         .as_ref()
-        .map_or(meshes.len(), |table| table.rows.len());
-    let source_meshes = &meshes[..sources];
+        .map_or(meshes.len().saturating_sub(refined), |table| {
+            table.rows.len()
+        });
+    // La découpe ajoute des sommets au bout de la plage d'un mesh ; les LOD se tirent des siens seuls (R-593).
+    let source_meshes: Vec<MeshDesc> = meshes[..sources]
+        .iter()
+        .map(|mesh| {
+            let first = mesh.index_offset as usize;
+            let used = decoded.geometry.indices[first..first + mesh.index_count as usize]
+                .iter()
+                .max();
+            MeshDesc {
+                vertex_count: used
+                    .map_or(mesh.vertex_count, |last| mesh.vertex_count.min(last + 1)),
+                ..*mesh
+            }
+        })
+        .collect();
     let index_end = source_meshes
         .iter()
         .map(|mesh| mesh.index_offset as usize + mesh.index_count as usize)
@@ -61,7 +79,7 @@ pub fn lod(bytes: &[u8], limits: A3dLimits, ratios: &[f32]) -> Result<Vec<String
     };
     let preview = preview_lods(
         &decoded.nodes,
-        source_meshes,
+        &source_meshes,
         &decoded.geometry.vertices,
         &decoded.geometry.indices[..index_end],
         &options,
@@ -209,6 +227,10 @@ mod tests {
         let triangle = "o t\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n";
         let bytes = conteneur(triangle);
         let texte = lod(&bytes, limits(), &[1.0, 0.5]).unwrap().join("\n");
+        assert!(
+            texte.starts_with("LOD de 1 mesh(s) source(s)"),
+            "sa version découpée n'est pas une source : {texte}"
+        );
         assert!(texte.contains("aucun LOD (pas de section LODM)"), "{texte}");
         assert!(texte.contains("aucun LOD généré"), "{texte}");
     }

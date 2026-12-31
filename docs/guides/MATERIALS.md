@@ -147,13 +147,15 @@ plastifier ; `max_strain` est borné à 1 par DM-07, et une matière qui s'allon
 | `slime` | hérite de `rubber` (bloc de jeu) | | | | | | |
 | `honey` | bloc de jeu, contact seul | | | | | | |
 | `ski` | patins de l'avion d'exemple : hérite de `aluminium`, frottement 0,1 combiné par `min` (de conception) | | | | | | |
-| `sheet_metal` | tôle creuse de carrosserie : hérite de `steel`, ne change que `hardness_pressure` = 3,0e5 Pa (**de conception, non mesurée**) | | | | | | |
+| `sheet_metal` | tôle creuse de carrosserie : hérite de `steel`, avec `hardness_pressure` = 3,0e5 Pa et `yield_strength` = 1,0e6 Pa (**de conception**) | | | | | | |
 
 **La tôle creuse** (`sheet_metal`, ADR-242 D6). L'acier plein a une pression d'indentation de 7,5e8 Pa (`3 × yield_strength`) : une roue
 de 5 kN sur 0,02 m², soit 2,5e5 Pa, ne le marque jamais. Une carrosserie est une tôle creuse, qui flambe bien avant. `sheet_metal`
-reprend l'acier et ramène la pression d'indentation à 3,0e5 Pa, l'ordre de ce que fait une roue. **Cette valeur est une valeur de
-conception : aucune mesure d'une tôle réelle ne la fonde, et aucune n'a été faite.** À calibrer sur le véhicule qui l'emploie ; une
-part se déclare en `axion:sheet_metal` pour qu'une roue ou un coup de coude marque sa carrosserie sans la déchirer.
+reprend l'acier, ramène la pression d'indentation à 3,0e5 Pa, l'ordre de ce que fait une roue, et la limite d'élasticité à 1,0e6 Pa.
+**Les deux vont ensemble** : avec la seule dureté, la bosse se fait puis revient, et il ne reste rien. Ce sont des valeurs de
+conception, choisies sur des chocs simulés et non sur une tôle réelle. Le buggy d'exemple (340 kg) y gagne un creux d'environ 1 cm à
+4 m/s, 9 cm à 12 m/s et 16 cm à 20 m/s contre un mur ; en `axion:steel`, il n'en garde aucun. **Déclarez donc en
+`axion:sheet_metal` toute pièce qui doit se cabosser** : l'acier plein, le matériau par défaut, ne se marque pas sur la route.
 
 Les énergies de rupture dérivées le sont de la ténacité, `Gc = K_IC² / E` (contraintes planes) ;
 les déformations à la rupture dérivées, de `σ_rupture / E`. Le contact des blocs (frottement,

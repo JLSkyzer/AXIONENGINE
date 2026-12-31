@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * Le champ de déformation sur le GPU du backend natif (C-68, ADR-239 D3, 14.6) : trois tampons de texels — le plastique
@@ -79,6 +80,20 @@ final class NativeDeform implements dev.axion.render.DeformStore.Uploader, AutoC
         GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
     }
 
+    @Override
+    public void shrink(Layer layer, int pages) {
+        RenderSystem.assertOnRenderThread();
+        int at = layer.ordinal();
+        if (buffers[at] == 0 || pages >= capacity[at]) {
+            return;
+        }
+        // Le même tampon, réservé plus petit : le pilote rend l'ancien stockage, la texture qui le lit reste valide.
+        GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, buffers[at]);
+        GL15.glBufferData(GL31.GL_COPY_WRITE_BUFFER, (long) pages * layer.pageBytes(), GL15.GL_DYNAMIC_DRAW);
+        GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
+        capacity[at] = pages;
+    }
+
     /**
      * {@return le format de texel de la couche} Un tampon de texels n'accepte que les formats de la liste de la spécification
      * d'OpenGL 3.1 : {@code RGBA8_SNORM} n'en est pas (GL_INVALID_ENUM, vu au banc de rendu sur Mesa 4.6 core), le plastique
@@ -105,6 +120,24 @@ final class NativeDeform implements dev.axion.render.DeformStore.Uploader, AutoC
         GL15.glBufferSubData(GL31.GL_COPY_WRITE_BUFFER, (long) slot * layer.pageBytes(), scratch);
         GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
         uploadedPages++;
+    }
+
+    /** Sans {@code glClearBufferSubData} (GL 4.3) : le backend ne demande que GL 3.3, et une suite tient en seize pages. */
+    @Override
+    public void clear(Layer layer, int slot, int pages) {
+        RenderSystem.assertOnRenderThread();
+        int at = layer.ordinal();
+        if (buffers[at] == 0 || slot + pages > capacity[at]) {
+            return;
+        }
+        ByteBuffer zeros = MemoryUtil.memCalloc(pages * layer.pageBytes());
+        try {
+            GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, buffers[at]);
+            GL15.glBufferSubData(GL31.GL_COPY_WRITE_BUFFER, (long) slot * layer.pageBytes(), zeros);
+            GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, 0);
+        } finally {
+            MemoryUtil.memFree(zeros);
+        }
     }
 
     /**

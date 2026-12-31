@@ -1,0 +1,17 @@
+{
+  "schema": 19,
+  "asset": "axion:models/test/anime/glissiere.gltf",
+  "kind": "rigid_object",
+  "parts": [
+    {
+      "name": "corps",
+      "root_node": "socle",
+      "material": "axion:steel",
+      "health": 2.0
+    }
+  ],
+  "animations": {
+    "rayee": { "clip": "glisse", "layer": 1, "trigger": "stage:corps:SCRATCHED" },
+    "detruite": { "clip": "glisse", "layer": 2, "trigger": "stage:corps:DESTROYED" }
+  }
+}

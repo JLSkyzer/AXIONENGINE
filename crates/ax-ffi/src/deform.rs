@@ -15,6 +15,7 @@ use ax_model::dm::deform::DeformBlock;
 use ax_model::dm::handle::Handle;
 use ax_model::dm::integrity::DeformRegionDesc;
 use ax_model::dm::physics::PhysicsMaterial;
+use ax_model::dm::scene::NONE_U32;
 use ax_telemetry::{MetricId, Telemetry, TelemetryBuilder};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -82,6 +83,8 @@ pub(crate) struct DefinitionRegions {
     pub compiled: Arc<CompiledRegions>,
     /// Par région : la part de la definition qui la porte, et son matériau dans la table de la session.
     pub owners: Vec<(u16, u16)>,
+    /// Par région : le corps qui porte le node racine de sa part ; `NONE_U32` si aucun.
+    pub bodies: Vec<u32>,
 }
 
 /// Les régions d'une definition, construites avec une table de matériaux.
@@ -288,6 +291,7 @@ impl Deformation {
                             let material = usize::from(regions.owners[rank].1);
                             self.materials.get(material).copied()
                         },
+                        |rank| Some(regions.bodies[rank]).filter(|body| *body != NONE_U32),
                     )
                     .map_err(|(rank, error)| {
                         self.refused_regions += 1;
@@ -617,7 +621,6 @@ impl DeformMetrics {
 mod tests {
     use super::*;
     use crate::impacts::tests::{node, regions};
-    use ax_model::dm::scene::NONE_U32;
 
     fn table(yield_strength: f32) -> Vec<u8> {
         let mut out = [1u32.to_le_bytes(), 0u32.to_le_bytes()].concat();
@@ -641,6 +644,7 @@ mod tests {
             Arc::new(DefinitionRegions {
                 compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
                 owners: vec![(0, 0), (1, 0)],
+                bodies: vec![NONE_U32; 2],
             })
         };
         let source = compiled();
@@ -715,6 +719,7 @@ mod tests {
         let source = Arc::new(DefinitionRegions {
             compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
             owners: vec![(0, 0), (1, 0)],
+            bodies: vec![NONE_U32; 2],
         });
         let assembly = Handle::new(0, 1);
         deform
@@ -811,6 +816,7 @@ mod tests {
         let source = Arc::new(DefinitionRegions {
             compiled: Arc::new(regions(&[node(NONE_U32, 0, 0), node(0, 1, 1)])),
             owners: vec![(0, 0), (1, 0)],
+            bodies: vec![NONE_U32; 2],
         });
         deform
             .declare_definition(Handle::new(0, 1), 77, &source, Clock::Simulation)

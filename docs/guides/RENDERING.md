@@ -116,11 +116,12 @@ la géométrie reste partagée entre les instances (R-1240), et seules les **pag
 - **backend vanilla** : le CPU déforme chaque mesh à l'émission des sommets, comme le skinning, sous
   `render.vanilla_max_deformed_vertices` (100 000 par frame), les assemblies les plus proches d'abord ; les autres
   restent non déformées, comptées par `axion.render.vanilla_deformed_capped`.
-- **Niveau** : `deformation.quality` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) borne le niveau global ; la taille
+- **Niveau** : `quality.deformation` (`off`, `low`, `medium`, `high`, `ultra`, `auto`) borne le niveau global ; la taille
   apparente le réduit par assembly (14.7 : 200, 80, 30 et 10 pixels, hystérésis de 10 %), **jamais sous `Q-1`** : le
   plastique reste visible à toute distance (R-1250). À `Q-0`, le champ est tenu mais non montré, et ce sont les variantes de
-  mesh des étapes de dommage qui portent l'effet (R-1232). Le gouverneur de qualité n'y est pas encore branché : `auto`
-  prend le niveau le plus haut que les distances permettent.
+  mesh des étapes de dommage qui portent l'effet (R-1232). `auto` prend le niveau que propose l'installation
+  (`deformation.quality`), sinon le plus haut, et le gouverneur de qualité le baisse sous surcharge, jamais sous `Q-1`.
+  `/axion deform quality [<niveau>|auto]` le règle pour la session.
 - **Os et morphs** (R-1260 à R-1262) : des pistes procédurales lisent `region.<nom>.{mean_disp, max_disp, max_strain,
   version}` et `deform.<part>.{mean_disp, max_disp, max_strain}`, calculés sur le champ tenu, et pilotent les os d'un
   squelette existant. Aucun coût GPU de plus qu'un mesh déjà skinné. Les morph targets ne se chargent que s'ils sont
@@ -146,32 +147,35 @@ la géométrie reste partagée entre les instances (R-1240), et seules les **pag
 ## Qualité
 
 Le gouverneur de qualité (C-77, [ADR-192](../decisions/ADR-192.md)) règle ce que le rendu sait déjà faire
-varier. En M5, deux sous-systèmes ont des niveaux, de Q-0 à Q-4 (`off`, `low`, `medium`, `high`, `ultra`) :
+varier. Trois sous-systèmes ont des niveaux, de Q-0 à Q-4 (`off`, `low`, `medium`, `high`, `ultra`) :
 
 | Sous-système | Niveaux | Choix automatique |
 |---|---|---|
 | `skinning` | `off` : au CPU ; `low` à `ultra` : 16, 32, 64, 128 instances sur le GPU | part de `medium`, entre `low` et `ultra` |
 | `lighting` | `off` : backend vanilla ; `low` : backend natif | celui du backend en place |
+| `deformation` | `off` : variantes de mesh ; `low` : bosses ; `medium` : + retour élastique ; `high` : + plis fins et déchirures ; `ultra` : tout | part de `ultra`, entre `low` et `ultra` |
 
-Les autres (`deformation`, `particles`, `shadows`, `decals`, `occlusion`, `collider_refit`, `reflections`,
+`collider_refit` se règle au serveur, pour tous les joueurs, par `deformation.collider_refit_threshold` : le demander au
+client est refusé, en nommant cette option. Les autres (`particles`, `shadows`, `decals`, `occlusion`, `reflections`,
 `parallax`) n'ont pas encore de niveau : le demander est refusé, en nommant le jalon qui l'apporte.
 
 Le gouverneur mesure par fenêtres de 100 images le temps CPU des passes d'AXION et les triangles qu'elles
 dessinent, et décide sur leur p95 : au-dessus de `budgets.render_prep_ns` ou de `budgets.max_triangles_frame`
 trois fenêtres de suite, il prend un cran de dégradation ; les deux sous 60 % de leur budget pendant 30 s, il
-rend le dernier cran pris ; jamais deux changements en moins de 10 s. Contre les triangles, le cran de
-`skinning`, qui n'en retire aucun, est passé. Chaque changement est journalisé avec sa cause. Un budget à 0 ne
+rend le dernier cran pris ; jamais deux changements en moins de 10 s. Contre les triangles, les crans de
+`deformation` et de `skinning`, qui n'en retirent aucun, sont passés. Chaque changement est journalisé avec sa cause. Un budget à 0 ne
 limite rien.
 
 Les crans suivent l'ordre de dégradation du rendu, un à la fois :
 
 | Ordre | Cran | Détail |
 |---|---|---|
-| 1 | biais de LOD | +1 puis +2 ; avec la dégradation de mémoire GPU, le plus sévère des deux s'applique |
-| 2 | distance de rendu | `render.max_distance` réduite de 16 blocs en 16, jusqu'à 32 |
-| 3 | nodes de détail et d'intérieur | ceux que la definition annote, masqués avec leurs descendants |
-| 4 | `skinning` | descendu jusqu'à `low` (Q-1), jamais jusqu'au CPU ; passé sous le backend vanilla ou forcé |
-| 5 | plafond d'instances | `budgets.max_visible_instances` divisé par deux, jusqu'à 64 |
+| 1 | `deformation` | descendue jusqu'à `low` (Q-1) : la bosse reste ; passée si rien de déformé n'est à l'image, ou forcée |
+| 2 | biais de LOD | +1 puis +2 ; avec la dégradation de mémoire GPU, le plus sévère des deux s'applique |
+| 3 | distance de rendu | `render.max_distance` réduite de 16 blocs en 16, jusqu'à 32 |
+| 4 | nodes de détail et d'intérieur | ceux que la definition annote, masqués avec leurs descendants |
+| 5 | `skinning` | descendu jusqu'à `low` (Q-1), jamais jusqu'au CPU ; passé sous le backend vanilla ou forcé |
+| 6 | plafond d'instances | `budgets.max_visible_instances` divisé par deux, jusqu'à 64 |
 
 Sans cran pris, le calme fait monter `skinning` jusqu'au plus haut niveau utile. Un niveau forcé n'est jamais
 changé. `axion.quality.render_depth` compte les crans pris.
@@ -286,7 +290,7 @@ Au schéma 7, une animation déclare ce qui la joue (`trigger`), dans une gramma
 | `event:<événement>` | cet événement de contenu est émis |
 | `var:<variable>` | la variable devient non nulle ; revenue à 0, le clip s'arrête |
 | `seat:<siège>:enter`, `seat:<siège>:exit` | une entité s'assoit dans ce siège, ou le quitte |
-| `stage:<part>:<étape>` | la part atteint cette étape de dommage (accepté, effectif en M6) |
+| `stage:<part>:<étape>` | la part entre dans cette étape de dommage ; un choc qui en franchit plusieurs les joue toutes, dans l'ordre |
 
 ```json
 "animations": {
@@ -409,8 +413,9 @@ décalent les coordonnées de texture d'un node : une bande de chenille, un tapi
   (§19.12) — `NOMINAL`, `UNLOADING` (des assets non visibles sont déchargés), `FORCED_LOD_1` et
   `FORCED_LOD_2` (les assets en trop sont visibles : un, puis deux niveaux de détail de plus, et autant
   de mips les plus fins retirés aux textures d'AXION, qui se rechargent quatre fois plus petites par mip
-  — un LOD ne coûtant que des indices, ce sont les textures qui rendent la mémoire), `UNRESOLVED` (le
-  LOD forcé ne suffit pas ; la qualité de déformation, dernier levier de R-750, vient avec la M6). Entre
+  — un LOD ne coûtant que des indices, ce sont les textures qui rendent la mémoire), `DEFORMATION` (la
+  déformation est tenue à `Q-1` et rend les tampons du retour élastique et des plis fins ; les bosses restent ;
+  palier passé quand il ne rendrait rien), `UNRESOLVED` (plus aucun levier). Entre
   deux paliers de LOD forcé, 10 s : le temps que les textures se rechargent. La descente est immédiate ; la remontée se fait d'un
   palier à la fois, après 30 s sous le seuil et 10 s au moins après la précédente (SM-02). Le
   palier courant est la jauge `axion.render.gpu_degradation_level`.
@@ -446,7 +451,7 @@ dépassements (`budgets.gpu_mem_bytes`), les instances et les triangles dessiné
 (`budgets.max_visible_instances`, `budgets.max_triangles_frame`), et les jauges `axion.render.*` :
 backend actif, octets de textures et de maillages, évictions, palier de dégradation, objets GL
 vivants, état des shaders du natif, et les niveaux de qualité (`axion.quality.skinning_level`,
-`axion.quality.lighting_level`, `axion.quality.render_depth`, `axion.quality.changes`). Sur un client relié à un serveur distant, où la commande
+`axion.quality.lighting_level`, `axion.quality.deformation_level`, `axion.quality.render_depth`, `axion.quality.changes`). Sur un client relié à un serveur distant, où la commande
 tourne sur le serveur, `/axion metrics export client` écrit l'export du client (ADR-144 §2). Sous
 le backend natif, le temps GPU de ses passes opaque et translucide est relevé par horodatages GPU,
 lus quelques frames plus tard sans jamais attendre le GPU (`axion.render.gpu_opaque_ns`,

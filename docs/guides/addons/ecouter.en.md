@@ -437,7 +437,7 @@ And at any time you can ask how the quality stands:
 
 | Where you call | What `quality()` returns |
 |---|---|
-| On the player's side, on its main thread | each subsystem (`lighting`, `skinning`) with its level and whether it is forced, the render steps taken, the simulation tier |
+| On the player's side, on its main thread | each subsystem (`deformation`, `lighting`, `skinning`) with its level and whether it is forced, the render steps taken, the simulation tier |
 | On the server, on its thread | the simulation tier alone: rendering belongs to each player |
 
 The listener is called the same way: on the server for the simulation, on the player's side for rendering. In single

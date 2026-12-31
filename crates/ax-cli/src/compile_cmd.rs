@@ -132,6 +132,12 @@ pub fn compile_details(compiled: &CompiledOutput, source_len: usize) -> Vec<Stri
             deform.bindings,
             deform.section_bytes
         ));
+        if deform.refined_meshes > 0 {
+            lines.push(format!(
+                "    tôle découpée : {} mesh(es), {} triangle(s) et {} sommet(s) de plus, dessinés une fois la pièce abîmée",
+                deform.refined_meshes, deform.added_triangles, deform.added_vertices
+            ));
+        }
         // R-1316 : les valeurs estimées se montrent à l'auteur, qui peut les surcharger.
         for line in &deform.link_report {
             lines.push(format!("    {line}"));

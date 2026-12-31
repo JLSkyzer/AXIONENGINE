@@ -33,6 +33,28 @@ class DeformGeometryTest {
     }
 
     @Test
+    @DisplayName("T-1629 : la table des meshes découpés se lit entre les coutures et les noms ; tronquée ou démesurée, la section se refuse")
+    void refinedTable() {
+        List<DeformTestGeometry.Region> regions = List.of(DeformTestGeometry.region("panel", 0, 5, 0, 0, 0, 1));
+        byte[] strc = DeformTestGeometry.strc(new String[] {"door"}, new int[] {0});
+        byte[] node = DeformTestGeometry.nodes(List.of(DeformTestGeometry.node(-1, 0, 0, 0)));
+        byte[] defm = DeformTestGeometry.defm(regions, new int[][] {{0, 3}, {2, 4}});
+        DeformGeometry geometry = DeformGeometry.parse(defm, strc, node);
+        assertNotNull(geometry);
+        assertEquals(List.of(new DeformGeometry.Refined(0, 3), new DeformGeometry.Refined(2, 4)), geometry.refined());
+        assertEquals(List.of("panel"), geometry.names(), "les noms suivent la table");
+        assertNull(DeformGeometry.parse(java.util.Arrays.copyOf(defm, defm.length - 8), strc, node), "tronquée");
+        for (int count : new int[] {1, 3, Integer.MAX_VALUE, -1}) {
+            byte[] wrong = defm.clone();
+            java.nio.ByteBuffer.wrap(wrong).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(24, count);
+            assertNull(DeformGeometry.parse(wrong, strc, node), "un nombre de meshes faux : " + count);
+        }
+        byte[] old = defm.clone();
+        old[0] = 1;
+        assertNull(DeformGeometry.parse(old, strc, node), "la disposition 1 n'a pas de table");
+    }
+
+    @Test
     @DisplayName("T-1424 : une section absente, tronquée ou incohérente ne se lit pas : l'asset se dessine sans déformation")
     void refusals() {
         List<DeformTestGeometry.Region> regions = List.of(DeformTestGeometry.region("panel", 0, 5, 0, 0, 0, 1));

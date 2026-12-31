@@ -163,7 +163,7 @@
     {
       "name": "cadre",
       "root_node": "chassis",
-      "material": "axion:steel",
+      "material": "axion:sheet_metal",
       "health": 300.0,
       "structural_capacity": 30000.0,
       "mass": 180.0,

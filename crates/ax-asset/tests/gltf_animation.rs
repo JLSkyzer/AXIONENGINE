@@ -34,13 +34,16 @@ fn refus(source: &str) -> String {
     }
 }
 
+/// Sans tôle découpée : ces essais comptent la géométrie de la source.
 fn compile_gltf(source: &str) -> Result<Vec<u8>, CompileError> {
+    let mut authored = AssetOptions::DEFAULT;
+    authored.deformation.max_added_triangles = 0;
     let options = CompileOptions {
         asset_id: 1,
         source_hash: source_hash(source.as_bytes()),
         limits: ImportLimits::new(1 << 24),
         dynamic_body: true,
-        authored: AssetOptions::DEFAULT,
+        authored,
     };
     compile(source.as_bytes(), SourceFormat::Gltf, &options, |_| None)
         .map(|compiled| compiled.bytes)
@@ -294,7 +297,7 @@ fn le_bras_compile_porte_skel_et_anim() {
     let octets = compile_gltf(&bras()).expect("compilation");
     let fichier = A3dFile::open(&octets, A3dLimits::new(1 << 24)).expect("conteneur");
     assert_eq!(fichier.header().compiler_version, COMPILER_VERSION);
-    assert_eq!(COMPILER_VERSION, 17);
+    assert_eq!(COMPILER_VERSION, 18);
 
     let (importe, _) = importe(&bras());
     let skel = fichier

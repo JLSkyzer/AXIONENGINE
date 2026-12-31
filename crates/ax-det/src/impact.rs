@@ -244,6 +244,31 @@ impl QuantizedImpact {
         &self.0
     }
 
+    /// Le même choc, vu du repère d'une autre région : le point passe par `point`, les directions par `direction`, une rotation.
+    /// Tout le reste garde ses entiers. Le résultat s'arrondit et se juge comme un impact neuf : il s'envoie et se rejoue de même.
+    ///
+    /// # Erreurs
+    ///
+    /// [`ImpactError`] si le point ou une direction sort de la plage.
+    pub fn seen_from(
+        &self,
+        region: u16,
+        point: impl Fn([f32; 3]) -> [f32; 3],
+        direction: impl Fn([f32; 3]) -> [f32; 3],
+    ) -> Result<Self, ImpactError> {
+        let kernel = self.kernel();
+        let mut codes = ImpactCodes { region, ..self.0 };
+        for (code, metres) in codes.point.iter_mut().zip(point(kernel.point)) {
+            *code = quantize_point(metres).ok_or(ImpactError::Point)?;
+        }
+        codes.normal = encode_direction(direction(kernel.normal)).ok_or(ImpactError::Normal)?;
+        if codes.shear != 0 {
+            codes.tangent =
+                encode_direction(direction(kernel.tangent)).ok_or(ImpactError::Tangent)?;
+        }
+        Self::from_codes(codes)
+    }
+
     /// Les entrées du noyau : les mêmes bits des deux côtés du réseau.
     #[must_use]
     pub fn kernel(&self) -> KernelImpact {

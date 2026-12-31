@@ -181,7 +181,8 @@ public final class DiagnosticOverlay {
                 capabilities == null ? List.of() : capabilities.summary(texts),
                 frame == null ? 0 : frame.assemblies(), frame == null ? 0 : frame.withAsset(),
                 AxionRenderPass.lastTriangles(), AxionRenderPass.nativeDrawCalls(), AxionRenderPass.textureBytes(),
-                AxionRenderPass.meshBytes());
+                AxionRenderPass.meshBytes(), new OverlayReport.Deformed(DeformClient.shown(), AxionRenderPass.deformBytes(),
+                        DeformClient.cpuVertices()[0], DeformClient.cpuVertices()[1]));
 
         List<String> hooks = new ArrayList<>();
         for (HookGuard guard : runtime.guards().values()) {

@@ -63,6 +63,7 @@ public final class DeformFeed {
     private long fed;
     private long refused;
     private long failed;
+    private int lastCode;
 
     /**
      * @param natives le natif
@@ -83,6 +84,7 @@ public final class DeformFeed {
     public int pump() {
         pages[0] = 0;
         int code = natives.replay(pages);
+        lastCode = code;
         if (pages[0] <= 0) {
             if (code < 0) {
                 failed++;
@@ -103,7 +105,8 @@ public final class DeformFeed {
                 refused++;
                 return 0;
             }
-            if (length < 0 || length > out.capacity() - HEADER_BYTES) {
+            // Des pages annoncées et une charge vide se contredisent : comptées comme confiées, elles se perdaient sans bruit.
+            if (length <= 0 || length > out.capacity() - HEADER_BYTES) {
                 failed++;
                 return 0;
             }
@@ -129,6 +132,11 @@ public final class DeformFeed {
     /** {@return les dépôts que le pont n'a pas confiés : schéma inconnu, ou pages que le rendu a refusées} */
     public long refused() {
         return refused;
+    }
+
+    /** {@return le code du dernier appel au natif, négatif s'il l'a refusé} */
+    public int lastCode() {
+        return lastCode;
     }
 
     /** {@return les appels que le natif a refusés, et les tampons illisibles} */

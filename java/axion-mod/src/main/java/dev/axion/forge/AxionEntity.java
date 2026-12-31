@@ -3447,11 +3447,18 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
-     * Joue les actions des étapes que les parts viennent de franchir (serveur, ADR-236 D12).
+     * Joue ce que déclenchent les étapes que les parts viennent de franchir (serveur) : les animations dont le déclencheur
+     * est {@code stage:<part>:<étape>} (R-1440, A418), puis les actions de {@code on_part_stage} (ADR-236 D12), qui ont le
+     * dernier mot sur une même couche.
      *
      * @param changes les parts dont l'étape a changé ce tick : leur rang du {@code DEFN}, l'étape d'avant et l'étape d'après
      */
     void runStageChanges(List<int[]> changes) {
+        for (int[] change : changes) {
+            if (change[0] >= 0 && change[0] < damagePartNames().size()) {
+                animationTriggers().entering(damagePartNames().get(change[0]), change[1], change[2]).forEach(this::play);
+            }
+        }
         Seating seating = seating();
         if (seating == null || seating.stages().isEmpty()) {
             return;
@@ -3497,14 +3504,17 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
         if (level().isClientSide()) {
             return;
         }
-        for (dev.axion.definition.AnimationTriggers.Trigger trigger : animationTriggers().matching(kind, key)) {
-            try {
-                animation.setSpeed(trigger.layer(), 1f);
-                animation.play(trigger.clip(), trigger.layer(), 1f, 0f, trigger.mask());
-            } catch (IllegalArgumentException refused) {
-                LOGGER.warn("AXION : assembly {}, déclencheur de l'animation {} refusé — {}", getUUID(),
-                        trigger.animation(), refused.getMessage());
-            }
+        animationTriggers().matching(kind, key).forEach(this::play);
+    }
+
+    /** Joue le clip d'un déclencheur, depuis son début ; refusé (R-200), il se journalise. */
+    private void play(dev.axion.definition.AnimationTriggers.Trigger trigger) {
+        try {
+            animation.setSpeed(trigger.layer(), 1f);
+            animation.play(trigger.clip(), trigger.layer(), 1f, 0f, trigger.mask());
+        } catch (IllegalArgumentException refused) {
+            LOGGER.warn("AXION : assembly {}, déclencheur de l'animation {} refusé — {}", getUUID(),
+                    trigger.animation(), refused.getMessage());
         }
     }
 

@@ -301,8 +301,10 @@ f 1//1 2//1 3//1
 f 1//1 3//1 4//1
 ";
 
+    /// Sans tôle découpée : ces essais comptent la géométrie de la source.
     fn conteneur(name: &str, source: &str) -> Vec<u8> {
-        let opts = options(name, source.as_bytes(), false);
+        let mut opts = options(name, source.as_bytes(), false);
+        opts.authored.deformation.max_added_triangles = 0;
         compile_source(source.as_bytes(), SourceFormat::Obj, |_| None, &opts)
             .expect("compilation")
             .bytes

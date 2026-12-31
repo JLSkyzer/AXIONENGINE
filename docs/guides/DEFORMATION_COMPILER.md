@@ -13,7 +13,8 @@ Un GLB brut d'une carrosserie devient déformable avec des défauts raisonnables
 2. **couvre chaque pièce d'une région** : une boîte orientée qui l'entoure, et une grille de nœuds (un *lattice*) dont la maille suit l'épaisseur — une tôle
    mince reçoit une grille fine dans son plan, un bloc plein une grille plus grossière ;
 3. **donne un poids à chaque sommet** : 255 (pleinement déformable) au cœur d'une pièce, 0 sur ses bords soudés à une autre ;
-4. **ancre** les nœuds des faces que touche une pièce voisine : la tôle d'un capot posé sur un châssis est tenue sur ses bords, libre en son milieu ;
+4. **ancre** les nœuds **là où une pièce voisine la touche** (à `structure.max_gap` près), pas la face entière : une glissière est tenue devant ses deux
+   poteaux et plie entre eux. Une pièce prise de partout n'est jamais figée par ses voisines : seul toi peux la figer (`anchor_faces`, `no_deform`) ;
 5. **lie les points des enveloppes de collision** au lattice de leur pièce, pour que les colliders suivent la déformation ;
 6. **relie les pièces entre elles** par des liaisons dont la capacité de rupture vient de l'aire de contact et d'un matériau générique.
 
@@ -30,6 +31,9 @@ Le résultat se lit avec la commande `inspect` de l'outil en ligne de commande (
 
 Les valeurs que la compilation **estime** (capacité, résistance, bras de levier) sont écrites en clair : tu peux les juger, et les remplacer si une pièce
 réelle est plus faible ou plus solide.
+
+**Une pièce ne se cabosse pas ?** `inspect` dit, région par région, combien de nœuds sont ancrés (« 15 nœud(s) ancré(s) sur 72 »). Tous ancrés : tes `anchor_faces`
+la figent, et la compilation t'en avertit. Peu ou pas d'ancrages : regarde plutôt son matériau (`axion:sheet_metal` se marque, l'acier plein non) et son `max_disp`.
 
 ## Une pièce mince plie plus que son épaisseur
 
@@ -74,7 +78,7 @@ Exemple, une porte tenue par une charnière et un loquet :
 Avec `"deform_region": { "allow_tear": true }`, un choc plus fort que la résistance à la rupture du matériau (`fracture_strength`) ouvre une fente là où il
 frappe. Il faut aussi `deformation.tear_enabled = true`, et une qualité `Q-3` ou plus pour la voir.
 
-- La fente écarte les sommets qui existent ; aucune face n'est ajoutée. Un panneau très peu découpé montre donc peu de chose : donne-lui des sommets.
+- La fente écarte les sommets qui existent ; aucune face n'est ajoutée. La version découpée de la pièce (plus bas) lui en donne à la maille du lattice ; pour une fente plus nette, découpe davantage.
 - **Le bord déchiré est un matériau que tu nommes** : pour un matériau `tole`, ajoute au modèle un matériau `tole_torn`. Sans lui, la tôle garde le sien.
   Beaucoup d'exporteurs retirent un matériau que rien n'utilise : pose-le sur une petite face cachée. En jeu, un triangle dont les trois sommets sont déchirés prend ce matériau (textures, facteurs, normales) à `Q-3` et au-dessus ; sa couleur de sommet, son mode de fusion et son émission restent ceux de `tole` ([ADR-246](../decisions/ADR-246.md)).
 - Quand trop de cellules sont déchirées (`tear_max_cells_per_region`, 8 % par défaut), la région est comptée comme rompue. Le détachement de la pièce viendra
@@ -116,6 +120,18 @@ plus de 16 nœuds à la maille voulue, la pièce est **pavée** : plusieurs rég
 
 Une région à **résolution déclarée** n'est jamais pavée : tu as dit la grille, elle est gardée.
 
+## Un creux se voit, même sur un modèle simple
+
+Un champ de déformation déplace des **sommets**. Un capot fait de deux triangles n'en a qu'à ses coins : sans aide, un choc en son milieu ne montrerait rien. La compilation prépare donc, pour chaque pièce déformable, une
+**version découpée** : la même surface, en triangles de la taille de la maille du lattice (10 cm par défaut).
+
+- Tu n'as rien à faire, et ton modèle ne change pas : un objet intact se dessine avec **tes** triangles. La version découpée ne sert qu'aux pièces abîmées.
+- Elle garde tes textures, tes normales, tes couleurs et tes os, et ne laisse pas de fente entre deux triangles.
+- Elle coûte de la mémoire à tout asset déformable (48 octets par sommet ajouté, une fois pour tous les exemplaires), et des triangles aux seuls objets abîmés. `axion-cli compile` dit combien :
+  `tôle découpée : … mesh(es), … triangle(s) et … sommet(s) de plus`.
+- Pour un creux plus fin, baisse `deformation.target_cell_size` : le lattice et la découpe suivent ensemble. Pour moins de triangles, baisse `deformation.max_added_triangles` ; à `0`, rien n'est découpé.
+- Une pièce que tu as déjà découpée assez fin n'a pas de version découpée : ton maillage sert dans les deux cas.
+
 ## Les options de compilation
 
 Dans `<modèle>.axion.json` (voir [Les options de compilation](ASSETS.md#les-options-de-compilation)).
@@ -126,10 +142,11 @@ Dans `<modèle>.axion.json` (voir [Les options de compilation](ASSETS.md#les-opt
 | `deformation.auto_regions` | `true` | génère les régions des pièces qui n'en déclarent pas |
 | `deformation.target_cell_size` | automatique | maille cible, en m ; sinon `max(4 × épaisseur, 0,10 m)` |
 | `deformation.max_resolution` | `[16, 16, 16]` | nœuds au plus par axe d'une région |
-| `deformation.rigid_margin` | 0,05 m | largeur sur laquelle le poids remonte de 0 à 1 depuis un bord ancré |
-| `deformation.anchor_borders` | `true` | ancre les faces soudées |
+| `deformation.rigid_margin` | 0,05 m | largeur sur laquelle le poids remonte de 0 à 1 depuis une zone ancrée |
+| `deformation.anchor_borders` | `true` | ancre une pièce là où ses voisines la touchent ; `false` : seules les faces de `anchor_faces` tiennent |
 | `deformation.sheet_thickness` | 0,002 m | épaisseur d'une pièce pleine, pour le calcul des liaisons |
 | `deformation.max_regions` | 32 | régions au plus par asset, jusqu'à 254 |
+| `deformation.max_added_triangles` | 40 000 | triangles que la version découpée peut ajouter à l'asset ; `0` : aucune découpe |
 | `structure.auto_links` | `true` | génère les liaisons entre pièces |
 | `structure.default_link` | `weld` | nature d'une liaison générée |
 | `structure.max_gap` | 0,05 m | écart au plus entre deux pièces pour qu'elles se tiennent |
@@ -143,9 +160,10 @@ matériau (J/m², Pa) par l'**aire** de la jonction, jamais par un volume : une 
 - **Trop de régions, ou des données trop lourdes** (`assets.max_deform_bytes`, 4 Mio par défaut, réglable dans `axion-common.toml` ; le jeu et `axion-cli` appliquent la même valeur).
   La compilation **agrandit la maille** de 25 % à la fois jusqu'à tenir et le dit dans ses avertissements. Si même la maille la plus grossière ne tient pas, les pièces les moins prioritaires restent rigides, une
   ligne d'avertissement chacune. Rien n'est retiré en silence.
+- **Trop de triangles pour la version découpée** (`deformation.max_added_triangles`) : elle devient plus grossière, de 25 % à la fois, et un avertissement le dit. Le champ, lui, garde sa maille : seul le dessin perd en finesse.
 - **Une pièce sans liaison** : « aucun chemin ne la relie » (dit seulement quand l'asset déclare au moins une liaison ; sans cela, des organes qui ne se touchent pas sont ordinaires) ; ajoute une liaison déclarée, ou rapproche-la à moins de `structure.max_gap`.
 - **Un sommet partagé entre plusieurs nodes** (un mesh instancié) : la région est celle du premier node qui le porte.
 
 ## Recompiler
 
-Changer de version du compilateur recompile les assets : c'est le cas de cette page (compilateur 17, conteneur A3D 1.2, sections `DEFM` et `STRC`).
+Changer de version du compilateur recompile les assets : c'est le cas de cette page (compilateur 18, conteneur A3D 1.2, sections `DEFM` et `STRC`).

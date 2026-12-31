@@ -119,8 +119,10 @@ final class DeformTestPages {
         return out.toByteArray();
     }
 
-    /** Ce que le store a demandé au GPU. */
+    /** Ce que le store a demandé au GPU. Comme un vrai : ce qui n'a jamais été écrit contient n'importe quoi. */
     static final class Recorder implements DeformStore.Uploader {
+        private static final byte NEVER_WRITTEN = 0x5A;
+
         final int[] capacity = new int[3];
         final List<int[]> writes = new ArrayList<>();
         final byte[][][] contents = new byte[3][4096][];
@@ -128,6 +130,11 @@ final class DeformTestPages {
 
         @Override
         public void grow(Layer layer, int pages) {
+            for (int slot = capacity[layer.ordinal()]; slot < pages; slot++) {
+                byte[] raw = new byte[layer.pageBytes()];
+                java.util.Arrays.fill(raw, NEVER_WRITTEN);
+                contents[layer.ordinal()][slot] = raw;
+            }
             capacity[layer.ordinal()] = pages;
             grows++;
         }
@@ -136,6 +143,20 @@ final class DeformTestPages {
         public void write(Layer layer, int slot, byte[] page) {
             writes.add(new int[] {layer.ordinal(), slot});
             contents[layer.ordinal()][slot] = page.clone();
+        }
+
+        @Override
+        public void clear(Layer layer, int slot, int pages) {
+            for (int at = slot; at < slot + pages; at++) {
+                contents[layer.ordinal()][at] = new byte[layer.pageBytes()];
+            }
+        }
+
+        @Override
+        public void shrink(Layer layer, int pages) {
+            java.util.Arrays.fill(contents[layer.ordinal()], null);
+            capacity[layer.ordinal()] = 0;
+            grow(layer, pages);
         }
     }
 }

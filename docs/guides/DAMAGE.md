@@ -30,8 +30,13 @@ Chaque impact dit la part touchée, le point, la normale, la vitesse, l'énergie
 | `indenter_radius_ref` | le rayon de l'empreinte quand la géométrie n'en donne pas de plus grand |
 
 **Une tôle n'est pas de l'acier plein.** `hardness_pressure` est celle de la matière **massive** : avec l'acier (750 MPa), une roue
-de voiture ne marque rien. Une carrosserie est creuse : déclare une dureté apparente bien plus basse, de l'ordre de 0,3 MPa
-(valeur de conception, à régler à l'œil).
+de voiture ne marque rien, et un choc de route ne laisse aucune bosse. Une carrosserie est creuse : déclare ses pièces en
+`axion:sheet_metal`, ou un matériau à toi dont la dureté **et** la limite d'élasticité (`yield_strength`) sont bien plus basses, de
+l'ordre de 0,3 et 1 MPa. Avec la dureté seule, la bosse revient en place (voir [Matériaux](MATERIALS.md)).
+
+**Un choc creuse tout ce qui est là.** La pièce frappée, et les autres pièces du même corps à sa portée : le capot et la carrosserie
+s'enfoncent avec le châssis, chacun selon son matériau. Une pièce qu'un joint détache, une porte par exemple, ne prend que ses propres
+chocs. La santé, elle, reste à la pièce frappée.
 
 ## Les charges lentes
 
@@ -291,7 +296,7 @@ qu'un seul mécanisme, que la definition règle ([ADR-242](../decisions/ADR-242.
   sa région est rompue : elle ne tourne plus. Elle ne se détache pas : détacher, rompre une liaison et semer des débris sont des actions d'étape que le schéma 19 refuse
   encore (M7).
 - **La tôle creuse.** L'acier plein ne se laisse pas marquer par une roue (pression d'indentation 7,5e8 Pa contre 2,5e5 Pa sous une roue de 5 kN sur 0,02 m²). Pour une carrosserie,
-  déclarez la part en `axion:sheet_metal` (voir [Matériaux](MATERIALS.md)) : sa pression d'indentation est de 3,0e5 Pa, **valeur de conception que rien de mesuré ne fonde**.
+  déclarez la part en `axion:sheet_metal` (voir [Matériaux](MATERIALS.md)) : elle cède sous des pressions bien plus basses, **des valeurs de conception**.
 - **Un socket dont la part porteuse est perdue** (détruite, ou une de ses régions rompue) est invalide, et ses attaches sont libérées avec la cause `carrier_lost`
   ([Attaches](addons/attaches.fr.md)). Son `misalignment()` dit de combien la tôle l'a déplacé ; une attache dont l'écart dépasse la tolérance de sa liaison se libère « misaligned ».
 - **Une porte qui suit son animation** : au schéma 21, `drives_joint` fait de la pose animée la cible du moteur du joint (un servo de position, avec un `max_force`). La

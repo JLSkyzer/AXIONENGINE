@@ -12,7 +12,6 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
  * {@code test/caisse_abimee} porte deux parts de santé faible (2 et 1 point de vie, à 5 000 J le point) : un coup ordinaire de
  * {@code Entity.hurt} les abîme, une explosion aussi, et leurs étapes se lisent sur l'entité.
  *
- * <p>Ces essais se compilent avec le lot ; ils n'ont pas été joués à la livraison du chantier 3, qui ne lance pas le jeu.
  */
 @GameTestHolder("axion")
 @PrefixGameTestTemplate(false)
@@ -56,6 +55,32 @@ public final class DommageGameTests {
                 throw new net.minecraft.gametest.framework.GameTestAssertException("en attente du tick de dommage");
             }
             helper.assertTrue(pire(assembly) >= 1, "une part est sortie d'intacte : étape " + pire(assembly));
+        });
+    }
+
+    /**
+     * T-1633 (R-1440, A418) : une animation dont le déclencheur est {@code stage:<part>:<étape>} se joue quand la part entre
+     * dans l'étape, même franchie d'un coup ; celle d'une étape que la part n'a pas atteinte ne se joue pas.
+     */
+    @GameTest(template = "test/plancher", timeoutTicks = 200)
+    public static void t1633_UneEtapeDeDommageJoueSonAnimation(GameTestHelper helper) {
+        ObservateursDeTest.declarer(helper, new Vec3(4.0, DESSUS_DALLE, 4.0));
+        AxionEntity assembly = AssembliesDeTest.poser(
+                helper, "axion:test/anime/glissiere_abimee", new Vec3(4.5, DESSUS_DALLE, 4.5), IDENTITE);
+        boolean[] fait = {false};
+        helper.succeedWhen(() -> {
+            helper.assertTrue(assembly.hasPhysicalBounds(), "l'assembly est simulée");
+            if (!fait[0]) {
+                helper.assertTrue(assembly.partStage(0) == 0 && !assembly.animation().state().layer(1).playing(),
+                        "intacte, elle ne joue rien");
+                fait[0] = true;
+                helper.assertTrue(assembly.hurt(helper.getLevel().damageSources().generic(), 30f), "le coup est retenu");
+                throw new net.minecraft.gametest.framework.GameTestAssertException("en attente du tick de dommage");
+            }
+            int etape = assembly.partStage(0);
+            helper.assertTrue(etape >= 1 && etape < dev.axion.definition.Damage.DESTROYED, "abîmée, pas détruite : " + etape);
+            helper.assertTrue(assembly.animation().state().layer(1).playing(), "stage:corps:SCRATCHED joue la couche 1");
+            helper.assertTrue(!assembly.animation().state().layer(2).playing(), "stage:corps:DESTROYED ne joue rien");
         });
     }
 

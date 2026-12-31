@@ -606,7 +606,12 @@ fn read_regions(
             None => None,
         },
     };
-    CompiledRegions::new(section, &parts, nodes, geometry.or(own.as_ref()))
+    let geometry = geometry.or(own.as_ref());
+    // Le rendu échange un mesh contre sa version découpée sur la foi de cette table : elle se vérifie avec le reste.
+    section
+        .check_refined(geometry.map_or(&[], |geometry| geometry.meshes.as_slice()))
+        .map_err(text)?;
+    CompiledRegions::new(section, &parts, nodes, geometry)
         .map(Some)
         .map_err(|error| error.to_string())
 }
@@ -930,7 +935,8 @@ f 2 4 3
 
         let meshes = u32_at(transfer, 0) as usize;
         let draws = u32_at(transfer, 12) as usize;
-        assert_eq!(meshes, 2);
+        // Chacun a sa version découpée (R-593), qui ne se dessine pas d'elle-même.
+        assert_eq!(meshes, 4);
         assert_eq!(draws, 2, "un dessin par mesh du node");
         let draws_start = transfer.len() - draws * RestDraw::BYTES;
         let dessin = |rank: usize| {

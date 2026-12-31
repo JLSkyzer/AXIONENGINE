@@ -70,9 +70,10 @@ class DeformCommandsTest {
         DeformCommands commands = new DeformCommands();
         commands.request(3, 2, 10.0f);
         SimCommandStream first = new SimCommandStream();
-        assertEquals(2, commands.drain(100, first, 1), "le niveau et la distance");
+        assertEquals(3, commands.drain(100, first, 1), "le passage par 0, le niveau et la distance");
         assertEquals(154, opcodes(first)[0]);
-        assertEquals(155, opcodes(first)[1]);
+        assertEquals(154, opcodes(first)[1]);
+        assertEquals(155, opcodes(first)[2]);
 
         for (long tick = 101; tick < 105; tick++) {
             assertEquals(0, commands.drain(tick, new SimCommandStream(), 1), "tick " + tick);
@@ -111,7 +112,7 @@ class DeformCommandsTest {
         commands.request(2, 0, 7.0f);
         assertEquals(2, commands.size());
         SimCommandStream stream = new SimCommandStream();
-        assertEquals(4, commands.drain(0, stream, 6));
+        assertEquals(5, commands.drain(0, stream, 6), "deux niveaux, deux distances, et le passage par 0 de celle qui se montre");
         ByteBuffer b = wrap(stream.toBytes());
         assertEquals(2, b.getInt(16), "le plus petit rang d'abord");
         assertEquals(6, b.getInt(20), "la génération du tick");
@@ -122,5 +123,51 @@ class DeformCommandsTest {
         assertEquals(0, commands.drain(500, new SimCommandStream(), 6));
         assertEquals(DeformCommands.LEVEL_RESEND_TICKS, 20);
         assertEquals(DeformCommands.OBSERVE_TICKS, 5);
+    }
+
+    /** Les niveaux envoyés dans un flux, dans leur ordre. */
+    private static java.util.List<Integer> levels(SimCommandStream stream) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        ByteBuffer b = wrap(stream.toBytes());
+        int at = 8;
+        for (int opcode : opcodes(stream)) {
+            if (opcode == 154) {
+                out.add(b.getInt(at + 16));
+            }
+            at += 8 + ((b.getInt(at + 4) + 7) & ~7);
+        }
+        return out;
+    }
+
+    @Test
+    @DisplayName("T-1617 : une assembly que le rendu découvre, ou retrouve, passe par le niveau 0 : le natif réécrit tout son champ")
+    void uneAssemblyRetrouveeSeRefaitEnvoyerEnEntier() {
+        DeformCommands commands = new DeformCommands();
+        commands.request(3, 4, 10.0f);
+        SimCommandStream first = new SimCommandStream();
+        commands.drain(0, first, 1);
+        assertEquals(java.util.List.of(0, 4), levels(first), "découverte");
+
+        SimCommandStream later = new SimCommandStream();
+        commands.request(3, 2, 30.0f);
+        commands.drain(1, later, 1);
+        assertEquals(java.util.List.of(2), levels(later), "connue : le niveau seul");
+
+        // Elle quitte le monde du joueur, puis y revient.
+        commands.retainOnly(Set.of());
+        commands.request(3, 4, 10.0f);
+        SimCommandStream back = new SimCommandStream();
+        commands.drain(2, back, 1);
+        assertEquals(java.util.List.of(0, 4), levels(back), "retrouvée");
+
+        // Rien à montrer : aucun passage par 0 tant que le niveau est nul, puis un seul.
+        commands.request(8, 0, 10.0f);
+        SimCommandStream off = new SimCommandStream();
+        commands.drain(3, off, 1);
+        assertEquals(java.util.List.of(0), levels(off));
+        commands.request(8, 3, 10.0f);
+        SimCommandStream on = new SimCommandStream();
+        commands.drain(4, on, 1);
+        assertEquals(java.util.List.of(0, 3), levels(on));
     }
 }

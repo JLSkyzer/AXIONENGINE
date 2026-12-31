@@ -6,8 +6,8 @@ import dev.axion.diag.Texts;
  * Un cran que le gouverneur a pris ou rendu, avec sa cause (C-77 point 3, R-1880).
  *
  * @param step le levier
- * @param from valeur quittée : biais de LOD, distance en blocs, 0 ou 1 pour les nodes montrés ou masqués, niveau
- *     de skinning, plafond d'instances
+ * @param from valeur quittée : niveau de déformation, biais de LOD, distance en blocs, 0 ou 1 pour les nodes montrés ou
+ *     masqués, niveau de skinning, plafond d'instances
  * @param to valeur atteinte, dans la même unité
  * @param degrades vrai si le cran dégrade
  * @param measure ce dont la mesure a décidé
@@ -68,6 +68,7 @@ public record QualityChange(
 
     private String effect(Texts texts) {
         return switch (step) {
+            case DEFORMATION -> texts.get("axion.diag.change.deformation", level(from), level(to));
             case LOD -> texts.get("axion.diag.change.lod", from, to);
             case DISTANCE -> texts.get("axion.diag.change.distance", from, to);
             case DETAILS -> texts.get(to == 1 ? "axion.diag.change.details_hidden" : "axion.diag.change.details_shown");

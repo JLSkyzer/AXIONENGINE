@@ -192,13 +192,19 @@ fn deform(ctx: u64, call: Deform, impacts: u32) -> (i32, Vec<(Handle, u16)>) {
     if count > 0 {
         let (view, _) = acquire(ctx, BufferKind::DeformOut, 0);
         // T-1550 : les pages sont au schéma 2, celui où l'octet 7 d'un résidu porte des drapeaux (ADR-246).
-        assert_eq!(BufferHeader::read(view).expect("en-tête").schema_version, 2);
+        let header = BufferHeader::read(view).expect("en-tête");
+        assert_eq!(header.schema_version, 2);
         let mut rest = &view[HEADER_BYTES..];
         for _ in 0..count {
             let (page, used) = DeformPage::read_le(rest).expect("page lisible");
             pages.push((page.assembly, page.region));
             rest = &rest[used..];
         }
+        // T-1620 : Java n'a que l'en-tête pour savoir où les pages s'arrêtent.
+        assert_eq!(
+            header.payload_len,
+            (view.len() - HEADER_BYTES - rest.len()) as u64
+        );
     }
     (code, pages)
 }

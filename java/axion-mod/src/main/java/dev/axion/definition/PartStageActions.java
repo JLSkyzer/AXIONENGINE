@@ -79,12 +79,8 @@ public final class PartStageActions {
             return List.of();
         }
         List<NodeAction> played = new ArrayList<>();
-        if (to > from) {
-            for (int stage = from + 1; stage <= to; stage++) {
-                played.addAll(stages.getOrDefault(stage, List.of()));
-            }
-        } else {
-            played.addAll(stages.getOrDefault(to, List.of()));
+        for (int stage : Damage.entered(from, to)) {
+            played.addAll(stages.getOrDefault(stage, List.of()));
         }
         return played;
     }

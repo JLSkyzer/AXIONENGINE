@@ -19,7 +19,6 @@ import dev.axion.render.DeformSurface;
 import dev.axion.render.RenderAsset;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +57,7 @@ final class DeformClient {
     private static final DeformLod LOD = new DeformLod();
     private static DeformStore store;
 
-    /** Niveau global : {@code deformation.enabled} et {@code deformation.quality}, de 0 à 4. */
+    /** Le niveau que le gouverneur de qualité tient, de 0 à 4 : la distance le réduit, assembly par assembly (R-1250). */
     private static int globalLevel = 4;
 
     /** {@code render.max_deform_pages_per_frame}. */
@@ -126,6 +125,20 @@ final class DeformClient {
                 target.write(layer, slot, page);
             }
         }
+
+        @Override
+        public void clear(Layer layer, int slot, int pages) {
+            if (target != null) {
+                target.clear(layer, slot, pages);
+            }
+        }
+
+        @Override
+        public void shrink(Layer layer, int pages) {
+            if (target != null) {
+                target.shrink(layer, pages);
+            }
+        }
     }
 
     /** {@return le champ tenu, créé à la première demande} */
@@ -139,19 +152,10 @@ final class DeformClient {
     /**
      * Règle le client sur la configuration.
      *
-     * @param enabled faux quand {@code quality.deformation} vaut {@code off}
-     * @param quality {@code quality.deformation} : {@code auto} laisse la distance décider, au plus {@code Q-4}
      * @param pages {@code render.max_deform_pages_per_frame}
      * @param vanillaVertices {@code render.vanilla_max_deformed_vertices}
      */
-    static void configure(boolean enabled, String quality, long pages, long vanillaVertices) {
-        globalLevel = !enabled ? 0 : switch (quality) {
-            case "off" -> 0;
-            case "low" -> 1;
-            case "medium" -> 2;
-            case "high" -> 3;
-            default -> 4;
-        };
+    static void configure(long pages, long vanillaVertices) {
         pagesPerFrame = (int) Math.max(1, Math.min(Integer.MAX_VALUE, pages));
         vanillaMaxVertices = Math.max(0, vanillaVertices);
     }
@@ -226,21 +230,24 @@ final class DeformClient {
      * @param assets les régions de chaque assembly, dans le même ordre
      * @param distances la distance de chaque assembly à la caméra
      * @param pixels la taille apparente de chacune, en pixels
+     * @param present les rangs de handle des assemblies du monde, dans l'image ou non : leur champ est gardé. Le natif n'envoie
+     *     que ce qui change : oublier une assembly dès qu'elle sort du cadre effaçait sa bosse pour toujours (A415)
      * @param cpu vrai pour le backend vanilla : ce que le plafond admet se calcule
+     * @param governed le niveau que le gouverneur tient à cette image, de 0 à 4
      */
     static void prepare(List<AxionEntity> assemblies, List<DeformAsset> assets, float[] distances, float[] pixels,
-            boolean cpu) {
+            Set<Integer> present, boolean cpu, int governed) {
+        globalLevel = governed;
+        store().hold(governed);
         PREPARED.clear();
         frameCpuAdmitted = 0;
         frameCpuRefused = 0;
         DeformStore field = store();
-        Set<Integer> live = new HashSet<>();
         List<Prepared> deformed = new ArrayList<>();
         List<Float> deformedDistances = new ArrayList<>();
         for (int rank = 0; rank < assemblies.size(); rank++) {
             AxionEntity entity = assemblies.get(rank);
             int index = AssemblyRuntime.handleIndexOf(entity);
-            live.add(index);
             DeformAsset asset = assets.get(rank);
             if (asset == null) {
                 continue;
@@ -264,9 +271,9 @@ final class DeformClient {
             deformedDistances.add(distances[rank]);
         }
         LOD.endFrame();
-        REGION_COUNTS.keySet().retainAll(live);
-        DeformCommands.shared().retainOnly(live);
-        field.retainOnly(live);
+        REGION_COUNTS.keySet().retainAll(present);
+        DeformCommands.shared().retainOnly(present);
+        field.retainOnly(present);
         field.drain(pagesPerFrame);
         if (cpu) {
             admitCpu(deformed, deformedDistances);
@@ -326,6 +333,18 @@ final class DeformClient {
         float[][] moved = DeformCpu.mesh(asset.mesh(), meshRank, positions, normals, first, draw, lattices, CPU_COUNTERS);
         prepared.cpu().put(key, moved);
         return moved;
+    }
+
+    /**
+     * {@return le mesh que cette frame dessine pour un dessin de l'assembly} Sa version découpée s'il montre un champ (ADR-234
+     * D11), {@code meshRank} sinon : ce que comptent les triangles publiés.
+     */
+    static int drawnMesh(AxionEntity entity, int meshRank) {
+        Prepared prepared = PREPARED.get(entity);
+        return prepared != null && prepared.admitted()[0]
+                && prepared.block().anyActive(prepared.asset().regionsOf(meshRank))
+                ? prepared.asset().drawn(meshRank)
+                : meshRank;
     }
 
     /**
@@ -397,6 +416,21 @@ final class DeformClient {
         CPU_CAPPED.add(frameCpuRefused > 0 ? 1 : 0);
         CPU_INVERTED.add(CPU_COUNTERS.invertedCells - reportedCpuInverted);
         reportedCpuInverted = CPU_COUNTERS.invertedCells;
+    }
+
+    /** {@return les assemblies déformées que la dernière image a montrées} */
+    static int shown() {
+        return PREPARED.size();
+    }
+
+    /** {@return les sommets que la dernière image a déformés au CPU, puis ceux que le plafond a laissés non déformés} */
+    static long[] cpuVertices() {
+        return new long[] {frameCpuAdmitted, frameCpuRefused};
+    }
+
+    /** {@return les octets de GPU que la déformation à Q-1 rendrait} */
+    static long reclaimable() {
+        return store == null || GPU.target == null ? 0 : store.reclaimable(1);
     }
 
     /** {@return le niveau d'une taille apparente, pour les essais} */

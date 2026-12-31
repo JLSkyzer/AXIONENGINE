@@ -441,7 +441,7 @@ Et à tout moment, tu peux demander où en est la qualité :
 
 | Où tu appelles | Ce que `quality()` rend |
 |---|---|
-| Chez le joueur, sur son thread principal | chaque sous-système (`lighting`, `skinning`) avec son niveau et s'il est forcé, les crans pris sur le rendu, le palier de la simulation |
+| Chez le joueur, sur son thread principal | chaque sous-système (`deformation`, `lighting`, `skinning`) avec son niveau et s'il est forcé, les crans pris sur le rendu, le palier de la simulation |
 | Sur le serveur, sur son thread | le palier de la simulation seul : le rendu est propre à chaque joueur |
 
 L'écouteur est appelé de même : sur le serveur pour la simulation, chez le joueur pour le rendu. En solo, aucun
