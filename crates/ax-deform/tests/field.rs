@@ -151,8 +151,8 @@ fn depth(store: &DeformStore) -> f32 {
     store.info(handle(0), 0).map_or(0.0, |i| i.max_plastic)
 }
 
-// T-810 à T-812 : un choc faible laisse une petite bosse, locale et à sa mesure ; un choc fort sature à `max_disp` ; des chocs
-// répétés s'accumulent sans recul, puis saturent.
+// T-810, T-811, T-812 : un choc faible laisse une petite bosse, locale et à sa mesure ; un choc fort sature à `max_disp` ; des
+// chocs répétés s'accumulent sans recul, puis saturent.
 #[test]
 fn t1382_un_choc_marque_a_sa_mesure_puis_s_accumule_et_sature() {
     let mut depths = Vec::new();
