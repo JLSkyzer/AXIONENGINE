@@ -2163,14 +2163,11 @@ public final class AxionRuntime {
     }
 
     /**
-     * Signale l'arrêt d'un serveur.
+     * Signale qu'un serveur s'arrête.
      *
-     * <p>Sur un serveur dédié, la fin de la session est la fin du processus :
-     * le runtime natif se ferme ici. <strong>Sur un client, non</strong> —
-     * revenir au menu principal arrête le serveur intégré sans quitter le jeu,
-     * et le monde suivant a besoin du même contexte natif. Fermer ici laissait
-     * AXION mort pour tout le reste de la session, sans qu'aucune erreur ne le
-     * dise ; c'est le premier lancement réel du client qui l'a montré.
+     * <p>Rien ne se ferme ni ne se vide encore : la dernière sauvegarde du monde, que Minecraft fait après cet événement,
+     * lit la tôle et l'état des pièces au natif (R-2286, ADR-251). Fermé ici, un serveur dédié écrivait ceux de la
+     * sauvegarde automatique d'avant. La suite est dans {@link #onServerStopped}.
      */
     public void onServerStopping() {
         guard("serverStopping").run(() -> {
@@ -2178,11 +2175,33 @@ public final class AxionRuntime {
             netSnapshot = null;
             serverConfig = null;
             peers.clear();
+            transitionTo(processIsEnding() ? LifecyclePhase.STOPPING : LifecyclePhase.RUNNING_CLIENT);
+        });
+    }
+
+    /**
+     * Signale qu'un serveur s'est arrêté, sa dernière sauvegarde faite (R-2286, ADR-251). Forge le dit aussi d'un serveur
+     * tombé en erreur, qui n'a pas dit qu'il s'arrêtait.
+     *
+     * <p>Sur un serveur dédié, la fin de la session est la fin du processus : le runtime natif se ferme ici.
+     * <strong>Sur un client, non</strong> — revenir au menu principal arrête le serveur intégré sans quitter le jeu, et le
+     * monde suivant a besoin du même contexte natif ; le fermer laissait AXION mort pour tout le reste de la session. Ce que
+     * ce serveur simulait, en revanche, finit avec lui : ses corps, son terrain et ses champs de déformation se retrouvaient
+     * dans le monde suivant, où un engin rouvert naissait sur son propre fantôme.
+     */
+    public void onServerStopped() {
+        guard("serverStopped").run(() -> {
             if (processIsEnding()) {
                 shutdown();
                 return;
             }
-            transitionTo(LifecyclePhase.RUNNING_CLIENT);
+            if (!hasNativeRuntime()) {
+                return;
+            }
+            // Le pilote du serveur suivant est neuf : il rend au natif les matériaux, les échelles, l'environnement et les zones.
+            simulation = null;
+            int code = nativeApi.resetSimulation(outcome.context());
+            transitions.add("simulation native vidée, code " + code);
         });
     }
 
@@ -2236,7 +2255,7 @@ public final class AxionRuntime {
         if (traced >= 0) {
             transitions.add("trace de la simulation fermée à l'arrêt : " + traced + " ligne(s)");
         }
-        if (!transitionTo(LifecyclePhase.STOPPING)) {
+        if (phase != LifecyclePhase.STOPPING && !transitionTo(LifecyclePhase.STOPPING)) {
             return;
         }
         if (outcome != null && outcome.isReady()) {

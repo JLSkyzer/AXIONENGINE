@@ -497,6 +497,9 @@ Without this block the gearbox is `direct`: one forward and one reverse ratio, f
 - **Manual**: starts in neutral; the driver shifts with your mod's gear keys ([Input](entrees.md)).
 - **Automatic** and **direct**: start in first; **hold the opposite key** (back) while nearly stopped (below 0.5 m/s) for
   0.3 s to engage reverse. In reverse, the back key accelerates and the forward key brakes.
+- An **automatic** whose wheels or tracks spin keeps its gear: it only shifts up if the next gear holds at ground speed.
+  Keep `auto_shift_up_rpm` and `auto_shift_down_rpm` far enough apart: if the next gear falls below the downshift speed,
+  it never shifts up.
 
 ### `differential`, `drive_wheels`, `traction_control`
 

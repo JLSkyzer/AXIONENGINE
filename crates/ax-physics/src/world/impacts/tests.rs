@@ -1111,3 +1111,191 @@ fn t1755_un_flanc_en_plusieurs_colliders_glisse_comme_un_seul() {
         }
     }
 }
+
+/// La tôle de T-1761 à T-1763 : 2 mm, qui plie jusqu'à 30 cm et cède à 10 MPa.
+const LIMITE: f32 = 1.0e7;
+
+/// Une caisse très molle dont la tôle est une région, posée sur un sol dur, et ce qu'on pose dessus.
+fn caisse_a_region(poids: Option<f32>) -> (PhysicsWorld, BodyId) {
+    let mut world = monde(-10.0);
+    matieres(&mut world);
+    poser(
+        &mut world,
+        Handle::ABSENT,
+        BodyKind::Static,
+        Vec3::new(0.0, -1.0, 0.0),
+        Quat::IDENTITY,
+        &boite([80.0, 1.0, 80.0], 1.0, en(DUR)),
+    );
+    let half = [1.0, 0.5, 1.0];
+    let caisse = poser(
+        &mut world,
+        VOITURE,
+        BodyKind::Dynamic,
+        Vec3::new(0.0, 0.5, 0.0),
+        Quat::IDENTITY,
+        &boite(half, 4000.0, en(TRES_MOU)),
+    );
+    if let Some(masse) = poids {
+        poser(
+            &mut world,
+            AUTRE,
+            BodyKind::Dynamic,
+            Vec3::new(0.0, 1.5, 0.0),
+            Quat::IDENTITY,
+            &boite([0.05, 0.5, 0.05], masse, en(DUR)),
+        );
+    }
+    let cible = ImpactTarget {
+        region: 0,
+        cells: Some(ImpactCells {
+            center: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            half: Vec3::from_array(half),
+            resolution: [9, 5, 9],
+            thickness: 0.002,
+            max_disp: 0.3,
+        }),
+        ..ImpactTarget::default()
+    };
+    assert!(world.set_impact_targets(caisse, &[cible]));
+    world.set_deform_handoff(true);
+    (world, caisse)
+}
+
+/// Joue `ticks` ticks et rend ce que le noyau garde de plastique au centre de ces coups-là, qui tombent tous au même endroit.
+fn marque(world: &mut PhysicsWorld, ticks: usize) -> (Vec3, Vec<ax_det::impact::KernelImpact>) {
+    use ax_det::dent::{Dent, DentLaw, DentMaterial, Lattice};
+    let grille =
+        Lattice::new([9, 5, 9], [0.0; 3], [1.0, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0]).expect("grille");
+    let matiere = DentMaterial {
+        hardness_pressure: 1.0e6,
+        deformation_resistance: 1.0,
+        spread_factor: 1.5,
+        thickness_spread: 1.0,
+        yield_strength: LIMITE,
+        plasticity: 1.0,
+    };
+    let loi = DentLaw::new(&matiere, 0.002, 0.3, &grille).expect("loi");
+    let mut plastique = [0i8; 3];
+    let mut recus = Vec::new();
+    for _ in 0..ticks {
+        world.advance(TICK);
+        for rendu in world.take_deform_impacts() {
+            if rendu.assembly != VOITURE {
+                continue;
+            }
+            let coup = rendu.impact.kernel();
+            plastique = Dent::new(&coup, &loi).strike(&loi, 1.0, plastique).plastic;
+            recus.push(coup);
+        }
+    }
+    let pas = loi.step();
+    (
+        Vec3::from_array(plastique.map(|c| ax_det::dequantize_i8(c, pas))),
+        recus,
+    )
+}
+
+// T-1761 : la contrainte d'une charge tenue est celle de tout son creux (R-2287). Jugé seul, chaque pas restait sous la limite
+// élastique, et une tôle enfoncée de treize centimètres se redressait toute seule.
+#[test]
+fn t1761_une_charge_tenue_laisse_sa_marque() {
+    let (mut world, _) = caisse_a_region(Some(10_000.0));
+    let (marque, coups) = marque(&mut world, 200);
+    assert!(!coups.is_empty());
+    eprintln!(
+        "dix tonnes : {marque} m de plastique, {} coups",
+        coups.len()
+    );
+    assert!(
+        marque.y < -0.04 && marque.y.abs() > 10.0 * marque.x.hypot(marque.z),
+        "la tôle garde {marque} m sous dix tonnes"
+    );
+    // Un poids qui ne passe pas la limite élastique ne laisse rien : 5 mm sous 1 200 kg, 5 MPa au plus.
+    let (mut world, _) = caisse_a_region(Some(1_200.0));
+    let (marque, _) = self::marque(&mut world, 100);
+    assert_eq!(marque, Vec3::ZERO);
+}
+
+// T-1761 encore : l'aire de chaque pas est celle de tout le creux, 2·π·R·d, jusqu'au disque de l'empreinte. Celle du pas seul,
+// quatre fois plus petite ici, quadruplerait la contrainte.
+#[test]
+fn t1761_l_aire_d_une_charge_tenue_est_celle_de_tout_son_creux() {
+    let (mut world, _) = caisse_a_region(Some(1_700.0));
+    world.impacts.settings.crush_speed = 0.1;
+    let tous: Vec<ResolvedImpact> = (0..100)
+        .flat_map(|_| impacts(&mut world, 1).0)
+        .filter(|i| i.desc.assembly == VOITURE && i.point.y > 0.5)
+        .collect();
+    assert!(tous.len() >= 3, "{} pas", tous.len());
+    let mut fond = 0.0;
+    for (rang, pas) in tous.iter().enumerate() {
+        fond += pas.depth;
+        let rayon = pas.desc.indenter_radius;
+        assert!(fond < rayon * 0.5, "{fond} m : le disque entier");
+        let attendue = core::f32::consts::TAU * rayon * fond;
+        let aire = pas.desc.contact_area;
+        assert!(
+            (aire - attendue).abs() < 0.05 * attendue,
+            "pas {rang} : {aire} m² sous un creux de {attendue} m²"
+        );
+    }
+}
+
+// T-1762 : la profondeur d'une charge tenue continue au-delà de la moitié du rayon, comme celle d'un choc, jusqu'à la borne de la
+// région (R-2287) ; puis plus rien.
+#[test]
+fn t1762_une_charge_tenue_s_enfonce_jusqu_a_ce_que_l_aire_la_porte_ou_la_borne_de_la_tole() {
+    for (masse, borne) in [(10_000.0f32, false), (60_000.0, true)] {
+        let (mut world, _) = caisse_a_region(Some(masse));
+        let ticks: Vec<Vec<ResolvedImpact>> = (0..200)
+            .map(|_| {
+                impacts(&mut world, 1)
+                    .0
+                    .into_iter()
+                    .filter(|i| i.desc.assembly == VOITURE && i.point.y > 0.5)
+                    .collect()
+            })
+            .collect();
+        let tous: Vec<&ResolvedImpact> = ticks.iter().flatten().collect();
+        let fond: f32 = tous.iter().map(|i| i.depth).sum();
+        let rayon = tous.first().expect("écrasé").desc.indenter_radius;
+        // F / H demandés, 0,01 m² portés par le pied, le reste par l'enfoncement.
+        let porte = (masse * 10.0 / 1.0e6 - 0.01) / (core::f32::consts::TAU * rayon);
+        let attendu = if borne { 0.3 } else { porte };
+        eprintln!("{masse} kg : {fond} m, attendu {attendu} m, rayon {rayon} m");
+        assert!(porte > rayon * 0.5 && (porte > 0.3) == borne, "{porte} m");
+        assert!(
+            (fond - attendu).abs() < 0.15 * attendu,
+            "{masse} kg : {fond} m, attendu {attendu} m"
+        );
+        let dernier = ticks.iter().rposition(|tick| !tick.is_empty());
+        assert!(
+            dernier < Some(60),
+            "{masse} kg : encore au tick {dernier:?}"
+        );
+    }
+}
+
+// T-1763 : le frottement ne creuse pas plus que ce qui appuie (R-2288). Une caisse qui racle le sol à dix mètres par seconde ne
+// pousse plus sa tôle le long d'elle-même.
+#[test]
+fn t1763_racler_ne_pousse_pas_la_tole_le_long_d_elle_meme() {
+    let (mut world, caisse) = caisse_a_region(None);
+    let _ = marque(&mut world, 20);
+    lancer(&mut world, caisse, Vec3::new(10.0, 0.0, 0.0));
+    let (marque, coups) = marque(&mut world, 100);
+    eprintln!("raclage : {marque} m, {} coups", coups.len());
+    for coup in &coups {
+        assert!(
+            coup.shear_ratio <= 0.51,
+            "un coup pousse de côté pour {} de son énergie",
+            coup.shear_ratio
+        );
+    }
+    assert!(
+        marque.x.hypot(marque.z) <= marque.y.abs() + 0.005,
+        "la tôle raclée part de côté : {marque} m"
+    );
+}

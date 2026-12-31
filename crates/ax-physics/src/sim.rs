@@ -478,6 +478,18 @@ impl SimDriver {
         }
     }
 
+    /// Repart d'une simulation vide, celle d'un serveur neuf (R-2286, ADR-251) : grappes, corps, tuiles, fluides, voies,
+    /// environnements, exports et palier de dégradation. Restent les réglages, la table des matériaux et les compteurs cumulés.
+    pub fn reset(&mut self) {
+        let dimensions: BTreeSet<u64> = self.dimensions.keys().map(|key| key.0).collect();
+        for dimension in dimensions {
+            self.remove_dimension(dimension);
+        }
+        let old = std::mem::replace(self, Self::with_settings(self.settings));
+        self.materials = old.materials;
+        self.retired = old.retired;
+    }
+
     /// Applique `SET_STATE_EXPORT` (ADR-168 D1) : demande, ou cesse de demander, l'export de l'état complet d'une
     /// assembly à chaque collecte.
     pub fn apply_set_state_export(&mut self, handle: Handle, enabled: bool) {

@@ -539,6 +539,20 @@ impl Session {
         self.sim_pending = false;
     }
 
+    /// Vide la simulation, à la fin d'un serveur dont le contexte survit (R-2286, ADR-251) : le serveur suivant n'y retrouve ni
+    /// corps, ni terrain, ni champ, ni animation. Assets, definitions, matériaux, réglages et compteurs restent.
+    pub fn reset_simulation(&mut self) {
+        self.close_sim_cycle();
+        self.cycle_stages.reset();
+        self.cpu_watch = 0;
+        self.physics.reset();
+        self.deform.clear();
+        self.refit.clear();
+        self.follow.clear();
+        self.animations.clear();
+        self.animation_stats.animated = 0;
+    }
+
     /// Nombre de cycles clos implicitement faute de `collect` (R-282).
     #[must_use]
     pub fn sim_unbalanced(&self) -> u64 {

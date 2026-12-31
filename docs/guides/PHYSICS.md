@@ -717,7 +717,8 @@ sous-marin d'exemple `axion:example/submarine` en a deux.
 **Ce que l'eau dit d'une assembly** se lit en source (pistes, jauges, `Assembly.source`) :
 `body.depth`, la hauteur d'eau au-dessus de l'origine du corps, en blocs ; `body.fluid_density`,
 la masse volumique du fluide où elle est (0 hors fluide) ; toutes deux lues des blocs du niveau,
-au serveur comme au client, et aussi pour un corps nommé (`body.<corps>.depth`) ;
+au serveur comme au client, et aussi pour un corps nommé (`body.<corps>.depth`) ; là où le chunk
+n'est pas chargé, il n'y a pas de fluide ;
 `ballast.<nom>.level`, de 0 à 1 ; `thruster.<nom>.immersion`, la part immergée du disque d'un
 propulseur.
 

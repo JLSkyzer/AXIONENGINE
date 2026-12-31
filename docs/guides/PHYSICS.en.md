@@ -708,7 +708,7 @@ name (`axion:ballasts`), and `migrations[].rename.ballasts` carries it. The exam
 `Assembly.source`): `body.depth`, the height of water above the body's origin, in blocks;
 `body.fluid_density`, the density of the fluid it is in (0 outside any fluid); both read from the
 level's blocks, on the server as on the client, and also for a named body
-(`body.<body>.depth`); `ballast.<name>.level`, 0 to 1; `thruster.<name>.immersion`, the
+(`body.<body>.depth`); where the chunk is not loaded, there is no fluid; `ballast.<name>.level`, 0 to 1; `thruster.<name>.immersion`, the
 submerged part of a thruster's disc.
 
 Each fluid carries **its own density** (ADR-213 D3); two fluids of one section do not mix.

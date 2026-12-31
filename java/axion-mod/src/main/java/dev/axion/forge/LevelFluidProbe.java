@@ -5,7 +5,9 @@ import dev.axion.render.Motion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.fluids.FluidType;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -14,7 +16,8 @@ import net.minecraftforge.registries.ForgeRegistries;
  * Le fluide du niveau en un point, lu des blocs (ADR-213 D7) : la hauteur de la colonne de fluide au-dessus, la masse
  * volumique du fluide (ADR-213 D3, par la même table que les tuiles) et la part d'un segment vertical dans le fluide. Au
  * serveur comme au client, sur le thread qui lit le niveau. Un bloc de fluide est plein jusqu'à la hauteur que Minecraft
- * lui donne ({@link FluidState#getHeight}), comme dans les tuiles de fluide.
+ * lui donne ({@link FluidState#getHeight}), comme dans les tuiles de fluide. La sonde ne charge jamais de chunk (R-2289) :
+ * sans lui, pas de fluide, comme dans les tuiles.
  */
 final class LevelFluidProbe implements Motion.FluidProbe {
 
@@ -33,9 +36,18 @@ final class LevelFluidProbe implements Motion.FluidProbe {
         this.densities = densities;
     }
 
+    /**
+     * {@return le fluide de ce bloc, vide si son chunk n'est pas là} {@code Level.getFluidState} le ferait générer, et arrêterait
+     * le serveur jusque-là : une hélice, un ballast ou un propulseur peut dépasser loin du centre d'une grande coque.
+     */
+    private FluidState fluidAt(BlockPos pos) {
+        LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk == null ? Fluids.EMPTY.defaultFluidState() : chunk.getFluidState(pos);
+    }
+
     /** {@return le haut du fluide de ce bloc, en blocs du monde ; {@code NaN} sans fluide} */
     private double top(BlockPos pos) {
-        FluidState state = level.getFluidState(pos);
+        FluidState state = fluidAt(pos);
         return state.isEmpty() ? Double.NaN : pos.getY() + state.getHeight(level, pos);
     }
 
@@ -64,7 +76,7 @@ final class LevelFluidProbe implements Motion.FluidProbe {
         if (!(y <= top(at))) {
             return 0.0;
         }
-        return densityOf(level.getFluidState(at).getFluidType());
+        return densityOf(fluidAt(at).getFluidType());
     }
 
     @Override

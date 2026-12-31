@@ -819,6 +819,60 @@ fn electrique() -> VehicleDesc {
     d
 }
 
+// T-1769 (R-2290, ADR-159 D6) : la même chose sur des roues. Sur la glace, la berline à pleins gaz garde sa première, le moteur
+// pousse à chaque sous-pas ; sur la route, elle monte ses rapports comme avant.
+#[test]
+fn t1769_des_roues_qui_patinent_ne_font_pas_hesiter_la_boite() {
+    let (mut world, v) = sur_le_plat(berline(), [40.0, 2500.0], 0.05);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 1.0);
+    let mut pousse = 0;
+    for _ in 0..240 {
+        world.advance(TICK);
+        let rapport = world.vehicle_reports()[0];
+        assert_eq!(
+            rapport.gear,
+            1,
+            "la première, à {} m/s",
+            vers_l_avant(&world, v)
+        );
+        pousse += u32::from(rapport.load > 0.0);
+    }
+    assert_eq!(pousse, 240, "sous-pas où le moteur pousse, sur 240");
+    let (mut world, _) = sur_le_plat(berline(), [40.0, 2500.0], 1.0);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 12.0);
+    assert!(world.vehicle_reports()[0].gear >= 3);
+}
+
+// T-1769 encore : là où aucun sol ne se lit, rien ne patine. Des roues en l'air et l'arbre d'un propulseur sans roue motrice
+// montent leurs rapports à leur propre régime.
+#[test]
+fn t1769_sans_sol_la_boite_monte_au_regime_de_ses_roues_ou_de_son_arbre() {
+    let mut world = monde();
+    poser(
+        &mut world,
+        Vec3::new(0.0, 300.0, 0.0),
+        Quat::IDENTITY,
+        berline(),
+        &QUATRE,
+    );
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 3.0);
+    assert!(world.vehicle_reports()[0].gear >= 2, "les roues en l'air");
+
+    let mut d = moteur_a_ventilateur();
+    d.transmission.kind = transmission_kind::AUTOMATIC;
+    d.transmission.auto_shift_up_rpm = 3000.0;
+    d.transmission.auto_shift_down_rpm = 1000.0;
+    d.gears = vec![-1.0, 0.0, 1.5, 1.0];
+    let mut world = monde();
+    poser_sans_roue(&mut world, d, 0.5);
+    conduire(&mut world, entree(1.0, 0.0, 0.0));
+    avancer(&mut world, 5.0);
+    assert_eq!(world.vehicle_reports()[0].gear, 2, "l'arbre seul");
+}
+
 /// La vitesse où la poussée du moteur de [`electrique`] égale sa traînée, roues sans glissement.
 fn vitesse_plafond(d: &VehicleDesc) -> f32 {
     let couple = |rpm: f32| {

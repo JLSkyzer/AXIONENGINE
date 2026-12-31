@@ -9033,6 +9033,27 @@ public final class AxionEntity extends Entity implements IEntityAdditionalSpawnD
     }
 
     /**
+     * {@return vrai si sa boîte, élargie d'un bloc, couvre un chunk qui n'est pas là (R-2289)} Minecraft le demande à chaque tick,
+     * avant de lire le fluide de toute la boîte. Sa propre réponse ({@code hasChunk}) compte pour là un chunk seulement demandé, et
+     * la lecture arrêtait alors le serveur le temps de le générer : une assembly qui dépasse de plus de deux
+     * chunks devant elle en couvre un chaque fois qu'elle avance dans un terrain neuf.
+     */
+    @Override
+    public boolean touchingUnloadedChunk() {
+        AABB box = getBoundingBox().inflate(1.0);
+        int lastX = Mth.ceil(box.maxX) >> 4;
+        int lastZ = Mth.ceil(box.maxZ) >> 4;
+        for (int x = Mth.floor(box.minX) >> 4; x <= lastX; x++) {
+            for (int z = Mth.floor(box.minZ) >> 4; z <= lastZ; z++) {
+                if (level().getChunkSource().getChunkNow(x, z) == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * N'exécute aucune physique (R-701) : la simulation est pilotée par le noyau natif (C-40)
      * et réappliquée en fin de tick serveur. Côté client, {@code tick()} pose l'entité où
      * l'interpolation de 21.7 la place à cet instant — position, orientation, et la hitbox à son

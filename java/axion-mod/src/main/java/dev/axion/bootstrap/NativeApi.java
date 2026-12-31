@@ -97,6 +97,17 @@ public interface NativeApi {
     }
 
     /**
+     * Vide la simulation d'un serveur qui a fini, sans fermer le contexte (R-2286, ADR-251). Sans effet pour une
+     * implémentation qui ne simule rien.
+     *
+     * @param context jeton de contexte
+     * @return {@link NativeBridge#OK}, ou un code d'erreur négatif
+     */
+    default int resetSimulation(long context) {
+        return NativeBridge.OK;
+    }
+
+    /**
      * {@return l'implémentation qui appelle la bibliothèque native chargée}
      */
     static NativeApi real() {
@@ -114,6 +125,11 @@ public interface NativeApi {
             @Override
             public int close(long context) {
                 return NativeBridge.close(context);
+            }
+
+            @Override
+            public int resetSimulation(long context) {
+                return NativeBridge.resetSimulation(context);
             }
 
             @Override

@@ -126,6 +126,10 @@ impl DamageMaterial {
 pub struct Share {
     /// L'énergie apportée par l'impact.
     pub energy: f32,
+    /// Celle de **tout** le creux d'une charge tenue, ce pas compris ; `0` pour un choc (R-2287).
+    pub reached: f32,
+    /// La part du frottement dans l'énergie, dans `[0, 1]`.
+    pub shear: f32,
     /// Son aire de contact, en m².
     pub area: f32,
     /// L'épaisseur apparente de la région touchée, en m.
@@ -178,19 +182,44 @@ fn ratio(sigma: f32, strength: f32) -> f32 {
     }
 }
 
+/// La part d'une énergie qui creuse quand `shear` en est du frottement : le frottement n'y compte que jusqu'à hauteur de ce qui
+/// appuie (R-2288).
+///
+/// Une énergie est une force fois un chemin, et une coque qui racle glisse de mètres pour quelques millimètres enfoncés : son
+/// frottement porte presque toute l'énergie sans creuser davantage. Compté en entier, il poussait la tôle le long d'elle-même
+/// jusqu'à sa borne.
+#[must_use]
+pub fn pressing_share(shear: f32) -> f32 {
+    if shear > 0.5 {
+        (2.0 * (1.0 - shear)).clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
 /// Répartit l'énergie d'un impact entre déformation, structure, surface et perte (13.3).
 ///
+/// - **Frottement** (R-2288) : au-delà de ce qui appuie, il use la surface et ne creuse pas ([`pressing_share`]).
 /// - `BRITTLE` (R-1130) : la part de déformation passe à la structure ; `NON_DEFORMABLE` (R-1140) : elle disparaît sans
 ///   transfert. Un matériau qui est les deux se casse (le transfert a lieu d'abord).
 /// - **Charge tenue** (`CRUSH` et `CONTINUOUS`, ADR-236 D2) : l'énergie est celle qui creuse exactement l'écart (ADR-235
 ///   D4), elle va **entière** à la déformation, sans multiplicateur, et rien d'autre ne la compte (R-1160) ; seule la
-///   santé lit `E_eff`.
+///   santé lit `E_eff`. Sa contrainte est celle de tout le creux ([`Share::reached`], R-2287).
 /// - **Chaleur** (`THERMAL`, R-1181) : rien ne se déforme ; la chaleur use la surface, et ronge la structure d'un matériau
 ///   `FLAMMABLE` au-delà de son `burn_threshold`.
 #[must_use]
 pub fn distribute(share: &Share, law: &DamageMaterial, settings: &DamageSettings) -> Split {
     let effective = share.energy * share.zone_multiplier * law.multiplier;
-    let sigma = stress(effective, share.area, share.thickness);
+    let thermal = share.flags & impact_flags::THERMAL != 0;
+    let held = share.flags & impact_flags::CONTINUOUS != 0
+        && share.origin == ImpactOrigin::Crush as u8
+        && !thermal;
+    let bearing = if held && share.reached > effective {
+        share.reached
+    } else {
+        effective
+    };
+    let sigma = stress(bearing, share.area, share.thickness);
     let mut deform = ratio(sigma, law.yield_strength) * law.ductility;
     let mut structure = ratio(sigma, law.fracture_strength);
     let mut surface = (1.0 - law.hardness).clamp(0.0, 1.0) * settings.shear_ratio.clamp(0.0, 1.0);
@@ -200,7 +229,12 @@ pub fn distribute(share: &Share, law: &DamageMaterial, settings: &DamageSettings
         structure /= sum;
         surface /= sum;
     }
-    let thermal = share.flags & impact_flags::THERMAL != 0;
+    let non_deformable = law.flags & material_flags::NON_DEFORMABLE != 0;
+    if !non_deformable {
+        let pressed = deform * pressing_share(share.shear);
+        surface += deform - pressed;
+        deform = pressed;
+    }
     if thermal {
         // La chaleur ne cabosse pas : la part de déformation s'en va en usure, la structure ne cède que si la matière brûle.
         surface += deform;
@@ -214,13 +248,9 @@ pub fn distribute(share: &Share, law: &DamageMaterial, settings: &DamageSettings
         structure += deform;
         deform = 0.0;
     }
-    let non_deformable = law.flags & material_flags::NON_DEFORMABLE != 0;
     if non_deformable {
         deform = 0.0;
     }
-    let held = share.flags & impact_flags::CONTINUOUS != 0
-        && share.origin == ImpactOrigin::Crush as u8
-        && !thermal;
     let lost_fraction = (1.0 - (deform + structure + surface)).max(0.0);
     let mut out = Split {
         effective,
@@ -428,6 +458,8 @@ mod tests {
     fn share(energy: f32, area: f32) -> Share {
         Share {
             energy,
+            reached: 0.0,
+            shear: 0.0,
             area,
             thickness: 0.01,
             zone_multiplier: 1.0,
@@ -525,6 +557,8 @@ mod tests {
             };
             let hit = Share {
                 energy: 10.0f32.powf(next() * 9.0 - 1.0),
+                reached: 10.0f32.powf(next() * 9.0 - 1.0),
+                shear: next(),
                 area: 10.0f32.powf(next() * 4.0 - 4.0),
                 thickness: 10.0f32.powf(next() * 3.0 - 4.0),
                 zone_multiplier: next(),
@@ -635,6 +669,56 @@ mod tests {
         hit.flags = impact_flags::BLUNT;
         hit.origin = ImpactOrigin::Contact as u8;
         assert!(distribute(&hit, &steel(), &settings()).deform < 40.0);
+    }
+
+    // T-1761 : la contrainte d'une charge tenue est celle de tout son creux.
+    #[test]
+    fn t1761_la_contrainte_d_une_charge_tenue_lit_tout_son_creux() {
+        let mut hit = share(40.0, 0.1);
+        hit.flags = impact_flags::CONTINUOUS;
+        hit.origin = ImpactOrigin::Crush as u8;
+        let seul = distribute(&hit, &steel(), &settings());
+        hit.reached = 4_000.0;
+        let ensemble = distribute(&hit, &steel(), &settings());
+        assert_eq!(ensemble.sigma, 4_000.0 / (0.1 * 0.01));
+        assert_eq!(seul.sigma, 40.0 / (0.1 * 0.01));
+        // Seule la contrainte change : l'énergie reste celle du pas, comptée une fois.
+        assert_eq!(ensemble.deform, 40.0);
+        assert_eq!(ensemble.effective, seul.effective);
+        // Un choc n'a pas de creux tenu.
+        hit.origin = ImpactOrigin::Contact as u8;
+        assert_eq!(distribute(&hit, &steel(), &settings()).sigma, seul.sigma);
+    }
+
+    // T-1763 : le frottement au-delà de ce qui appuie use la surface et ne creuse pas ; rien ne se perd.
+    #[test]
+    fn t1763_le_frottement_ne_creuse_que_jusqu_a_hauteur_de_ce_qui_appuie() {
+        let total = |s: &Split| s.deform + s.structure + s.surface + s.lost;
+        let droit = distribute(&share(1000.0, 0.1), &steel(), &settings());
+        assert!(droit.deform > 0.0);
+        for (part, garde) in [(0.0, 1.0), (0.5, 1.0), (0.75, 0.5), (0.9, 0.2), (1.0, 0.0)] {
+            let hit = Share {
+                shear: part,
+                ..share(1000.0, 0.1)
+            };
+            let split = distribute(&hit, &steel(), &settings());
+            assert!(
+                (split.deform - droit.deform * garde).abs() < 1.0e-2,
+                "{part} : {} J, attendu {}",
+                split.deform,
+                droit.deform * garde
+            );
+            assert!((split.deform + split.surface - droit.deform - droit.surface).abs() < 1.0e-2);
+            assert_eq!(split.structure, droit.structure);
+            assert!((total(&split) - total(&droit)).abs() < 1.0e-2);
+            // La pierre ne garde rien d'un raclage non plus (R-1140).
+            let pierre = DamageMaterial {
+                flags: material_flags::NON_DEFORMABLE,
+                ..steel()
+            };
+            let split = distribute(&hit, &pierre, &settings());
+            assert_eq!((split.deform, split.surface), (0.0, droit.surface));
+        }
     }
 
     // T-847 : le dommage thermique ; le feu de Minecraft de bout en bout est le GameTest `t847_…`.

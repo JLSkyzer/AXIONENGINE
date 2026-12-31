@@ -246,6 +246,7 @@ fn seed_dents(session: &mut Session, handle: Handle) -> u32 {
                 half: Vec3::from_array(cells.half),
                 resolution: cells.resolution,
                 thickness: cells.thickness,
+                max_disp: cells.max_disp,
             }),
             ..ImpactTarget::default()
         }));

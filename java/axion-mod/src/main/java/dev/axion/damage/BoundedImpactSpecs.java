@@ -77,10 +77,10 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
      * @param point point d'impact monde
      * @param normal normale de contact monde, unitaire
      * @param energy énergie, en joules, au plus le plafond
-     * @param area aire de contact, en mètres carrés
-     * @param effectiveMass masse effective, en kilogrammes
+     * @param area aire de contact, en mètres carrés ; 0 : au solveur de la déduire
+     * @param effectiveMass masse effective, en kilogrammes ; 0 : inconnue
      * @param flags nature de l'impact
-     * @param source origine de l'impact
+     * @param source origine de l'impact, {@code null} sans
      * @param author l'entité auteur, vide sans (ADR-243 D5)
      */
     public record Bounded(
@@ -104,6 +104,7 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
         private final EnumSet<ImpactFlag> flags = EnumSet.noneOf(ImpactFlag.class);
         private boolean flagsInvalid;
         private ImpactSource source;
+        private boolean sourceInvalid;
         private net.minecraft.world.entity.Entity author;
 
         Builder(double cap) {
@@ -159,6 +160,7 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
         @Override
         public ImpactSpec.Builder source(ImpactSource src) {
             this.source = src;
+            this.sourceInvalid = src == null;
             return this;
         }
 
@@ -178,20 +180,18 @@ public final class BoundedImpactSpecs implements ImpactSpecFactory {
             require(length > 0.0, "normale nulle");
             require(energy != null, "énergie absente");
             require(Float.isFinite(energy) && energy >= 0f, "énergie invalide : " + energy + " J");
-            require(area != null, "aire absente");
-            require(Float.isFinite(area) && area > 0f, "aire invalide : " + area + " m²");
-            require(effectiveMass != null, "masse effective absente");
-            require(Float.isFinite(effectiveMass) && effectiveMass > 0f,
+            require(area == null || Float.isFinite(area) && area > 0f, "aire invalide : " + area + " m²");
+            require(effectiveMass == null || Float.isFinite(effectiveMass) && effectiveMass > 0f,
                     "masse effective invalide : " + effectiveMass + " kg");
             require(!flagsInvalid, "nature d'impact nulle");
-            require(source != null, "origine absente");
+            require(!sourceInvalid, "origine nulle");
 
             // R-673 : borner plutôt que refuser une énergie énorme mais finie — le
             // plafond est là pour qu'aucune valeur n'explose le calcul, pas pour
             // punir un mod qui décrit un choc violent.
             float bounded = (float) Math.min(energy, cap);
             Vec3 unit = new Vec3(normal.x / length, normal.y / length, normal.z / length);
-            return new Bounded(point, unit, bounded, area, effectiveMass,
+            return new Bounded(point, unit, bounded, area == null ? 0f : area, effectiveMass == null ? 0f : effectiveMass,
                     Collections.unmodifiableSet(EnumSet.copyOf(flags)), source, java.util.Optional.ofNullable(author));
         }
 

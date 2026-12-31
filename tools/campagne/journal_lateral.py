@@ -78,19 +78,21 @@ def uuid_texte(n: int) -> str:
 class Serveur:
     """Un lancement du serveur : sa sortie, lue ligne à ligne, et sa console, pour les commandes."""
 
-    def __init__(self, journal: Path, jvm: list[str]):
-        java = Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")
+    def __init__(self, journal: Path, commande: list[str], dossier: Path, environnement: dict[str, str] | None = None):
         self.lignes: list[str] = []
         self.file: queue.Queue[str] = queue.Queue()
         self.journal = journal.open("w", encoding="utf-8")
-        self.processus = subprocess.Popen(
-            [str(java), "-Dfile.encoding=UTF-8", *jvm, "@user_jvm_args.txt", "@" + FORGE_ARGS, "nogui"],
-            cwd=SERVEUR, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.processus = subprocess.Popen(commande, cwd=dossier, env=environnement, stdin=subprocess.PIPE,
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         threading.Thread(target=self._lire, daemon=True).start()
 
     def _lire(self) -> None:
         for brut in self.processus.stdout:
-            ligne = brut.decode("utf-8", errors="replace").rstrip()
+            # Java 17 écrit dans l'encodage du système, que Gradle relaie tel quel : UTF-8 ici, la page de code de Windows là.
+            try:
+                ligne = brut.decode("utf-8").rstrip()
+            except UnicodeDecodeError:
+                ligne = brut.decode("cp1252", errors="replace").rstrip()
             self.journal.write(ligne + "\n")
             self.journal.flush()
             self.lignes.append(ligne)
@@ -101,9 +103,12 @@ class Serveur:
         fin = time.monotonic() + delai
         while time.monotonic() < fin:
             try:
-                ligne = self.file.get(timeout=max(0.1, fin - time.monotonic()))
+                ligne = self.file.get(timeout=min(1.0, max(0.1, fin - time.monotonic())))
             except queue.Empty:
-                break
+                # Un serveur déjà fini ne dira plus rien : l'attendre jusqu'au bout du délai n'apprend rien.
+                if self.processus.poll() is not None:
+                    raise RuntimeError(f"serveur sorti ({self.processus.returncode}) avant {motifs} : voir {self.journal.name}")
+                continue
             if any(motif in ligne for motif in motifs):
                 return ligne
         raise RuntimeError(f"aucun de {motifs} vu en {delai:.0f} s")
@@ -161,7 +166,9 @@ def preparer() -> None:
 
 
 def demarrer(phase: str, jvm: list[str] | None = None) -> Serveur:
-    serveur = Serveur(CAMPAGNE / f"{phase}.log", jvm or [])
+    java = Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")
+    commande = [str(java), "-Dfile.encoding=UTF-8", *(jvm or []), "@user_jvm_args.txt", "@" + FORGE_ARGS, "nogui"]
+    serveur = Serveur(CAMPAGNE / f"{phase}.log", commande, SERVEUR)
     serveur.attendre(("Done (",), 300)
     return serveur
 
@@ -253,10 +260,10 @@ def main() -> int:
     return conclure(rapport, verdicts)
 
 
-def conclure(rapport: list[str], verdicts: list[bool]) -> int:
+def conclure(rapport: list[str], verdicts: list[bool], dossier: Path = CAMPAGNE) -> int:
     succes = all(verdicts)
     rapport.append("VERDICT : " + ("campagne verte" if succes else "campagne ROUGE"))
-    chemin = CAMPAGNE / f"rapport-{datetime.now().strftime('%Y%m%d-%H%M%S')}.txt"
+    chemin = dossier / f"rapport-{datetime.now().strftime('%Y%m%d-%H%M%S')}.txt"
     chemin.write_text("\n".join(rapport) + "\n", encoding="utf-8")
     print(rapport[-1], "—", chemin)
     return 0 if succes else 1

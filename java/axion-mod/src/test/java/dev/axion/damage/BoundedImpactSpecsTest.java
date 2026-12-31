@@ -111,6 +111,23 @@ class BoundedImpactSpecsTest {
     }
 
     @Test
+    @DisplayName("T-1766, R-1762 : l'aire, la masse et l'origine sont facultatives ; le point, la normale et l'énergie, non")
+    void lAireLaMasseEtLOrigineSontFacultatives() {
+        // L'exemple du guide DAMAGE, tel qu'un moddeur le recopie : 0 dit au natif que l'aire se déduit et que la masse manque.
+        BoundedImpactSpecs.Bounded dit = (BoundedImpactSpecs.Bounded) ImpactSpec.builder()
+                .point(Vec3.ZERO).normal(new Vec3(0, 2, 0)).energy(1800f).flags(ImpactFlag.SHARP).build();
+        assertEquals(0f, dit.area());
+        assertEquals(0f, dit.effectiveMass());
+        assertEquals(1800f, dit.energy());
+        assertThrows(IllegalArgumentException.class,
+                () -> ImpactSpec.builder().normal(new Vec3(0, 1, 0)).energy(1f).build(), "point jamais donné");
+        assertThrows(IllegalArgumentException.class,
+                () -> ImpactSpec.builder().point(Vec3.ZERO).energy(1f).build(), "normale jamais donnée");
+        assertThrows(IllegalArgumentException.class,
+                () -> ImpactSpec.builder().point(Vec3.ZERO).normal(new Vec3(0, 1, 0)).build(), "énergie jamais donnée");
+    }
+
+    @Test
     @DisplayName("T-1320, ADR-232 : la nature d'un impact est le bit de même rang au natif")
     void lesNaturesSontLesBitsDuNatif() throws IOException {
         Path source = Path.of(System.getProperty("axion.crates.dir"), "ax-model", "src", "dm", "impact.rs");

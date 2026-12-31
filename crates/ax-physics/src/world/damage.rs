@@ -191,6 +191,7 @@ fn merge(into: &mut ResolvedImpact, impact: &ResolvedImpact) {
     a.shear_energy += b.shear_energy;
     a.contact_area = a.contact_area.max(b.contact_area);
     into.depth = into.depth.max(impact.depth);
+    into.reached = into.reached.max(impact.reached);
 }
 
 impl PhysicsWorld {
@@ -670,6 +671,12 @@ impl PhysicsWorld {
         let split = distribute(
             &Share {
                 energy: desc.energy,
+                reached: impact.reached,
+                shear: if desc.shear_energy > 0.0 {
+                    desc.shear_energy / (desc.normal_energy + desc.shear_energy)
+                } else {
+                    0.0
+                },
                 area: desc.contact_area,
                 thickness: impact.thickness,
                 zone_multiplier: zone,
@@ -742,6 +749,8 @@ impl PhysicsWorld {
             let mut rounded = desc;
             rounded.deform_energy = split.deform;
             rounded.stress = split.sigma;
+            // La tôle n'est jamais poussée plus de côté que vers l'intérieur (R-2288) : le noyau tire sa direction de ces deux énergies.
+            rounded.shear_energy = rounded.shear_energy.min(rounded.normal_energy);
             if rounded.region == NO_INDEX {
                 state.counters.no_region += 1;
             } else {

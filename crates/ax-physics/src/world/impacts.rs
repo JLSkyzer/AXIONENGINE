@@ -105,6 +105,8 @@ pub struct ImpactCells {
     pub resolution: [u8; 3],
     /// Épaisseur apparente, en mètres.
     pub thickness: f32,
+    /// Le plus grand déplacement de sa tôle (`max_disp`), en mètres.
+    pub max_disp: f32,
 }
 
 /// Ce qu'un choc frappe quand il touche un collider (13.1, C-41 étape 5).
@@ -180,6 +182,13 @@ impl ImpactTarget {
         self.cells
             .map_or(DEFAULT_THICKNESS, |cells| cells.thickness)
     }
+
+    /// Jusqu'où une charge tenue peut enfoncer (R-2287) : la borne de la tôle, ou la moitié du rayon de ce qui appuie si aucune
+    /// région ne la dit.
+    fn deepest(&self, radius: f32) -> f32 {
+        self.cells
+            .map_or(radius * 0.5, |cells| cells.max_disp.max(0.0))
+    }
 }
 
 /// Un impact résolu, et ce que son rapport dit en plus.
@@ -197,6 +206,9 @@ pub struct ResolvedImpact {
     pub other_entity: u32,
     /// L'épaisseur apparente de la région touchée, en mètres : ce que C-35 lit pour la contrainte (13.3, étape 2).
     pub thickness: f32,
+    /// L'énergie de **tout** le creux d'une charge tenue, ce pas compris, en joules ; `0` pour un choc (R-2287). C'est elle, sur
+    /// l'aire de tout le creux, qui donne la contrainte : jugé seul, chaque petit pas resterait élastique et s'effacerait.
+    pub reached: f32,
 }
 
 /// Les compteurs du solveur (`axion.impact.*`), depuis la dernière lecture.
@@ -1372,8 +1384,13 @@ impl PhysicsWorld {
         elapsed: f32,
     ) -> Option<Raw> {
         let hardness = indentation::bounded_hardness(own.law.hardness);
-        let goal =
-            indentation::equilibrium_depth(load.force, hardness, load.footprint, load.radius);
+        let goal = indentation::equilibrium_depth(
+            load.force,
+            hardness,
+            load.footprint,
+            load.radius,
+            target.deepest(load.radius),
+        );
         if goal <= 0.0 {
             return None;
         }
@@ -1630,6 +1647,22 @@ impl PhysicsWorld {
     fn finish_impacts(&mut self, mut raws: Vec<Raw>) {
         // Le tri est stable : à clé égale, l'ordre de collecte départage (R-670).
         raws.sort_by_key(|raw| raw.key);
+        // Une charge qui enfonce encore tient ce qu'elle écrase éveillé (R-2287) : deux corps immobiles s'endorment en une
+        // demi-seconde, et leur contact avec eux, à vingt centimètres d'un creux qui en demande cinquante.
+        let pressed: BTreeSet<u64> = raws
+            .iter()
+            .filter(|raw| raw.sunk.is_some())
+            .map(|raw| raw.key.0)
+            .collect();
+        for id in pressed
+            .iter()
+            .filter_map(|key| self.members.get(key))
+            .flatten()
+        {
+            if let Some(body) = self.inner.bodies.get_mut(id.handle()) {
+                body.wake_up(true);
+            }
+        }
         // Le creux d'une charge tenue se retient là où elle appuie, avant que l'agrégation ne déplace son point : sinon elle ne le
         // retrouverait pas au tick suivant et le referait.
         for raw in &raws {
@@ -1687,7 +1720,13 @@ impl PhysicsWorld {
             state.counters.rejected += 1;
             return;
         };
-        desc.contact_area = print.area;
+        // Une charge tenue porte sur tout son creux, pas sur le dernier pas : son aire et sa contrainte sont celles de l'ensemble.
+        let reached = raw.sunk.map_or(0.0, |depth| {
+            indentation::energy_for_depth(depth, raw.hardness, desc.indenter_radius)
+        });
+        desc.contact_area =
+            indentation::indent(reached, raw.hardness, desc.indenter_radius, &raw.bounds)
+                .map_or(print.area, |whole| whole.area.max(print.area));
         state.counters.deep_clamped += u32::from(print.clamped);
         state.counters.count += 1;
         let (assembly, part, region, cell, _) = raw.key;
@@ -1713,6 +1752,7 @@ impl PhysicsWorld {
             depth: print.depth,
             other_entity: raw.other_entity,
             thickness: raw.thickness,
+            reached,
         };
         state.waiting.push(resolved);
         state.fresh.push(resolved);

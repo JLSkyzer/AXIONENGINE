@@ -1120,6 +1120,36 @@ fn t1469_un_etat_impossible_est_laisse_de_cote_et_compte_sans_toucher_aux_autres
     assert!(world.export_part_damage(Handle::new(77, 1)).is_none());
 }
 
+/// R-2287 : fondues parce que la file est pleine, deux charges tenues gardent le plus profond des deux creux, qui dit la contrainte.
+#[test]
+fn t1761_deux_charges_fondues_gardent_le_creux_le_plus_profond() {
+    let mut world = monde();
+    // Rien n'est servi : l'impact reste dans la file, où une fusion le prendrait.
+    world.set_damage_settings(DamageSettings {
+        max_assemblies: 0,
+        ..DamageSettings::default()
+    });
+    voiture(&mut world, VOITURE, vec![part(100.0, 0.0, NONE_U16); 3]);
+    world.queue_external_impact(coup(VOITURE, 0.0, 1.0e5));
+    world.advance(TICK);
+    let en_file = world.damage.assemblies[&handle_key(VOITURE)].queue[0];
+    for (premier, second) in [(200.0, 900.0), (900.0, 200.0)] {
+        let mut garde = ResolvedImpact {
+            reached: premier,
+            ..en_file
+        };
+        merge(
+            &mut garde,
+            &ResolvedImpact {
+                reached: second,
+                ..en_file
+            },
+        );
+        assert_eq!(garde.reached, 900.0, "{premier} puis {second}");
+        assert_eq!(garde.desc.energy, 2.0 * en_file.desc.energy);
+    }
+}
+
 #[test]
 fn t1467_une_assembly_immobile_est_au_repos_et_une_inconnue_n_a_pas_de_reponse() {
     let mut world = monde();

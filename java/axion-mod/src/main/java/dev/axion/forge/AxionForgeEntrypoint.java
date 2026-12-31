@@ -598,13 +598,15 @@ public final class AxionForgeEntrypoint {
     }
 
     /**
-     * Arrête le journal latéral une fois le serveur arrêté : Forge émet {@link ServerStoppingEvent} avant la
-     * dernière sauvegarde du monde, dont les assemblies doivent encore partir au journal (22.5.2).
+     * Arrête le journal latéral et vide la simulation une fois le serveur arrêté : Forge émet {@link ServerStoppingEvent}
+     * avant la dernière sauvegarde du monde, dont les assemblies doivent encore partir au journal (22.5.2).
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onServerStopped(ServerStoppedEvent event) {
         AssemblyEvents.serverStopped();
         JournalBridge.stop();
+        // R-2286 : la dernière sauvegarde a lu la tôle au natif ; ce que ce serveur y simulait finit avec lui.
+        logTransitions(runtime::onServerStopped);
     }
 
     /**

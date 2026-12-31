@@ -47,10 +47,10 @@ use crate::abi::{
     axion_deform_snapshot_apply, axion_deform_snapshot_write, axion_det_profile, axion_follow_read,
     axion_init, axion_last_error, axion_metrics_export, axion_net_compress, axion_net_decompress,
     axion_render_debug, axion_render_prepare, axion_render_release, axion_set_quality,
-    axion_shutdown, axion_sim_cancel, axion_sim_clusters, axion_sim_collect, axion_sim_submit,
-    AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult, ASSEMBLY_MASS_VALUES,
-    AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT, AXION_COLLIDE_POSE,
-    AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
+    axion_shutdown, axion_sim_cancel, axion_sim_clusters, axion_sim_collect, axion_sim_reset,
+    axion_sim_submit, AxionBufferInfo, AxionCollectResult, AxionDetProfile, AxionRenderResult,
+    ASSEMBLY_MASS_VALUES, AXION_BOX_INPUT, AXION_COLLIDE_INPUT, AXION_COLLIDE_OUTPUT,
+    AXION_COLLIDE_POSE, AXION_E_INVALID_BUFFER, AXION_OK, AXION_RAY_INPUT, AXION_RAY_OUTPUT,
 };
 use ax_model::dm::handle::Handle;
 use ax_model::dm::quality::QualityProfile;
@@ -231,6 +231,11 @@ fn register(vm: &JavaVM) -> Result<(), jni::errors::Error> {
             name: "simCancel".into(),
             sig: "(J)I".into(),
             fn_ptr: jni_sim_cancel as *mut c_void,
+        },
+        NativeMethod {
+            name: "simReset".into(),
+            sig: "(J)I".into(),
+            fn_ptr: jni_sim_reset as *mut c_void,
         },
         NativeMethod {
             name: "assetLoad".into(),
@@ -1267,6 +1272,12 @@ extern "system" fn jni_sim_cancel(_env: JNIEnv, _class: JClass, ctx: jlong) -> j
     unsafe { axion_sim_cancel(ctx as u64) }
 }
 
+/// `NativeBridge.simReset(long)` (IF-03, R-2286).
+extern "system" fn jni_sim_reset(_env: JNIEnv, _class: JClass, ctx: jlong) -> jint {
+    // SAFETY: aucun pointeur n'est déréférencé.
+    unsafe { axion_sim_reset(ctx as u64) }
+}
+
 /// Handle d'asset rebâti depuis les deux entiers que Java détient.
 ///
 /// Les `int` de Java portent les bits du `u32` natif : la conversion les
@@ -1785,6 +1796,7 @@ mod tests {
             ("simSubmit", "(JJII)I"),
             ("simCollect", "(JJ[J)I"),
             ("simCancel", "(J)I"),
+            ("simReset", "(J)I"),
             ("assetCancel", "(JI)I"),
             ("assetLoad", "(JJI[J)I"),
             ("assetGeometry", "(JII[J)I"),

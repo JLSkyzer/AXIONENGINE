@@ -9,6 +9,15 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- Un serveur dédié garde les dégâts reçus juste avant son arrêt (recette de M6, amendement A439, ADR-251, R-2286, T-1760, T-1764) : ils revenaient à la dernière sauvegarde automatique, jusqu'à cinq minutes plus tôt.
+- Rouvrir un monde solo sans quitter le jeu ne projette plus les engins garés (recette de M6, amendement A439, ADR-251, T-1758, T-1759) : ils naissaient sur leur propre fantôme de la partie d'avant. ABI 92 ; ni protocole,
+  ni sauvegarde ne changent.
+- Une charge posée sur une tôle y laisse un creux qui dure (recette de M6, amendement A440, ADR-252, R-2287, CAP-126, T-1761, T-1762) : un char sur le toit d'une voiture l'enfonce, jusqu'à ce que la tôle le porte ou
+  jusqu'à sa borne. Et racler un quai ne pousse plus la tôle le long d'elle-même (R-2288, T-1763) : ce qui frotte use, ce qui appuie creuse.
+- Un engin à boîte automatique qui patine pousse sans à-coups (recette de M6, amendement A443, ADR-159, R-2290, T-1769) : dans la boue, sur la glace ou contre un obstacle, la boîte montait et redescendait sans fin, et
+  coupait le couple à chaque fois. Ni ABI, ni protocole, ni sauvegarde ne changent.
+- Une hélice, un ballast ou un propulseur qui dépasse sur un chunk pas prêt n'arrête plus le serveur, ni un engin de plus de 64 m (recette de M6, amendement A441, R-2289, T-1765, T-1768).
+- `/axion damage <cible> hit <énergie>` frappe vraiment (recette de M6, amendement A442, R-1762, T-1766, T-1767) : la commande échouait toujours. Un mod n'a plus à dire l'aire, la masse ni l'origine d'un impact.
 - Un engin fait de plusieurs colliders ne s'accroche plus sur ses propres jointures (recette de M6, amendement A438, ADR-202 D7, R-645, T-1755 à T-1757) : ce qui frôlait son flanc butait sur la face cachée entre
   deux pièces, le freinait d'un coup et poussait la tôle le long d'elle-même, une bosse que rien ne montrait. Une glissière en tronçons se longe aussi à 90 m/s. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - Un engin garé à cheval sur deux chunks revient où il était (recette de M6, amendement A437, R-644, T-1753, T-1754) : à la réouverture d'un monde, il naissait dans le mur posé à la place du chunk pas encore là, et

@@ -65,6 +65,8 @@ pub struct Cells {
     pub resolution: [u8; 3],
     /// L'épaisseur, en mètres.
     pub thickness: f32,
+    /// Le plus grand déplacement de la tôle, en mètres.
+    pub max_disp: f32,
 }
 
 /// Les régions d'un asset, prêtes à recevoir un matériau.
@@ -184,6 +186,7 @@ impl CompiledRegions {
                 rotation: desc.obb_rot,
                 resolution: desc.res,
                 thickness: desc.thickness,
+                max_disp: desc.max_disp,
             });
         }
         let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -204,6 +207,7 @@ impl CompiledRegions {
                 ((high[c] - low[c]) / cell + 1.5) as u8
             }),
             thickness: desc.thickness,
+            max_disp: desc.max_disp,
         })
     }
 

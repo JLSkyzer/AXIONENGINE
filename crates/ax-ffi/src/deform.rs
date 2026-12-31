@@ -143,8 +143,9 @@ impl Deformation {
         }
     }
 
-    /// Rend tout, comme à la fermeture d'une session.
+    /// Rend tout, à la fermeture d'une session ou à la fin d'un serveur (R-2286).
     pub(crate) fn clear(&mut self) {
+        self.held.clear();
         self.sources.clear();
         self.store.clear();
     }

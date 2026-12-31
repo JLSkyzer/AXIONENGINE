@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! V = E / H             d = sqrt(V / (pi * R))          A = 2 * sqrt(pi * R * V)
-//! d_eq = max(0, F / H - A0) / (2 * pi * R)              E(d) = H * pi * R * d^2
+//! d_eq = min(max(0, F / H - A0) / (2 * pi * R), borne)   E(d) = H * pi * R * d^2
 //! ```
 
 use core::f32::consts::PI;
@@ -131,12 +131,20 @@ pub(crate) fn indent(
     })
 }
 
-/// La profondeur où `force` newtons, tenus sur une empreinte de `footprint` m², cessent de s'enfoncer (ADR-235 D4).
-pub(crate) fn equilibrium_depth(force: f32, hardness: f32, footprint: f32, radius: f32) -> f32 {
+/// La profondeur où `force` newtons, tenus sur une empreinte de `footprint` m², cessent de s'enfoncer (ADR-235 D4), `deepest`
+/// mètres au plus. Comme celle d'un choc, elle continue au-delà de la moitié du rayon (R-2287) : bornée là, un char ne marquait
+/// pas plus une voiture qu'une autre voiture.
+pub(crate) fn equilibrium_depth(
+    force: f32,
+    hardness: f32,
+    footprint: f32,
+    radius: f32,
+    deepest: f32,
+) -> f32 {
     if !force.is_finite() || force <= 0.0 {
         return 0.0;
     }
-    ((force / hardness - footprint).max(0.0) / (2.0 * PI * radius)).min(radius * 0.5)
+    ((force / hardness - footprint).max(0.0) / (2.0 * PI * radius)).min(deepest)
 }
 
 /// L'énergie qui creuse `depth` mètres : l'inverse d'[`indent`].
@@ -220,7 +228,7 @@ mod tests {
         let (f, a0) = (Q(4000.0, N), Q(0.004, M2));
         let eq = f.sur(h).moins(a0).sur(deux.fois(pi).fois(r));
         assert_eq!(eq.1, M);
-        proche(equilibrium_depth(4000.0, 3.0e5, 0.004, 0.3), eq.0);
+        proche(equilibrium_depth(4000.0, 3.0e5, 0.004, 0.3, 0.15), eq.0);
         let travail = h.fois(pi).fois(r).fois(eq).fois(eq);
         assert_eq!(travail.1, J);
         proche(energy_for_depth(eq.0 as f32, 3.0e5, 0.3), travail.0);
@@ -322,7 +330,8 @@ mod tests {
             assert!(creux.depth.is_finite() && creux.depth <= radius * 0.5);
             assert!(creux.area.is_finite() && creux.area >= a_min && creux.area <= a_max);
             assert!(a_min > 0.0);
-            let eq = equilibrium_depth(valeur(&mut etat, 1e8), hardness, 0.01, radius);
+            let eq =
+                equilibrium_depth(valeur(&mut etat, 1e8), hardness, 0.01, radius, radius * 0.5);
             assert!(eq.is_finite() && (0.0..=radius * 0.5).contains(&eq));
         }
     }
@@ -366,13 +375,17 @@ mod tests {
     #[test]
     fn t1350_une_charge_s_arrete_ou_l_aire_la_porte() {
         // 30 kN à 3e5 Pa demandent 0,1 m² ; l'empreinte en offre 0,04.
-        let profondeur = equilibrium_depth(3.0e4, 3.0e5, 0.04, 0.5);
+        let profondeur = equilibrium_depth(3.0e4, 3.0e5, 0.04, 0.5, 0.25);
         assert!((profondeur - 0.06 / PI).abs() < 1e-6);
-        assert_eq!(equilibrium_depth(3.0e4, 3.0e5, 0.1, 0.5), 0.0);
-        assert_eq!(equilibrium_depth(3.0e4, 7.5e8, 0.04, 0.5), 0.0);
-        assert_eq!(equilibrium_depth(1.0e9, 3.0e5, 0.0, 0.5), 0.25);
-        assert_eq!(equilibrium_depth(f32::NAN, 3.0e5, 0.0, 0.5), 0.0);
-        assert_eq!(equilibrium_depth(-5.0, 3.0e5, 0.0, 0.5), 0.0);
+        assert_eq!(equilibrium_depth(3.0e4, 3.0e5, 0.1, 0.5, 0.25), 0.0);
+        assert_eq!(equilibrium_depth(3.0e4, 7.5e8, 0.04, 0.5, 0.25), 0.0);
+        // La borne est celle qu'on lui donne, et la formule continue jusqu'à elle (R-2287).
+        assert_eq!(equilibrium_depth(1.0e9, 3.0e5, 0.0, 0.5, 0.25), 0.25);
+        assert_eq!(equilibrium_depth(1.0e9, 3.0e5, 0.0, 0.5, 0.9), 0.9);
+        let profond = equilibrium_depth(6.0e5, 3.0e5, 0.0, 0.5, 0.9);
+        assert!((profond - 2.0 / PI).abs() < 1e-6, "{profond} m");
+        assert_eq!(equilibrium_depth(f32::NAN, 3.0e5, 0.0, 0.5, 0.25), 0.0);
+        assert_eq!(equilibrium_depth(-5.0, 3.0e5, 0.0, 0.5, 0.25), 0.0);
         let energie = energy_for_depth(profondeur, 3.0e5, 0.5);
         let creux = indent(energie, 3.0e5, 0.5, &TOLE).unwrap();
         assert!((creux.depth - profondeur).abs() < 1e-6);

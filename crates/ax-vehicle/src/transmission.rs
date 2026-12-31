@@ -142,23 +142,22 @@ impl Gearbox {
     }
 
     /// Avance la boîte d'un sous-pas. `forward_speed` est la vitesse du véhicule vers son avant (-Z),
-    /// en m/s ; `input_rpm` le régime de l'arbre d'entrée, celui que les roues imposent au rapport
-    /// engagé, en tr/min.
+    /// en m/s. Rend vrai quand une boîte automatique attend que [`Self::shift_automatically`] juge son
+    /// rapport : en marche avant, sans changement en cours.
     pub fn update(
         &mut self,
         desc: &VehicleDesc,
         input: &VehicleInput,
         forward_speed: f32,
-        input_rpm: f32,
         dt: f32,
-    ) {
+    ) -> bool {
         if self.shifting() {
             self.shift_left -= dt;
             if self.shift_left <= 0.0 {
                 self.shift_left = 0.0;
                 self.gear = self.target;
             }
-            return;
+            return false;
         }
         let t = &desc.transmission;
         if t.kind == transmission_kind::MANUAL {
@@ -166,7 +165,7 @@ impl Gearbox {
             if input.gear != self.gear && ratio_of(desc, input.gear).is_some() {
                 self.begin(input.gear, t.shift_time);
             }
-            return;
+            return false;
         }
         // ADR-159 D6 : la touche de l'autre sens, tenue près de l'arrêt, change de sens.
         let other = if self.gear < 0 {
@@ -187,36 +186,37 @@ impl Gearbox {
                     };
                     self.begin(to, time);
                 }
-                return;
+                return false;
             }
         } else {
             self.hold = 0.0;
         }
-        if t.kind == transmission_kind::AUTOMATIC && self.gear > 0 {
-            self.shift_automatically(desc, input_rpm);
-        }
+        t.kind == transmission_kind::AUTOMATIC && self.gear > 0
     }
 
     /// `auto_shift_up_rpm` et `auto_shift_down_rpm`, sans engager un rapport qui repasserait aussitôt
-    /// l'autre seuil.
-    fn shift_automatically(&mut self, desc: &VehicleDesc, input_rpm: f32) {
+    /// l'autre seuil. `input_rpm` est le régime de l'arbre d'entrée, celui que les roues imposent au
+    /// rapport engagé, en tr/min ; `grip_rpm` celui qu'elles lui imposeraient sans patiner, à la vitesse
+    /// du sol. Un changement coupe le couple et des roues qui patinent retombent aussitôt sur le sol : c'est
+    /// à ce régime-là que le rapport du dessus se juge (R-2290).
+    pub fn shift_automatically(&mut self, desc: &VehicleDesc, input_rpm: f32, grip_rpm: f32) {
         let t = &desc.transmission;
         let Some(current) = ratio_of(desc, self.gear).filter(|r| *r > 0.0) else {
             return;
         };
-        let after = |rank: i8| {
+        let after = |rank: i8, rpm: f32| {
             ratio_of(desc, rank)
                 .filter(|r| *r > 0.0)
-                .map(|r| input_rpm * r / current)
+                .map(|r| rpm * r / current)
         };
         if input_rpm >= t.auto_shift_up_rpm {
-            if let Some(rpm) = after(self.gear + 1) {
+            if let Some(rpm) = after(self.gear + 1, grip_rpm.min(input_rpm)) {
                 if rpm > t.auto_shift_down_rpm {
                     self.begin(self.gear + 1, t.shift_time);
                 }
             }
         } else if input_rpm <= t.auto_shift_down_rpm && self.gear > 1 {
-            if let Some(rpm) = after(self.gear - 1) {
+            if let Some(rpm) = after(self.gear - 1, input_rpm) {
                 if rpm < t.auto_shift_up_rpm {
                     self.begin(self.gear - 1, t.shift_time);
                 }
@@ -256,10 +256,46 @@ mod tests {
         }
     }
 
+    /// Un sous-pas, les roues au régime `rpm`, qui ne patinent pas.
+    fn pas(b: &mut Gearbox, v: &VehicleDesc, e: &VehicleInput, vitesse: f32, rpm: f32) {
+        if b.update(v, e, vitesse, DT) {
+            b.shift_automatically(v, rpm, rpm);
+        }
+    }
+
     fn avancer(b: &mut Gearbox, v: &VehicleDesc, e: &VehicleInput, vitesse: f32, rpm: f32, s: f32) {
         for _ in 0..(s / DT).round() as u32 {
-            b.update(v, e, vitesse, rpm, DT);
+            pas(b, v, e, vitesse, rpm);
         }
+    }
+
+    // T-1769 : des roues qui patinent au régime de montée ne montent que si le rapport du dessus tient à la vitesse du sol.
+    #[test]
+    fn t1769_le_rapport_du_dessus_se_juge_a_la_vitesse_du_sol() {
+        let v = boite(transmission_kind::AUTOMATIC);
+        // 1 → 2 : 2,1 / 3,5 = 0,6 ; il faut 2 200 / 0,6 = 3 667 tr/min au sol pour ne pas redescendre.
+        for (sol, monte) in [
+            (0.0, false),
+            (3_600.0, false),
+            (3_700.0, true),
+            (6_300.0, true),
+        ] {
+            let mut b = Gearbox::new(&v);
+            b.shift_automatically(&v, 6_300.0, sol);
+            assert_eq!(b.shifting(), monte, "{sol} tr/min au sol");
+        }
+        // Un sol qui file plus vite que les roues ne promet rien de plus : elles le rejoignent en freinant.
+        let mut serree = v.clone();
+        serree.transmission.auto_shift_down_rpm = 4_000.0;
+        let mut b = Gearbox::new(&serree);
+        b.shift_automatically(&serree, 6_300.0, 9_000.0);
+        assert!(!b.shifting(), "3 780 tr/min en seconde");
+        // La descente lit les roues : c'est leur régime qui cale le moteur.
+        let mut b = Gearbox::from_parts(&v, 2, 2, 0.0, 0.0);
+        b.shift_automatically(&v, 3_000.0, 0.0);
+        assert!(!b.shifting(), "elles patinent, le moteur ne cale pas");
+        b.shift_automatically(&v, 2_100.0, 0.0);
+        assert!(b.shifting());
     }
 
     #[test]
@@ -284,7 +320,7 @@ mod tests {
         let mut b = Gearbox::new(&v);
         assert_eq!(b.gear(), 0, "au point mort");
         assert_eq!(b.ratio(&v), 0.0);
-        b.update(&v, &entree(0.0, 0.0, 2), 0.0, 0.0, DT);
+        pas(&mut b, &v, &entree(0.0, 0.0, 2), 0.0, 0.0);
         assert!(b.shifting());
         assert_eq!(
             b.ratio(&v),
@@ -304,7 +340,7 @@ mod tests {
         let v = boite(transmission_kind::AUTOMATIC);
         let mut b = Gearbox::new(&v);
         assert_eq!(b.gear(), 1);
-        b.update(&v, &entree(1.0, 0.0, 0), 10.0, 6300.0, DT);
+        pas(&mut b, &v, &entree(1.0, 0.0, 0), 10.0, 6300.0);
         assert!(b.shifting(), "au-delà de auto_shift_up_rpm");
         avancer(&mut b, &v, &entree(1.0, 0.0, 0), 10.0, 4000.0, 0.2);
         assert_eq!(b.gear(), 1, "pendant shift_time");
@@ -312,7 +348,7 @@ mod tests {
         assert_eq!(b.gear(), 2);
         avancer(&mut b, &v, &entree(0.0, 0.0, 0), 5.0, 4000.0, 1.0);
         assert_eq!(b.gear(), 2, "entre les deux seuils, elle garde son rapport");
-        b.update(&v, &entree(0.0, 0.0, 0), 5.0, 2100.0, DT);
+        pas(&mut b, &v, &entree(0.0, 0.0, 0), 5.0, 2100.0);
         avancer(&mut b, &v, &entree(0.0, 0.0, 0), 5.0, 4000.0, 0.3);
         assert_eq!(b.gear(), 1, "sous auto_shift_down_rpm");
         avancer(&mut b, &v, &entree(0.0, 0.0, 0), 1.0, 500.0, 1.0);

@@ -134,6 +134,7 @@ pub(crate) fn targets(
                     half: Vec3::from_array(cells.half),
                     resolution: cells.resolution,
                     thickness: cells.thickness,
+                    max_disp: cells.max_disp,
                 });
                 let place = &regions.placements()[rank];
                 (target.part_translation, target.part_rotation) =
@@ -613,6 +614,7 @@ pub(crate) mod tests {
         assert_eq!(cells.center, Vec3::new(0.1, 0.2, 0.3));
         assert_eq!(cells.half, Vec3::new(1.0, 0.5, 0.25));
         assert_eq!((cells.resolution, cells.thickness), ([4, 3, 2], 0.002));
+        assert_eq!(cells.max_disp, 0.1);
         assert_eq!(found[0][0].part_translation, Vec3::X * 0.5);
         // La porte n'est pas une part de la definition : la sienne reste la caisse, son repère est celui de l'asset.
         assert_eq!(found[1][0].part, 0);

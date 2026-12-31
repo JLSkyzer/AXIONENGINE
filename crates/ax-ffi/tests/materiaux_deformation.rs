@@ -442,6 +442,8 @@ fn structure_avec_et_sans_drapeaux(nom: &str) -> (f32, f32, f32) {
     let law = DamageMaterial::from_table(&matiere(nom, 1));
     let share = Share {
         energy: ENERGIE,
+        reached: 0.0,
+        shear: 0.0,
         area: 0.008,
         thickness: 0.002,
         zone_multiplier: 1.0,

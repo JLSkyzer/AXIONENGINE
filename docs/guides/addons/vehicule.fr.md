@@ -502,6 +502,9 @@ Sans ce bloc, la boîte est `direct` : un rapport avant et un rapport arrière, 
 - **Automatique** et **directe** : démarrent en première ; **maintiens la touche de l'autre sens** (arrière) presque à
   l'arrêt (moins de 0,5 m/s) pendant 0,3 s pour passer en marche arrière. En marche arrière, la touche arrière accélère
   et la touche avant freine.
+- Une **automatique** dont les roues ou les chenilles patinent garde son rapport : elle ne monte que si le rapport suivant tient
+  à la vitesse du sol. Écarte assez `auto_shift_up_rpm` et `auto_shift_down_rpm` : si le rapport suivant tombe sous le seuil
+  de descente, elle ne monte jamais.
 
 ### `differential`, `drive_wheels`, `traction_control`
 

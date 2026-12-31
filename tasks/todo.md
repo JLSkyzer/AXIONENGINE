@@ -5169,7 +5169,14 @@ Chantiers :
           **Le film de la casse a trouvé deux défauts**, reproduits en rouge puis corrigés. **Les faces cachées d'un engin** (A438, ADR-202 D7, P12, T-1755 à T-1757) : ce qui frôlait
           un engin fait de plusieurs colliders butait entre ses pièces et poussait la tôle le long d'elle-même. **La réouverture à cheval sur deux chunks** (A437, R-644, ABI 91, T-1753,
           T-1754) : l'engin naissait dans le mur posé à la place du chunk voisin. `axion-cli deform` dit pourquoi un impact trop faible ne plie rien.
-        · Restent : retourner les scènes du film que ces défauts faussaient, bancs normatifs (B-18, B-19, B-21, B-24), dossier de clôture (ADR-250).
+          **Le film retourné en a trouvé d'autres.** **La simulation finit avec son serveur** (A439, ADR-251, R-2286, ABI 92, T-1758 à T-1760, T-1764) : en solo, un engin rouvert naissait sur son propre
+          fantôme ; un serveur dédié arrêté proprement perdait la tôle depuis la dernière sauvegarde automatique. **Une charge tenue plie la tôle, un raclage l'use** (A440, ADR-252, R-2287, R-2288,
+          T-1761 à T-1763). **Le fluide se lit sans attendre un chunk** (A441, R-2289, T-1765, T-1768) : une hélice, ou un engin de plus de deux chunks de portée, arrêtait le serveur le temps d'en générer un.
+          **`/axion damage hit` et l'exemple du guide** échouaient depuis toujours (A442, T-1766, T-1767).
+          **Une boîte automatique qui patine garde son rapport** (A443, ADR-159, R-2290, T-1769) : le char du film restait accroché à la voiture qu'il écrasait, sa boîte coupait le couple sans fin.
+          **Pas élucidé** : T-1199 fige par moments à la CI (`tasks/lessons.md`, 2026-12-31) ; l'essai écrit la pile du serveur au journal quand cela arrive. **À vérifier** : un passager assis à plus de deux chunks
+          du centre d'un très long engin, au-dessus d'un chunk en route, ferait attendre le serveur de la même façon (R-649 ne regarde que le centre).
+        · Restent : bancs normatifs sur le natif final (B-18, B-19, B-21), dossier de clôture (ADR-250).
 - [ ] **Décisions de Killian sur l'audit global (2026-12-29, 240 questions)** : les réponses recommandées sont prises telles quelles ; les écarts et leurs notes sont dans
       `local/audit-global/reponses.md`. Ce qui s'ajoute ou se retire :
       **Retiré ou laissé au moddeur** : craft et obtention en survie, reprise d'un véhicule posé (API seulement), propriété et clés, atelier, geste de réparation (API et

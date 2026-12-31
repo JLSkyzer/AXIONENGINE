@@ -83,6 +83,13 @@ class AxionRuntimeTest {
     /** Surface native simulée, qui note les contextes qu'on lui demande de fermer. */
     private static class RecordingNative implements dev.axion.bootstrap.NativeApi {
         private final List<Long> closed = new java.util.ArrayList<>();
+        private final List<Long> emptied = new java.util.ArrayList<>();
+
+        @Override
+        public int resetSimulation(long context) {
+            emptied.add(context);
+            return 0;
+        }
 
         @Override
         public int abiVersion() {
@@ -168,8 +175,15 @@ class AxionRuntimeTest {
         runtime.onTick();
         runtime.onTick();
 
+        // T-1760 : la dernière sauvegarde, entre les deux événements, lit encore la tôle au natif (R-2286).
         runtime.onServerStopping();
+        assertEquals(LifecyclePhase.STOPPING, runtime.phase());
+        assertEquals(List.of(), api.closed, "contexte fermé avant la dernière sauvegarde");
+        assertNotNull(runtime.fieldIo(), "la dernière sauvegarde ne lit plus la tôle");
+
+        runtime.onServerStopped();
         assertEquals(LifecyclePhase.UNLOADED, runtime.phase());
+        assertEquals(List.of(), api.emptied, "le contexte se ferme : il n'y a rien à vider");
         assertNull(runtime.outcome(), "l'issue devrait être relâchée à l'arrêt");
         assertFalse(runtime.isOperational());
         // Le contexte natif doit être rendu, et une seule fois : c'est lui qui
@@ -238,6 +252,7 @@ class AxionRuntimeTest {
         runtime.onLoadComplete();
         runtime.onServerStarting();
         runtime.onServerStopping();
+        runtime.onServerStopped();
 
         // Rester bloqué en STOPPING empêcherait tout redémarrage propre.
         assertEquals(LifecyclePhase.UNLOADED, runtime.phase());
@@ -268,6 +283,7 @@ class AxionRuntimeTest {
         runtime.onLoadComplete();
         runtime.onServerStarting();
         runtime.onServerStopping();
+        runtime.onServerStopped();
 
         // Un handle encore vivant à la fermeture compterait comme oublié (R-322) ; un
         // libérateur fautif n'empêche ni les autres ni la fermeture.
@@ -294,6 +310,7 @@ class AxionRuntimeTest {
 
         runtime.onTick();
         runtime.onServerStopping();
+        runtime.onServerStopped();
         assertEquals(LifecyclePhase.UNLOADED, runtime.phase());
     }
 
@@ -369,7 +386,7 @@ class AxionRuntimeTest {
 
 
     @Test
-    @DisplayName("Revenir au menu principal ne ferme pas le runtime natif")
+    @DisplayName("Revenir au menu principal ne ferme pas le runtime natif, et vide sa simulation (T-1759, R-2286)")
     void retourAuMenuPrincipal() {
         RecordingNative api = new RecordingNative();
         AxionRuntime runtime = new AxionRuntime((platform, properties) -> ready(), api);
@@ -389,6 +406,10 @@ class AxionRuntimeTest {
         assertEquals(LifecyclePhase.RUNNING_CLIENT, runtime.phase());
         assertNotNull(runtime.outcome(), "l'issue du démarrage a été relâchée");
         assertEquals(List.of(), api.closed, "contexte natif fermé au retour au menu");
+        // T-1759 : la dernière sauvegarde, entre les deux événements, lit encore la tôle au natif ; ensuite tout part.
+        assertEquals(List.of(), api.emptied, "simulation vidée avant la dernière sauvegarde");
+        runtime.onServerStopped();
+        assertEquals(List.of(42L), api.emptied, "le monde suivant retrouverait les engins et le terrain de celui-ci");
 
         // Le monde suivant retrouve un moteur opérationnel.
         runtime.onServerStarting();
@@ -398,8 +419,11 @@ class AxionRuntimeTest {
         // Et c'est bien l'arrêt du jeu qui rend le contexte, une seule fois.
         runtime.onGameShuttingDown();
         runtime.onServerStopping();
+        assertEquals(List.of(), api.closed, "fenêtre fermée en pleine partie : le monde se sauve encore");
+        runtime.onServerStopped();
         assertEquals(LifecyclePhase.UNLOADED, runtime.phase());
         assertEquals(List.of(42L), api.closed, "contexte natif non rendu à l'arrêt du jeu");
+        assertEquals(List.of(42L), api.emptied, "le contexte se ferme : il n'y a rien à vider");
     }
 
     @Test
@@ -431,10 +455,11 @@ class AxionRuntimeTest {
         runtime.onLoadComplete();
         runtime.onServerStarting();
 
-        // Forge émet ServerStopping puis GameShuttingDown sur un serveur
-        // dédié : c'est l'ordre courant, constaté au lancement réel.
+        // Forge émet ServerStopping, GameShuttingDown puis ServerStopped sur un
+        // serveur dédié : c'est l'ordre courant, constaté au lancement réel.
         runtime.onServerStopping();
         runtime.onGameShuttingDown();
+        runtime.onServerStopped();
 
         assertEquals(LifecyclePhase.UNLOADED, runtime.phase());
         assertEquals(List.of(42L), api.closed, "contexte natif fermé plusieurs fois");
@@ -443,6 +468,24 @@ class AxionRuntimeTest {
         assertTrue(
                 runtime.transitions().stream().noneMatch(line -> line.contains("ignorée")),
                 () -> "arrêt nominal signalé comme anomalie : " + runtime.transitions());
+    }
+
+    @Test
+    @DisplayName("Un serveur dédié tombé en erreur, qui n'a pas dit qu'il s'arrêtait, rend quand même le contexte natif (R-2286)")
+    void serveurTombeEnErreur() {
+        RecordingNative api = new RecordingNative();
+        AxionRuntime runtime = new AxionRuntime((platform, properties) -> ready(), api);
+
+        runtime.onConstructed(new FakePlatform(gameDir, false));
+        runtime.onSetup(new Properties());
+        runtime.onLoadComplete();
+        runtime.onServerStarting();
+        runtime.onGameShuttingDown();
+        assertEquals(List.of(), api.closed);
+        runtime.onServerStopped();
+
+        assertEquals(LifecyclePhase.UNLOADED, runtime.phase());
+        assertEquals(List.of(42L), api.closed, "contexte natif non rendu");
     }
 
     @Test
@@ -458,6 +501,8 @@ class AxionRuntimeTest {
 
         runtime.onServerStopping();
         runtime.onServerStopping();
+        runtime.onServerStopped();
+        runtime.onServerStopped();
 
         // Fermer deux fois le même contexte serait un appel natif sur un jeton
         // périmé : le cycle doit l'empêcher, pas la bibliothèque.

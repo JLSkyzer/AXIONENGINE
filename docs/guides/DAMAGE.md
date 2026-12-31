@@ -41,11 +41,17 @@ chocs. La santé, elle, reste à la pièce frappée.
 ## Les charges lentes
 
 Une presse, un godet, un poids posé, une roue ou une chenille n'ont pas besoin de vitesse : leur **force** enfonce la matière jusqu'à la
-profondeur où elle la tient, puis plus rien. Un engin garé sur une épave ne la ronge pas. La vitesse d'enfoncement est
-`damage.crush_speed`.
+profondeur où elle la tient, ou jusqu'à la borne de la tôle (`max_disp` de sa région), puis plus rien. Un engin garé sur une épave ne la
+ronge pas. La vitesse d'enfoncement est `damage.crush_speed`.
 
 Sous une roue, une chenille ou une patte, ce qui est écrasé prend toute la force. L'engin, lui, ne se marque qu'au-delà de trois fois sa
 charge de repos : rouler ne l'abîme pas, retomber d'un saut, si.
+
+## Racler n'est pas cogner
+
+Une coque qui longe un quai glisse de plusieurs mètres pour quelques millimètres enfoncés : son frottement dépense beaucoup d'énergie sans appuyer
+davantage. Il ne creuse donc que jusqu'à hauteur de ce qui appuie ; le reste use la surface. La tôle n'est jamais poussée plus le long
+d'elle-même que vers l'intérieur.
 
 ## L'auteur d'un choc
 
@@ -222,6 +228,9 @@ Le ticket est résolu **à la fin du tick** où l'impact est parti. Son `DamageO
 **si le coup a traversé** (au moins une part détruite) avec son **point de sortie** (le rayon du coup, prolongé, ressort de la boîte
 englobante de l'assembly), chaque part touchée (étape avant et après, santé, énergie absorbée) et l'**auteur**. Plusieurs coups du même
 auteur sur la même assembly dans le même tick partagent leurs parts, et le résultat le dit (`merged`).
+
+Le point, la normale et l'énergie sont exigés. L'aire (`area`), la masse (`effectiveMass`) et l'origine (`source`) se disent si tu les connais ; sans
+aire, le moteur la déduit du creux. `/axion damage <cible> hit <énergie> [<point>]` fait la même chose à la console, pour essayer.
 
 Chaque impact porte un **auteur** (`ImpactSpec.Builder#author`) : le rapport, le journal et les écouteurs le reçoivent. Sans auteur, le coup n'en a pas.
 

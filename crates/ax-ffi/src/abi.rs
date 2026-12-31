@@ -237,8 +237,8 @@ use ax_physics::{
 /// (ADR-154). 8 depuis l'état restauré
 /// d'une assembly à sa création et le sommeil des assemblies chargées (ADR-153 D3, D4), après les
 /// assemblies à plusieurs corps et leurs joints (7, ADR-151 D7), l'empreinte déterministe et la
-/// compression des charges utiles réseau (6, ADR-150 D4, D5).
-pub const AXION_ABI_VERSION: u32 = 91;
+/// compression des charges utiles réseau (6, ADR-150 D4, D5). 92 depuis `axion_sim_reset` (R-2286, ADR-251).
+pub const AXION_ABI_VERSION: u32 = 92;
 
 /// Succès.
 pub const AXION_OK: i32 = 0;
@@ -3828,6 +3828,22 @@ pub unsafe extern "C" fn axion_sim_collect(
 pub unsafe extern "C" fn axion_sim_cancel(ctx: u64) -> i32 {
     shielded(Some(ctx), || {
         match context::with(ctx, false, |session| session.close_sim_cycle()) {
+            Ok(()) => AXION_OK,
+            Err(code) => code,
+        }
+    })
+}
+
+/// Vide la simulation (IF-03, R-2286, ADR-251) : les corps, le terrain, les environnements, les champs de déformation et les
+/// animations du serveur qui finit. Le contexte reste ouvert, avec ses assets, ses definitions, sa table des matériaux, ses
+/// réglages et ses compteurs ; un cycle ouvert est fermé. Sur une simulation déjà vide, sans effet.
+///
+/// # Safety
+/// Aucun pointeur n'est déréférencé ; `unsafe` par symétrie avec le reste de l'ABI.
+#[no_mangle]
+pub unsafe extern "C" fn axion_sim_reset(ctx: u64) -> i32 {
+    shielded(Some(ctx), || {
+        match context::with(ctx, false, context::Session::reset_simulation) {
             Ok(()) => AXION_OK,
             Err(code) => code,
         }

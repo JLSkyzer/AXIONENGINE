@@ -213,6 +213,8 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-252](ADR-252.md) | Une charge tenue plie la tôle, un raclage l'use | 2026-12-31 | accepté — recette de M6 |
+| [ADR-251](ADR-251.md) | La simulation d'un serveur finit avec lui, sa dernière sauvegarde faite | 2026-12-31 | accepté — recette de M6 |
 | [ADR-249](ADR-249.md) | Les sept overlays de debug du jalon M6 | 2026-12-31 | accepté — lot de la recette de M6 |
 | [ADR-247](ADR-247.md) | Les cibles de forme d'un modèle : importées, compilées, dessinées | 2026-12-31 | accepté |
 | [ADR-225](ADR-225.md) | Une rampe de chenille porte selon la surface qu'elle touche ; le seuil de téléportation suit la vitesse | 2026-12-25 | accepté |

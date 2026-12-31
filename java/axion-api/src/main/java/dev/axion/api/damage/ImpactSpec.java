@@ -59,12 +59,16 @@ public interface ImpactSpec {
         Builder energy(float joules);
 
         /**
+         * Facultative : sans elle, le moteur la déduit du creux.
+         *
          * @param squareMeters aire de contact, en mètres carrés
          * @return ce constructeur
          */
         Builder area(float squareMeters);
 
         /**
+         * Facultative.
+         *
          * @param kg masse effective, en kilogrammes
          * @return ce constructeur
          */
@@ -77,6 +81,8 @@ public interface ImpactSpec {
         Builder flags(ImpactFlag... flags);
 
         /**
+         * Facultative.
+         *
          * @param src origine de l'impact
          * @return ce constructeur
          */
@@ -94,8 +100,8 @@ public interface ImpactSpec {
          * {@return l'impact construit, validé et borné}
          *
          * <p>Effet : fige l'impact. Thread : quelconque. Coût : négligeable.
-         * Échec : lève {@link IllegalArgumentException} si une valeur est absente
-         * ou hors bornes (R-1762).
+         * Échec : lève {@link IllegalArgumentException} si le point, la normale ou
+         * l'énergie manque, ou si une valeur est hors bornes (R-1762).
          */
         ImpactSpec build();
     }

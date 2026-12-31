@@ -181,6 +181,12 @@ pub fn put(ctx: u64, bytes: &[u8], count: usize) {
 
 /// Joue un tick ; rend la place de chaque corps qu'il rapporte.
 pub fn tick(ctx: u64, commands: &[(u32, Vec<u8>)]) -> Vec<Place> {
+    let count = jouer(ctx, commands);
+    places(ctx, count)
+}
+
+/// Joue un tick ; rend le nombre de corps qu'il rapporte, à lire une fois dans `SIM_OUT`.
+pub fn jouer(ctx: u64, commands: &[(u32, Vec<u8>)]) -> usize {
     let mut stream = CommandStreamHeader::CURRENT_SCHEMA.to_le_bytes().to_vec();
     stream.extend_from_slice(&0u32.to_le_bytes());
     for (op, payload) in commands {
@@ -196,7 +202,7 @@ pub fn tick(ctx: u64, commands: &[(u32, Vec<u8>)]) -> Vec<Place> {
         assert_eq!(axion_sim_submit(ctx, 1, commands.len() as u32, 0), AXION_OK);
         assert_eq!(axion_sim_collect(ctx, u64::MAX, &raw mut result), AXION_OK);
     }
-    places(ctx, result.state_count as usize)
+    result.state_count as usize
 }
 
 /// L'acier générique du moteur, la tôle creuse du contenu d'exemple, la pierre du mur.

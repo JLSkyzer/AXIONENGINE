@@ -41,10 +41,16 @@ hits. Health stays with the part that was hit.
 ## Slow loads
 
 A press, a bucket, a resting weight, a wheel or a track needs no speed: its **force** sinks into the material down to the depth where the
-material holds it, then nothing more. A machine parked on a wreck does not eat through it. The sinking speed is `damage.crush_speed`.
+material holds it, or down to the limit of the sheet (`max_disp` of its region), then nothing more. A machine parked on a wreck does not eat
+through it. The sinking speed is `damage.crush_speed`.
 
 Under a wheel, a track or a leg, whatever is crushed takes the whole force. The machine itself is only marked beyond three times its
 resting load: driving does not damage it, landing from a jump does.
+
+## Scraping is not hitting
+
+A hull that runs along a quay slides over metres for a few millimetres of depth: its friction spends a lot of energy without pressing any harder. It
+therefore only dents up to the level of what presses; the rest wears the surface. The metal is never pushed further along itself than inwards.
 
 ## Who caused it
 
@@ -219,6 +225,9 @@ The ticket resolves **at the end of the tick** in which the impact left. Its `Da
 no part was hit, `LOST` if the assembly is gone or damage is off), the energy in, absorbed and remaining, **whether the hit went through** (at least one part destroyed)
 with its **exit point** (the ray of the hit, extended, leaves the assembly's bounding box), each part hit (stage before and after, health, energy absorbed) and the **author**.
 Several hits by the same author on the same assembly in the same tick share their parts, and the result says so (`merged`).
+
+The point, the normal and the energy are required. The area (`area`), the mass (`effectiveMass`) and the origin (`source`) are said when you know them;
+without an area, the engine derives it from the dent. `/axion damage <target> hit <energy> [<point>]` does the same from the console, to try things out.
 
 Every impact carries an **author** (`ImpactSpec.Builder#author`): the report, the log and the listeners receive it. Without one, the hit has none.
 

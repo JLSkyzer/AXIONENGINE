@@ -113,9 +113,9 @@ public final class NativeBridge {
      * (7, ADR-151 D7), l'empreinte déterministe et la compression des charges utiles réseau (6,
      * ADR-150 D4, D5). 89 depuis les overlays de la déformation (ADR-249) : les bits 17 à 19 de {@code axion_debug_fill}
      * et le repère de part (2) des plages de {@code DEBUG}. 90 depuis la part qui touche une entité (CAP-21, A432) : les bits
-     * hauts de {@code PhysicsEvent.data} d'un contact avec une entité.
+     * hauts de {@code PhysicsEvent.data} d'un contact avec une entité. 92 depuis {@code axion_sim_reset} (R-2286, ADR-251).
      */
-    public static final int EXPECTED_ABI_VERSION = 91;
+    public static final int EXPECTED_ABI_VERSION = 92;
 
     /** Succès. */
     public static final int OK = 0;
@@ -269,6 +269,8 @@ public final class NativeBridge {
     static native int simCollect(long ctx, long deadlineNs, long[] out);
 
     static native int simCancel(long ctx);
+
+    static native int simReset(long ctx);
 
     static native int assetLoad(long ctx, long assetId, int sectionsMask, long[] out);
 
@@ -900,6 +902,18 @@ public final class NativeBridge {
     public static int cancel(long ctx) {
         CROSSINGS.increment();
         return simCancel(ctx);
+    }
+
+    /**
+     * Vide la simulation (IF-03, R-2286, ADR-251) : les corps, le terrain, les environnements, les champs de déformation et
+     * les animations du serveur qui finit. Le contexte reste ouvert, avec ses assets, ses definitions et ses matériaux.
+     *
+     * @param ctx jeton de contexte
+     * @return {@link #OK}, ou un code d'erreur négatif
+     */
+    public static int resetSimulation(long ctx) {
+        CROSSINGS.increment();
+        return simReset(ctx);
     }
 
     // --- Assets chargés (IF-06, ADR-119, ADR-122) --------------------------

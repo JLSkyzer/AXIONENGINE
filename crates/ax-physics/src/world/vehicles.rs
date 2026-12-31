@@ -481,6 +481,29 @@ fn wheel_carrier(vehicle: &Vehicle) -> f32 {
     vehicle.drives.iter().map(|d| d.share * d.spin).sum()
 }
 
+/// La vitesse que le sol rendrait au porte-satellites, en rad/s, si ses roues et ses bandes ne patinaient plus (R-2290). Une roue
+/// en l'air garde la sienne.
+fn grip_carrier(vehicle: &Vehicle) -> f32 {
+    let wheels = &vehicle
+        .tracks
+        .as_ref()
+        .map_or(&vehicle.desc, |tracks| tracks.drive_desc())
+        .wheels;
+    vehicle
+        .drives
+        .iter()
+        .zip(wheels)
+        .map(|(drive, wheel)| {
+            let spin = if drive.grounded {
+                (drive.ground_speed / wheel.radius).clamp(0.0, drive.spin.max(0.0))
+            } else {
+                drive.spin
+            };
+            drive.share * spin
+        })
+        .sum()
+}
+
 /// La vitesse de l'arbre des propulseurs, en rad/s (ADR-204 D3) : la sienne sans roue motrice, celle des roues motrices sinon.
 fn shaft_speed(vehicle: &Vehicle) -> f32 {
     if vehicle.drives.iter().all(|drive| drive.share <= 0.0) {
@@ -2580,11 +2603,10 @@ impl PhysicsWorld {
         } else {
             wheel_carrier(vehicle)
         };
-        let input_rpm =
-            (vehicle.gearbox.ratio(&vehicle.desc) * carrier).abs() * engine::RPM_PER_RAD_S;
-        vehicle
+        let ratio = vehicle.gearbox.ratio(&vehicle.desc);
+        let judged = vehicle
             .gearbox
-            .update(&vehicle.desc, &input, forward_speed, input_rpm, dt);
+            .update(&vehicle.desc, &input, forward_speed, dt);
         let demand = vehicle.gearbox.demand(&vehicle.desc, &input);
         vehicle
             .steering
@@ -2617,9 +2639,21 @@ impl PhysicsWorld {
         self.balance_vehicle(vehicle, root, &input, grip, dt);
         // ADR-219 D2, D3 : les pattes.
         self.step_legs(vehicle, &input, dt);
+        // R-2290 : le rapport se juge une fois le sol lu sous chaque roue et chaque bande, avant que le couple ne passe.
+        if judged {
+            let rpm = |carrier: f32| (ratio * carrier).abs() * engine::RPM_PER_RAD_S;
+            let settled = if free_shaft {
+                carrier
+            } else {
+                grip_carrier(vehicle)
+            };
+            vehicle
+                .gearbox
+                .shift_automatically(&vehicle.desc, rpm(carrier), rpm(settled));
+        }
 
         let desc = &vehicle.desc;
-        let mut throttle = demand.throttle;
+        let mut throttle = vehicle.gearbox.demand(desc, &input).throttle;
         if desc.flags & vehicle_flags::TRACTION_CONTROL != 0 {
             throttle *=
                 brakes::traction_scale(desc.assists.traction_slip_threshold, vehicle.traction_slip);

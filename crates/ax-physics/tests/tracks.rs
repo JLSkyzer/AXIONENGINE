@@ -1072,6 +1072,35 @@ fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_ro
     );
 }
 
+// T-1769 (R-2290, ADR-159 D6) : une boîte automatique dont les bandes patinent garde sa première et pousse sans arrêt. Jugé à la
+// vitesse des bandes, le rapport du dessus coupait le couple ; elles s'arrêtaient, il n'allait plus, et tout recommençait :
+// le char ne poussait qu'un tick sur dix.
+#[test]
+fn t1769_une_chenille_qui_patine_ne_fait_pas_hesiter_la_boite() {
+    let (mut world, _) = sur_le_plat(engin_automatique(), TrackSteeringMode::Differential, 0.05);
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 0.5);
+    let mut pousse = 0;
+    for _ in 0..120 {
+        world.advance(TICK);
+        let rapport = world.vehicle_reports()[0];
+        let bandes = world.track_reports();
+        assert_eq!(rapport.gear, 1, "la première");
+        assert!(
+            bandes[0].slip_long > 1.0,
+            "elles patinent : {}",
+            bandes[0].slip_long
+        );
+        pousse += u32::from(rapport.load > 0.0);
+    }
+    assert_eq!(pousse, 120, "sous-pas où le moteur pousse, sur 120");
+    // Le témoin : là où elles mordent, la seconde passe comme avant.
+    let (mut world, _) = sur_le_plat(engin_automatique(), TrackSteeringMode::Differential, 0.9);
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 10.0);
+    assert_eq!(world.vehicle_reports()[0].gear, 2);
+}
+
 /// Un engin dont chaque chenille a `echantillons` rayons entre deux galets, à l'équilibre sur une dalle portant une
 /// arête de 0,2 bloc de large et de `arete` de haut, à mi-chemin des galets de z = 0 et z = 0,8.
 fn sur_une_arete(echantillons: u8, arete: f32) -> (PhysicsWorld, BodyId) {

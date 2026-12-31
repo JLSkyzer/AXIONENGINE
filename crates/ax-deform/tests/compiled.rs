@@ -133,8 +133,8 @@ fn t1546_une_part_a_l_echelle_donne_une_region_en_metres() {
     let cells = regions.cells(0).expect("maille");
     assert_eq!((cells.center, cells.half), (desc.obb_center, desc.obb_half));
     assert_eq!(
-        (cells.resolution, cells.thickness),
-        ([5, 4, 3], desc.thickness)
+        (cells.resolution, cells.thickness, cells.max_disp),
+        ([5, 4, 3], desc.thickness, desc.max_disp)
     );
     assert_eq!(regions.cells(1), None);
     assert!(regions.resident_bytes() > 2 * 16);
