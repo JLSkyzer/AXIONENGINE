@@ -5124,7 +5124,7 @@ Chantiers :
         de commandes facultatif ; **plus aucune touche dans le moteur** (`InputProvider`, `VehicleKeys` supprimé, touches dans l'addon témoin ; reste la bascule du diagnostic). **Soldé le 2026-12-31** : CAP-21 par part (A432),
         `DeformationView`, étape et tôle déformée dites aux écouteurs, signal « rétablie » (A434) ; `applyVanilla` retiré, `Entity.hurt` fait ce chemin ; overlay : `parts` (ADR-249) ; attaches soudées qui acceptent les boucles : pas dans la fiche (chantier 1, M7) ;
         valeurs de conception (journal 100 000 J, 256 lignes) non mesurées ; **rien joué en jeu**, aucun GameTest
-  - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 vert ; T-1311 (GameTest) écrit, **à jouer à la recette de M6**
+  - [x] 11. **terrain prêt devant l'engin** (Sonnet) : CAP-130, sans dépendance — **fait le 2026-12-29** (ADR-233, A396) : `Assembly.terrainAhead`, T-1310 et T-1311 verts (T-1311 joué à la recette, 2026-12-31)
   - [ ] 12. **recette, mesures, films, guides** : 14.14 (part M6), V7 filmée, `RECONSTRUCT` et `SNAPSHOT`, bancs au calme, grille D7 (R-2394)
         · **En cours le 2026-12-30, sur le mini PC.** GameTests complets : 442 sur 442, au commit `0fbe78da` (deux attaches rouges avant, un test remplaçait le registre du lot par défaut).
         · **Prédiction à deux processus** (36 familles, 100 ms par sens) : deux défauts de M6 trouvés que ni la CI ni les GameTests ne voyaient, et un rouge à instruire. (1) Un client plantait à la déconnexion, `ClientDeformation.reset`, corrigé
