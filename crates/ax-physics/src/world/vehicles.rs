@@ -249,6 +249,8 @@ struct Contact {
 /// rien n'a fournie.
 #[derive(Debug, Clone, Copy)]
 struct Push {
+    /// Le corps de l'engin qui a reçu l'impulsion opposée, et où.
+    carrier: (RigidBodyHandle, Vec3),
     ground: RigidBodyHandle,
     /// L'impulsion sur le sol, à `point`.
     impulse: Vec3,
@@ -634,6 +636,7 @@ impl Vehicle {
         }
         for push in &mut self.pushes {
             keep(&mut push.ground);
+            keep(&mut push.carrier.0);
         }
         for (body, _, _) in &mut self.thruster_mounts {
             keep(body);
@@ -2390,7 +2393,8 @@ impl PhysicsWorld {
 
     /// Pose sur chaque corps dynamique touché la réaction des appuis du véhicule, et donne au solveur la vitesse que chacune
     /// ne doit pas lui faire dépasser (ADR-248) : après les contacts, il reprend au corps ce qui le fait fuir plus vite que
-    /// son appui. Un corps que ses contacts tiennent ne rend rien, et la charge entière passe à ce qui le porte.
+    /// son appui, et le reprend aussi à l'engin. Un corps que ses contacts tiennent ne rend rien, et la charge entière passe à
+    /// ce qui le porte.
     ///
     /// Le sol dynamique qui dort se réveille sous un véhicule qui bouge : ses rayons ne le relient à rien pour Rapier, un
     /// contact l'aurait fait (T-1712).
@@ -2432,19 +2436,18 @@ impl PhysicsWorld {
                     speed: body.velocity_at_point(push.point).dot(direction)
                         + push.gain.max(0.0)
                         + falling.max(0.0),
-                    impulse,
+                    force: impulse / dt,
+                    support: self.inner.bodies.get(push.carrier.0).map(|body| {
+                        (
+                            push.carrier.0,
+                            push.carrier.1 - body.mass_properties().world_com,
+                        )
+                    }),
                 });
             }
         }
         self.inner.physics_pipeline.axion_push_limits = limits;
-        // Les vitesses se lisent avant que la première réaction ne les change.
-        for push in vehicle.pushes.drain(..) {
-            if let Some(body) = self.inner.bodies.get_mut(push.ground) {
-                if !body.is_sleeping() {
-                    body.apply_impulse_at_point(push.impulse, push.point, false);
-                }
-            }
-        }
+        vehicle.pushes.clear();
     }
 
     /// Plages `raycasts`, `wheels` et `suspension` (ADR-146, ADR-159), en repère d'origine.
@@ -3053,6 +3056,7 @@ impl PhysicsWorld {
                 let slip = contact.tangent * (drive.ground_speed - drive.spin * wheel.radius)
                     + contact.right * drive.lateral_speed;
                 vehicle.pushes.push(Push {
+                    carrier: (vehicle.carriers[index], contact.point),
                     ground,
                     impulse: -tire_impulse,
                     point: contact.point,
@@ -3453,6 +3457,7 @@ impl PhysicsWorld {
                 .push((vehicle.carriers[index], suspension_impulse, at));
             if let Some(ground) = contact.ground {
                 vehicle.pushes.push(Push {
+                    carrier: (vehicle.carriers[index], at),
                     ground,
                     impulse: -suspension_impulse,
                     point: contact.point,

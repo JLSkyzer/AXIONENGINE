@@ -1531,6 +1531,106 @@ fn t1716_une_plaque_legere_n_est_pas_ejectee_par_la_chenille_qui_l_ecrase() {
     assert!(trop.is_empty(), "plus de {borne:.1} m/s : {trop:?}");
 }
 
+/// R-1054 (T-1784) : dans le vide, l'engin et la plaque qu'il presse ne gagnent ensemble que leur poids. Ce que la plaque ne prend
+/// pas de la poussée, parce qu'elle fuit, l'engin ne le prend pas non plus : il s'élèverait, ou s'en irait, tout seul.
+#[test]
+fn t1784_une_chenille_ne_prend_aucun_elan_sur_ce_qui_lui_cede() {
+    let mince = [1.6, 0.02, 2.6];
+    for masse in [13.0, 340.0, 4000.0] {
+        let mut world = monde();
+        // Penchée : la charge et le frottement ont chacun leur part de travers.
+        let penchee = Quat::from_rotation_z(0.1);
+        let plaque = world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                penchee,
+                &[collider(
+                    mince,
+                    masse / (8.0 * mince[0] * mince[1] * mince[2]),
+                    0.8,
+                )],
+            )
+            .expect("plaque");
+        let engin = poser(
+            &mut world,
+            Vec3::new(0.0, HAUTEUR, 0.0),
+            Quat::IDENTITY,
+            engin(),
+            TrackSteeringMode::Differential,
+            true,
+        );
+        let pas = 12;
+        let mut pressee = false;
+        for _ in 0..pas {
+            world.advance(TICK);
+            pressee |= world
+                .vehicle_tracks(ENGIN)
+                .expect("chenilles")
+                .iter()
+                .any(|t| t.loads.iter().any(|l| *l > 0.0));
+        }
+        assert!(pressee, "{masse} kg : rien n'a pressé la plaque");
+        let vitesse = |corps| world.velocity(corps).expect("vitesse");
+        let elan = vitesse(engin) * MASSE + vitesse(plaque) * masse;
+        let poids = Vec3::NEG_Y * (9.81 * (MASSE + masse) * TICK * pas as f32);
+        let ecart = elan - poids;
+        println!(
+            "{masse} kg : {ecart:?} N·s de trop, pour {} de poids",
+            poids.length()
+        );
+        assert!(
+            ecart.length() < 0.005 * poids.length(),
+            "{masse} kg : la paire gagne {ecart:?} N·s toute seule"
+        );
+    }
+}
+
+/// R-1054 (T-1785) : un engin qui force contre la ridelle de la plaque qui le porte ne la fait pas avancer. Ses chenilles la
+/// poussent en arrière d'autant qu'il pousse la ridelle en avant : rien ne vient du dehors, et le sol la tient.
+#[test]
+fn t1785_un_engin_qui_force_contre_ce_qui_le_porte_ne_le_deplace_pas() {
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [40.0, 40.0], Quat::IDENTITY, 0.8);
+    let mince = [1.6, 0.02, 3.2];
+    let mut ridelle = collider([1.2, 0.3, 0.1], 200.0, 0.5);
+    ridelle.translation = Vec3::new(0.0, 0.8, -2.5);
+    let plaque = world
+        .add_assembly(
+            BodyKind::Dynamic,
+            Vec3::new(0.0, mince[1], 0.0),
+            Quat::IDENTITY,
+            &[
+                collider(mince, 300.0 / (8.0 * mince[0] * mince[1] * mince[2]), 0.8),
+                ridelle,
+            ],
+        )
+        .expect("plaque");
+    let engin = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR + 2.0 * mince[1], 0.0),
+        Quat::IDENTITY,
+        engin(),
+        TrackSteeringMode::Differential,
+        true,
+    );
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 3.0);
+    let ou = |world: &PhysicsWorld, corps| world.pose(corps).expect("pose").translation;
+    let (avant, depart) = (ou(&world, plaque), ou(&world, engin));
+    assert!(
+        depart.z < -0.15,
+        "il n'a pas rejoint la ridelle : {depart:?}"
+    );
+    avancer(&mut world, 10.0);
+    let chemin = ou(&world, plaque) - avant;
+    println!("en 10 s, la plaque a bougé de {chemin:?} m");
+    assert!(
+        chemin.length() < 0.01,
+        "la plaque bouge de {chemin:?} m toute seule"
+    );
+}
+
 /// Ce que l'engin à l'équilibre donne de vitesse, en un sous-pas et au-delà de la pesanteur, à la plateforme libre qu'il a
 /// sous lui, une plaque de `plaque` kilogrammes entre eux.
 fn charge_transmise(plaque: Option<f32>) -> f32 {

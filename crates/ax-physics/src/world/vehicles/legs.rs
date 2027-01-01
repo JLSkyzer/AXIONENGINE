@@ -1731,6 +1731,7 @@ impl PhysicsWorld {
                     stored
                 };
                 vehicle.pushes.push(Push {
+                    carrier: (walker.carriers[leg], foot.foot),
                     ground,
                     impulse: -up * (normal * dt),
                     point: foot.foot,
@@ -1738,6 +1739,7 @@ impl PhysicsWorld {
                 });
                 let drag = -tangential * dt;
                 vehicle.pushes.push(Push {
+                    carrier: (walker.carriers[leg], foot.foot),
                     ground,
                     impulse: drag,
                     point: foot.foot,

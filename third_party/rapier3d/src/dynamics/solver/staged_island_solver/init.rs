@@ -116,12 +116,17 @@ impl StagedIslandSolver {
                     .iter()
                     .filter_map(|c| crate::dynamics::solver::SolverCoupling::new(c, bodies, group_of)),
             );
-            // AXION (ADR-248, P11): each push limit on this step's solver slots, in the user's order.
-            self.push_limits.extend(
-                axion_push_limits
-                    .iter()
-                    .filter_map(|l| crate::dynamics::solver::SolverPushLimit::new(l, bodies, group_of)),
-            );
+            // AXION (ADR-248, P11): each push limit on this step's solver slots, in the user's order; the workers read the
+            // forces after this.
+            for limit in axion_push_limits {
+                self.push_limits
+                    .extend(crate::dynamics::solver::SolverPushLimit::new(
+                        limit,
+                        bodies,
+                        base_params.dt,
+                        group_of,
+                    ));
+            }
         }
 
         // `params` keeps the FIRST group's substep dt (multibody precompute uses it; multibody

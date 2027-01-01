@@ -1975,6 +1975,56 @@ fn t1005_un_marcheur_porte_une_caisse_et_tire_une_remorque() {
     );
 }
 
+/// R-1054 (T-1784) : dans le vide, le marcheur et la plaque qu'il presse ne gagnent ensemble que leur poids. Ce que la plaque ne prend
+/// pas de la poussée, parce qu'elle fuit, le marcheur ne le prend pas non plus : il s'élèverait, ou s'en irait, tout seul.
+#[test]
+fn t1784_une_patte_ne_prend_aucun_elan_sur_ce_qui_lui_cede() {
+    let mince = [1.5, 0.02, 1.5];
+    for masse in [13.0, 340.0, 4000.0] {
+        let mut world = monde();
+        // Penchée : la charge et le frottement ont chacun leur part de travers.
+        let penchee = Quat::from_rotation_z(0.1);
+        let plaque = world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                penchee,
+                &[collider(
+                    mince,
+                    masse / (8.0 * mince[0] * mince[1] * mince[2]),
+                    0.8,
+                )],
+            )
+            .expect("plaque");
+        let engin =
+            Marcheur::quadrupede(pattes(false)).poser(&mut world, Vec3::new(0.0, HAUTEUR, 0.0));
+        let pas = 12;
+        let mut pressee = false;
+        for _ in 0..pas {
+            world.advance(TICK);
+            pressee |= world
+                .vehicle_legs(ASSEMBLY)
+                .expect("marcheur")
+                .feet
+                .iter()
+                .any(|f| f.load > 0.0);
+        }
+        assert!(pressee, "{masse} kg : rien n'a pressé la plaque");
+        let vitesse = |corps| world.velocity(corps).expect("vitesse");
+        let elan = vitesse(engin) * MASSE + vitesse(plaque) * masse;
+        let poids = Vec3::NEG_Y * (9.81 * (MASSE + masse) * TICK * pas as f32);
+        let ecart = elan - poids;
+        println!(
+            "{masse} kg : {ecart:?} N·s de trop, pour {} de poids",
+            poids.length()
+        );
+        assert!(
+            ecart.length() < 0.005 * poids.length(),
+            "{masse} kg : la paire gagne {ecart:?} N·s toute seule"
+        );
+    }
+}
+
 /// Une plateforme de 6 × 12 blocs, dessus à y = 0, sur un joint prismatique d'axe Z que commande un moteur en vitesse.
 fn plateforme(
     world: &mut PhysicsWorld,

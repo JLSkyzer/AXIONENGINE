@@ -205,9 +205,16 @@ struct SampleContact {
 impl SampleContact {
     /// La réaction `impulse` du frottement de la bande sur le corps `ground` : elle ne l'entraîne pas au-delà de la vitesse de
     /// la bande, `band` le long de `tangent` (ADR-248).
-    fn friction_push(&self, ground: RigidBodyHandle, impulse: Vec3, band: f32) -> Push {
+    fn friction_push(
+        &self,
+        carrier: RigidBodyHandle,
+        ground: RigidBodyHandle,
+        impulse: Vec3,
+        band: f32,
+    ) -> Push {
         let slip = self.tangent * (self.ground_speed - band) + self.right * self.lateral_speed;
         Push {
+            carrier: (carrier, self.point),
             ground,
             impulse,
             point: self.point,
@@ -954,6 +961,7 @@ impl PhysicsWorld {
                             inverse_effective_mass_term(Some(held), point, normal),
                         );
                         vehicle.pushes.push(Push {
+                            carrier: (track.carrier, point),
                             ground: g,
                             impulse: -impulse,
                             point,
@@ -1071,7 +1079,7 @@ impl PhysicsWorld {
                 if let Some(g) = contact.ground {
                     vehicle
                         .pushes
-                        .push(contact.friction_push(g, -impulse, band));
+                        .push(contact.friction_push(track.carrier, g, -impulse, band));
                 }
                 let slip_lat = tire::slip_lat(contact.lateral_speed, contact.ground_speed);
                 let force = tire::forces(
@@ -1127,7 +1135,9 @@ impl PhysicsWorld {
                 vehicle.impulses.push((track.carrier, push, contact.point));
                 if let Some(g) = contact.ground {
                     let band = drive.spin * track.spec.sprocket.radius;
-                    vehicle.pushes.push(contact.friction_push(g, -push, band));
+                    vehicle
+                        .pushes
+                        .push(contact.friction_push(track.carrier, g, -push, band));
                 }
             }
         }

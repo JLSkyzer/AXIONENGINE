@@ -238,10 +238,17 @@ pub(super) unsafe fn solve_pass(
             .any(|l| l.group_start == group.bodies.start)
         {
             let vs = unsafe { &mut *ctx.velocity_solver };
+            // What the substeps gave so far: the biased pass comes before the time of its substep is counted.
+            let given = if wo_bias {
+                solved_dt
+            } else {
+                solved_dt + params.dt
+            };
+            let elapsed = given / (params.dt * group.num_substeps as Real);
             for _ in 0..crate::dynamics::solver::AXION_PUSH_SWEEPS {
                 for l in push_limits.iter_mut() {
                     if l.group_start == group.bodies.start {
-                        l.solve(&mut vs.solver_bodies);
+                        l.solve(&mut vs.solver_bodies, elapsed);
                     }
                 }
             }

@@ -496,6 +496,58 @@ fn adr159_d3_un_corps_dynamique_sous_la_roue_recoit_la_reaction() {
     assert!(charge < seul - 0.05, "chargé {charge}, seul {seul}");
 }
 
+/// R-1054 (T-1784) : dans le vide, le véhicule et la plaque qu'il presse ne gagnent ensemble que leur poids. Ce que la plaque ne prend
+/// pas de la poussée, parce qu'elle fuit, le véhicule ne le prend pas non plus : il s'élèverait, ou s'en irait, tout seul.
+#[test]
+fn t1784_une_roue_ne_prend_aucun_elan_sur_ce_qui_lui_cede() {
+    let mince = [1.5, 0.02, 2.5];
+    for masse in [13.0, 340.0, 4000.0] {
+        let mut world = monde();
+        // Penchée : la charge et le frottement ont chacun leur part de travers.
+        let penchee = Quat::from_rotation_z(0.1);
+        let plaque = world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::ZERO,
+                penchee,
+                &[collider(
+                    mince,
+                    masse / (8.0 * mince[0] * mince[1] * mince[2]),
+                    0.8,
+                )],
+            )
+            .expect("plaque");
+        let engin = vehicule(
+            &mut world,
+            Vec3::new(0.0, hauteur_equilibre(), 0.0),
+            Quat::IDENTITY,
+        );
+        let pas = 12;
+        let mut pressee = false;
+        for _ in 0..pas {
+            world.advance(TICK);
+            pressee |= world
+                .vehicle_wheels(ASSEMBLY)
+                .expect("roues")
+                .iter()
+                .any(|w| w.load > 0.0);
+        }
+        assert!(pressee, "{masse} kg : rien n'a pressé la plaque");
+        let vitesse = |corps| world.velocity(corps).expect("vitesse");
+        let elan = vitesse(engin) * MASSE + vitesse(plaque) * masse;
+        let poids = Vec3::NEG_Y * (9.81 * (MASSE + masse) * TICK * pas as f32);
+        let ecart = elan - poids;
+        println!(
+            "{masse} kg : {ecart:?} N·s de trop, pour {} de poids",
+            poids.length()
+        );
+        assert!(
+            ecart.length() < 0.005 * poids.length(),
+            "{masse} kg : la paire gagne {ecart:?} N·s toute seule"
+        );
+    }
+}
+
 /// Un plateau dynamique posé sur une dalle : il glisse et porte, et s'endort seul.
 fn plateau_pose(world: &mut PhysicsWorld) -> BodyId {
     dalle(world, 0.0, 0.0, 0.0, [20.0, 20.0], 0.8);
