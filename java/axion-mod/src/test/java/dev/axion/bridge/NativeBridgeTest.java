@@ -379,7 +379,7 @@ class NativeBridgeTest {
 
             // ADR-150 D4 : l'empreinte déterministe, propriété du binaire, stable d'un appel à l'autre.
             DetProfile profil = DetProfile.ofThisBinary();
-            assertEquals(2, profil.kernelVersion(), "DET_KERNEL_VERSION");
+            assertEquals(3, profil.kernelVersion(), "DET_KERNEL_VERSION");
             assertNotEquals(0L, profil.profile(), "empreinte nulle");
             assertEquals(profil, DetProfile.ofThisBinary(), "empreinte instable");
 

@@ -819,7 +819,7 @@ fn electrique() -> VehicleDesc {
     d
 }
 
-// T-1769 (R-2290, ADR-159 D6) : la même chose sur des roues. Sur la glace, la berline à pleins gaz garde sa première, le moteur
+// T-1769 (R-2293, ADR-159 D6) : la même chose sur des roues. Sur la glace, la berline à pleins gaz garde sa première, le moteur
 // pousse à chaque sous-pas ; sur la route, elle monte ses rapports comme avant.
 #[test]
 fn t1769_des_roues_qui_patinent_ne_font_pas_hesiter_la_boite() {

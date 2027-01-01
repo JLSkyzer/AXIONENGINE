@@ -14,7 +14,7 @@
 
 #![allow(dead_code)]
 
-use ax_det::dent::{indentation_depth, settle};
+use ax_det::dent::{indentation_depth, settle, Settled};
 use ax_det::{
     clamp, dequantize_i8, digest64, digest_field, falloff, inv_sqrt, mix64, quantize_i8, smooth01,
     Dent, DentLaw, DentMaterial, DetRng, ImpactCodes, KernelImpact, Lattice, QuantizedImpact,
@@ -218,9 +218,10 @@ pub fn evaluate(op: &str, args: &[&str]) -> String {
                 rng.next_bounded(ry) as usize,
                 rng.next_bounded(rz) as usize,
             );
-            let weight = dent.weight(lattice.node(x, y, z));
+            let at = lattice.node(x, y, z);
+            let weight = dent.weight(at);
             let old: Step3 = core::array::from_fn(|_| (rng.next_bounded(147) as i32 - 73) as i8);
-            let strike = dent.strike(&law, weight, old);
+            let strike = dent.strike(&law, weight, dent.fold(&law, at), old);
             let mut bytes = Vec::new();
             for value in [dent.depth, dent.radius, weight]
                 .iter()
@@ -349,22 +350,25 @@ pub fn impact_in(rng: &mut DetRng, lattice: &Lattice, seq: u32) -> QuantizedImpa
 }
 
 /// Étapes 4 et 5 sur tout le champ, à la manière la plus simple : la référence scalaire (ADR-104).
-pub fn strike_all(lattice: &Lattice, law: &DentLaw, dent: &Dent, field: &mut [Step3]) {
+pub fn strike_all(lattice: &Lattice, law: &DentLaw, dent: &Dent, field: &mut [Step3]) -> Settled {
     let before = field.to_vec();
     let res = lattice.res().map(usize::from);
     let mut n = 0;
     for z in 0..res[2] {
         for y in 0..res[1] {
             for x in 0..res[0] {
-                let weight = dent.weight(lattice.node(x, y, z));
+                let at = lattice.node(x, y, z);
+                let weight = dent.weight(at);
                 if weight > 0.0 {
-                    field[n] = dent.strike(law, weight, field[n]).plastic;
+                    field[n] = dent
+                        .strike(law, weight, dent.fold(law, at), field[n])
+                        .plastic;
                 }
                 n += 1;
             }
         }
     }
-    settle(lattice, law.step(), &before, field);
+    settle(lattice, law.step(), &before, field, |_| false)
 }
 
 /// Empreinte d'un ensemble de lignes de cas.

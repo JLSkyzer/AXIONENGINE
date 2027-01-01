@@ -198,7 +198,7 @@ impl Gearbox {
     /// l'autre seuil. `input_rpm` est le régime de l'arbre d'entrée, celui que les roues imposent au
     /// rapport engagé, en tr/min ; `grip_rpm` celui qu'elles lui imposeraient sans patiner, à la vitesse
     /// du sol. Un changement coupe le couple et des roues qui patinent retombent aussitôt sur le sol : c'est
-    /// à ce régime-là que le rapport du dessus se juge (R-2290).
+    /// à ce régime-là que le rapport du dessus se juge (R-2293).
     pub fn shift_automatically(&mut self, desc: &VehicleDesc, input_rpm: f32, grip_rpm: f32) {
         let t = &desc.transmission;
         let Some(current) = ratio_of(desc, self.gear).filter(|r| *r > 0.0) else {

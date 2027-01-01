@@ -32,7 +32,28 @@ Chaque impact dit la part touchée, le point, la normale, la vitesse, l'énergie
 **Une tôle n'est pas de l'acier plein.** `hardness_pressure` est celle de la matière **massive** : avec l'acier (750 MPa), une roue
 de voiture ne marque rien, et un choc de route ne laisse aucune bosse. Une carrosserie est creuse : déclare ses pièces en
 `axion:sheet_metal`, ou un matériau à toi dont la dureté **et** la limite d'élasticité (`yield_strength`) sont bien plus basses, de
-l'ordre de 0,3 et 1 MPa. Avec la dureté seule, la bosse revient en place (voir [Matériaux](MATERIALS.md)).
+l'ordre de 0,15 et 1 MPa. Avec la dureté seule, la bosse revient en place (voir [Matériaux](MATERIALS.md)).
+
+**Plus le choc est fort, plus la tôle plie.** Un petit choc laisse une calotte de la taille de ce qui frappe. Un choc de route la dépasse : le creux garde le
+volume que son énergie écrase, s'élargit, et ce qu'une cellule ne peut plus prendre pousse la suivante. La tôle qu'il serre se plie en accordéon : un capot se
+lève derrière un pare-chocs qui recule. La profondeur s'arrête à `max_disp` de la région, la moitié de la plus petite dimension de la pièce ([ADR-253](../decisions/ADR-253.md)).
+
+**Un choc prend la forme de ce qu'on frappe.** Un mur enfonce toute la face qu'il rencontre, un poteau sa largeur. Il n'y a rien à déclarer.
+
+**Un petit choc répété ne creuse pas sans fin.** Au fond d'un creux plus profond que le sien, il n'ajoute presque rien : un engin qui tremble sur un autre ne finit pas par le traverser. Un
+choc de route, lui, creuse toujours, même dans une épave.
+
+**Une zone froissable.** L'avant d'une voiture est fait pour s'écraser, la cabine non. Dis-le avec une [zone](#le-dommage--la-santé-des-parts) : `deform_multiplier` multiplie les bosses, pas la
+perte de santé.
+
+```json
+"damage_zones": [
+  { "name": "front_crumple", "part": "front_bumper", "deform_multiplier": 2.5 }
+]
+```
+
+C'est aussi le réglage d'un modèle agrandi : une voiture à l'échelle 1,5 qui garde sa masse réelle a la même énergie pour une tôle trois fois plus
+volumineuse, et paraît à peine marquée.
 
 **Un choc creuse tout ce qui est là.** La pièce frappée, et les autres pièces du même corps à sa portée : le capot et la carrosserie
 s'enfoncent avec le châssis, chacun selon son matériau. Une pièce qu'un joint détache, une porte par exemple, ne prend que ses propres

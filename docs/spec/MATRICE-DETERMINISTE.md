@@ -17,9 +17,23 @@ ce qui ne retire aucune fonctionnalité (R-514) et ne refuse rien (R-515).
 
 ## Ce qui a été rejoué
 
-### Noyau 2, le courant
+### Noyau 3, le courant
 
-**Vecteurs d'or** : `crates/ax-det/tests/golden/kernel-v2.txt`, 11 500 cas, empreinte `0xB3ECF78E140F988C`, engendrés sur
+**Vecteurs d'or** : `crates/ax-det/tests/golden/kernel-v3.txt`, 11 500 cas, empreinte `0x354EDEE46AFAC712`, engendrés sur
+`x86_64-windows-msvc` : les 10 000 du noyau 1, inchangés, et 1 500 du noyau d'impact, neufs (ADR-253).
+**Noyau** : `DET_KERNEL_VERSION = 3`. **Chaîne** : celle du noyau 1, ci-dessous.
+
+| Configuration | Empreinte `det_profile` | Vecteurs d'or | Validée |
+|---|---|---|---|
+| `axion-det/3 x86_64-windows-msvc [sse2]` | `0xBA8A3FB36E6AF6CA` | 11 500 / 11 500 | oui |
+| les trois cibles Linux et macOS de la CI | — | rejoués par `det-vectors` à chaque poussée | **non levée** |
+| `aarch64-unknown-linux-gnu` | — | **jamais rejoués** | **non** |
+
+**Exécutions.** La première ligne vient de la suite jouée le 2027-01-01. La décision sur les drapeaux, ci-dessous, vaut pour ce noyau aussi.
+
+### Noyau 2, archivé
+
+**Vecteurs d'or** : `crates/ax-det/tests/golden/kernel-v2.txt` (retiré avec le noyau 3, dans l'historique git), 11 500 cas, empreinte `0xB3ECF78E140F988C`, engendrés sur
 `x86_64-windows-msvc` : les 10 000 du noyau 1, inchangés, et 1 500 du noyau d'impact (ADR-237).
 **Noyau** : `DET_KERNEL_VERSION = 2`. **Chaîne** : celle du noyau 1, ci-dessous.
 

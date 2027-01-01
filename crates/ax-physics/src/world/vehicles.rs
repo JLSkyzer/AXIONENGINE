@@ -481,7 +481,7 @@ fn wheel_carrier(vehicle: &Vehicle) -> f32 {
     vehicle.drives.iter().map(|d| d.share * d.spin).sum()
 }
 
-/// La vitesse que le sol rendrait au porte-satellites, en rad/s, si ses roues et ses bandes ne patinaient plus (R-2290). Une roue
+/// La vitesse que le sol rendrait au porte-satellites, en rad/s, si ses roues et ses bandes ne patinaient plus (R-2293). Une roue
 /// en l'air garde la sienne.
 fn grip_carrier(vehicle: &Vehicle) -> f32 {
     let wheels = &vehicle
@@ -2639,7 +2639,7 @@ impl PhysicsWorld {
         self.balance_vehicle(vehicle, root, &input, grip, dt);
         // ADR-219 D2, D3 : les pattes.
         self.step_legs(vehicle, &input, dt);
-        // R-2290 : le rapport se juge une fois le sol lu sous chaque roue et chaque bande, avant que le couple ne passe.
+        // R-2293 : le rapport se juge une fois le sol lu sous chaque roue et chaque bande, avant que le couple ne passe.
         if judged {
             let rpm = |carrier: f32| (ratio * carrier).abs() * engine::RPM_PER_RAD_S;
             let settled = if free_shaft {

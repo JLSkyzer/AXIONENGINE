@@ -4,6 +4,9 @@
 //! Tous les essais du champ frappaient par l'API, à énergie et contrainte choisies ; aucun ne jugeait un choc physique. Le buggy
 //! ne gardait aucune bosse à 20 m/s, et rien ne le disait (recette de M6, A415).
 //!
+//! T-1774 — à la masse d'une berline aussi : deux tonnes creusent plus que 340 kg, et toujours plus en allant plus vite. Le noyau
+//! rendait la tôle à son état d'avant dès que le choc était trop fort pour une cellule (ADR-253).
+//!
 //! T-1630 — et ce creux se dessine : un champ déplace des sommets, et le capot du buggy n'en a que vingt-quatre (A416).
 //!
 //! Son propre binaire : la session native est globale au processus.
@@ -21,8 +24,9 @@ use ax_model::dm::handle::Handle;
 use ax_model::dm::physics::body_state_flags;
 use axion_native::abi::{axion_init, AXION_OK, AXION_SIDE_SERVER};
 use choc::{
-    champs, creux, defn_buggy, dessins, inscrire, joueurs, materiaux, modele, mur, noms,
-    profondeur, tick, vitesse, Champ, Creux, ACIER, ASSET, DEFINITION, MUR_Z, NEZ, TOLE,
+    champs, creux, defn_buggy_de, dessins, inscrire, jouer, joueurs, materiaux, modele, mur, noms,
+    places_et_caps, plie, profondeur, tenir_droit, vitesse, Champ, Creux, ACIER, ASSET, DEFINITION,
+    MUR_Z, NEZ, TOLE,
 };
 use common::creation;
 
@@ -30,6 +34,8 @@ use common::creation;
 const VITESSES: [f32; 5] = [4.0, 8.0, 12.0, 16.0, 20.0];
 /// Le creux que le choc de référence (12 m/s) laisse au moins : il doit se voir sans le chercher (14.14).
 const VISIBLE: f32 = 0.05;
+/// Un choc pousse du même côté que le précédent tant que le buggy n'a pas tourné de plus de trente degrés.
+const DE_FACE: f32 = 0.866;
 
 #[test]
 fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
@@ -37,11 +43,19 @@ fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
     // SAFETY: configuration absente, `ctx` local.
     let code = unsafe { axion_init(std::ptr::null(), 0, AXION_SIDE_SERVER, &raw mut ctx) };
     assert_eq!(code, AXION_OK);
-    // Le témoin d'acier plein, puis le buggy d'exemple tel que le contenu le livre.
-    let variantes = [("acier plein", [ACIER; 3]), ("tôle", [TOLE; 3])];
+    // Le témoin d'acier plein, le buggy d'exemple tel que le contenu le livre, puis à la masse d'une berline ; les deux derniers sont
+    // tenus droits, comme par des roues au sol, et refrappent le mur de face. Les autres tournoient dès le premier choc.
+    let variantes = [
+        ("acier plein", [ACIER; 3], 340.0),
+        ("tôle", [TOLE; 3], 340.0),
+        ("tôle, 2 t", [TOLE; 3], 2000.0),
+        ("tôle, droit", [TOLE; 3], 340.0),
+        ("2 t, droit", [TOLE; 3], 2000.0),
+    ];
+    let droits = 3;
     let buggy = modele("buggy", ASSET);
     let definitions: Vec<_> = (DEFINITION..)
-        .zip(variantes.map(|(_, parts)| defn_buggy(parts)))
+        .zip(variantes.map(|(_, parts, masse)| defn_buggy_de(masse, parts)))
         .collect();
     inscrire(ctx, ASSET, &buggy, &definitions);
     let mut commands = vec![materiaux()];
@@ -66,23 +80,28 @@ fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
     let noms = noms(&buggy);
     let pas = |mut commands: Vec<(u32, Vec<u8>)>| {
         commands.push(joueurs(voies));
-        tick(ctx, &commands)
+        let count = jouer(ctx, &commands);
+        places_et_caps(ctx, count)
     };
     pas(commands);
-    for (index, _, flags) in pas(Vec::new()) {
+    for ((index, _, flags), _) in pas(Vec::new()) {
         assert_eq!(
             flags & (body_state_flags::DEFORMED | body_state_flags::DAMAGED),
             0,
             "voie {index} : intact au départ"
         );
     }
-    let mut avant: Vec<Vec<Creux>> = vec![Vec::new(); voies];
+    let mut avant: Vec<(Vec<Creux>, f32)> = vec![(Vec::new(), 0.0); voies];
+    let mut caps = vec![1.0f32; voies + 1];
+    let mut repetes = 0;
     for passe in 1..=3 {
         pas(lances.iter().map(|(_, v, h)| vitesse(*h, -v)).collect());
         let mut plus_pres = vec![f64::MAX; voies + 1];
         let mut drapeaux = vec![0u32; voies + 1];
         for _ in 0..30 {
-            for (index, z, flags) in pas(Vec::new()) {
+            let tenus = lances.iter().filter(|(rang, _, _)| *rang >= droits);
+            for ((index, z, flags), cap) in pas(tenus.map(|(_, _, h)| tenir_droit(*h)).collect()) {
+                caps[index as usize] = caps[index as usize].min(cap);
                 let place = &mut plus_pres[index as usize];
                 *place = place.min(z);
                 drapeaux[index as usize] = flags;
@@ -129,11 +148,29 @@ fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
                 );
             }
         }
-        // Permanent, et accumulé : aucun choc n'efface ce que le précédent a laissé.
-        for (old, new) in avant.iter().zip(&apres) {
+        // Permanent, et accumulé : tout choc plie la tôle un peu plus, et n'efface pas ce que le précédent a laissé. Le fond d'un creux
+        // ne remonte que si le buggy a tourné et le frappe de l'autre côté. Au bout de sa course, un nœud tourne sur la sphère de
+        // `max_disp` : aucune longueur entière n'y vaut exactement la borne, à moins d'un pas du champ près.
+        let plies: Vec<f32> = gardes.iter().map(|g| plie(g)).collect();
+        for (((rang, v, handle), (old, before)), (new, bent)) in
+            lances.iter().zip(&avant).zip(apres.iter().zip(&plies))
+        {
+            let cap = caps[handle.index as usize];
+            println!("plié {passe} | rang {rang} | {v:4} m/s | cap {cap:.2} | {before:.2} puis {bent:.2} m");
+            assert!(
+                bent >= before,
+                "rang {rang} à {v} m/s, choc {passe} : {bent} m pliés en tout, {before} m avant"
+            );
             for (hash, depth, _) in old {
                 let now = new.iter().find(|(h, _, _)| h == hash).map_or(0.0, |r| r.1);
-                assert!(now >= *depth, "{} : {depth} m puis {now} m", noms[hash].0);
+                let (name, limit) = &noms[hash];
+                let step = limit / 127.0;
+                let kept = depth.min(limit - step);
+                assert!(
+                    now >= kept || cap < DE_FACE,
+                    "{name} : {depth} m puis {now} m, le buggy tourné de {cap}"
+                );
+                repetes += u32::from(cap >= DE_FACE);
             }
         }
         if passe == 1 {
@@ -147,6 +184,20 @@ fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
                     "{} m/s creuse {fast} m, {} m/s {slow} m",
                     VITESSES[voie],
                     VITESSES[voie - 1]
+                );
+            }
+            for (voie, v) in VITESSES.iter().enumerate() {
+                let (light, heavy) = (depth(1, voie, ""), depth(2, voie, ""));
+                assert!(
+                    heavy > light,
+                    "à {v} m/s, deux tonnes creusent {heavy} m, 340 kg {light} m"
+                );
+                let before = voie
+                    .checked_sub(1)
+                    .map_or(0.0, |slower| depth(2, slower, ""));
+                assert!(
+                    heavy >= before,
+                    "deux tonnes à {v} m/s creusent {heavy} m, {before} m moins vite"
                 );
             }
             for piece in ["chassis", "carrosserie"] {
@@ -179,7 +230,7 @@ fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
                 }
             }
         }
-        avant = apres;
+        avant = apres.into_iter().zip(plies).collect();
         // On recule d'un mètre pour le choc suivant.
         pas(lances.iter().map(|(_, _, h)| vitesse(*h, 2.0)).collect());
         for _ in 0..12 {
@@ -187,4 +238,9 @@ fn t1616_le_choc_de_reference_laisse_un_creux_qui_croit_avec_la_vitesse() {
         }
         pas(lances.iter().map(|(_, _, h)| vitesse(*h, 0.0)).collect());
     }
+    println!("{repetes} creux frappés de nouveau du même côté");
+    assert!(
+        repetes >= 10,
+        "trop peu de creux frappés de nouveau du même côté : {repetes}"
+    );
 }

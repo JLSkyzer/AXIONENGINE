@@ -53,7 +53,7 @@ pub(crate) fn targets(
         let part = if usize::from(collider.part) < parts.len() {
             Some(collider.part)
         } else {
-            carrier.and_then(|node| nearest_part(nodes, parts, node))
+            carrier.and_then(|node| part_of_node(nodes, parts, node))
         };
         // Un collider généré (« chassis_collider ») ne porte aucune région : ses chocs arrivent sur la pièce qui le porte, dont la
         // première région est celle que `refit::followed` lui fait suivre. Sans cela, un coup sur lui abîmerait la santé de sa
@@ -255,7 +255,7 @@ pub(crate) fn owner(
     materials: &[u16],
     node: usize,
 ) -> (u16, u16) {
-    let part = nearest_part(nodes, parts, node).unwrap_or(0);
+    let part = part_of_node(nodes, parts, node).unwrap_or(0);
     // Une part déclarée plus loin l'emporte sur une précédente de même racine, comme pour les colliders.
     let (declared, named): (Vec<u32>, Vec<u16>) = parts
         .iter()
@@ -265,7 +265,7 @@ pub(crate) fn owner(
         .filter(|(_, material)| *material != NONE_U16)
         .unzip();
     let material =
-        nearest_part(nodes, &declared, node).map_or(GENERIC_STEEL, |rank| named[usize::from(rank)]);
+        part_of_node(nodes, &declared, node).map_or(GENERIC_STEEL, |rank| named[usize::from(rank)]);
     (part, material)
 }
 
@@ -383,6 +383,43 @@ fn nearest_part(nodes: &[NodeDesc], parts: &[u32], node: usize) -> Option<u16> {
             return None;
         }
         current = parent as usize;
+    }
+    None
+}
+
+/// La part de la definition qui porte `node`, par son node racine (`parts`).
+///
+/// C'est celle du node ou de son plus proche ancêtre. Mais une pièce de l'asset se nomme sur autant de nodes que l'auteur veut
+/// (`axion.part`) : une calandre et un pare-chocs, frères, sont la même pièce, et la definition la désigne par l'un d'eux. En sortant
+/// de cette pièce vers son ancêtre, une part dont la racine est au sommet d'une de ses branches l'emporte donc. Une part posée plus
+/// bas dans une branche n'en est qu'un morceau : elle ne prend pas le reste.
+fn part_of_node(nodes: &[NodeDesc], parts: &[u32], node: usize) -> Option<u16> {
+    let piece = |node: u32| nodes.get(node as usize).map_or(NONE_U16, |node| node.part);
+    let tops = |wanted: u16| {
+        parts.iter().position(|root| {
+            nodes
+                .get(*root as usize)
+                .is_some_and(|top| top.part == wanted && piece(top.parent) != wanted)
+        })
+    };
+    let mut current = node;
+    for _ in 0..nodes.len() {
+        let here = nodes.get(current)?;
+        let found = parts
+            .iter()
+            .position(|root| *root as usize == current)
+            .or_else(|| {
+                (here.part != NONE_U16 && piece(here.parent) != here.part)
+                    .then(|| tops(here.part))
+                    .flatten()
+            });
+        if let Some(rank) = found {
+            return u16::try_from(rank).ok();
+        }
+        if here.parent == NONE_U32 {
+            return None;
+        }
+        current = here.parent as usize;
     }
     None
 }
@@ -802,6 +839,35 @@ pub(crate) mod tests {
         assert_eq!(owner(&nodes, &[], &[], 2), (0, GENERIC_STEEL));
         // Deux parts de même racine : le matériau de la dernière déclarée.
         assert_eq!(owner(&nodes, &[1, 1], &[5, 6], 2), (0, 6));
+    }
+
+    /// T-1773 — une pièce que l'asset nomme sur plusieurs nodes frères : la definition la désigne par n'importe lequel.
+    #[test]
+    fn t1773_une_piece_portee_par_plusieurs_nodes_se_trouve_par_chacun() {
+        let of = |parent: u32, part: u16| NodeDesc {
+            part,
+            ..node(parent, NONE_U32, NONE_U16)
+        };
+        // 0 la voiture, sans pièce ; 1 la calandre et 2 le pare-chocs, deux nodes de la pièce 1 ; 3 la caisse, pièce 0, qui porte 4,
+        // une antenne de la même pièce ; 5 un phare de la pièce 1, posé sur la caisse.
+        let nodes = [
+            of(NONE_U32, NONE_U16),
+            of(0, 1),
+            of(0, 1),
+            of(0, 0),
+            of(3, 0),
+            of(3, 1),
+        ];
+        // La definition désigne la caisse et le pare-chocs ; la région est à la racine de la pièce, la calandre.
+        assert_eq!(owner(&nodes, &[3, 2], &[5, 6], 1), (1, 6));
+        assert_eq!(owner(&nodes, &[3, 2], &[5, 6], 2), (1, 6));
+        // Posé sur la caisse, le phare est du pare-chocs : sa pièce le dit avant son ancêtre.
+        assert_eq!(owner(&nodes, &[3, 2], &[5, 6], 5), (1, 6));
+        // Une part posée au milieu d'une pièce n'en est qu'un morceau : le reste ne lui revient pas.
+        assert_eq!(owner(&nodes, &[0, 4], &[5, 6], 3), (0, 5));
+        assert_eq!(owner(&nodes, &[0, 4], &[5, 6], 4), (1, 6));
+        // Aucun node de la pièce n'est désigné : l'ancêtre, comme avant.
+        assert_eq!(owner(&nodes, &[0], &[5], 1), (0, 5));
     }
 
     /// T-1371 : la zone d'un collider est celle du node le plus proche qui en nomme une, sinon celle de sa part, sinon aucune.

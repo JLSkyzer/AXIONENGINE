@@ -1036,11 +1036,13 @@ fn elastic_peak(store: &DeformStore, car: u32) -> f32 {
 #[test]
 fn t1398_un_residu_ne_ranime_pas_un_choc_corrige_et_ne_depasse_pas_sa_borne() {
     let point = [0.1, 0.1, 0.1];
-    // Un nœud de cellules de 20 cm poussé de 23 cm : la correction joue, et le résidu ne la défait pas.
+    // Un nœud de cellules de 20 cm poussé trois fois au même endroit : la correction joue, et le résidu ne la défait pas.
     let mut store = alone(4, 0.3, 0.3, 0.1, Some(point));
-    let mut blow = hit(1, 2.0e7, 1.0e10);
-    blow.point = point;
-    assert!(store.queue(handle(0), blow.round()));
+    let mut blow = hit(1, 2.0e6, 1.0e10);
+    for seq in 1..=3 {
+        (blow.seq, blow.point) = (seq, point);
+        assert!(store.queue(handle(0), blow.round()));
+    }
     store.step(Clock::Simulation, 0.0, None, &Serial);
     assert!(store.stats().inverted_cells > 0 && depth(&store) > 0.0);
     assert!(store.residuals(handle(0), 0).is_empty());
@@ -1097,9 +1099,11 @@ fn t1383_l_elastique_se_borne_s_amortit_et_ne_perd_pas_de_temps() {
     assert!(peak > 0.19 && peak < 0.2005, "{peak}");
     // Une cellule que l'élastique retournerait le voit réduit.
     let mut store = alone(4, 0.3, 0.3, 0.1, None);
-    let mut blow = hit(1, 2.0e7, 2.0e8);
-    blow.point = [0.1, 0.1, 0.1];
-    assert!(store.queue(handle(0), blow.round()));
+    for seq in 1..=3 {
+        let mut blow = hit(seq, 2.0e6, 2.0e8);
+        blow.point = [0.1, 0.1, 0.1];
+        assert!(store.queue(handle(0), blow.round()));
+    }
     store.step(Clock::Simulation, 0.0, None, &Serial);
     assert!(store.stats().inverted_cells > 0);
     assert!(elastic_peak(&store, 0) < 0.2);

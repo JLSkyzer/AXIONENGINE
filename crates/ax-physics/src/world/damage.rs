@@ -19,7 +19,7 @@ use crate::damage::{
 use crate::materials::MaterialTable;
 use crate::scheduler::SimMode;
 use crate::sim::handle_key;
-use ax_det::impact::QuantizedImpact;
+use ax_det::impact::{QuantizedImpact, MAX_DEFORM_ENERGY};
 use ax_math::{DVec3, Vec3};
 use ax_model::dm::damage::{
     part_stage, DamageCounters, DamageZoneDesc, PartDamageDesc, PartDamageReport, QueueExplosion,
@@ -158,7 +158,7 @@ struct Touched {
 #[derive(Debug, Default)]
 pub(super) struct DamageState {
     settings: DamageSettings,
-    laws: Vec<DamageMaterial>,
+    pub(super) laws: Vec<DamageMaterial>,
     pub(super) assemblies: BTreeMap<u64, AssemblyDamage>,
     /// La dernière assembly servie en entier : la rotation reprend après elle (13.6).
     cursor: u64,
@@ -175,7 +175,7 @@ pub(super) struct DamageState {
 }
 
 impl DamageState {
-    fn law(&self, material: u16) -> DamageMaterial {
+    pub(super) fn law(&self, material: u16) -> DamageMaterial {
         self.laws
             .get(usize::from(material))
             .copied()
@@ -185,6 +185,8 @@ impl DamageState {
 
 /// Fond `impact` dans `into` : énergies sommées, le reste au plus fort — le rang `seq` de `into` reste celui de la file.
 fn merge(into: &mut ResolvedImpact, impact: &ResolvedImpact) {
+    let total = (into.desc.energy + impact.desc.energy).max(f32::MIN_POSITIVE);
+    into.gain = (into.gain * into.desc.energy + impact.gain * impact.desc.energy) / total;
     let (a, b) = (&mut into.desc, &impact.desc);
     a.energy += b.energy;
     a.normal_energy += b.normal_energy;
@@ -638,6 +640,36 @@ impl PhysicsWorld {
         }
     }
 
+    /// Ce que la répartition laissera à la tôle d'un choc de `energy` joules sur `volume` mètres cubes de matière (aire · épaisseur) :
+    /// l'étalement d'un choc se règle sur ce qui pliera (R-2296).
+    pub(super) fn deform_share(
+        &self,
+        assembly: Handle,
+        zone: u16,
+        material: u16,
+        energy: f32,
+        volume: f32,
+    ) -> f32 {
+        let state = &self.damage;
+        let (zone_multiplier, deform_multiplier) = state
+            .assemblies
+            .get(&handle_key(assembly))
+            .map_or((1.0, 1.0), |own| zone_chain(&own.zones, zone));
+        let share = Share {
+            energy,
+            reached: 0.0,
+            shear: 0.0,
+            area: volume,
+            thickness: 1.0,
+            zone_multiplier,
+            deform_multiplier,
+            flags: 0,
+            origin: ImpactOrigin::Contact as u8,
+        };
+        let split = distribute(&share, &state.law(material), &state.settings);
+        split.deform * state.scales.map_or(1.0, |scales| scales[0])
+    }
+
     /// Répartit un impact : la déformation que C-42 recevra, la structure et la surface, la santé de sa part, sa
     /// propagation (13.3).
     fn damage_one(
@@ -745,9 +777,9 @@ impl PhysicsWorld {
             }
         }
         // Ce que le champ recevra : arrondi une fois, ici (ADR-236 D5). Une énergie nulle ne creuse rien.
-        if split.deform > 0.0 {
+        if split.deform * impact.gain > 0.0 {
             let mut rounded = desc;
-            rounded.deform_energy = split.deform;
+            rounded.deform_energy = (split.deform * impact.gain).min(MAX_DEFORM_ENERGY);
             rounded.stress = split.sigma;
             // La tôle n'est jamais poussée plus de côté que vers l'intérieur (R-2288) : le noyau tire sa direction de ces deux énergies.
             rounded.shear_energy = rounded.shear_energy.min(rounded.normal_energy);

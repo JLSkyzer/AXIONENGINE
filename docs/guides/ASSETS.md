@@ -86,6 +86,9 @@ personnalisée `axion`, exportée avec « Custom Properties »). Aucune annotati
 | `part`, `material`, `deform_weight_group`, `wear_profile` | annotations des pièces, de la déformation et de l'usure |
 | `deform_region`, `structural_links`, `no_deform` | région déclarée, liaisons déclarées, pièce rigide : voir [Rendre un modèle déformable](DEFORMATION_COMPILER.md) |
 
+Plusieurs nodes peuvent porter le même `part` : une calandre et un pare-chocs, côte à côte, font une seule pièce. Dans la definition, le `root_node` de
+cette pièce est le node que tu veux parmi eux ; toute la pièce prend son matériau et sa santé.
+
 Les rôles `collider`, `socket`, `damage_zone`, `deform_region`, `cloth_anchor`, `hidden` et `camera` ne sont **pas
 dessinés**. Le texte des `extras` que AXION n'interprète pas est conservé, jamais interprété. Ce que fait un node en jeu
 se dit surtout dans la definition (`parts`, `seats`, `sockets`, `wheels`). Une animation glTF qui porte

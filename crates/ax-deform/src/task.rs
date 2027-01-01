@@ -167,7 +167,14 @@ impl RegionWork {
                         if *weight <= 0.0 || def.anchored(node) {
                             continue;
                         }
-                        let strike = dent.strike(&def.law, *weight, self.plastic[node]);
+                        let x = (first + lane) as f32;
+                        let at = core::array::from_fn(|c| row[c] + along[c] * x);
+                        let strike = dent.strike(
+                            &def.law,
+                            *weight,
+                            dent.fold(&def.law, at),
+                            self.plastic[node],
+                        );
                         self.plastic[node] = strike.plastic;
                         if self.transients.elastic {
                             let e = &mut self.elastic[node];
@@ -184,6 +191,7 @@ impl RegionWork {
             def.law.step(),
             &self.before,
             &mut self.plastic,
+            |node| def.anchored(node),
         );
         self.inverted += settled.inverted;
         self.energy += impact.deform_energy;
@@ -340,7 +348,14 @@ impl RegionWork {
             if weight > 0.0 {
                 let cell = CellAt::find(&def.lattice, sample.position);
                 if !cell.nodes.iter().any(|n| def.anchored(*n)) {
-                    let wanted = dent.strike(&def.law, weight, [0; 3]).plastic;
+                    let wanted = dent
+                        .strike(
+                            &def.law,
+                            weight,
+                            dent.fold(&def.law, sample.position),
+                            [0; 3],
+                        )
+                        .plastic;
                     let mut value = cell.blend(|n| {
                         let (a, b) = (self.plastic[n], self.before[n]);
                         core::array::from_fn(|c| {

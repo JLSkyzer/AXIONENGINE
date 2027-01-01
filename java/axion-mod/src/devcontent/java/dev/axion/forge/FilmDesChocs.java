@@ -33,6 +33,9 @@ import org.slf4j.LoggerFactory;
  * 20 m/s, puis chaque avant vu de près à côté d'un véhicule intact ; le même choc répété trois fois ; un véhicule contre une
  * glissière.
  *
+ * <p>Les voies, le mur, l'élan et la caméra se règlent sur l'emprise du véhicule posé ({@link Cotes}) : la même scène vaut pour un
+ * buggy de 3 m et pour une berline de 8 m. {@code runFilmChocs} prend la voiture locale quand elle est là, le buggy d'exemple sinon.
+ *
  * <p>Le film se juge sur ce qui se passe : chaque véhicule lancé porte le drapeau de déformation, l'intact non ; le creux tenu par
  * le rendu croît avec la vitesse ; le GPU lit ce que le miroir du CPU lit. La profondeur se juge à l'image, et se mesure sans jeu
  * ({@code crates/ax-ffi/tests/choc_de_reference.rs}). Il écrit {@code termine.json} et s'arrête. Inerte sans {@code -Daxion.film=chocs} ; le lancement Gradle {@code runFilmChocs} la pose.
@@ -55,33 +58,74 @@ public final class FilmDesChocs {
 
     /** Les vitesses de 14.14, en m/s ; la première voie garde un véhicule intact, pour comparer. */
     private static final float[] VITESSES = {0f, 4f, 8f, 12f, 16f, 20f};
-    private static final double ECART = 6.0;
-    /** La face du mur, et la demi-longueur du châssis : l'avant regarde vers -Z. */
+    /** La face du mur : l'avant regarde vers -Z. */
     private static final double MUR_Z = 0.0;
-    private static final double NEZ = 1.4;
     /** Tous partent pour toucher le mur au même instant, tant de secondes après le départ. */
     private static final double ELAN_S = 1.5;
     /** La voie du choc répété, à 12 m/s. */
     private static final int REPETE = 3;
-    private static final int GLISSIERE_X = 48;
+    /** Ce que le véhicule recule en un temps d'élan refait : assez pour reprendre 12 m/s et toucher le mur dans le plan. */
+    private static final double ELAN_REFAIT = 12.0;
     /** Un creux qui se voit sans le chercher, en mètres (14.14). */
     private static final double CREUX_VISIBLE = 0.03;
 
-    private enum Phase { TITRE, CREATION, MONDE, DECOR, POSE, TOURNAGE, FIN }
+    private enum Phase { TITRE, CREATION, MONDE, MESURE, DECOR, POSE, TOURNAGE, FIN }
+
+    /**
+     * Les cotes de la scène, tirées de l'emprise du véhicule intact posé à l'identité.
+     *
+     * @param nez de sa position à son avant, sur -Z
+     * @param largeur de l'emprise, sur X
+     * @param hauteur de l'emprise, sur Y
+     */
+    private record Cotes(double nez, double largeur, double hauteur) {
+        /** D'une voie à la suivante : la caméra passe entre deux véhicules. */
+        double ecart() {
+            return Math.max(6.0, Math.ceil(largeur * 3.0));
+        }
+
+        /** L'échelle de la scène, 1 pour le buggy d'exemple. */
+        double echelle() {
+            return ecart() / 6.0;
+        }
+
+        /** Le rayon des vues de près : l'avant entier tient dans l'image. */
+        double rayon() {
+            return Math.max(1.9, 0.3 + 0.95 * largeur);
+        }
+
+        /** Le milieu de l'avant, au-dessus du sol. */
+        double hauteurDuNez() {
+            return Math.max(0.5, 0.36 * hauteur);
+        }
+
+        /** Le recul après un choc : la caméra tient entre l'avant et le mur. */
+        double recul() {
+            return Math.max(3.0, rayon() + 1.0);
+        }
+
+        double milieuDesVoies() {
+            return (VITESSES.length - 1) * ecart() / 2.0;
+        }
+
+        int glissiereX() {
+            return (int) ((VITESSES.length - 1) * ecart() + 3.0 * ecart());
+        }
+    }
 
     /** Les plans du film, dans l'ordre. */
     private enum Plan {
-        ELAN(3.6, "14.14 : cinq buggys identiques, le même mur, à 4, 8, 12, 16 et 20 m/s"),
+        ELAN(3.6, "Cinq véhicules identiques, le même mur : 4, 8, 12, 16 et 20 m/s, soit 14, 29, 43, 58 et 72 km/h"),
         RECUL(1.6, "Ils reculent : ce que le choc a laissé ne part pas"),
-        PRES_0(2.5, "Intact, pour comparer"),
-        PRES_1(2.5, "Après le choc à 4 m/s"),
-        PRES_2(2.5, "Après le choc à 8 m/s"),
-        PRES_3(3.0, "Après le choc à 12 m/s, le choc de référence"),
-        PRES_4(2.5, "Après le choc à 16 m/s"),
-        PRES_5(3.0, "Après le choc à 20 m/s"),
+        PRES_0(4.0, "Intact, pour comparer"),
+        PRES_1(2.5, "Après le choc à 4 m/s, 14 km/h"),
+        PRES_2(2.5, "Après le choc à 8 m/s, 29 km/h"),
+        PRES_3(3.0, "Après le choc à 12 m/s, 43 km/h"),
+        PRES_4(3.0, "Après le choc à 16 m/s, 58 km/h"),
+        PRES_5(5.0, "Après le choc à 20 m/s, 72 km/h"),
         ENCORE_1(3.4, "Le même véhicule, un deuxième choc à 12 m/s au même endroit"),
         ENCORE_2(3.4, "Un troisième : le creux s'ajoute, puis sature"),
-        REPETE_PRES(3.0, "Trois chocs à 12 m/s"),
+        REPETE_PRES(4.0, "Après trois chocs à 12 m/s, 43 km/h"),
         GLISSIERE_CHOC(3.2, "Une glissière fixée au sol, percutée à 12 m/s"),
         GLISSIERE_PRES(3.5, "La glissière se plie elle aussi");
 
@@ -91,6 +135,15 @@ public final class FilmDesChocs {
         Plan(double duree, String legende) {
             this.duree = duree;
             this.legende = legende;
+        }
+
+        /** Le champ de vision, en degrés : serré de près, pour que les dégâts remplissent l'image. */
+        int champ() {
+            return switch (this) {
+                case ELAN, RECUL -> 60;
+                case ENCORE_1, ENCORE_2, GLISSIERE_CHOC, GLISSIERE_PRES -> 55;
+                default -> 42;
+            };
         }
     }
 
@@ -107,19 +160,16 @@ public final class FilmDesChocs {
         }
 
         double departZ() {
-            return MUR_Z + NEZ + (vitesse == 0f ? 3.0 : vitesse * ELAN_S);
+            return MUR_Z + cotes.nez() + (vitesse == 0f ? cotes.recul() : vitesse * ELAN_S);
         }
     }
 
     private static final List<Voie> VOIES = new ArrayList<>();
-    private static final Voie CONTRE_LA_GLISSIERE = new Voie(GLISSIERE_X, 12f);
+    /** Le véhicule qui se mesure, loin derrière la scène ; il disparaît avant qu'elle ne se pose. */
+    private static volatile AxionEntity etalon;
+    private static volatile Cotes cotes;
+    private static volatile Voie contreLaGlissiere;
     private static volatile AxionEntity glissiere;
-
-    static {
-        for (int i = 0; i < VITESSES.length; i++) {
-            VOIES.add(new Voie(i * ECART, VITESSES[i]));
-        }
-    }
 
     private static Phase phase = Phase.TITRE;
     private static long debutPhase = System.nanoTime();
@@ -195,42 +245,47 @@ public final class FilmDesChocs {
         }
         minecraft.options.setCameraType(CameraType.FIRST_PERSON);
         minecraft.options.hideGui = true;
-        double milieu = (VITESSES.length - 1) * ECART / 2.0;
+        minecraft.options.fov().set(plan.champ());
+        double milieu = cotes.milieuDesVoies();
+        double e = cotes.echelle();
+        double rayon = cotes.rayon();
+        int glissiereX = cotes.glissiereX();
         double t = dansLePlan();
         Vec3 oeil;
         Vec3 cible;
         switch (plan) {
             case ELAN, RECUL -> {
-                oeil = new Vec3(milieu - 14.0, SOL + 9.0, 17.0);
-                cible = new Vec3(milieu + 1.0, SOL + 0.5, 4.0);
+                oeil = new Vec3(milieu - 14.0 * e, SOL + 9.0 * e, 17.0 * e);
+                cible = new Vec3(milieu + e, SOL + 0.5, 4.0 * e);
             }
             case PRES_0, PRES_1, PRES_2, PRES_3, PRES_4, PRES_5 -> {
                 Vec3 avant = avant(minecraft, VOIES.get(plan.ordinal() - Plan.PRES_0.ordinal()), partiel);
-                // De trois quarts face jusqu'au profil : un enfoncement se lit au contour.
-                double angle = 0.35 + 0.42 * t;
-                oeil = avant.add(-1.9 * Math.sin(angle), 0.75, -1.9 * Math.cos(angle));
-                cible = avant.add(0.0, 0.0, 0.35);
+                // De trois quarts face jusqu'au profil, en montant : un enfoncement se lit au contour, un pli au capot.
+                double angle = 0.35 + 0.4 * t;
+                double haut = Math.min(0.75, 0.3 + 0.12 * t) * rayon;
+                oeil = avant.add(-rayon * Math.sin(angle), haut, -rayon * Math.cos(angle));
+                cible = avant.add(0.0, 0.0, 0.18 * rayon);
             }
             case ENCORE_1, ENCORE_2 -> {
                 Voie voie = VOIES.get(REPETE);
-                oeil = new Vec3(voie.x - 3.3, SOL + 2.1, 4.4);
-                cible = new Vec3(voie.x + 0.4, SOL + 0.4, 1.7);
+                oeil = new Vec3(voie.x - 3.3 * e, SOL + 2.1 * e, 4.4 * e);
+                cible = new Vec3(voie.x + 0.4 * e, SOL + 0.4 * e, 1.7 * e);
             }
             case REPETE_PRES -> {
                 Vec3 avant = avant(minecraft, VOIES.get(REPETE), partiel);
                 double angle = 0.35 + 0.42 * t;
-                oeil = avant.add(-1.9 * Math.sin(angle), 0.75, -1.9 * Math.cos(angle));
-                cible = avant.add(0.0, 0.0, 0.35);
+                oeil = avant.add(-rayon * Math.sin(angle), 0.4 * rayon, -rayon * Math.cos(angle));
+                cible = avant.add(0.0, 0.0, 0.18 * rayon);
             }
             case GLISSIERE_CHOC -> {
-                oeil = new Vec3(GLISSIERE_X - 3.4, SOL + 1.9, 2.6);
-                cible = new Vec3(GLISSIERE_X + 0.3, SOL + 0.55, 0.7);
+                oeil = new Vec3(glissiereX - 3.4 * e, SOL + 1.9 * e, 2.6 * e);
+                cible = new Vec3(glissiereX + 0.3, SOL + 0.55, 0.7);
             }
             case GLISSIERE_PRES -> {
                 // Du côté du choc, d'un bout à l'autre et d'un peu haut : la lisse se compare à la droite de ses poteaux.
                 double angle = -0.9 + 0.5 * t;
-                oeil = new Vec3(GLISSIERE_X + 2.3 * Math.sin(angle), SOL + 1.5, 2.3 * Math.cos(angle));
-                cible = new Vec3(GLISSIERE_X, SOL + 0.55, 0.1);
+                oeil = new Vec3(glissiereX + 2.3 * Math.sin(angle), SOL + 1.5, 2.3 * Math.cos(angle));
+                cible = new Vec3(glissiereX, SOL + 0.55, 0.1);
             }
             default -> throw new IllegalStateException();
         }
@@ -259,7 +314,7 @@ public final class FilmDesChocs {
     private static Vec3 avant(Minecraft minecraft, Voie voie, float partiel) {
         if (minecraft.level.getEntity(voie.id) instanceof AxionEntity vehicule) {
             AxionEntity.RenderPose pose = vehicule.renderPose(partiel);
-            org.joml.Vector3f nez = pose.rotation().transform(new org.joml.Vector3f(0f, 0.5f, (float) -NEZ));
+            org.joml.Vector3f nez = pose.rotation().transform(new org.joml.Vector3f(0f, (float) cotes.hauteurDuNez(), (float) -cotes.nez()));
             return new Vec3(pose.x() + nez.x, pose.y() + nez.y, pose.z() + nez.z);
         }
         throw new IllegalStateException("le véhicule à " + voie.vitesse + " m/s a disparu du client");
@@ -303,6 +358,13 @@ public final class FilmDesChocs {
             case MONDE -> {
                 if (minecraft.level != null && minecraft.player != null && minecraft.getSingleplayerServer() != null
                         && minecraft.getSingleplayerServer().isReady() && depuis(3.0)) {
+                    passer(Phase.MESURE);
+                }
+            }
+            case MESURE -> {
+                minecraft.player.getAbilities().flying = true;
+                auServeur(minecraft, () -> mesurer(minecraft));
+                if (cotes != null && depuis(1.0)) {
                     auServeur(minecraft, () -> poserLeDecor(minecraft));
                     passer(Phase.DECOR);
                 }
@@ -317,8 +379,9 @@ public final class FilmDesChocs {
                 minecraft.player.getAbilities().flying = true;
                 auServeur(minecraft, () -> poserLesVehicules(minecraft));
                 boolean vus = VOIES.stream().allMatch(v -> v.id >= 0 && minecraft.level.getEntity(v.id) != null)
-                        && CONTRE_LA_GLISSIERE.id >= 0 && glissiere != null;
-                if (vus && depuis(8.0)) {
+                        && contreLaGlissiere.id >= 0 && glissiere != null;
+                // Un modèle détaillé se prépare chez le client en une dizaine de secondes ; un bloc uni en tient lieu jusque-là.
+                if (vus && depuis(30.0)) {
                     camera = new ArmorStand(EntityType.ARMOR_STAND, minecraft.level);
                     camera.setInvisible(true);
                     tournage = new Tournage(dossier(minecraft).resolve("images"), "AXION ENGINE, M6");
@@ -332,16 +395,47 @@ public final class FilmDesChocs {
         }
     }
 
+    /** Pose un premier véhicule, lit son emprise une fois son corps né, et le retire : la scène entière en découle. */
+    private static void mesurer(Minecraft minecraft) {
+        if (cotes != null) {
+            return;
+        }
+        ServerLevel level = minecraft.getSingleplayerServer().overworld();
+        if (etalon == null) {
+            Vec3 joueur = minecraft.getSingleplayerServer().getPlayerList().getPlayers().get(0).position();
+            try {
+                etalon = AssembliesDeTest.poser(level, VEHICULE, new Vec3(joueur.x, SOL + 0.05, joueur.z + 12.0),
+                        new float[] {0f, 0f, 0f, 1f});
+            } catch (IllegalStateException pasEncore) {
+                attendreLaCompilation(pasEncore);
+            }
+            return;
+        }
+        if (!etalon.hasPhysicalBounds() || etalon.tickCount < 5) {
+            return;
+        }
+        net.minecraft.world.phys.AABB emprise = etalon.getBoundingBox();
+        Cotes lues = new Cotes(etalon.getZ() - emprise.minZ, emprise.getXsize(), emprise.getYsize());
+        LOGGER.info("[film] {} : {}, voies tous les {} m", VEHICULE, lues, lues.ecart());
+        etalon.discard();
+        cotes = lues;
+        for (int i = 0; i < VITESSES.length; i++) {
+            VOIES.add(new Voie(i * lues.ecart(), VITESSES[i]));
+        }
+        contreLaGlissiere = new Voie(lues.glissiereX(), 12f);
+    }
+
     private static void poserLeDecor(Minecraft minecraft) {
         ServerLevel level = minecraft.getSingleplayerServer().overworld();
         level.setDayTime(5000);
-        for (int x = -8; x <= GLISSIERE_X + 8; x++) {
-            for (int z = -8; z <= 38; z++) {
+        int demi = (int) Math.ceil(cotes.largeur() / 2.0 + 1.5);
+        for (int x = -8 - demi; x <= cotes.glissiereX() + 8 + demi; x++) {
+            for (int z = -8; z <= 38 + (int) (2.0 * cotes.nez()); z++) {
                 level.setBlockAndUpdate(new BlockPos(x, SOL - 1, z),
                         (Math.floorMod(z, 4) < 2 ? Blocks.SMOOTH_STONE : Blocks.LIGHT_GRAY_CONCRETE).defaultBlockState());
             }
         }
-        for (int x = (int) ECART - 3; x <= (VITESSES.length - 1) * ECART + 3; x++) {
+        for (int x = (int) cotes.ecart() - demi; x <= (VITESSES.length - 1) * cotes.ecart() + demi; x++) {
             for (int y = 0; y < 3; y++) {
                 for (int z = -2; z < 0; z++) {
                     level.setBlockAndUpdate(new BlockPos(x, SOL + y, z), Blocks.STONE_BRICKS.defaultBlockState());
@@ -349,7 +443,7 @@ public final class FilmDesChocs {
             }
         }
         minecraft.getSingleplayerServer().getPlayerList().getPlayers().get(0)
-                .teleportTo(GLISSIERE_X / 2.0, SOL + 14.0, 14.0);
+                .teleportTo(cotes.glissiereX() / 2.0, SOL + 24.0, 14.0);
         decorPret = true;
     }
 
@@ -360,17 +454,21 @@ public final class FilmDesChocs {
             for (Voie voie : VOIES) {
                 poser(level, voie, versLeMur);
             }
-            poser(level, CONTRE_LA_GLISSIERE, versLeMur);
+            poser(level, contreLaGlissiere, versLeMur);
             if (glissiere == null) {
-                glissiere = AssembliesDeTest.poser(level, GLISSIERE, new Vec3(GLISSIERE_X, SOL, 0.0), versLeMur);
+                glissiere = AssembliesDeTest.poser(level, GLISSIERE, new Vec3(cotes.glissiereX(), SOL, 0.0), versLeMur);
             }
             // Fixée au sol : rien ne la pousse, elle se plie.
             glissiere.setFrozen(true);
         } catch (IllegalStateException pasEncore) {
-            // Une definition attend encore sa compilation : on repasse à la frame suivante.
-            if (System.nanoTime() - debutPhase > TimeUnit.SECONDS.toNanos(60)) {
-                throw pasEncore;
-            }
+            attendreLaCompilation(pasEncore);
+        }
+    }
+
+    /** Une definition attend encore sa compilation : on repasse à la frame suivante, une minute au plus. */
+    private static void attendreLaCompilation(IllegalStateException pasEncore) {
+        if (System.nanoTime() - debutPhase > TimeUnit.SECONDS.toNanos(60)) {
+            throw pasEncore;
         }
     }
 
@@ -388,7 +486,7 @@ public final class FilmDesChocs {
      * @param obstacle la face de ce qu'il va heurter, sur z
      */
     private static void lancer(Voie voie, double obstacle) {
-        double reste = voie.serveur.getZ() - NEZ - obstacle;
+        double reste = voie.serveur.getZ() - cotes.nez() - obstacle;
         if (reste > voie.vitesse * TICK_S * 1.5) {
             voie.serveur.imposeVelocity(new float[] {0f, 0f, -voie.vitesse}, new float[] {0f, 0f, 0f});
         }
@@ -412,12 +510,15 @@ public final class FilmDesChocs {
             switch (courant) {
                 case ELAN -> VOIES.stream().filter(v -> v.vitesse > 0f && t < ELAN_S + 0.2).forEach(v -> lancer(v, MUR_Z));
                 case RECUL -> VOIES.stream().filter(v -> v.vitesse > 0f)
-                        .forEach(v -> reculer(v, v.serveur.getZ() < MUR_Z + NEZ + 3.0 ? 2.2f : 0f));
+                        .forEach(v -> reculer(v, v.serveur.getZ() < MUR_Z + cotes.nez() + cotes.recul()
+                                ? (float) (cotes.recul() / 1.35) : 0f));
                 case ENCORE_1, ENCORE_2 -> {
                     Voie voie = VOIES.get(REPETE);
                     // L'élan refait : reculer d'abord, relancer ensuite.
                     if (t < 1.0) {
-                        reculer(voie, 9f);
+                        // Le premier part de son recul, le suivant du mur : les deux refont le même élan.
+                        boolean assez = voie.serveur.getZ() > MUR_Z + cotes.nez() + ELAN_REFAIT;
+                        reculer(voie, assez ? 0f : (float) ELAN_REFAIT);
                     } else if (t < 2.2) {
                         lancer(voie, MUR_Z);
                     }
@@ -425,15 +526,16 @@ public final class FilmDesChocs {
                 case REPETE_PRES -> {
                     Voie voie = VOIES.get(REPETE);
                     if (t < 1.0) {
-                        reculer(voie, voie.serveur.getZ() < MUR_Z + NEZ + 2.8 ? 3f : 0f);
+                        reculer(voie, voie.serveur.getZ() < MUR_Z + cotes.nez() + cotes.recul() ? (float) cotes.recul() : 0f);
                     }
                 }
                 case GLISSIERE_CHOC -> {
                     if (t < ELAN_S + 0.2) {
-                        lancer(CONTRE_LA_GLISSIERE, 0.2);
+                        lancer(contreLaGlissiere, 0.2);
                     }
                 }
-                case GLISSIERE_PRES -> reculer(CONTRE_LA_GLISSIERE, CONTRE_LA_GLISSIERE.serveur.getZ() < 6.0 ? 4f : 0f);
+                case GLISSIERE_PRES -> reculer(contreLaGlissiere,
+                        contreLaGlissiere.serveur.getZ() < cotes.nez() + 5.0 ? 6f : 0f);
                 default -> { }
             }
         });
@@ -470,9 +572,9 @@ public final class FilmDesChocs {
                         champsPerdus += String.format(Locale.ROOT, "%s, %.0f m/s : le GPU lit autre chose, %s", plan, voie.vitesse,
                                 ecarts);
                     }
-                    double creux = dev.axion.forge.client.ReleveDeformation.creux(vehicule);
+                    double creux = dev.axion.forge.client.ReleveDeformation.creuxCumules(vehicule);
                     if (voie.vitesse > 0f && creux <= precedent) {
-                        champsPerdus += String.format(Locale.ROOT, "%s, %.0f m/s : creux de %.3f m, pas plus que le choc d'avant ; ",
+                        champsPerdus += String.format(Locale.ROOT, "%s, %.0f m/s : creux cumulés de %.3f m, pas plus que le choc d'avant ; ",
                                 plan, voie.vitesse, creux);
                     }
                     precedent = creux;
@@ -499,7 +601,7 @@ public final class FilmDesChocs {
             return "la glissière a disparu du client ; ";
         }
         double creux = dev.axion.forge.client.ReleveDeformation.creux(vue);
-        double ecart = vue.position().distanceTo(new Vec3(GLISSIERE_X, SOL, 0.0));
+        double ecart = vue.position().distanceTo(new Vec3(cotes.glissiereX(), SOL, 0.0));
         LOGGER.info("[film] glissière : creux de {} m, déplacée de {} m", creux, ecart);
         return (creux < CREUX_VISIBLE ? String.format(Locale.ROOT, "la glissière ne garde que %.3f m ; ", creux) : "")
                 + (ecart > 0.01 ? String.format(Locale.ROOT, "la glissière a bougé de %.3f m ; ", ecart) : "");

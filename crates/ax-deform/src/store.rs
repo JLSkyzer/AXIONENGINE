@@ -1811,6 +1811,7 @@ impl DeformStore {
                 region.law.step(),
                 &scratch.before,
                 &mut scratch.plastic,
+                |node| region.anchored(node),
             );
             field.release_transients(&mut self.arena);
             let mut mended = false;

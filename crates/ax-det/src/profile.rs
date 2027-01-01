@@ -108,7 +108,7 @@ pub struct MatrixEntry {
 /// Le drapeau [`MatrixEntry::validated`] distingue ce que le cahier des charges
 /// **vise** de ce qu'une exécution a **constaté**. Les deux ne coïncident pas
 /// aujourd'hui, et les confondre serait exactement ce que R-516 interdit. Un nouveau noyau remet tous les drapeaux à `false` :
-/// ceux du noyau 2 se relèvent à mesure que chaque configuration rejoue `kernel-v2.txt`.
+/// ceux du noyau 3 se relèvent à mesure que chaque configuration rejoue `kernel-v3.txt`.
 pub const VALIDATION_MATRIX: [MatrixEntry; 5] = [
     MatrixEntry {
         arch: "x86_64",

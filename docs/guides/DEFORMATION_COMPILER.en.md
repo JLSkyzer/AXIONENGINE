@@ -41,6 +41,8 @@ A region's maximum displacement (`max_disp`) is capped at **half the smallest di
 thickness: a 1 cm bonnet could then dent only by a few millimetres. For a **shell** (`mode: shell`), AXION therefore takes the smallest dimension **of the
 panel**: the cap of a 1.2 m × 0.9 m bonnet is 0.45 m, not 5 mm. It is a design choice: a sheet pushed in by ten centimetres is still a sheet.
 
+A large part that the compiler cuts into tiles keeps the cap of the **whole part**: its tiles do not make it stiffer. It only stops at half the largest side of a tile.
+
 ## Annotate to control
 
 Annotations do not *enable* anything: they **tune**. All of them live in `extras.axion` of a glTF node.

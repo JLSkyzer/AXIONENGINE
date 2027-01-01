@@ -703,8 +703,11 @@ fn check_deformation(asset: &AssetView<'_>, report: &mut ValidationReport) {
         }
 
         // R-1211 : au-delà de la moitié de la plus petite dimension, le volume se retourne sur lui-même et le champ n'a
-        // plus de sens géométrique. Pour une coque, la dimension est celle du panneau, pas son épaisseur (ADR-234 D7).
-        let limit = region.max_disp_limit();
+        // plus de sens géométrique. Pour une coque, la dimension est celle du panneau, pas son épaisseur (ADR-234 D7) ; pour une
+        // tuile, celle de sa pièce (ADR-253 D8).
+        let limit = region.max_disp_limit_in(
+            ax_model::dm::integrity::DeformRegionDesc::piece_half(asset.regions, index),
+        );
         if !region.max_disp.is_finite() || region.max_disp <= 0.0 || region.max_disp > limit {
             report.push(
                 Violation::MaxDisplacementOutOfRange {

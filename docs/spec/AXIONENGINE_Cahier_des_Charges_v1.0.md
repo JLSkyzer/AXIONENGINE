@@ -1691,7 +1691,7 @@ pub mod det {
 - R-510 : les crates utilisant `det` sont compilés sans `fast-math`, avec contraction FMA désactivée (`-C llvm-args=-fp-contract=off` et `-C target-feature=-fma` sur les cibles concernées). Aucune fonction transcendante de la bibliothèque standard (`sin`, `cos`, `exp`, `powf`, `cbrt`) n'est utilisée dans un chemin déterministe ; seules `+ - * / sqrt` et les fonctions de `det` sont autorisées.
 - R-511 : les opérations SIMD dans un chemin déterministe utilisent des largeurs de vecteur **fixées à la compilation** (aucun dispatch runtime sur les capacités du CPU) et un ordre de réduction fixé.
 - R-512 : `DetRng` est une PCG32 à graine explicite dérivée de `(assembly_uuid, impact.seq)` ; aucun appel à un générateur global.
-- R-513 : le noyau est couvert par des **vecteurs d'or** : 10 000 cas d'entrée/sortie versionnés au moins, rejoués sur chaque configuration de la matrice de validation (T-820). Une divergence sur une configuration de la matrice est un défaut **bloquant**. Au noyau 2, ils sont 11 500 : ceux du noyau 1, inchangés, et 1 500 du noyau d'impact (ADR-237, amendement A400).
+- R-513 : le noyau est couvert par des **vecteurs d'or** : 10 000 cas d'entrée/sortie versionnés au moins, rejoués sur chaque configuration de la matrice de validation (T-820). Une divergence sur une configuration de la matrice est un défaut **bloquant**. Au noyau 3, ils sont 11 500 : ceux du noyau 1, inchangés, et 1 500 du noyau d'impact (ADR-237, ADR-253, amendements A400 et A445).
 
 ### 5.12bis Portée de la garantie déterministe
 
@@ -1835,7 +1835,8 @@ PHYSIQUE    densité > 0, masse dans [0.001, 1e6] kg, convexes 4..256 points,
             pas de trimesh sur body dynamique
 DÉFORMATION résolution de lattice dans [2,16]³, OBB non dégénérée, épaisseur > 0,
             max_disp > 0 et <= 0.5 × plus petite dimension de l'OBB (celle du
-            panneau pour une coque : la deuxième de l'OBB, A397),
+            panneau pour une coque : la deuxième de l'OBB, A397 ; pour une tuile,
+            l'OBB de sa pièce entière, R-1211, A445),
             chaque node DEFORMABLE appartient à exactement une région,
             poids de déformation dans [0,1], au moins un nœud ancré par région
             si le drapeau ANCHORED_BORDER est posé
@@ -3655,7 +3656,7 @@ cercle : si sqrt(F_long² + F_lat²) > mu * F_n -> mise à l'échelle des compos
 - R-1095 : **hybride** (ADR-182 D4, amendement A33). Avec `engine` et `electric_motors`, les couples s'additionnent (R-1094 : un moteur à combustion arrêté reste débrayé) ; `motor.<nom>.torque` (R-1084) met la courbe d'un moteur électrique à l'échelle de son pic, la récupération restant la sienne. `powertrain.engine.generator { store, power_kw, efficiency?, start_below?, stop_above? }` (rendement 0,9, seuils 0,2 et 0,8 sans déclaration, `start_below` < `stop_above`, la réserve en kWh et jamais le carburant) fait du moteur à combustion un **prolongateur d'autonomie** : découplé des roues, il démarre quand la réserve passe sous le seuil bas et s'arrête au haut (hystérésis gardée dans le bloc d'état), par le contact du moteur quand il a un démarreur ; il tourne au régime de plus grande puissance de sa courbe, rend à la réserve `min(power_kw, puissance × rendement)`, brûle selon sa consommation à la charge correspondante, et tient le véhicule éveillé tant qu'il charge. `engine.running`, `engine.rpm` et `engine.load` le décrivent. ABI 40, `DEFN` version 6, `SET_PARAMETERS` de 88 octets, bloc d'état en version 6 (104 octets de véhicule), protocole AXION-19.
 - R-1079 : **une réserve se vide dans l'assembly attachée** (ADR-229, amendement A380, CAP-102). Au schéma de definition 18, une réserve de `energy.stores` peut déclarer `feed { socket, rate }` : `socket`, un socket de la même definition ; `rate`, un débit de 0 (exclu) à 100 000 unités par seconde. Tant qu'une assembly est attachée à ce socket, quelle que soit la sorte de l'attache et l'assembly d'où elle part, la réserve se vide dans celles de l'autre qui acceptent son contenu (R-1093), dans l'ordre de leur definition. Au natif, au début de chaque sous-pas et avant la consommation : un versement donne au plus `rate × dt` et ce que sa réserve contient ; une réserve reçoit au plus sa place et son `max_fill_rate` ; quand la place manque, chaque versement donne à proportion de ce qu'il offrait, quel que soit l'ordre des attaches ; ce qui sort de l'une entre dans l'autre. Tant que ça coule, les deux assemblies restent éveillées ; rien ne coule d'un véhicule figé ou endormi par la dégradation, ni vers lui. Le débit effectif est le paramètre `energy.<réserve>.feed` (R-1084), de 0 à 100 000, qu'une variable, l'API ou un administrateur règle ; `rename.stores` le renomme. Une attache défaite ou rompue arrête le versement : l'assembly larguée garde son contenu et sa masse. L'opcode `SET_ATTACHMENT_FEEDS` (136, 40 octets, puis 8 par versement, 8 au plus) pose ce qui coule à travers une attache ; le monde prédit du conducteur reçoit les mêmes versements (ABI 77). `/axion energy` dit le socket, le débit et si une assembly y est attachée.
 - R-1087 : **une variable règle un paramètre** (ADR-167 D4, amendement A15). `tuning.modifiers` relie une variable de la definition à un paramètre, avec une opération et une quantité : `values`, une par valeur d'une variable `int` (depuis son minimum) ou `bool`, ou `scale`, proportionnelle à une variable bornée — tirée de la valeur arrondie en `f32`, celle que les joueurs reçoivent. Sa cause est `<id de la definition>/<nom>` ; il passe avant les modificateurs posés, et ne se sauvegarde pas : sa variable l'est si elle est `persist`. La variable doit être `replicate: all`, pour que chaque joueur le compose (décision de Killian du 2026-11-12). La compilation refuse une quantité qui, seule, sortirait le paramètre de ses bornes ; en jeu, une écriture explicite de la variable qui l'en sortirait, ou rendrait inactif un modificateur actif, est refusée (`E-7010`), et un retour automatique (`hold` relâché, fin d'un `press`) passe, comme un retrait.
-- R-2290 : **une boîte automatique qui patine garde son rapport** (ADR-159 D6, précision, amendement A443, T-1769). Le rapport du dessus s'engage si, à la vitesse du **sol** sous les roues et les bandes motrices, il reste au-dessus de `auto_shift_down_rpm`. Une roue en l'air, et l'arbre d'un propulseur sans roue motrice (ADR-204 D3), comptent à leur propre vitesse. La descente se juge toujours au régime des roues : c'est lui qui cale le moteur.
+- R-2293 : **une boîte automatique qui patine garde son rapport** (ADR-159 D6, précision, amendement A443, T-1769). Le rapport du dessus s'engage si, à la vitesse du **sol** sous les roues et les bandes motrices, il reste au-dessus de `auto_shift_down_rpm`. Une roue en l'air, et l'arbre d'un propulseur sans roue motrice (ADR-204 D3), comptent à leur propre vitesse. La descente se juge toujours au régime des roues : c'est lui qui cale le moteur.
 
 ## 12.6 Direction et freinage
 
@@ -4311,6 +4312,8 @@ H_eff borné à [1e5, 1e11] Pa
   source de dégât), sans dimension, bornés à `[1, 64]` et `[1, 16]`. Un impact
   `SHARP` réduit `R_eff`, donc réduit `A` et augmente `d_ind` à énergie égale :
   comportement attendu d'une pointe.
+- R-2296 : **un choc fort s'étale sur ce que l'autre corps rencontre** (ADR-253 D5, amendement A445, T-1775, T-1776). Le solveur ne rend d'une face contre un mur que ses points porteurs. Si le creux du choc dépasse une cellule de la tôle, le moteur relève l'écart `g` entre les deux corps, le long de la normale, sur 12 × 12 mailles autour du contact, et cherche la profondeur commune `d` où `somme(max(0, d − g)) · aire de maille` vaut le volume écrasé : `E / hardness_pressure`, `E` étant l'énergie que 13.3 laisse à la déformation, zones et multiplicateurs compris ; `d` s'arrête à `max_disp`. Le choc se partage entre un et huit pavés, au prorata de ce qu'ils enfoncent : le découpage dont les creux plaquent le mieux la tôle contre l'autre corps, et à 5 % près celui qui a le moins de creux. Un creux qui déborde de la pièce s'agrandit, par un gain de 1 à 4 sur sa **seule** énergie de déformation, jusqu'à ce que la tôle vraiment enfoncée vaille ce volume, que la face soit plaquée à 90 %, ou que le creux atteigne `max_disp` : santé et structure n'en changent pas. Une charge tenue (R-1180) garde son propre compte.
+- R-2298 : **un petit choc au fond d'un creux n'y ajoute que son énergie** (ADR-253 D9, amendement A445, T-1779). Un choc dont le creux tient dans une cellule de la tôle part du creux que le solveur retient déjà là (ADR-235 D4). L'énergie d'un creux croissant avec le carré de sa profondeur, il y ajoute la part `(√(d₀² + d²) − d₀) / d` de ce qu'il creuserait dans une tôle intacte, `d₀` étant la profondeur du creux déjà là et `d` celle que donne son énergie (13.3bis) ; son énergie de déformation se réduit du carré de cette part, par le gain de R-2296, et ni la santé ni la structure n'en changent. Un ajout de moins d'un demi-pas du champ n'est ni gardé, ni envoyé. Sans cette règle, les secousses d'un engin posé sur un autre l'enfonçaient sans fin. Un choc plus fort fait sa propre forme (R-2296) et s'ajoute en entier : c'est l'étape 5 de 14.4 qui dit alors quand la tôle est pleine.
 - R-1157 : toutes les grandeurs produites sont finies et bornées avant écriture
   dans l'`ImpactDesc` ; une valeur non finie rejette l'impact (`E-8020`).
 - R-1158 : la stabilité numérique est assurée par les bornes ci-dessus et par le
@@ -4461,7 +4464,7 @@ v_i          f16[3], vitesse de nœud, niveau Q-4 uniquement
 ```
 
 - R-1210 : le champ plastique est la **seule** donnée autoritative. Sa quantification `i8` garantit que la reconstruction client est exacte (INV-14) et que le stockage est compact (3 octets par nœud).
-- R-1211 : `max_disp` est déclaré par région et plafonné par la validation à la moitié de la plus petite dimension de l'OBB, ce qui borne l'amplitude et évite les auto-intersections grossières (INV-18). **Pour une coque (`SHELL`), la plus petite dimension qui compte est celle du panneau — la deuxième de l'OBB —, non son épaisseur : une tôle peut plier plus que son épaisseur** (ADR-234 D7, amendement A397 ; le validateur vérifiait jusque-là le quart de la plus petite dimension, quelle que soit la région).
+- R-1211 : `max_disp` est déclaré par région et plafonné par la validation à la moitié de la plus petite dimension de l'OBB, ce qui borne l'amplitude et évite les auto-intersections grossières (INV-18). **Pour une coque (`SHELL`), la plus petite dimension qui compte est celle du panneau — la deuxième de l'OBB —, non son épaisseur : une tôle peut plier plus que son épaisseur** (ADR-234 D7, amendement A397 ; le validateur vérifiait jusque-là le quart de la plus petite dimension, quelle que soit la région). **Pour une pièce découpée en tuiles, ces dimensions sont celles de la pièce entière**, sans dépasser la moitié du plus grand côté de la tuile, qui borne aussi le rayon d'un creux : la découpe est un choix du compilateur, elle ne change pas ce que la pièce peut céder (ADR-253 D8, amendement A445, T-1778).
 
 ## 14.4 Application d'un impact (noyau déterministe)
 
@@ -4487,15 +4490,37 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
       radius = clamp(radius, R.cell_size, R.max_radius)
       (spread_factor et thickness_spread sont des constantes du matériau,
        déclarées, jamais codées en dur)
+ 2 bis. creux raide (R-2294, A445) : si depth > 0,5 · radius, ou si la
+    profondeur de l'étape 1 dépasse R.max_disp, le creux garde son volume B
+    (rayon² · profondeur) et s'élargit :
+      B = max( 2 · V_def / (PI · M.deformation_resistance²),
+               radius² · depth, radius d'avant la borne R.cell_size )
+      a = cbrt( B / 0,5 )
+      si 0,5 · a > R.max_disp : a = sqrt( B / R.max_disp )
+      empreinte = radius ; radius = clamp(a, empreinte, R.max_radius)
+      depth = min(depth, 0,5 · radius)
+    sigma reste celle de l'indenteur : à l'étape 4 elle décroît sur le creux,
+    à l'étape 7 (déchirure) sur l'empreinte seule
  3. direction : dir = -N (enfoncement), plus une composante tangentielle
       dir = normalize( -N * (1 - shear_ratio) + T * shear_ratio )
       où T est la direction tangentielle de l'impact et
       shear_ratio = E_shear / (E_normal + E_shear)
+ 3 bis. plis (R-2297, A445) : la tôle serrée s'écarte de l'axe du choc et y
+    revient, en accordéon. Pour un point x : q = x - P ; s = |q · dir| ;
+    t = q - dir · (q · dir) ; r = |q| / radius
+      onde   = 5 · R.cell_size
+      z      = s / onde - arrondi(s / onde) ; vague = 1 - 4 · |z|
+      serre  = 2,598 · r · (1 - r²), nul au-delà de r = 1
+      p      = clamp(depth / (0,5 · radius), 0, 1) ; flambe = p² · (3 - 2p)
+      pli(x) = t / sqrt(|t|² + (radius / 4)²)
+               · min(onde, 2/3 · radius) / 4 · flambe · serre · vague
  4. pour chaque nœud i du lattice dans radius autour de P :
       r  = |x_i - P| / radius
       w  = det::falloff(r)                       // (1-r²)², nul au-delà de r=1
       si le nœud est ancré : continuer
-      delta = dir * depth * w
+      delta = dir * depth * w + pli(x_i)
+      // si la cible plastique passe R.max_disp, delta = dir * depth * w : la
+      // borne sert d'abord l'enfoncement
       // séparation élastique / plastique
       sigma_local = sigma * w
       si sigma_local <= M.yield_strength :
@@ -4507,9 +4532,12 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
           d_plastique_i = det::quantize_i8(
               clamp(d_plastique_i * step + d_plast, -max_disp, +max_disp), step)
           d_élastique_i += d_élast
- 5. contrainte de non-inversion : après application, chaque cellule dont le
-    jacobien devient négatif voit ses nœuds ramenés par bissection (au plus
-    4 itérations) jusqu'à jacobien positif
+ 5. contrainte de non-inversion : après application, chaque cellule dont un
+    jacobien devient négatif pousse ses voisines : ses nœuds libres vont à
+    mi-chemin de la moyenne des huit (R-2294), sans dépasser ce que le choc y
+    a apporté, d'abord dans le sens du choc seulement, 16 passes au plus,
+    puis dans les deux, 40 au plus ; s'il en reste, leurs nœuds reviennent
+    par moitiés vers l'état d'avant
  6. accumulation : R.energy += E_def ; R.max_strain = max(...) ; R.last_seq = seq
  7. déchirure (si R.flags & ALLOW_TEAR et sigma_local > M.fracture_strength) :
     marquer la cellule TORN -> voir 14.10. sigma_local d'une cellule : la
@@ -4517,7 +4545,10 @@ ENTRÉE : point P (espace de part), normale N, énergie E_def, aire A,
  8. marquer les tranches modifiées dans dirty_slabs ; version += 1
 ```
 
-- R-1219 : **les termes de ce noyau** (ADR-237, amendement A400). `cell_size` : la plus grande arête d'une cellule. `max_radius` : la plus grande dimension de l'OBB. `R.max_strain` : une borne supérieure de ‖F − I‖ sur les cellules touchées. `max_disp` borne la **longueur** du déplacement d'un nœud, dans toute direction (INV-18). L'étape 5 juge les jacobiens des huit coins de chaque cellule touchée, sur le plastique **quantifié seul** ; un nœud à corriger revient à mi-chemin de sa valeur d'avant l'impact, quatre fois au plus, puis à cette valeur : l'état d'avant étant sain, le champ le reste toujours. Un déplacement plastique de moins d'un demi-pas s'arrondit à zéro et ne s'accumule pas : de tout petits chocs répétés ne font pas de bosse. **Ce qu'un choc creuse** (ADR-245 D7, amendement A415, T-1615) : la région frappée, les tuiles de la même pièce à sa portée, et les autres pièces du **même corps rigide** à sa portée, chacune dans son repère et selon son matériau, les 32 plus touchées au plus. Une pièce qu'un joint détache n'est pas creusée par le choc de sa voisine. Le serveur fait ces copies ; chacune voyage comme un impact ordinaire.
+- R-1219 : **les termes de ce noyau** (ADR-237, amendement A400). `cell_size` : la plus grande arête d'une cellule. `max_radius` : la plus grande dimension de l'OBB. `R.max_strain` : une borne supérieure de ‖F − I‖ sur les cellules touchées. `max_disp` borne la **longueur** du déplacement d'un nœud, dans toute direction (INV-18). L'étape 5 juge les jacobiens des huit coins de chaque cellule touchée, sur le plastique **quantifié seul** ; une cellule retournée se répartit d'abord sur ses voisines (R-2294) ; s'il en reste après ces passes, un nœud à corriger revient à mi-chemin de sa valeur d'avant l'impact, quatre fois au plus, puis à cette valeur : l'état d'avant étant sain, le champ le reste toujours. Un déplacement plastique de moins d'un demi-pas s'arrondit à zéro et ne s'accumule pas : de tout petits chocs répétés ne font pas de bosse. **Ce qu'un choc creuse** (ADR-245 D7, amendement A415, T-1615) : la région frappée, les tuiles de la même pièce à sa portée, et les autres pièces du **même corps rigide** à sa portée, chacune dans son repère et selon son matériau, les 32 plus touchées au plus. Une pièce qu'un joint détache n'est pas creusée par le choc de sa voisine. Le serveur fait ces copies ; chacune voyage comme un impact ordinaire.
+- R-2294 : **un choc plus fort creuse toujours plus** (ADR-253 D1 à D3, amendement A445, T-1770 à T-1772, T-1774, T-1780). Un creux plus raide que 0,5 (profondeur sur rayon), ou plus profond que `max_disp`, garde le volume que son énergie écrase et s'élargit (étape 2 bis) ; une cellule que le choc retourne passe ce qu'elle ne peut pas prendre à ses voisines (étape 5). **La face frappée reste où le choc l'a mise**, contre ce qui la frappe, et c'est la tôle derrière elle qui se serre ; elle ne recule que si un nœud ancré ne laisse plus de place. Un nœud ancré ne bouge pas, et aucun nœud ne va à contresens de ce que le choc fait à sa cellule, ni, sur aucun axe, plus loin que ce que le choc y a apporté : un choc ne redresse pas les précédents. Un choc venu de l'autre côté repousse la tôle, d'autant qu'il pousse lui-même. Le retour vers l'état d'avant ne sert plus qu'à une tôle déjà pleine. Avant, une cellule retournée rendait l'écart du choc, et un choc à 60 km/h pouvait ne laisser aucune marque.
+- R-2295 : **une pièce se désigne par n'importe lequel de ses nodes** (ADR-253 D4, amendement A445, T-1773). `axion.part` peut nommer la même pièce sur plusieurs nodes frères. La part de la definition d'une région ou d'un collider, et son matériau, sont ceux du node ou de son plus proche ancêtre ; mais en sortant de la pièce de l'asset, une part dont le node racine est au sommet d'une autre branche de cette pièce l'emporte sur l'ancêtre. Une part posée plus bas dans une branche n'en est qu'un morceau et ne prend pas le reste.
+- R-2297 : **une tôle serrée se plie en travers du choc** (ADR-253 D6, amendement A445, T-1777). L'écart de l'étape 3 bis suit le serrage de la tôle et non son enfoncement : nul au centre et au bord du creux, le plus fort à 0,58 rayon. Son onde ne dépend que de la maille, un choc plus large fait plus de plis et non des plis plus longs ; son ampleur est au plus un quart d'onde, et presque nulle pour un creux plat.
 - R-1220 : toutes les opérations de ce noyau utilisent exclusivement `+ - * / sqrt` et les fonctions de `det` (C-16). Aucune fonction transcendante. Ordre d'itération des nœuds fixé par index croissant.
 - R-1221 : le retour élastique est intégré chaque tick : `d_élastique_i *= (1 - M.damping·dt)`, avec seuil d'annulation. Au niveau `Q-4`, un ressort amorti est intégré à la place, produisant une oscillation de tôle.
 - R-1222 : l'accumulation est **naturellement correcte** : deux impacts successifs au même endroit s'additionnent dans le champ plastique, en saturant à `max_disp` (T-812).
@@ -6317,7 +6348,7 @@ T-1382 choc à sa mesure, accumulé, saturé ; un demi-pas répété ne laisse p
 T-1383 sous la limite tout revient, au-dessus la bosse reste ; chaque horloge n'avance que les siennes (A400, R-293, idem)
 T-1384 profondeur de l'indentation, résistance en diviseur (A400, 13.3bis, `ax-det/tests/dent.rs`)
 T-1385 un bord soudé ne bouge ni en plastique, ni en élastique, ni dans la vue réduite (A400, R-1229, `ax-deform/tests/field.rs`)
-T-1386 aucune cellule ne reste retournée ; correction par moitiés, puis retour (A400, R-1219, `ax-det/tests/dent.rs`)
+T-1386 aucune cellule ne reste retournée, quel que soit le choc ; répartition, puis moitiés, puis retour (A400, A445, R-1219, R-2294, `ax-det/tests/dent.rs`)
 T-1387 max_disp tenu dans toute direction ; région ou matériau malsain refusé (A400, INV-18, idem)
 T-1388 intacte ou réparée, une assembly ne coûte ni page ni pas ; réparation par part (A400, INV-16, R-1299, `ax-deform/tests/field.rs`)
 T-1389 normale analytique contre surface déplacée (A400, R-1200, idem)
@@ -6325,7 +6356,7 @@ T-1390 aucune allocation dans la boucle chaude après échauffement (A400, R-129
 T-1391 axion-cli deform : le champ du magasin, un OBJ creusé où le choc tombe, l'impossible refusé (A400, R-830, `ax-cli`)
 T-1392 baisse puis remontée de niveau : champ gardé ; la vue est la moyenne des nœuds (A400, R-1231, `ax-deform/tests/field.rs`)
 T-1393 mille objets sous plafond ; report borné ; les pages reprennent où elles s'étaient arrêtées (A400, 14.11, idem)
-T-1394 vecteurs d'or du noyau 2, ceux du noyau 1 inchangés ; poids d'un impact sans FMA (A400, R-513, `ax-det/tests`)
+T-1394 vecteurs d'or du noyau 3, ceux du noyau 1 inchangés ; poids d'un impact sans FMA (A400, R-513, `ax-det/tests`)
 T-1395 par blocs de huit nœuds, les bits du scalaire (A400, R-1291, `ax-det/tests/dent.rs`)
 T-1396 instantané : aller-retour au bit près, abîmé il est refusé et ne change rien (A400, R-1721, `ax-deform/tests/field.rs`)
 T-1397 IF-04, les commandes et les options à la frontière (A400, R-293, R-294, `ax-ffi/tests/deform_abi.rs`, `abi.rs`, `ax-model`)
@@ -6476,7 +6507,8 @@ T-1614 le code du client ne lit que des réglages qu'un client distant a : aucun
 T-1615 un choc creuse les pièces du même corps à sa portée, au même endroit de l'asset à un pas de quantification près, chacune selon son
        matériau ; ni un autre corps, ni une pièce éloignée ; 32 voisines au plus (A415, `ax-deform/tests/handoff.rs`)
 T-1616 le choc de référence de 14.14, sans jeu : le buggy d'exemple compilé, lancé contre un mur de pierre à 4, 8, 12, 16 et 20 m/s ; le creux
-       croît avec la vitesse, se voit à 12 m/s (5 cm au moins), s'accumule et reste borné (A415, `ax-ffi/tests/choc_de_reference.rs`)
+       croît avec la vitesse, se voit à 12 m/s (5 cm au moins), s'accumule et reste borné : trois chocs de suite plient la tôle toujours plus,
+       et le fond d'un creux ne remonte pas quand le choc revient du même côté (A415, A445, `ax-ffi/tests/choc_de_reference.rs`)
 T-1617 une assembly que le rendu découvre, ou retrouve, passe par le niveau 0 : le natif réécrit tout son champ (A415, `DeformCommandsTest`)
 T-1618 `DEFORMED` et `DAMAGED` d'un `BodyState` disent vrai pour tous les corps de l'assembly, avant et après un choc (A415, idem T-1616)
 T-1619 en jeu, cinq vitesses contre un mur : chaque véhicule lancé est déformé, l'intact non, et le rendu tient encore chaque champ quand la
@@ -6607,7 +6639,19 @@ T-1766 un impact se construit sans aire, ni masse, ni origine ; sans point, norm
 T-1767 `/axion damage <cible> hit <énergie>`, tapée à la console, abîme une part (A442, R-810, `DommageGameTests`)
 T-1768 une assembly dont la boîte dépasse de plus de deux chunks tourne sans attendre celui qui est en route (A441, R-2289, `SondeDuFluideGameTests`)
 T-1769 des roues ou des chenilles qui patinent ne font pas hésiter la boîte automatique : elle garde sa première et le moteur pousse sans arrêt ; là où elles
-       mordent, en l'air, ou sur un arbre sans roue, elle monte comme avant (A443, R-2290, `ax-vehicle`, `ax-physics/tests/vehicles.rs`, `tests/tracks.rs`)
+       mordent, en l'air, ou sur un arbre sans roue, elle monte comme avant (A443, R-2293, `ax-vehicle`, `ax-physics/tests/vehicles.rs`, `tests/tracks.rs`)
+T-1770 de 1 à 150 kJ, un choc plus fort creuse toujours plus et garde son volume ; les points d'un même contact s'ajoutent (A445, R-2294, `ax-det/tests/dent.rs`)
+T-1771 un creux raide s'élargit sans saut, à volume égal, jusqu'à la borne de la tôle (A445, R-2294, idem)
+T-1772 ce qu'une cellule ne peut prendre passe à ses voisines, la face frappée reste où le choc l'a mise, et aucun choc ne ramène un nœud des précédents (A445, R-2294, idem)
+T-1773 une pièce nommée sur plusieurs nodes prend la part et le matériau de la definition par n'importe lequel (A445, R-2295, `ax-ffi/src/impacts.rs`)
+T-1774 à deux tonnes, le buggy creuse plus qu'à 340 kg, et toujours plus de 4 à 20 m/s (A445, R-2294, `ax-ffi/tests/choc_de_reference.rs`)
+T-1775 un mur enfonce tout ce qu'il rencontre, et la profondeur commune rend le volume du choc (A445, R-2296, `ax-physics`, `impacts`)
+T-1776 un poteau n'enfonce que sa largeur, et entraîne la tôle autour (A445, R-2296, idem)
+T-1777 un choc raide plisse la tôle en travers, d'un côté puis de l'autre ; une bosse reste une bosse (A445, R-2297, `ax-det/tests/dent.rs`)
+T-1778 une pièce en tuiles cède autant que la pièce entière (A445, R-1211, `ax-asset/tests/deform_compile.rs`)
+T-1779 un petit choc répété au même endroit ne creuse pas sans fin ; un choc fort, si (A445, R-2298, `ax-physics`, `impacts`)
+T-1780 répartir ne déplace aucun nœud de plus que ce que le choc a déplacé : un choc de côté ne rend pas un creux de face (A445, R-2294,
+       `ax-det/tests/dent.rs`)
 T-1650 deux côtés divergés convergent : le champ d'un client qui a reçu d'autres chocs que le serveur se remplace par le sien (T-824,
        `ax-ffi/tests/deform_convergence_abi.rs`)
 T-1651 une rafale de deux plafonds de pages part en deux frames, même si le premier engin change encore (A423, T-913, `DeformStoreTest`)
@@ -9823,8 +9867,9 @@ assouplir ou reporter une règle qui ne sert pas le projet : l'amendement le dit
 | A440 | 2026-12-31 | recette de M6, film de la casse ; ADR-252, précise ADR-235 D4 et ADR-236 D2 (choix recommandé, sous l'autonomie donnée par Killian) | 13.3 : R-2288 ; 13.5 : R-1180 précisée, R-2287 ; 21.11 : T-1761 à T-1763 ; A.7 : CAP-126 | deux défauts corrigés : une charge posée sur une tôle ne laissait aucun creux qui dure, et une coque qui raclait un quai poussait sa tôle le long d'elle-même, sans rien à voir ; le noyau déterministe ne change pas ; ni ABI, ni protocole, ni schéma, ni format |
 | A441 | 2026-12-31 | recette de M6, enquête sur T-1199 ; ADR-213, précision (choix recommandé, sous l'autonomie donnée par Killian) | 5.30 : R-2289 ; 21.11 : T-1765, T-1768 | défaut corrigé : une hélice, un ballast ou un propulseur qui dépassait sur un chunk pas prêt, ou un engin de plus de deux chunks de portée, arrêtait le serveur le temps de le générer ; ni ABI, ni protocole, ni schéma, ni format |
 | A442 | 2026-12-31 | recette de M6, campagne de l'arrêt d'un serveur ; ADR-243, précision (choix recommandé, sous l'autonomie donnée par Killian) | 23.2 : R-1762 précisée ; 21.11 : T-1766, T-1767 | défaut corrigé : `/axion damage <cible> hit` échouait toujours, et l'exemple du guide était refusé, faute d'aire, de masse et d'origine ; l'API ne demande rien de plus et accepte davantage ; ni ABI, ni protocole, ni schéma, ni format |
-| A443 | 2026-12-31 | recette de M6, film de la casse ; ADR-159 D6, précision (choix recommandé, sous l'autonomie donnée par Killian) | 12.5 : R-2290 ; 21.11 : T-1769 | défaut corrigé : une boîte automatique dont les roues ou les chenilles patinaient montait et redescendait sans fin, et coupait le couple à chaque fois ; ni ABI, ni protocole, ni schéma, ni format |
+| A443 | 2026-12-31 | recette de M6, film de la casse ; ADR-159 D6, précision (choix recommandé, sous l'autonomie donnée par Killian) | 12.5 : R-2293 ; 21.11 : T-1769 | défaut corrigé : une boîte automatique dont les roues ou les chenilles patinaient montait et redescendait sans fin, et coupait le couple à chaque fois ; ni ABI, ni protocole, ni schéma, ni format |
 | A444 | 2026-12-31 | décision de Killian, clôture de M6 | 37.2 : bloc M11 ; 28.6 : R-2160 précisée ; A.7 : CAP-123 à CAP-131 | les jalons proposés à l'ouverture de M6 sont confirmés, CAP-123 à CAP-130 à M6 et CAP-131 à M7 ; le rejeu d'incident (`axion-cli replay`, `debug.record_incidents`), écrit sans jalon, va à M11 ; aucun code |
+| A445 | 2026-12-31 | recette de M6, film des chocs avec une berline réelle ; ADR-253, précise ADR-234 D7, ADR-235 D3, ADR-236, ADR-237 D3 et ADR-242 D6 (choix recommandé, sous l'autonomie donnée par Killian) | 14.4 : R-1211 précisée, R-2294, R-2295, R-2297 ; 13.3bis : R-2296, R-2298 ; 21.11 : T-1386, T-1394 et T-1616 précisées, T-1770 à T-1780 | défauts corrigés : un choc trop fort s'annulait, une pièce nommée sur plusieurs nodes prenait l'acier massif, un mur ne creusait que sous deux ou quatre points, et une grande pièce en tuiles cédait moins que la même d'un seul tenant ; `DET_KERNEL_VERSION` 3 et `COMPILER_VERSION` 21 : les assets se recompilent au premier lancement ; ni ABI, ni protocole, ni schéma, ni sauvegarde |
 | A336 | 2026-12-24 | ADR-219, tranche 10 (choix recommandés, sous l'autonomie donnée par Killian) : un marcheur garde ses pattes | 12.1 : R-1131, R-1128 précisée ; 12.9 : T-1133 précisé, T-1170 à T-1175 ; 22.2 : `axion:v` 9, `axion:legs`, `axion:leg_names`, `axion:leg_gait` ; `rename.legs`, `rename.gaits` | frontières : ABI 75, `SIM_OUT` 23, opcode 133 (`RESUME_LEGS`), protocole `AXION-39`, `persistence-9.md` ; ni `DEFN` (14), ni bloc d'état (15), ni numéro de schéma de definition (18, non publié, où entrent les deux renommages) ; défauts corrigés : un pied posé se reprenait sous la hanche au plat, le monde prédit lisait direction et pédales sans la quantification du serveur, et la vue du véhicule prédit n'avait pas ses pattes |
 | A352 | 2026-12-24 | ADR-168, précision : ce que T-415 juge d'un hélicoptère, l'appui sur une machine chargée, la charge portée prédite | 21.8 : R-1683 précisée (une correction qui n'acquitte aucune entrée neuve ne compte pas) ; 21.11 : T-415 précisé, T-1190 à T-1193 ; A.7 : CAP-34 | ni format, ni ABI, ni protocole, ni schéma, ni clé de configuration (la description de `net.prediction_max_corrections` est complétée) ; défaut corrigé : des corrections reçues d'un coup après un calage du client coupaient la prédiction ; les seuils de T-415 ne changent pas |
 | A351 | 2026-12-24 | ADR-209, tranche 7, décidée par Killian : l'azimut d'un occupant debout, relatif à son siège | 12.10 : R-1119 précisée ; 21.4 : `C2S_Azimuth` ; 21.5 : R-1668, R-1662 précisée, l'entrée porte les azimuts, ses drapeaux passent de u16 à varint ; 21.9 : R-1690, les azimuts comptés avec les places portées ; 21.11 : T-1150 à T-1155 | frontière : protocole `AXION-38`, descripteur 24 ; ni ABI, ni `DEFN`, ni bloc d'état, ni schéma, ni sauvegarde, ni clé de configuration ; défaut corrigé : vu d'un autre client, un occupant debout tournait de 143° en une image au passage d'un pôle |

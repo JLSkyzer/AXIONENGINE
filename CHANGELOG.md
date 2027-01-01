@@ -9,12 +9,16 @@ Definition of Done (PARTIE 37.3).
 ## [Non publie]
 
 ### Ajoute
+- **Un choc fort plie vraiment la tôle** (recette de M6, amendement A445, ADR-253, R-1211, R-2294 à R-2298, T-1770 à T-1780) : une voiture de deux tonnes lancée contre un mur gardait de 0 à 2 cm de creux, elle en
+  garde 15 cm à 4 m/s et 70 cm à 20 m/s. La tôle effaçait un choc trop fort pour ses cellules, et une pièce nommée sur plusieurs nodes prenait l'acier massif au lieu de son matériau. Un mur enfonce maintenant toute la face
+  qu'il rencontre, un poteau sa largeur ; la tôle serrée se plie en accordéon ; une grande pièce cède autant que sa taille le permet ; un engin posé sur un autre ne l'enfonce plus sans fin en tremblant. `axion:sheet_metal` est plus tendre et ne revient presque plus.
+  `DET_KERNEL_VERSION` 3, compilateur 21 : les assets se recompilent au premier lancement ; ni ABI, ni protocole, ni sauvegarde ne changent.
 - Un serveur dédié garde les dégâts reçus juste avant son arrêt (recette de M6, amendement A439, ADR-251, R-2286, T-1760, T-1764) : ils revenaient à la dernière sauvegarde automatique, jusqu'à cinq minutes plus tôt.
 - Rouvrir un monde solo sans quitter le jeu ne projette plus les engins garés (recette de M6, amendement A439, ADR-251, T-1758, T-1759) : ils naissaient sur leur propre fantôme de la partie d'avant. ABI 92 ; ni protocole,
   ni sauvegarde ne changent.
 - Une charge posée sur une tôle y laisse un creux qui dure (recette de M6, amendement A440, ADR-252, R-2287, CAP-126, T-1761, T-1762) : un char sur le toit d'une voiture l'enfonce, jusqu'à ce que la tôle le porte ou
   jusqu'à sa borne. Et racler un quai ne pousse plus la tôle le long d'elle-même (R-2288, T-1763) : ce qui frotte use, ce qui appuie creuse.
-- Un engin à boîte automatique qui patine pousse sans à-coups (recette de M6, amendement A443, ADR-159, R-2290, T-1769) : dans la boue, sur la glace ou contre un obstacle, la boîte montait et redescendait sans fin, et
+- Un engin à boîte automatique qui patine pousse sans à-coups (recette de M6, amendement A443, ADR-159, R-2293, T-1769) : dans la boue, sur la glace ou contre un obstacle, la boîte montait et redescendait sans fin, et
   coupait le couple à chaque fois. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - Une hélice, un ballast ou un propulseur qui dépasse sur un chunk pas prêt n'arrête plus le serveur, ni un engin de plus de 64 m (recette de M6, amendement A441, R-2289, T-1765, T-1768).
 - `/axion damage <cible> hit <énergie>` frappe vraiment (recette de M6, amendement A442, R-1762, T-1766, T-1767) : la commande échouait toujours. Un mod n'a plus à dire l'aire, la masse ni l'origine d'un impact.

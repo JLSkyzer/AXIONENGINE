@@ -174,6 +174,49 @@ impl DeformRegionDesc {
         }
     }
 
+    /// Plafond de `max_disp` d'une tuile d'une pièce de demi-dimensions `piece` (R-1211, amendement A445) : celui de la **pièce**, parce que
+    /// la découpe en tuiles ne change rien à ce qu'une coque de trois mètres peut céder. Il s'arrête à la plus grande demi-dimension de la
+    /// tuile : le rayon d'un creux y est borné par son plus grand côté (R-1219), et garde ainsi une pente que les cellules tiennent
+    /// (R-2294).
+    #[must_use]
+    pub fn max_disp_limit_in(&self, piece: [f32; 3]) -> f32 {
+        let widest = self.obb_half.iter().copied().fold(0.0, f32::max);
+        let whole = Self {
+            obb_half: piece,
+            ..*self
+        };
+        whole.max_disp_limit().min(widest)
+    }
+
+    /// Les demi-dimensions de la pièce dont la région de rang `rank` est une tuile ; les siennes si elle n'en est pas une.
+    #[must_use]
+    pub fn piece_half(regions: &[Self], rank: usize) -> [f32; 3] {
+        let Some(own) = regions.get(rank) else {
+            return [0.0; 3];
+        };
+        if !own.has(region_flags::TILED) {
+            return own.obb_half;
+        }
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+            .map(|axis| rotate(own.obb_rot, axis));
+        let mut low = own.obb_half.map(|half| -half);
+        let mut high = own.obb_half;
+        for tile in regions.iter().filter(|tile| {
+            tile.has(region_flags::TILED)
+                && (tile.part, tile.root_node, tile.obb_rot)
+                    == (own.part, own.root_node, own.obb_rot)
+        }) {
+            for (axis, direction) in axes.iter().enumerate() {
+                let at: f32 = (0..3)
+                    .map(|c| (tile.obb_center[c] - own.obb_center[c]) * direction[c])
+                    .sum();
+                low[axis] = low[axis].min(at - tile.obb_half[axis]);
+                high[axis] = high[axis].max(at + tile.obb_half[axis]);
+            }
+        }
+        core::array::from_fn(|axis| 0.5 * (high[axis] - low[axis]))
+    }
+
     /// Rang d'un nœud du lattice depuis ses trois coordonnées entières, x d'abord (R-1220).
     #[must_use]
     pub const fn node_index(&self, node: [u8; 3]) -> usize {

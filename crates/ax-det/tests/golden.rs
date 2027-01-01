@@ -122,7 +122,7 @@ fn t820_le_fichier_compte_au_moins_les_dix_mille_cas_de_r513() {
 }
 
 #[test]
-fn t1394_la_version_2_n_a_change_aucune_sortie_de_la_version_1() {
+fn t1394_aucune_version_n_a_change_une_sortie_de_la_version_1() {
     // Les cas anciens restent en tête du fichier nouveau, entrées et sorties : la différence entre deux versions se lit.
     let ancien = chemin().with_file_name("kernel-v1.txt");
     let ancien = lignes_de_cas(&std::fs::read_to_string(ancien).expect("vecteurs de la version 1"));

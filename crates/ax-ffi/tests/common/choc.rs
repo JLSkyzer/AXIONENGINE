@@ -74,9 +74,14 @@ pub fn modele(nom: &str, asset_id: u64) -> Vec<u8> {
 
 /// Le `DEFN` du buggy d'exemple, sans ses roues : 340 kg, ses trois parts, chacune son matériau.
 pub fn defn_buggy(materiaux: [u16; 3]) -> Vec<u8> {
+    defn_buggy_de(340.0, materiaux)
+}
+
+/// Le même, d'une autre masse : c'est l'énergie du choc qui change, pas ce qu'il frappe.
+pub fn defn_buggy_de(masse: f32, materiaux: [u16; 3]) -> Vec<u8> {
     // 2 : un corps simulé.
     let mut body = BodyDesc::undeclared(2);
-    body.mass = 340.0;
+    body.mass = masse;
     body.center_of_mass = [0.0, 0.45, 0.0];
     body.ccd = 1;
     // Sans pesanteur : le châssis n'a pas de roues ici, il irait frotter au sol avant le mur.
@@ -234,6 +239,8 @@ pub fn materiaux() -> (u32, Vec<u8>) {
         name_hash: 1,
         hardness_pressure: contenu("sheet_metal", "hardness_pressure"),
         yield_strength: contenu("sheet_metal", "yield_strength"),
+        plasticity: contenu("sheet_metal", "plasticity"),
+        energy_absorption: contenu("sheet_metal", "energy_absorption"),
         ..acier
     };
     let pierre = PhysicsMaterial {
@@ -270,10 +277,19 @@ pub fn mur(x: i32) -> (u32, Vec<u8>) {
 }
 
 pub fn vitesse(handle: Handle, z: f32) -> (u32, Vec<u8>) {
+    // Linéaire et angulaire imposées.
+    imposer(handle, 3, z)
+}
+
+/// Ne laisse pas un corps tourner, sans rien changer à sa vitesse : des roues au sol tiennent ainsi une voiture droite.
+pub fn tenir_droit(handle: Handle) -> (u32, Vec<u8>) {
+    imposer(handle, 2, 0.0)
+}
+
+fn imposer(handle: Handle, lesquelles: u32, z: f32) -> (u32, Vec<u8>) {
     let mut payload = handle.index.to_le_bytes().to_vec();
     payload.extend_from_slice(&handle.generation.to_le_bytes());
-    // Linéaire et angulaire imposées.
-    payload.extend_from_slice(&3u32.to_le_bytes());
+    payload.extend_from_slice(&lesquelles.to_le_bytes());
     for value in [0.0f32, 0.0, z, 0.0, 0.0, 0.0] {
         payload.extend_from_slice(&value.to_le_bytes());
     }
@@ -298,6 +314,14 @@ pub fn joueurs(voies: usize) -> (u32, Vec<u8>) {
 pub type Place = (u32, f64, u32);
 
 pub fn places(ctx: u64, count: usize) -> Vec<Place> {
+    places_et_caps(ctx, count)
+        .into_iter()
+        .map(|(place, _)| place)
+        .collect()
+}
+
+/// La place de chaque corps, et le cosinus de l'angle entre son axe z et celui du monde : 1 s'il fait face au mur, 0 s'il est de côté.
+pub fn places_et_caps(ctx: u64, count: usize) -> Vec<(Place, f32)> {
     let output = acquerir(ctx, BufferKind::SimOut, 0);
     // SAFETY: le tampon est acquis, et la lecture finit avant qu'il ne soit rendu.
     let bytes = unsafe {
@@ -309,7 +333,14 @@ pub fn places(ctx: u64, count: usize) -> Vec<Place> {
             let index = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("rang"));
             let z = f64::from_le_bytes(bytes[at + 24..at + 32].try_into().expect("z"));
             let flags = u32::from_le_bytes(bytes[at + 72..at + 76].try_into().expect("drapeaux"));
-            (index, z, flags)
+            let turn = |c: usize| {
+                let at = at + 32 + c * 4;
+                f32::from_le_bytes(bytes[at..at + 4].try_into().expect("rotation"))
+            };
+            (
+                (index, z, flags),
+                1.0 - 2.0 * (turn(0).powi(2) + turn(1).powi(2)),
+            )
         })
         .collect();
     relacher(ctx, output);
@@ -372,6 +403,15 @@ pub fn champs(ctx: u64, handle: Handle) -> Vec<Champ> {
             (name, moves)
         })
         .collect()
+}
+
+/// Ce qu'une assembly a plié en tout : la somme des déplacements de ses nœuds, en mètres.
+pub fn plie(champs: &[Champ]) -> f32 {
+    champs
+        .iter()
+        .flat_map(|(_, nodes)| nodes)
+        .map(|n| longueur(*n))
+        .sum()
 }
 
 pub fn longueur(v: [f32; 3]) -> f32 {

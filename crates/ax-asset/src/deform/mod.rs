@@ -335,23 +335,6 @@ pub(crate) fn compile_deformation(
             material: 0,
             _pad: 0,
         };
-        let limit = desc.max_disp_limit();
-        desc.max_disp = match group
-            .declared
-            .as_ref()
-            .and_then(|d| d.max_disp)
-            .filter(|d| d.is_finite() && *d > 0.0)
-        {
-            Some(declared) if declared > limit => {
-                warnings.push(format!(
-                    "région « {name} » : max_disp {declared} m au-delà du plafond de R-1211 ({limit} m), ramené à ce plafond"
-                ));
-                limit
-            }
-            Some(declared) => declared,
-            None => limit,
-        };
-
         // Les nœuds ancrés : les faces déclarées, et ce qu'une part liée touche des autres (A417). Une face de couture n'est
         // jamais un bord.
         let welded = links
@@ -464,11 +447,24 @@ pub(crate) fn compile_deformation(
         }
     }
 
-    // Les tuiles d'une pièce n'ont pas toutes autant de mailles : elles prennent la plus petite borne de déplacement, pour que
-    // deux tuiles aient le même pas et disent le même bord à leur couture (R-2282).
+    // La borne de déplacement se lit sur la pièce entière (R-1211), une fois toutes ses tuiles connues. Elles n'ont pas toutes autant de
+    // mailles : elles prennent la plus petite, pour que deux tuiles aient le même pas et disent le même bord à leur couture (R-2282).
     let mut shared = vec![f32::INFINITY; groups.len()];
-    for ((group, _), region) in flat.iter().zip(&regions) {
-        shared[*group] = shared[*group].min(region.max_disp);
+    for (rank, (group, _)) in flat.iter().enumerate() {
+        let piece = DeformRegionDesc::piece_half(&regions, rank);
+        let limit = regions[rank].max_disp_limit_in(piece);
+        let declared = groups[*group]
+            .declared
+            .as_ref()
+            .and_then(|d| d.max_disp)
+            .filter(|d| d.is_finite() && *d > 0.0);
+        if let Some(declared) = declared.filter(|declared| *declared > limit) {
+            warnings.push(format!(
+                "région « {} » : max_disp {declared} m au-delà du plafond de R-1211 ({limit} m), ramené à ce plafond",
+                names[rank]
+            ));
+        }
+        shared[*group] = shared[*group].min(declared.unwrap_or(limit).min(limit));
     }
     for ((group, _), region) in flat.iter().zip(&mut regions) {
         region.max_disp = shared[*group];
