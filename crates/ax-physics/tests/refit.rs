@@ -194,6 +194,45 @@ fn t1405_un_corps_eveille_tombe_dans_le_creux() {
     }
 }
 
+/// T-1783 — un corps posé dont la tôle change sans qu'il bouge repose aussitôt sur sa forme nouvelle : aucun contact ne reste
+/// sur l'ancienne.
+#[test]
+fn t1783_un_corps_pose_repose_sur_sa_forme_nouvelle() {
+    let mut world = world();
+    add(
+        &mut world,
+        BodyKind::Static,
+        -0.5,
+        &[collider(slab([10.0, 0.5, 10.0]), Vec3::ZERO)],
+    );
+    let plate = add(
+        &mut world,
+        BodyKind::Dynamic,
+        0.2,
+        &[collider(slab([1.0, 0.2, 1.0]), Vec3::ZERO)],
+    );
+    world.apply_body_desc(
+        plate,
+        &BodyDesc {
+            can_sleep: 0,
+            ..BodyDesc::undeclared(2)
+        },
+    );
+    steps(&mut world, 30);
+    // Le dessous remonte deux fois : de la boîte à un morceau taillé, puis d'un morceau à l'autre.
+    for raised in [0.1, 0.2] {
+        let shape = RefitShape::carved(&[block([-1.0, raised - 0.2, -1.0], [1.0, 0.2, 1.0])], &[])
+            .expect("dalle amincie");
+        assert!(world.refit_collider(plate, 0, &shape, false, MASS_THRESHOLD));
+        steps(&mut world, 60);
+        let height = world.pose(plate).expect("dalle").translation.y;
+        assert!(
+            (height - (0.2 - raised)).abs() < 1.0e-2,
+            "dessous remonté de {raised} m : la dalle est à {height} m"
+        );
+    }
+}
+
 /// T-1406 — une forme qui déborde de l'ancienne est vue des requêtes de zone avant tout pas ; un contact neuf avec un corps
 /// éveillé réveille, un autre changement du même collider aussi.
 #[test]

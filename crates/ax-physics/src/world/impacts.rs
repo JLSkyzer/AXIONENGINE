@@ -371,6 +371,25 @@ impl AssemblyImpacts {
     }
 }
 
+/// Ce que les contacts d'une assembly lui prennent et lui rendent en un tick, en joules.
+#[derive(Debug, Clone, Copy, Default)]
+struct Balance {
+    taken: f64,
+    /// Par les normales seules : un frottement qui pousse est un tapis ou une bande, dont le moteur paie l'énergie.
+    given: f64,
+}
+
+impl Balance {
+    /// La part de ce qu'ils prennent qui se perd vraiment.
+    fn lost(&self) -> f64 {
+        if self.taken > 0.0 {
+            (1.0 - self.given / self.taken).max(0.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Une paire au contact pendant le tick, une par sens de normale : ce que ses sous-pas ont dissipé, et la géométrie du
 /// plus fort.
 #[derive(Debug, Clone)]
@@ -400,6 +419,11 @@ impl Touch {
             .iter()
             .fold(Vec3::ZERO, |sum, (at, weight)| sum + at[side] * *weight)
             / total.max(f32::MIN_POSITIVE)
+    }
+
+    /// Ce que la normale puis le frottement ont pris au mouvement, en joules ; un contact qui a rendu n'a rien pris.
+    fn taken(&self) -> [f64; 2] {
+        [self.normal_work.max(0.0), self.shear_work.max(0.0)]
     }
 }
 
@@ -1074,6 +1098,37 @@ impl PhysicsWorld {
             .unwrap_or_default()
     }
 
+    /// Les assemblies que ce contact touche.
+    fn struck_by(&self, touch: &Touch) -> impl Iterator<Item = u64> + '_ {
+        touch.colliders.into_iter().filter_map(|handle| {
+            let body = self.inner.colliders.get(handle)?.parent()?;
+            let assembly = self
+                .identity
+                .get(&crate::body::BodyId::from_handle(body))?
+                .assembly;
+            (!assembly.is_absent()).then(|| handle_key(assembly))
+        })
+    }
+
+    /// Le bilan du tick de chaque assembly, sur tous ses contacts (R-2299). Un contact seul ne dit pas ce qui se perd : un engin
+    /// coincé entre deux faces reçoit de l'une ce que l'autre lui prend, à des forces immenses, et n'y laisse presque rien.
+    fn balances(&self, touches: &BTreeMap<TouchKey, Touch>) -> BTreeMap<u64, Balance> {
+        let mut balances: BTreeMap<u64, Balance> = BTreeMap::new();
+        for touch in touches.values() {
+            let taken: f64 = touch.taken().iter().sum();
+            let given = (-touch.normal_work).max(0.0);
+            if !(taken + given).is_finite() {
+                continue;
+            }
+            for assembly in self.struck_by(touch) {
+                let balance = balances.entry(assembly).or_default();
+                balance.taken += taken;
+                balance.given += given;
+            }
+        }
+        balances
+    }
+
     fn resolve_touches(
         &mut self,
         elapsed: f32,
@@ -1081,6 +1136,7 @@ impl PhysicsWorld {
         pushes: &mut BTreeSet<(u64, u64)>,
     ) {
         let touches = core::mem::take(&mut self.impacts.touches);
+        let balances = self.balances(&touches);
         let mut held = BTreeMap::new();
         for (key, touch) in touches {
             let force = touch.impulse / elapsed;
@@ -1096,7 +1152,12 @@ impl PhysicsWorld {
             now[0] = force;
             held.insert(key, now);
 
-            let (normal_work, shear_work) = (touch.normal_work.max(0.0), touch.shear_work.max(0.0));
+            let lost = self
+                .struck_by(&touch)
+                .filter_map(|assembly| balances.get(&assembly))
+                .map(Balance::lost)
+                .fold(1.0, f64::min);
+            let [normal_work, shear_work] = touch.taken().map(|work| work * lost);
             if !(normal_work + shear_work).is_finite() || !force.is_finite() {
                 self.impacts.counters.rejected += 1;
                 continue;

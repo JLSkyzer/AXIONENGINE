@@ -1,5 +1,7 @@
+// Modified for AXION ENGINE (ADR-152, ADR-123, 2027-01-01): waking a body its caller put to sleep among awake ones wakes
+// all those of its island (P13). See third_party/rapier3d/AXION.md.
 use crate::alloc_prelude::*;
-use crate::dynamics::{RigidBodyHandle, RigidBodySet};
+use crate::dynamics::{RigidBodyChanges, RigidBodyHandle, RigidBodySet};
 use crate::geometry::NarrowPhase;
 
 use super::{Island, IslandManager};
@@ -35,6 +37,9 @@ impl IslandManager {
         if bodies.get(handle).map(|rb| !rb.is_fixed()) == Some(true) {
             let rb = bodies.index_mut_internal(handle);
 
+            // AXION (P13): `RigidBody::wake_up` already cleared the flag, and left the change behind.
+            let was_asleep =
+                rb.activation.sleeping || rb.changes.contains(RigidBodyChanges::SLEEP);
             rb.activation.wake_up(strong);
             let persistent_id = rb.ids.island_id;
             let island_to_wake_up = rb.ids.active_island_id;
@@ -69,9 +74,34 @@ impl IslandManager {
                     }
                     return;
                 }
+                if was_asleep {
+                    self.axion_wake_held(bodies, persistent_id as usize);
+                }
             }
 
             self.wake_up_island(bodies, island_to_wake_up as usize);
+        }
+    }
+
+    /// AXION (P13): wakes the bodies their caller put to sleep (`RigidBody::sleep`) in an island that stayed awake. An
+    /// island wakes as a single unit: one left asleep would be a wall to the others.
+    fn axion_wake_held(&mut self, bodies: &mut RigidBodySet, persistent_id: usize) {
+        let Some(island) = self.persistent.islands.get(persistent_id) else {
+            return;
+        };
+        let held: Vec<RigidBodyHandle> = island
+            .bodies
+            .iter()
+            .filter(|h| bodies.get(**h).is_some_and(|rb| rb.activation.sleeping))
+            .copied()
+            .collect();
+        // The joints of a body are selected from its sleep state, once per epoch.
+        self.bump_active_set_epoch();
+        for handle in held {
+            let rb = bodies.index_mut_internal(handle);
+            rb.activation.wake_up(true);
+            let chunk = rb.ids.active_island_id;
+            self.wake_up_island(bodies, chunk as usize);
         }
     }
 

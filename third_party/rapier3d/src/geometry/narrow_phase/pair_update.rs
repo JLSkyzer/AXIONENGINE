@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-152, ADR-123, ADR-238, 2027-01-01): a pair of bodies put to sleep among awake ones is
+// selectable again once woken (P13); a changed shape recomputes its contacts (P9). See third_party/rapier3d/AXION.md.
 //! The per-pair contact-update kernel shared by `compute_contacts`' serial and
 //! parallel dispatch paths: contact recycling, pair filtering, manifold
 //! computation, solver-contact generation, and begin/end-touch bookkeeping.
@@ -144,7 +146,9 @@ pub(super) fn process_pair(
                     // SAFETY: each pair is processed at most once per update (disjoint slots).
                     let mut requalified = false;
                     let hint = unsafe { &mut *hints_ptr.0.add(edge_id as usize) };
-                    if *hint & PAIR_HINT_COUNT_MASK == 0 {
+                    // AXION (P13): two bodies their caller put to sleep keep their manifolds counted; the pair is
+                    // selectable again as soon as one wakes.
+                    if *hint & PAIR_HINT_COUNT_MASK == 0 || *hint & PAIR_HINT_DYN_BIT == 0 {
                         let dyn_awake = |co: &crate::geometry::Collider| {
                             co.parent.is_some_and(|p| {
                                 let rb = &bodies[p.handle];
@@ -285,6 +289,12 @@ pub(super) fn process_pair(
         {
             // The shape changed so the workspace is no longer valid.
             pair.workspace = None;
+            // AXION (P9): parry keeps the points of two shapes whose relative pose did not move, and here they lie on the
+            // old shape: a body at rest would stay on it. Nothing is opposite to a null normal, so every manifold is
+            // computed again, and its points still hand their impulses over.
+            for manifold in &mut pair.manifolds {
+                manifold.local_n2 = crate::math::Vector::ZERO;
+            }
         }
 
         let pos12 = co1.pos.inv_mul(&co2.pos);

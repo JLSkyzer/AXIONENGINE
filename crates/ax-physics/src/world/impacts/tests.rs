@@ -205,6 +205,70 @@ fn t1340_un_corps_qui_glisse_rend_toute_son_energie_et_le_repos_n_en_a_pas() {
     accord("glissade", perdue, rapportee, 0.1);
 }
 
+// R-2299 : une boîte coincée entre un plancher et un plafond trop proches. Le solveur la serre des deux côtés à des forces immenses ;
+// ce que l'un lui rend, l'autre le reprend, et rien ne se dissipe là que ce qu'elle a vraiment perdu.
+#[test]
+fn t1781_un_engin_coince_ne_paie_que_ce_qu_il_perd() {
+    let lisse = ContactMaterial {
+        friction: 0.0,
+        ..ContactMaterial::default()
+    };
+    let (mut tout, mut secousses) = (0.0f64, 0);
+    for rang in 0..12u8 {
+        let rang = f32::from(rang);
+        let mut world = monde(0.0);
+        // Entre les deux faces, de 84 à 95 cm pour un mètre de boîte, penchée un peu plus à chaque fois.
+        let libre = 0.42 + 0.005 * rang;
+        for cote in [-1.0f32, 1.0] {
+            poser(
+                &mut world,
+                Handle::ABSENT,
+                BodyKind::Static,
+                Vec3::new(0.0, cote * (libre + 1.0), 0.0),
+                Quat::IDENTITY,
+                &boite([20.0, 1.0, 20.0], 1.0, lisse),
+            );
+        }
+        let voiture = poser(
+            &mut world,
+            VOITURE,
+            BodyKind::Dynamic,
+            Vec3::ZERO,
+            Quat::from_rotation_z(0.02 * rang),
+            &boite([1.1, 0.5, 0.6], 340.0, lisse),
+        );
+        lancer(&mut world, voiture, Vec3::new(0.0, 0.6, 0.0));
+        let mut avant = cinetique(&world);
+        for tick in 0..60 {
+            world.advance(TICK);
+            let apres = cinetique(&world);
+            let (recus, comptes) = world.take_impacts();
+            let perdue = (avant - apres).max(0.0);
+            avant = apres;
+            assert!(
+                (comptes.energy_sum - perdue).abs() <= 1.0 + 0.05 * perdue,
+                "boîte {rang}, tick {tick} : {:.1} J comptés, {perdue:.1} J perdus",
+                comptes.energy_sum
+            );
+            let choc: f64 = recus
+                .iter()
+                .filter(|impact| impact.desc.flags & impact_flags::CONTINUOUS == 0)
+                .map(|impact| f64::from(impact.desc.energy))
+                .sum();
+            assert!(
+                choc <= 1.0 + 1.05 * perdue,
+                "boîte {rang}, tick {tick} : {choc:.1} J"
+            );
+            tout += perdue;
+            secousses += usize::from(perdue > 1.0);
+        }
+    }
+    assert!(
+        tout > 100.0 && secousses > 20,
+        "{tout} J en {secousses} secousses : la scène ne serre rien"
+    );
+}
+
 #[test]
 fn t1341_la_masse_effective_compte_le_bras_de_levier() {
     let mut world = monde(0.0);

@@ -1,3 +1,5 @@
+// Modified for AXION ENGINE (ADR-152, ADR-123, 2027-01-01): a body its caller put to sleep among awake ones has no weight
+// (P13). See third_party/rapier3d/AXION.md.
 //! The stage machine executed by every worker: solver-body init, constraint
 //! generation, the per-group substep loop, and the impulse/rigid-body
 //! writeback stages.
@@ -73,8 +75,15 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
                     .map(|g| g.dt)
                     .unwrap_or(ctx.groups[0].dt);
                 let incr = &mut vs.solver_vels_increment[i];
-                incr.angular = rb.mprops.effective_world_inv_inertia * rb.forces.torque * slot_dt;
-                incr.linear = rb.forces.force * rb.mprops.effective_inv_mass * slot_dt;
+                if rb.is_sleeping() {
+                    // AXION (P13): `copy_from` made this body a wall, and no contact holds a wall up. Its weight
+                    // would sink it through whatever it rests on.
+                    *incr = Default::default();
+                } else {
+                    incr.angular =
+                        rb.mprops.effective_world_inv_inertia * rb.forces.torque * slot_dt;
+                    incr.linear = rb.forces.force * rb.mprops.effective_inv_mass * slot_dt;
+                }
 
                 // Gyroscopic forces (3D) are applied per-substep by the increment
                 // stage; record the body's diagonal local inertia here.

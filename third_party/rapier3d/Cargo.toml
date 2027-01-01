@@ -130,6 +130,11 @@ path = "tests/axion_quiet_shape_change.rs"
 name = "axion_core_sweep"
 path = "tests/axion_core_sweep.rs"
 
+# AXION ENGINE (ADR-123, P13) : un corps que l'appelant endort au milieu de corps éveillés reste où il est.
+[[test]]
+name = "axion_held_bodies"
+path = "tests/axion_held_bodies.rs"
+
 [[test]]
 name = "broad_phase_pair_filter"
 path = "tests/broad_phase_pair_filter.rs"

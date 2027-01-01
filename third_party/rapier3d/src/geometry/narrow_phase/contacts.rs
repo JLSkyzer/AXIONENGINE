@@ -1,4 +1,5 @@
-// Modified for AXION ENGINE (ADR-152, ADR-238, 2026-12-29): a quiet shape change (P9). See third_party/rapier3d/AXION.md.
+// Modified for AXION ENGINE (ADR-152, ADR-238, 2026-12-29; ADR-123, 2027-01-01): a quiet shape change (P9), the support of
+// a body put to sleep among awake ones (P13). See third_party/rapier3d/AXION.md.
 //! `NarrowPhase::compute_contacts`: the per-step contact-update drivers
 //! (single-threaded loop and broadcast parallel-for over the update
 //! candidates), plus the deferred solver-graph coloring pass.
@@ -335,6 +336,20 @@ impl NarrowPhase {
             // never wake (touching implies same island, so a moving support means the
             // island is already awake — support loss can't strand a sleeping body).
             let mut wakes = any_active_contact;
+            if !any_active_contact {
+                // AXION (P13): a body its caller put to sleep in an awake island does not share its state: what it
+                // rested on can leave, and would strand it.
+                let asleep = |h: Option<crate::dynamics::RigidBodyHandle>| {
+                    h.and_then(|h| bodies.get(h))
+                        .filter(|rb| !rb.is_fixed())
+                        .map(|rb| rb.activation.sleeping)
+                };
+                if let (Some(a), Some(b)) = (asleep(parent1), asleep(parent2)) {
+                    if a != b {
+                        strong_wake_sleeping_side(islands, bodies, parent1, parent2);
+                    }
+                }
+            }
             if any_active_contact {
                 // AXION (P9): a contact that a quiet shape change starts between two bodies that both
                 // rest wakes neither.

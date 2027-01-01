@@ -13,6 +13,8 @@ Definition of Done (PARTIE 37.3).
   garde 15 cm à 4 m/s et 70 cm à 20 m/s. La tôle effaçait un choc trop fort pour ses cellules, et une pièce nommée sur plusieurs nodes prenait l'acier massif au lieu de son matériau. Un mur enfonce maintenant toute la face
   qu'il rencontre, un poteau sa largeur ; la tôle serrée se plie en accordéon ; une grande pièce cède autant que sa taille le permet ; un engin posé sur un autre ne l'enfonce plus sans fin en tremblant. `axion:sheet_metal` est plus tendre et ne revient presque plus.
   `DET_KERNEL_VERSION` 3, compilateur 21 : les assets se recompilent au premier lancement ; ni ABI, ni protocole, ni sauvegarde ne changent.
+- Un engin écrasé ne traverse plus le sol (recette de M6, amendement A446, FM-22, R-1270, R-2299, T-1781 à T-1783) : quand le moteur endormait une partie d'une pile qui bougeait encore, les corps endormis s'enfonçaient dans ce qui
+  les portait, puis en étaient expulsés. Ils restent en place, et se réveillent ensemble. Un engin serré entre deux appuis ne se cabosse plus d'une énergie qu'il ne perd pas, et un engin posé dont la tôle change repose aussitôt sur sa forme nouvelle. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - Un serveur dédié garde les dégâts reçus juste avant son arrêt (recette de M6, amendement A439, ADR-251, R-2286, T-1760, T-1764) : ils revenaient à la dernière sauvegarde automatique, jusqu'à cinq minutes plus tôt.
 - Rouvrir un monde solo sans quitter le jeu ne projette plus les engins garés (recette de M6, amendement A439, ADR-251, T-1758, T-1759) : ils naissaient sur leur propre fantôme de la partie d'avant. ABI 92 ; ni protocole,
   ni sauvegarde ne changent.

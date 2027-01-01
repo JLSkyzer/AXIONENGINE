@@ -1,5 +1,6 @@
 // Modified for AXION ENGINE (ADR-152, 2026-10-22): `ImpulseJoint::applied_held`
-// and `applied_driven` start at zero. See third_party/rapier3d/AXION.md.
+// and `applied_driven` start at zero; ADR-123, 2027-01-01: the joints of a body put to sleep among awake ones (P13). See
+// third_party/rapier3d/AXION.md.
 use crate::alloc_prelude::*;
 use parry::utils::hashset::HashSet;
 
@@ -554,16 +555,26 @@ impl ImpulseJointSet {
             let rb1 = &bodies[joint.body1];
             let rb2 = &bodies[joint.body2];
 
+            // AXION (P13): a body its caller put to sleep in the awake island is a wall of the solver, and its joints
+            // hold what is awake to it.
+            let awake = |rb: &crate::dynamics::RigidBody| {
+                rb.is_dynamic_or_kinematic() && !rb.is_sleeping()
+            };
+            let solved = |rb: &crate::dynamics::RigidBody| {
+                !rb.is_dynamic_or_kinematic()
+                    || !rb.is_sleeping()
+                    || islands.awake_island == Some(rb.ids.active_island_id as usize)
+            };
             if joint.data.is_enabled()
-                && (rb1.is_dynamic_or_kinematic() || rb2.is_dynamic_or_kinematic())
-                && (!rb1.is_dynamic_or_kinematic() || !rb1.is_sleeping())
-                && (!rb2.is_dynamic_or_kinematic() || !rb2.is_sleeping())
+                && (awake(rb1) || awake(rb2))
+                && solved(rb1)
+                && solved(rb2)
             {
                 // Stamp the solver-body ids while both body cache lines are hot so the solver's
                 // coloring/grouping and jacobian generation don't re-read the rigid-body set. `u32::MAX`
-                // marks a world-attached side (fixed, or defensively sleeping — its `active_set_id` indexes another island).
+                // marks a world-attached (fixed) side.
                 let solver_id = |rb: &crate::dynamics::RigidBody| {
-                    if rb.is_dynamic_or_kinematic() && !rb.is_sleeping() {
+                    if rb.is_dynamic_or_kinematic() {
                         rb.ids.active_set_id
                     } else {
                         u32::MAX
