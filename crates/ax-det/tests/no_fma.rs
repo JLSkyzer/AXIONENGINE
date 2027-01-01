@@ -124,6 +124,7 @@ fn t1394_le_noyau_d_impact_n_est_pas_contracte() {
             point: std::array::from_fn(|_| sample(&mut rng)),
             depth: 0.1,
             radius: 3.0 + rng.next_f32(),
+            print: 3.0 + rng.next_f32(),
             direction: [0.0, 0.0, -1.0],
             stress: 1.0,
         };

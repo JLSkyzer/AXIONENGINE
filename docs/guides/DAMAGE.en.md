@@ -31,8 +31,29 @@ explosion, projectile, fire, API) and its **nature**:
 
 **Sheet metal is not solid steel.** `hardness_pressure` is that of the **solid** material: with steel (750 MPa), a car wheel leaves no
 mark, and a road crash leaves no dent. A car body is hollow: declare its parts as `axion:sheet_metal`, or a material of your own whose
-hardness **and** yield strength (`yield_strength`) are much lower, around 0.3 and 1 MPa. With the hardness alone, the dent springs back
+hardness **and** yield strength (`yield_strength`) are much lower, around 0.15 and 1 MPa. With the hardness alone, the dent springs back
 (see [Materials](MATERIALS.en.md)).
+
+**The harder the crash, the more the metal folds.** A small hit leaves a cap the size of what strikes. A road crash goes beyond it: the dent keeps the
+volume its energy crushes, widens, and what a cell can no longer take pushes the next one. The metal it squeezes folds like an accordion: a hood rises behind a
+bumper that moves back. The depth stops at the region's `max_disp`, half of the smallest dimension of the part ([ADR-253](../decisions/ADR-253.md)).
+
+**A crash takes the shape of what you hit.** A wall pushes in the whole face it meets, a pole only its width. There is nothing to declare.
+
+**A small hit does not dig forever.** At the bottom of a dent deeper than its own it adds almost nothing: a machine that shakes on top of another does not end up going through it. A road
+crash always digs, even into a wreck.
+
+**A crumple zone.** The front of a car is made to crush, the cabin is not. Say so with a [zone](#damage-the-health-of-parts): `deform_multiplier` multiplies the dents, not the loss of
+health.
+
+```json
+"damage_zones": [
+  { "name": "front_crumple", "part": "front_bumper", "deform_multiplier": 2.5 }
+]
+```
+
+It is also the setting for an enlarged model: a car at scale 1.5 that keeps its real mass has the same energy for a body three times as large, and looks barely
+marked.
 
 **A crash dents everything that is there.** The part that was hit, and the other parts of the same body within reach: the hood and the
 body panels sink with the chassis, each according to its material. A part that a joint sets apart, a door for instance, only takes its own

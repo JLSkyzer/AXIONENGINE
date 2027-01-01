@@ -42,6 +42,9 @@ plus petite dimension est son épaisseur : un capot de 1 cm ne se creuserait plu
 (`mode: shell`), la plus petite dimension **du panneau** : le plafond d'un capot de 1,2 m × 0,9 m est de 0,45 m, pas de 5 mm. C'est un choix de
 conception : une tôle qui s'enfonce de dix centimètres reste une tôle.
 
+Une grande pièce que le compilateur découpe en tuiles garde le plafond de la **pièce entière** : ses tuiles ne la rendent pas plus raide. Il s'arrête seulement à la moitié du plus
+grand côté d'une tuile.
+
 ## Annoter pour contrôler
 
 Les annotations ne servent pas à *activer* : elles servent à **régler**. Toutes sont dans `extras.axion` d'un node glTF.

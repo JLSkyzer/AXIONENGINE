@@ -29,10 +29,38 @@ pub const REFERENCE_STIFFNESS: f32 = 2.0e11;
 /// Un matériau n'élargit pas l'enfoncement de plus de ce facteur, ni ne le resserre de plus de son inverse.
 pub const MAX_STIFFNESS_SPREAD: f32 = 4.0;
 
-/// Passes de [`settle`] qui réduisent de moitié avant de rendre un nœud à son état d'avant l'impact (14.4, étape 5).
+/// La pente d'un creux au plus, sa profondeur sur son rayon (R-2294) : celle d'une calotte que sa sphère a enfoncée de la moitié de
+/// son rayon, où l'aire de 13.3bis s'arrête. Plus raide, la tôle ne se perce pas en aiguille, elle entraîne ce qui l'entoure.
+pub const MAX_SLOPE: f32 = 0.5;
+
+/// La longueur d'onde des plis, en cellules (R-2297) : la plus courte que les nœuds disent encore. Une tôle se plie court, et un choc deux
+/// fois plus large fait plus de plis, pas des plis plus longs.
+const PLEAT: f32 = 5.0;
+
+/// La plus longue onde, en rayons du creux, dont un pli prend toute l'ampleur : plus étroit, le creux n'en contient pas un entier.
+const PLEAT_ROOM: f32 = 2.0 / 3.0;
+
+/// L'écart de travers d'un pli, sur son onde, là où la tôle est le plus serrée (R-2297). Un pli en triangle dont la tôle garde sa longueur
+/// s'écarte d'un quart d'onde fois `√(2ε)` : le quart d'onde entier, serrée de moitié.
+const CREASE: f32 = 0.25;
+
+/// La distance à l'axe où un pli prend la moitié et plus de son ampleur, en rayons : sur l'axe même, la tôle n'a pas de côté où aller.
+const HINGE: f32 = 0.25;
+
+/// L'inverse du plus grand `r · (1 - r²)` : le serrage de la tôle sous le profil de 14.4, ramené à 1.
+const SQUEEZE: f32 = 2.598_076;
+
+/// Passes de [`settle`] où une cellule trop pleine pousse ses voisines sans que rien recule : la face frappée reste contre ce qui la
+/// frappe, et c'est la tôle derrière elle qui se serre (14.4, étape 5).
+const PUSHES: u32 = 16;
+
+/// Passes de [`settle`], ensuite, où une cellule partage ce qu'elle n'a pas la place de prendre : un nœud ancré ne recule pas, lui.
+const SPREADS: u32 = 40;
+
+/// Passes de [`settle`], ensuite, qui réduisent de moitié avant de rendre un nœud à son état d'avant l'impact.
 const HALVINGS: u32 = 4;
 
-/// Passes de [`settle`] en tout. Au-delà, l'impact entier est rendu : le champ d'avant était sain.
+/// Passes de [`settle`] après la répartition. Au-delà, l'impact entier est rendu : le champ d'avant était sain.
 const MAX_SWEEPS: u32 = 16;
 
 /// Somme des carrés des déformations sous laquelle une cellule ne peut pas être retournée : `‖F − I‖ < 1` suffit, et la
@@ -273,6 +301,8 @@ pub struct Dent {
     pub depth: f32,
     /// Rayon d'influence, en mètres.
     pub radius: f32,
+    /// Rayon de l'empreinte, en mètres : ce que l'indenteur touche. Le même que `radius`, sauf d'un creux élargi (R-2294).
+    pub print: f32,
     /// Direction de l'enfoncement, unitaire.
     pub direction: [f32; 3],
     /// Contrainte au centre, en pascals.
@@ -294,7 +324,14 @@ impl Dent {
     pub fn new(impact: &KernelImpact, law: &DentLaw) -> Self {
         let depth = indentation_depth(impact.deform_energy, law.hardness, impact.indenter_radius)
             / law.resistance;
-        let radius = sqrt(impact.contact_area / core::f32::consts::PI) * law.spread + law.padding;
+        let touched = sqrt(impact.contact_area / core::f32::consts::PI) * law.spread + law.padding;
+        let print = clamp(touched, law.min_radius, law.max_radius);
+        // Ce que l'énergie écrase, `a² · d = 2 V / π`, ou l'empreinte si elle en contient déjà plus : un matériau qui répartit.
+        let volume = 2.0 * (impact.deform_energy / law.hardness)
+            / (core::f32::consts::PI * law.resistance * law.resistance);
+        let spread = touched * touched * depth;
+        let bulk = if spread > volume { spread } else { volume };
+        let (depth, radius) = crater(bulk, depth, print, law);
         let keep = 1.0 - impact.shear_ratio;
         let push: [f32; 3] = core::array::from_fn(|c| {
             impact.tangent[c] * impact.shear_ratio - impact.normal[c] * keep
@@ -302,8 +339,9 @@ impl Dent {
         let norm = inv_sqrt(dot(push, push));
         Self {
             point: impact.point,
-            depth: clamp(depth, 0.0, law.max_disp),
-            radius: clamp(radius, law.min_radius, law.max_radius),
+            depth,
+            radius,
+            print,
             direction: push.map(|c| c * norm),
             stress: impact.stress,
         }
@@ -312,12 +350,19 @@ impl Dent {
     /// Poids de l'impact en un point : `falloff(|x − P| / radius)`, nul au-delà du rayon.
     #[must_use]
     pub fn weight(&self, at: [f32; 3]) -> f32 {
-        let d = [
-            at[0] - self.point[0],
-            at[1] - self.point[1],
-            at[2] - self.point[2],
-        ];
-        falloff(sqrt(dot(d, d)) / self.radius)
+        falloff(self.distance(at) / self.radius)
+    }
+
+    /// La contrainte que l'indenteur porte en un point, en pascals : elle s'arrête à son empreinte. Un creux élargi entraîne la
+    /// tôle autour, il ne la déchire pas plus loin que ce qui la frappe.
+    #[must_use]
+    pub fn pressed(&self, at: [f32; 3]) -> f32 {
+        self.stress * falloff(self.distance(at) / self.print)
+    }
+
+    fn distance(&self, at: [f32; 3]) -> f32 {
+        let d: [f32; 3] = core::array::from_fn(|c| at[c] - self.point[c]);
+        sqrt(dot(d, d))
     }
 
     /// Les poids de huit nœuds de suite d'une rangée, au bit près ceux de [`weight`](Self::weight) (R-1291).
@@ -344,9 +389,39 @@ impl Dent {
         out
     }
 
-    /// Étape 4 pour un nœud non ancré de poids `weight`.
+    /// Le pli que le choc donne à la tôle en un point, en mètres, en travers de sa direction (14.4, étape 3 bis, R-2297).
+    ///
+    /// Une tôle serrée garde sa longueur : elle s'écarte de l'axe du choc, y revient une demi-onde plus loin, et ainsi de suite, en
+    /// accordéon. L'ampleur suit le serrage, `r · (1 - r²)`, et non l'enfoncement : un capot se plie derrière un pare-chocs qui recule.
+    /// Rien sur l'axe, rien au bord, rien pour un creux plat. L'onde est un triangle, sans transcendante.
     #[must_use]
-    pub fn strike(&self, law: &DentLaw, weight: f32, plastic: Step3) -> Strike {
+    pub fn fold(&self, law: &DentLaw, at: [f32; 3]) -> [f32; 3] {
+        let d: [f32; 3] = core::array::from_fn(|c| at[c] - self.point[c]);
+        let squared = dot(d, d) / (self.radius * self.radius);
+        if squared >= 1.0 || squared.is_nan() {
+            return [0.0; 3];
+        }
+        let along = dot(d, self.direction);
+        let length = law.min_radius * PLEAT;
+        let path = (if along < 0.0 { -along } else { along }) / length;
+        let near = path - ((path + 0.5) as i32) as f32;
+        let wave = 1.0 - 4.0 * (if near < 0.0 { -near } else { near });
+        let squeezed = SQUEEZE * sqrt(squared) * (1.0 - squared);
+        // Une tôle flambe d'un coup : presque rien tant que la pente est faible, tout à la pente la plus forte.
+        let slope = clamp(self.depth / (self.radius * MAX_SLOPE), 0.0, 1.0);
+        let buckled = slope * slope * (3.0 - 2.0 * slope);
+        let room = self.radius * PLEAT_ROOM;
+        let tallest = CREASE * (if length < room { length } else { room });
+        let across: [f32; 3] = core::array::from_fn(|c| d[c] - self.direction[c] * along);
+        let hinge = self.radius * HINGE;
+        let size =
+            tallest * buckled * squeezed * wave * inv_sqrt(dot(across, across) + hinge * hinge);
+        across.map(|c| c * size)
+    }
+
+    /// Étape 4 pour un nœud non ancré de poids `weight`, que [`fold`](Self::fold) écarte de `fold`.
+    #[must_use]
+    pub fn strike(&self, law: &DentLaw, weight: f32, fold: [f32; 3], plastic: Step3) -> Strike {
         let amount = self.depth * weight;
         let stress = self.stress * weight;
         let share = if stress > law.yield_strength {
@@ -354,9 +429,18 @@ impl Dent {
         } else {
             0.0
         };
-        let delta = self.direction.map(|c| c * amount);
-        let kept = delta.map(|c| c * share);
-        let target = core::array::from_fn(|c| dequantize_i8(plastic[c], law.step) + kept[c]);
+        let moved = |fold: [f32; 3]| {
+            let delta: [f32; 3] = core::array::from_fn(|c| self.direction[c] * amount + fold[c]);
+            let kept = delta.map(|c| c * share);
+            let target: [f32; 3] =
+                core::array::from_fn(|c| dequantize_i8(plastic[c], law.step) + kept[c]);
+            (delta, kept, target)
+        };
+        let (mut delta, mut kept, mut target) = moved(fold);
+        // Au bout de sa course, la tôle ne recule pas pour se plisser : la borne sert d'abord l'enfoncement.
+        if dot(target, target) > law.max_disp * law.max_disp {
+            (delta, kept, target) = moved([0.0; 3]);
+        }
         Strike {
             // Sans part plastique, le nœud garde ses entiers : les relire puis les arrondir est exact, mais inutile.
             plastic: if share > 0.0 {
@@ -391,6 +475,50 @@ pub fn indentation_depth(energy: f32, hardness: f32, indenter_radius: f32) -> f3
     sqrt(volume / (core::f32::consts::PI * indenter_radius))
 }
 
+/// La profondeur et le rayon d'un creux de profondeur nominale `depth` et d'empreinte `print` (14.4, étape 2 bis, R-2294).
+///
+/// Une calotte peu profonde reste ce qu'elle est. Au-delà de [`MAX_SLOPE`] ou de `max_disp`, le creux garde son volume `bulk`
+/// (`a² · d`) et s'élargit : `a³ = bulk / pente`, puis `a² = bulk / max_disp`.
+fn crater(bulk: f32, depth: f32, print: f32, law: &DentLaw) -> (f32, f32) {
+    let nominal = clamp(depth, 0.0, law.max_disp);
+    if depth <= law.max_disp && depth <= print * MAX_SLOPE {
+        return (nominal, print);
+    }
+    let mut wide = cube_root(bulk / MAX_SLOPE);
+    if wide * MAX_SLOPE > law.max_disp {
+        wide = sqrt(bulk / law.max_disp);
+    }
+    let radius = clamp(
+        if wide > print { wide } else { print },
+        print,
+        law.max_radius,
+    );
+    let steepest = radius * MAX_SLOPE;
+    (
+        if nominal < steepest {
+            nominal
+        } else {
+            steepest
+        },
+        radius,
+    )
+}
+
+/// La racine cubique d'un nombre positif : `x⁴ = v · x`, dont chaque passe divise l'écart par quatre.
+#[must_use]
+pub fn cube_root(v: f32) -> f32 {
+    let mut x = 1.0;
+    for _ in 0..16 {
+        x = sqrt(sqrt(v * x));
+    }
+    x
+}
+
+/// Vrai si un déplacement quantifié tient dans la sphère de `max_disp` (INV-18).
+fn within_reach(q: Step3) -> bool {
+    q.iter().map(|c| i32::from(*c).pow(2)).sum::<i32>() <= QUANT_MAX * QUANT_MAX
+}
+
 /// Borne un vecteur à une longueur, puis l'arrondit au pas du champ.
 ///
 /// La borne porte sur la longueur, pas sur chaque composante : `max_disp` par composante laisserait un nœud partir
@@ -404,7 +532,7 @@ fn quantize_bounded(v: [f32; 3], law: &DentLaw) -> Step3 {
         v
     };
     let mut q = v.map(|c| quantize_i8(c, law.step));
-    while q.iter().map(|c| i32::from(*c) * i32::from(*c)).sum::<i32>() > QUANT_MAX * QUANT_MAX {
+    while !within_reach(q) {
         // L'arrondi a dépassé la sphère : la plus grande composante, la première à égalité, recule d'un pas.
         let mut largest = 0;
         for c in 1..3 {
@@ -428,17 +556,30 @@ pub struct Settled {
     pub strain: f32,
 }
 
-/// Étape 5 : ramène vers `before` les nœuds de toute cellule que `after` retourne (T-819).
+/// Étape 5 : aucune cellule ne reste retournée par `after` (T-819).
+///
+/// Une cellule que le choc retourne n'a pas la place de prendre son écart : ses nœuds vont à mi-chemin de leur moyenne (R-2294). Pendant
+/// [`PUSHES`] passes, dans le sens du choc seulement : ce qui est devant reste où le choc l'a mis, et pousse. Puis, s'il y a derrière de
+/// quoi l'arrêter, dans les deux sens, pendant [`SPREADS`] passes. `held` dit les nœuds ancrés, qui ne bougent pas, et aucun nœud ne
+/// va à contresens de ce que le choc a fait à sa cellule, ni plus loin que le nœud de cette cellule que le choc a le plus déplacé : un
+/// choc ne redresse pas les précédents. Quand cela n'a pas suffi — il ne reste plus rien à écraser —, l'écart du choc se réduit de
+/// moitié, puis se rend.
 ///
 /// La règle ne lit que le plastique quantifié. `before` est sain — nul, ou sorti d'ici — et une cellule retournée a donc
-/// au moins un nœud changé : chaque passe réduit de moitié l'écart de ses huit nœuds, en entiers, et à partir de la
-/// cinquième les rend à `before`. Le champ rendu n'a **aucune** cellule retournée, ou est `before`.
-pub fn settle(lattice: &Lattice, step: f32, before: &[Step3], after: &mut [Step3]) -> Settled {
+/// au moins un nœud changé. Le champ rendu n'a **aucune** cellule retournée, ou est `before`.
+pub fn settle(
+    lattice: &Lattice,
+    step: f32,
+    before: &[Step3],
+    after: &mut [Step3],
+    held: impl Fn(usize) -> bool,
+) -> Settled {
     let mut settled = Settled::default();
-    let Some(cells) = changed_cells(lattice, before, after) else {
-        return settled;
-    };
-    for sweep in 0..MAX_SWEEPS {
+    for sweep in 0..PUSHES + SPREADS + MAX_SWEEPS {
+        // Répartir touche des nœuds de plus à chaque passe.
+        let Some(cells) = changed_cells(lattice, before, after) else {
+            return settled;
+        };
         let mut inverted = 0;
         let mut strain = 0.0;
         for z in cells[2].clone() {
@@ -452,8 +593,46 @@ pub fn settle(lattice: &Lattice, step: f32, before: &[Step3], after: &mut [Step3
                     let state = cell_state(lattice, &corners);
                     if state.inverted {
                         inverted += 1;
-                        for n in nodes {
-                            after[n] = back(before[n], after[n], sweep < HALVINGS);
+                        if sweep < PUSHES + SPREADS {
+                            let total = |field: &[Step3]| -> [i32; 3] {
+                                core::array::from_fn(|c| {
+                                    nodes.iter().map(|n| i32::from(field[*n][c])).sum()
+                                })
+                            };
+                            let (sum, was) = (total(after), total(before));
+                            let brought = brought(&nodes, before, after);
+                            for n in nodes.into_iter().filter(|n| !held(*n)) {
+                                let moved: Step3 = core::array::from_fn(|c| {
+                                    let old = i32::from(before[n][c]);
+                                    let now = i32::from(after[n][c]);
+                                    // À mi-chemin de la moyenne, sans dépasser ce que le choc a apporté à la cellule.
+                                    let (low, high) = brought[c];
+                                    let shared =
+                                        ((now * 8 + sum[c]) / 16).max(old + low).min(old + high);
+                                    // Le sens du choc dans cette cellule ; nul, il n'y a rien à passer.
+                                    let way = (sum[c] - was[c]).signum();
+                                    // Ce que le nœud garde au moins : l'état d'avant, et, tant que l'on pousse, celui du choc.
+                                    let kept = if sweep < PUSHES && (now - old) * way > 0 {
+                                        now
+                                    } else {
+                                        old
+                                    };
+                                    (if (shared - kept) * way > 0 {
+                                        shared
+                                    } else {
+                                        kept
+                                    }) as i8
+                                });
+                                // Pris axe par axe, il peut dépasser la borne de la tôle : le nœud est alors au bout de sa course.
+                                if within_reach(moved) {
+                                    after[n] = moved;
+                                }
+                            }
+                        } else {
+                            for n in nodes {
+                                after[n] =
+                                    back(before[n], after[n], sweep < PUSHES + SPREADS + HALVINGS);
+                            }
                         }
                     } else if state.strain > strain {
                         strain = state.strain;
@@ -472,6 +651,21 @@ pub fn settle(lattice: &Lattice, step: f32, before: &[Step3], after: &mut [Step3
     after.copy_from_slice(before);
     settled.reverted = true;
     settled
+}
+
+/// Ce qu'un choc a apporté aux nœuds d'une cellule, au moins et au plus, zéro compris, par axe.
+///
+/// Un nœud qui s'y tient en la partageant n'y ajoute rien : d'une passe à l'autre, ces bornes ne s'écartent jamais de celles du choc.
+fn brought(nodes: &[usize; 8], before: &[Step3], after: &[Step3]) -> [(i32, i32); 3] {
+    core::array::from_fn(|c| {
+        nodes.iter().fold((0, 0), |(low, high), n| {
+            let moved = i32::from(after[*n][c]) - i32::from(before[*n][c]);
+            (
+                if moved < low { moved } else { low },
+                if moved > high { moved } else { high },
+            )
+        })
+    })
 }
 
 /// Un nœud à mi-chemin de son état d'avant, tronqué vers lui ; ou cet état même.

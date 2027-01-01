@@ -76,11 +76,16 @@ fn nearest(def: &RegionDef, at: [f32; 3], low: [f32; 3], high: [f32; 3]) -> [f32
     point
 }
 
-/// Le poids d'un impact au point de la région qui en est le plus proche ; nul s'il ne l'atteint pas.
-pub(crate) fn reach(def: &RegionDef, dent: &Dent) -> f32 {
+/// Le point de la région le plus proche d'un impact.
+fn closest(def: &RegionDef, dent: &Dent) -> [f32; 3] {
     let at = units(&def.lattice, dent.point);
     let high = def.lattice.res().map(|r| f32::from(r - 1));
-    dent.weight(nearest(def, at, [0.0; 3], high))
+    nearest(def, at, [0.0; 3], high)
+}
+
+/// Le poids d'un impact au point de la région qui en est le plus proche ; nul s'il ne l'atteint pas.
+pub(crate) fn reach(def: &RegionDef, dent: &Dent) -> f32 {
+    dent.weight(closest(def, dent))
 }
 
 /// Étape 7 de 14.4 : marque dans `torn` les cellules dont la contrainte dépasse la rupture, et mesure l'excès. Sans masque,
@@ -92,7 +97,7 @@ pub(crate) fn mark(
     torn: Option<&mut Vec<u8>>,
 ) -> Excess {
     let limit = def.fracture;
-    let peak = dent.stress * reach(def, dent);
+    let peak = dent.pressed(closest(def, dent));
     if peak.partial_cmp(&limit) != Some(core::cmp::Ordering::Greater) {
         return Excess::default();
     }
@@ -105,7 +110,7 @@ pub(crate) fn mark(
     let res = def.lattice.res();
     let at = units(&def.lattice, dent.point);
     let ranges: [core::ops::Range<usize>; 3] = core::array::from_fn(|axis| {
-        let reach = dent.radius / def.lattice.cell()[axis];
+        let reach = dent.print / def.lattice.cell()[axis];
         // Une conversion en entier borne d'elle-même à zéro.
         let first = (at[axis] - reach).floor() as usize;
         let last = (at[axis] + reach).ceil() as usize;
@@ -119,7 +124,7 @@ pub(crate) fn mark(
                     continue;
                 }
                 let low = [x, y, z].map(|c| c as f32);
-                let stress = dent.stress * dent.weight(nearest(def, at, low, low.map(|c| c + 1.0)));
+                let stress = dent.pressed(nearest(def, at, low, low.map(|c| c + 1.0)));
                 if stress > limit && !cell_nodes(res, x, y, z).iter().all(|n| def.anchored(*n)) {
                     torn[index / 8] |= 1 << (index % 8);
                     excess.cells += 1;

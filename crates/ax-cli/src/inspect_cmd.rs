@@ -112,12 +112,15 @@ fn describe_deform(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), Cl
         deform.bindings.len(),
         deform.seams.len()
     ));
-    for (region, name) in deform
+    for (rank, (region, name)) in deform
         .regions
         .iter()
         .zip(&deform.names)
+        .enumerate()
         .take(NODE_NAMES_SHOWN)
     {
+        // Le plafond d'une tuile est celui de sa pièce entière (R-1211).
+        let piece = ax_model::dm::integrity::DeformRegionDesc::piece_half(&deform.regions, rank);
         // Un nœud ancré ne bouge jamais (T-818) : une région qui n'en a pas d'autre ne se déformera pas.
         let first = region.anchor_mask_offset as usize;
         let bytes = region.node_count.div_ceil(8) as usize;
@@ -134,7 +137,7 @@ fn describe_deform(file: &A3dFile<'_>, lines: &mut Vec<String>) -> Result<(), Cl
             region.node_count,
             region.thickness,
             region.max_disp,
-            region.max_disp_limit(),
+            region.max_disp_limit_in(piece),
             if region.has(ax_model::dm::integrity::region_flags::TILED) {
                 ", pavée"
             } else {

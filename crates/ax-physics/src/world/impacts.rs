@@ -12,12 +12,14 @@
 //! d'équilibre** (D4) : le registre des creux dit ce qui est déjà enfoncé, et rien ne ronge.
 
 pub(crate) mod indentation;
+mod spread;
 
 use super::{effective_mass_at, solved_points, PhysicsWorld, PreStepMotion};
 use crate::materials::{ImpactMaterial, MaterialTable};
 use crate::proxies::ENTITY_IMPACT_MATERIAL;
 use crate::scheduler::SimMode;
 use crate::sim::handle_key;
+use ax_det::QUANT_MAX;
 use ax_math::{DVec3, Quat, Vec3};
 use ax_model::dm::handle::Handle;
 use ax_model::dm::impact::{
@@ -28,6 +30,7 @@ use indentation::{Bounds, Nature};
 use rapier3d::prelude::{
     Collider, ColliderHandle, ContactManifold, ContactPair, RigidBody, RigidBodyHandle,
 };
+use spread::Landing;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Côté d'une cellule d'agrégation sans région, en mètres.
@@ -178,6 +181,12 @@ impl ImpactTarget {
         })
     }
 
+    /// Le plus petit creux que le champ retient : un demi-pas (14.4).
+    fn least_dent(&self) -> f32 {
+        self.cells
+            .map_or(0.0, |cells| cells.max_disp / (2.0 * QUANT_MAX as f32))
+    }
+
     fn thickness(&self) -> f32 {
         self.cells
             .map_or(DEFAULT_THICKNESS, |cells| cells.thickness)
@@ -209,6 +218,10 @@ pub struct ResolvedImpact {
     /// L'énergie de **tout** le creux d'une charge tenue, ce pas compris, en joules ; `0` pour un choc (R-2287). C'est elle, sur
     /// l'aire de tout le creux, qui donne la contrainte : jugé seul, chaque petit pas resterait élastique et s'effacerait.
     pub reached: f32,
+    /// Ce que son énergie de déformation vaut dans une matière sans bord, où le noyau creuse : 1, ou plus si le creux d'un choc fort
+    /// déborde de la pièce (R-2296), moins si un petit choc tombe au fond d'un creux (R-2298). Ni la santé ni la structure ne le
+    /// comptent.
+    pub gain: f32,
 }
 
 /// Les compteurs du solveur (`axion.impact.*`), depuis la dernière lecture.
@@ -378,6 +391,18 @@ struct Touch {
     speed: f32,
 }
 
+impl Touch {
+    /// Le centre des forces, dans le repère du corps du côté `side`.
+    fn center(&self, side: usize) -> Vec3 {
+        let points = &self.points[..self.count];
+        let total: f32 = points.iter().map(|(_, weight)| weight).sum();
+        points
+            .iter()
+            .fold(Vec3::ZERO, |sum, (at, weight)| sum + at[side] * *weight)
+            / total.max(f32::MIN_POSITIVE)
+    }
+}
+
 /// Paire de colliders, sens de la normale.
 type TouchKey = (u64, u64, u8);
 
@@ -433,6 +458,11 @@ struct Raw {
     thickness: f32,
     /// La profondeur qu'une charge tenue aura atteinte là où elle appuie ; `None` pour un choc.
     sunk: Option<f32>,
+    /// [`ResolvedImpact::gain`].
+    gain: f32,
+    /// Un choc qui tient dans une maille : le plus petit creux que sa tôle garde, en mètres. Il ne creuse que ce qu'il ajoute au creux
+    /// déjà là (R-2298). `None` pour un choc plus fort, ou une charge tenue.
+    slight: Option<f32>,
 }
 
 /// L'ordre de R-670 : assembly, part, région, cellule, continu.
@@ -558,11 +588,7 @@ fn bounds_of(collider: &Collider, target: &ImpactTarget, normal: Vec3) -> Bounds
 fn footprint(touch: &Touch, side: usize, cell: f32) -> Footprint {
     let points = &touch.points[..touch.count];
     let normal = touch.normal[side];
-    let total: f32 = points.iter().map(|(_, weight)| weight).sum();
-    let center = points
-        .iter()
-        .fold(Vec3::ZERO, |sum, (at, weight)| sum + at[side] * *weight)
-        / total.max(f32::MIN_POSITIVE);
+    let center = touch.center(side);
     let flat = |v: Vec3| v - normal * v.dot(normal);
     let range = |axis: Vec3| {
         points
@@ -1135,6 +1161,7 @@ impl PhysicsWorld {
                 continue;
             };
             let target = self.target(own.collider);
+            let kept = share * own.law.absorption;
             let print = footprint(touch, rank, target.cell_size());
             let normal = touch.normal[rank] * sign;
             let bounds = bounds_of(collider, &target, normal);
@@ -1151,7 +1178,6 @@ impl PhysicsWorld {
             let reference = round.unwrap_or(own.law.indenter_radius);
             let slice = print.area / print.count as f32;
             let radius = indentation::effective_radius(reference, slice, nature, &bounds);
-            let kept = share * own.law.absorption;
             let template = ImpactDesc {
                 effective_mass: mass,
                 rel_speed: touch.speed,
@@ -1167,14 +1193,28 @@ impl PhysicsWorld {
             let turn = self.rotation(own.body);
             let slip = turn.conjugate() * (touch.slip * sign);
             let mut struck = false;
-            for (point, weight) in &print.samples[..print.count] {
-                let energies = work.map(|energy| energy * kept * weight);
+            // Le frottement ne creuse que jusqu'à hauteur de ce qui appuie (R-2288).
+            let pressing = (work[0] + work[1].min(work[0])) * kept;
+            let landings = self
+                .spread(touch, rank, [own, other], &target, pressing)
+                .unwrap_or_else(|| {
+                    print.samples[..print.count]
+                        .iter()
+                        .map(|(point, weight)| Landing {
+                            collider: own.collider,
+                            point: *point,
+                            weight: *weight,
+                            gain: 1.0,
+                            slight: true,
+                        })
+                        .collect()
+                });
+            for landing in &landings {
+                let energies = work.map(|energy| energy * kept * landing.weight);
                 if energies[0] + energies[1] >= settings.min_energy {
-                    raws.push(self.raw(
+                    raws.push(self.land(
                         own,
-                        &target,
-                        &bounds,
-                        *point,
+                        landing,
                         normal,
                         slip,
                         energies,
@@ -1183,6 +1223,8 @@ impl PhysicsWorld {
                     ));
                     struck = true;
                 }
+            }
+            for (point, weight) in &print.samples[..print.count] {
                 let load = Load {
                     point: *point,
                     normal,
@@ -1318,6 +1360,53 @@ impl PhysicsWorld {
         )
     }
 
+    /// Un échantillon de choc, sur la pièce qui le prend : celle du contact, ou une autre du même corps (R-2296).
+    #[allow(clippy::too_many_arguments)]
+    fn land(
+        &self,
+        own: &Side,
+        landing: &Landing,
+        normal: Vec3,
+        slip: Vec3,
+        energies: [f32; 2],
+        template: ImpactDesc,
+        other_entity: u32,
+    ) -> Raw {
+        let beside = (landing.collider != own.collider)
+            .then(|| self.to_world_frame(landing.collider, landing.point))
+            .flatten()
+            .and_then(|at| self.side(landing.collider, at));
+        let hit = beside.as_ref().unwrap_or(own);
+        let target = self.target(hit.collider);
+        let bounds = self.inner.colliders.get(hit.collider).map_or(
+            Bounds {
+                thickness: target.thickness(),
+                smallest_half: f32::INFINITY,
+                projected_area: f32::INFINITY,
+            },
+            |collider| bounds_of(collider, &target, normal),
+        );
+        let template = ImpactDesc {
+            material_self: hit.material,
+            ..template
+        };
+        Raw {
+            gain: landing.gain,
+            slight: landing.slight.then(|| target.least_dent()),
+            ..self.raw(
+                hit,
+                &target,
+                &bounds,
+                landing.point,
+                normal,
+                slip,
+                energies,
+                template,
+                other_entity,
+            )
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn raw(
         &self,
@@ -1368,6 +1457,8 @@ impl PhysicsWorld {
             bounds: *bounds,
             thickness: target.thickness(),
             sunk: None,
+            gain: 1.0,
+            slight: None,
         }
     }
 
@@ -1736,14 +1827,29 @@ impl PhysicsWorld {
         if raw.sunk.is_none() {
             let point = Vec3::from_array(desc.point_local);
             let below = own.dent_at((part, region, cell), point);
-            own.keep_dent(
-                (part, region, cell),
-                Dent {
-                    point,
-                    radius: desc.indenter_radius,
-                    depth: below + print.depth,
-                },
-            );
+            let mut added = 1.0;
+            if let Some(least) = raw.slight.filter(|_| below > 0.0) {
+                // L'énergie d'un creux croît avec le carré de sa profondeur : un petit choc au fond d'un creux plus profond que le sien
+                // n'y ajoute presque rien (R-2298), et rien du tout sous ce que la tôle retient. Un choc fort fait sa propre forme.
+                let alone =
+                    indentation::depth_for_energy(desc.energy, raw.hardness, desc.indenter_radius);
+                added =
+                    ((below * below + alone * alone).sqrt() - below) / alone.max(f32::MIN_POSITIVE);
+                if print.depth * added < least {
+                    added = 0.0;
+                }
+            }
+            raw.gain *= added * added;
+            if added > 0.0 {
+                own.keep_dent(
+                    (part, region, cell),
+                    Dent {
+                        point,
+                        radius: desc.indenter_radius,
+                        depth: below + print.depth * added,
+                    },
+                );
+            }
         }
         let resolved = ResolvedImpact {
             desc: *desc,
@@ -1753,6 +1859,7 @@ impl PhysicsWorld {
             other_entity: raw.other_entity,
             thickness: raw.thickness,
             reached,
+            gain: raw.gain,
         };
         state.waiting.push(resolved);
         state.fresh.push(resolved);
@@ -1763,6 +1870,11 @@ impl PhysicsWorld {
 fn merge(into: &mut Raw, raw: &Raw) {
     let (a, b) = (into.desc.energy, raw.desc.energy);
     let total = (a + b).max(f32::MIN_POSITIVE);
+    into.gain = (into.gain * a + raw.gain * b) / total;
+    into.slight = into
+        .slight
+        .zip(raw.slight)
+        .map(|(one, other)| one.min(other));
     let mix = |x: [f32; 3], y: [f32; 3], p: f32, q: f32| {
         (Vec3::from_array(x) * p + Vec3::from_array(y) * q) / (p + q).max(f32::MIN_POSITIVE)
     };

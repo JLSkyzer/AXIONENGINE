@@ -59,6 +59,21 @@ public final class ReleveDeformation {
     }
 
     /**
+     * {@return la somme des creux les plus profonds de chaque région, en mètres : une tôle arrivée à sa borne (R-1211) ne s'enfonce plus,
+     * mais un choc plus fort en enfonce davantage autour}
+     *
+     * @param assembly l'assembly, côté client
+     */
+    public static double creuxCumules(AxionEntity assembly) {
+        DeformClient.Prepared prepared = DeformClient.preparedFor(assembly);
+        double somme = 0.0;
+        for (int region = 0; prepared != null && region < prepared.asset().geometry().regionCount(); region++) {
+            somme += creux(assembly, region);
+        }
+        return somme;
+    }
+
+    /**
      * {@return ce que le rendu lit du champ d'une assembly à cette image : son niveau (-1, aucun champ montré), ses nœuds, ses
      * résidus, et ses régions à champ élastique}
      *

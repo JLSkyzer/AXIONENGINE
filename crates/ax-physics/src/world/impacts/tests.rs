@@ -1,5 +1,6 @@
 use super::*;
 use crate::body::{BodyCollider, BodyId, ContactMaterial};
+use crate::damage::{distribute, DamageMaterial, DamageSettings, Share};
 use crate::{BodyKind, PhysicsConfig, Shape};
 
 const TICK: f32 = 1.0 / 20.0;
@@ -973,6 +974,178 @@ fn empreinte(points: &[(f32, f32, f32)], cell: f32) -> Footprint {
     )
 }
 
+/// Une tôle mince : tout choc qui compte la fait plier.
+const TOLE: DamageMaterial = DamageMaterial {
+    hardness: 0.7,
+    ductility: 0.6,
+    yield_strength: 1.0e6,
+    fracture_strength: 4.0e8,
+    multiplier: 1.0,
+    burn_threshold: 0.0,
+    flags: 0,
+};
+
+/// Le nez d'une voiture de deux tonnes, lancé contre `mur` (demi-dimensions) : un pare-chocs (part 1) large de deux mètres et haut de
+/// quarante centimètres, et un capot (part 2) au-dessus, trente centimètres en retrait. Rend les impacts du premier tick qui en a.
+fn nez_contre(mur: [f32; 3], vitesse: f32) -> Vec<ResolvedImpact> {
+    let mut world = monde(0.0);
+    world.impacts.materials = vec![ImpactMaterial {
+        hardness: 3.0e5,
+        absorption: 1.0,
+        indenter_radius: 0.1,
+    }];
+    world.damage.laws = vec![TOLE];
+    let obstacle = boite(mur, 1.0, ContactMaterial::default());
+    let place = Vec3::new(1.15 + mur[0], 0.0, 0.0);
+    poser(
+        &mut world,
+        Handle::ABSENT,
+        BodyKind::Static,
+        place,
+        Quat::IDENTITY,
+        &obstacle,
+    );
+    let pieces = [
+        ([0.1, 0.2, 1.0], Vec3::new(1.0, -0.2, 0.0)),
+        ([0.5, 0.2, 0.9], Vec3::new(0.3, 0.2, 0.0)),
+    ];
+    let colliders = pieces.map(|(half, translation)| BodyCollider {
+        translation,
+        ..boite(half, 1_000.0, en(0))
+    });
+    let engin = world
+        .add_assembly(BodyKind::Dynamic, Vec3::ZERO, Quat::IDENTITY, &colliders)
+        .expect("corps valide");
+    world.set_body_identity(engin, VOITURE, 0);
+    let mut part = 0;
+    let cibles = pieces.map(|(half, center)| {
+        part += 1;
+        ImpactTarget {
+            part,
+            region: part - 1,
+            cells: Some(ImpactCells {
+                center,
+                rotation: Quat::IDENTITY,
+                half: Vec3::from_array(half),
+                resolution: [3, 5, 17],
+                thickness: 0.002,
+                max_disp: 0.5,
+            }),
+            ..ImpactTarget::default()
+        }
+    });
+    assert!(world.set_impact_targets(engin, &cibles));
+    lancer(&mut world, engin, Vec3::new(vitesse, 0.0, 0.0));
+    for _ in 0..40 {
+        let recus = impacts(&mut world, 1).0;
+        if !recus.is_empty() {
+            return recus;
+        }
+    }
+    panic!("aucun choc à {vitesse} m/s");
+}
+
+fn etendue(recus: &[ResolvedImpact], axe: usize) -> (f32, f32) {
+    recus
+        .iter()
+        .map(|impact| impact.desc.point_local[axe])
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(bas, haut), x| {
+            (bas.min(x), haut.max(x))
+        })
+}
+
+/// Ce que ces chocs enfoncent, le long de leur normale, en un point du corps (profil de 14.4).
+fn enfonce(recus: &[ResolvedImpact], at: [f32; 3]) -> f32 {
+    recus
+        .iter()
+        .map(|impact| {
+            let share = Share {
+                energy: impact.desc.energy,
+                reached: 0.0,
+                shear: 0.0,
+                area: impact.desc.contact_area,
+                thickness: impact.thickness,
+                zone_multiplier: 1.0,
+                deform_multiplier: 1.0,
+                flags: 0,
+                origin: impact.desc.source,
+            };
+            let plie = distribute(&share, &TOLE, &DamageSettings::default());
+            let volume = plie.deform * impact.gain / 3.0e5;
+            let rayon = (4.0 * volume / std::f32::consts::PI).cbrt();
+            let loin =
+                Vec3::from_array(impact.desc.point_local).distance_squared(Vec3::from_array(at));
+            0.5 * rayon * (1.0 - loin / (rayon * rayon)).max(0.0).powi(2)
+        })
+        .sum::<f32>()
+        .min(0.5)
+}
+
+// T-1775, R-2296 : un mur enfonce tout le pare-chocs, et le capot quand le choc va jusqu'à lui. Le solveur n'en rend qu'une arête ou qu'un
+// coin : y mettre tout le choc pliait l'avant en deux, comme contre un poteau.
+#[test]
+fn t1775_un_mur_enfonce_tout_ce_qu_il_rencontre() {
+    let mut avant = 0.0;
+    for vitesse in [4.0f32, 8.0, 12.0, 16.0, 20.0] {
+        let recus = nez_contre([0.5, 3.0, 3.0], vitesse);
+        let energie: f32 = recus.iter().map(|impact| impact.desc.energy).sum();
+        let attendue = 1_000.0 * vitesse * vitesse;
+        assert!(
+            (0.9..1.01).contains(&(energie / attendue)),
+            "à {vitesse} m/s : {energie} J"
+        );
+        let (bas, haut) = etendue(&recus, 2);
+        assert!(
+            (haut + bas).abs() < 0.1,
+            "à {vitesse} m/s : de travers, de {bas} à {haut}"
+        );
+        // Le pare-chocs touche en `x = 1,1`, le capot en `x = 0,8`.
+        for impact in &recus {
+            let front = if impact.desc.part == 1 { 1.1 } else { 0.8 };
+            assert!(
+                (impact.desc.point_local[0] - front).abs() < 0.05,
+                "{:?}",
+                impact.desc
+            );
+        }
+        let profil = |x: f32, y: f32| -> Vec<f32> {
+            (-9..=9)
+                .map(|z| enfonce(&recus, [x, y, z as f32 * 0.1]))
+                .collect()
+        };
+        let face = profil(1.1, -0.2);
+        let fond = face.iter().copied().fold(0.0, f32::max);
+        let plie = face.iter().filter(|d| **d > 0.25 * fond).count();
+        let capot = profil(0.8, 0.1).into_iter().fold(0.0, f32::max);
+        println!(
+            "{vitesse} m/s : {} creux, fond {fond:.3}, {plie} points sur 19, capot {capot:.3}",
+            recus.len()
+        );
+        assert!(fond > avant, "à {vitesse} m/s : {fond} après {avant}");
+        assert!(
+            plie >= 12,
+            "à {vitesse} m/s, {plie} points sur 19 : {face:?}"
+        );
+        avant = fond;
+        if vitesse > 15.0 {
+            assert!(capot > 0.02, "à {vitesse} m/s, le capot : {capot}");
+        }
+    }
+}
+
+// T-1776, R-2296 : un poteau n'enfonce que ce qu'il rencontre.
+#[test]
+fn t1776_un_poteau_n_enfonce_que_sa_largeur() {
+    for vitesse in [4.0, 12.0, 20.0] {
+        let recus = nez_contre([0.1, 3.0, 0.1], vitesse);
+        let (bas, haut) = etendue(&recus, 2);
+        assert!(
+            bas > -0.11 && haut < 0.11,
+            "à {vitesse} m/s : de {bas} à {haut}"
+        );
+    }
+}
+
 #[test]
 fn t1343_l_empreinte_est_le_plus_petit_rectangle_et_se_decoupe_au_centre_des_forces() {
     // Un carré, dans n'importe quel ordre : son aire, pas celle du rectangle posé sur sa diagonale.
@@ -1186,7 +1359,8 @@ fn marque(world: &mut PhysicsWorld, ticks: usize) -> (Vec3, Vec<ax_det::impact::
                 continue;
             }
             let coup = rendu.impact.kernel();
-            plastique = Dent::new(&coup, &loi).strike(&loi, 1.0, plastique).plastic;
+            let creux = Dent::new(&coup, &loi);
+            plastique = creux.strike(&loi, 1.0, [0.0; 3], plastique).plastic;
             recus.push(coup);
         }
     }
@@ -1276,6 +1450,58 @@ fn t1762_une_charge_tenue_s_enfonce_jusqu_a_ce_que_l_aire_la_porte_ou_la_borne_d
             "{masse} kg : encore au tick {dernier:?}"
         );
     }
+}
+
+// T-1779, R-2298 : un engin posé sur une tôle tremble, et chaque secousse compte comme un petit choc. Au fond d'un creux plus profond que
+// le sien, elle n'y ajoute presque rien : l'énergie d'un creux croît avec le carré de sa profondeur. Un choc fort, lui, creuse toujours.
+#[test]
+fn t1779_un_petit_choc_repete_ne_creuse_pas_sans_fin() {
+    let (mut world, _) = caisse_a_region(None);
+    // Une boule, au milieu d'une maille : elle touche toujours au même point, là où un pied plat touche par un coin puis par l'autre.
+    let pied = poser(
+        &mut world,
+        AUTRE,
+        BodyKind::Dynamic,
+        Vec3::new(0.125, 1.1, 0.125),
+        Quat::IDENTITY,
+        &BodyCollider {
+            shape: Shape::Ball { radius: 0.1 },
+            density: 40.0 / (4.0 / 3.0 * core::f32::consts::PI * 0.001),
+            ..boite([0.1; 3], 40.0, en(DUR))
+        },
+    );
+    impacts(&mut world, 20);
+    let mut coups = Vec::new();
+    for _ in 0..30 {
+        lancer(&mut world, pied, Vec3::Y);
+        coups.extend(
+            impacts(&mut world, 12)
+                .0
+                .into_iter()
+                .filter(|i| i.desc.assembly == VOITURE && i.point.y > 0.5),
+        );
+    }
+    assert!(coups.len() >= 30, "{} coups", coups.len());
+    let ajoute: Vec<f32> = coups.iter().map(|i| i.depth * i.gain.sqrt()).collect();
+    assert_eq!(coups[0].gain, 1.0, "une tôle intacte prend tout");
+    assert_eq!(ajoute[ajoute.len() - 1], 0.0, "encore au dernier coup");
+    let fond: f32 = ajoute.iter().sum();
+    let energie: f32 = coups.iter().map(|i| i.depth * i.depth).sum::<f32>().sqrt();
+    assert!(
+        fond > ajoute[0] && fond < 1.05 * energie,
+        "{fond} m au fond, l'énergie de tous en creuse {energie}"
+    );
+    lancer(&mut world, pied, Vec3::new(0.0, -40.0, 0.0));
+    let (forts, _) = impacts(&mut world, 3);
+    let fort = forts
+        .iter()
+        .find(|i| i.desc.assembly == VOITURE && i.point.y > 0.5)
+        .expect("un choc");
+    assert!(
+        fort.gain > 0.5,
+        "un choc fort creuse toujours : {}",
+        fort.gain
+    );
 }
 
 // T-1763 : le frottement ne creuse pas plus que ce qui appuie (R-2288). Une caisse qui racle le sol à dix mètres par seconde ne

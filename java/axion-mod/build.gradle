@@ -688,11 +688,13 @@ minecraft {
 
         filmChocs {
             // Le film des chocs de M6 (FilmDesChocs, CDC 14.14) : cinq vitesses contre un mur, les avants vus de pres, le choc
-            // repete, une glissiere. -PfilmDefinition=<definition> lance un autre vehicule.
+            // repete, une glissiere. La Charger locale de Killian, hors du depot, si elle est la ; le buggy d'exemple sinon.
+            // -PfilmDefinition=<definition> lance un autre vehicule.
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-chocs')
             property 'axion.film', 'chocs'
-            property 'axion.film.definition', (findProperty('filmDefinition') ?: 'axion:example/buggy').toString()
+            def local = rootProject.file('local/contenu/axion/definitions/local/charger.json').exists()
+            property 'axion.film.definition', (findProperty('filmDefinition') ?: (local ? 'axion:local/charger' : 'axion:example/buggy')).toString()
             property 'axion.film.court', project.hasProperty('filmCourt').toString()
             property 'axion.souris.libre', 'true'
             // Le buggy et la glissiere d'exemple sont du contenu de demonstration (R-1790), eteint par defaut.
@@ -702,7 +704,12 @@ minecraft {
         }
         filmCasse {
             // Le film des scenes de casse de M6 (FilmDeLaCasse, vision V7 d'ADR-231) : camion, char, pelle et presse, avion,
-            // coque, epaves, joueur sur la tole et reouverture. -PfilmScene=<n> ne tourne qu'une scene.
+            // coque, epaves, joueur sur la tole et reouverture. -PfilmScene=<n> ne tourne qu'une scene. -PfilmBerline=<prefixe> prend
+            // une autre berline, aux memes quatre roles, et -PfilmBerlineToit la hauteur de son toit ; par defaut, celle de
+            // local/contenu quand elle y est.
+            def berline = rootProject.file('local/contenu/axion/definitions/local/berline_voiture.json').exists()
+            property 'axion.film.berline', (findProperty('filmBerline') ?: (berline ? 'axion:local/berline_' : 'axion:test/casse/')).toString()
+            property 'axion.film.berline.toit', (findProperty('filmBerlineToit') ?: (berline ? '1.46' : '1.5')).toString()
             parent minecraft.runs.client
             workingDirectory rootProject.file('.runs/film-casse')
             property 'axion.film', 'casse'
@@ -1460,7 +1467,7 @@ tasks.matching { it.name == 'runFilmVues' }.configureEach {
 ['runFilmEchelle': 'echelle', 'runFilmEchelleInstance': 'instance', 'runFilmGel': 'gel', 'runFilmParametres': 'parametres', 'runFilmSport': 'sport', 'runFilmLimiteur': 'limiteur', 'runFilmMoteur': 'moteur',
         'runFilmPneus': 'pneus', 'runFilmPluie': 'pluie', 'runFilmOccupants': 'occupants', 'runGenMannequin': 'mannequin',
         'runFilmAddons': 'addons', 'runFilmReliure': 'reliure', 'runFilmReducteur': 'reducteur', 'runFilmEau': 'eau', 'runFilmMarcheurs': 'marcheurs', 'runFilmCommandes': 'commandes', 'runFilmBoucle': 'boucle', 'runFilmPorteurs': 'porteurs', 'runFilmLargage': 'largage',
-        'runFilmExemplesRails': 'exemples-rails', 'runFilmCasse': 'casse'].each { tache, scene ->
+        'runFilmExemplesRails': 'exemples-rails', 'runFilmChocs': 'chocs', 'runFilmCasse': 'casse'].each { tache, scene ->
     tasks.matching { it.name == tache }.configureEach {
         standardInput = new ByteArrayInputStream('n\n'.getBytes('US-ASCII'))
         doFirst {

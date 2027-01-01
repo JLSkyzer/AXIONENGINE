@@ -1072,7 +1072,7 @@ fn adr217_d3_une_chenille_au_point_mort_tient_une_pente_douce_sur_un_sol_sans_ro
     );
 }
 
-// T-1769 (R-2290, ADR-159 D6) : une boîte automatique dont les bandes patinent garde sa première et pousse sans arrêt. Jugé à la
+// T-1769 (R-2293, ADR-159 D6) : une boîte automatique dont les bandes patinent garde sa première et pousse sans arrêt. Jugé à la
 // vitesse des bandes, le rapport du dessus coupait le couple ; elles s'arrêtaient, il n'allait plus, et tout recommençait :
 // le char ne poussait qu'un tick sur dix.
 #[test]

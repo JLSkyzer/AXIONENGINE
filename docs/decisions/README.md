@@ -213,6 +213,7 @@ Généré par `python tools/spec/adr_index.py` : ne pas éditer à la main.
 
 | ADR | Décision | Date | Statut |
 |---|---|---|---|
+| [ADR-253](ADR-253.md) | Un choc fort plie vraiment la tôle | 2026-12-31 | accepté — recette de M6 |
 | [ADR-252](ADR-252.md) | Une charge tenue plie la tôle, un raclage l'use | 2026-12-31 | accepté — recette de M6 |
 | [ADR-251](ADR-251.md) | La simulation d'un serveur finit avec lui, sa dernière sauvegarde faite | 2026-12-31 | accepté — recette de M6 |
 | [ADR-249](ADR-249.md) | Les sept overlays de debug du jalon M6 | 2026-12-31 | accepté — lot de la recette de M6 |

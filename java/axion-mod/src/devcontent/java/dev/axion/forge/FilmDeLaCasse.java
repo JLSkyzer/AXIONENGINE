@@ -139,6 +139,14 @@ public final class FilmDeLaCasse {
     }
 
     private static final List<Scene> SCENES = new ArrayList<>();
+
+    /** Le dossier et le préfixe des quatre fiches de la berline : celle du dépôt, ou une autre (-PfilmBerline). */
+    private static final String BERLINE = System.getProperty("axion.film.berline", "axion:test/casse/");
+
+    /** {@return la fiche de la berline dans ce rôle : {@code voiture}, {@code tendre}, {@code epave_voiture} ou {@code ecrasee}} */
+    private static String berline(String role) {
+        return BERLINE + role;
+    }
     private static final List<String> FAUTES = new ArrayList<>();
 
     private static Phase phase = Phase.TITRE;
@@ -695,8 +703,8 @@ public final class FilmDeLaCasse {
     private static Scene sceneChar() {
         int x = ZONE;
         Scene s = new Scene(2, "char", new Vec3(x, SOL + 30, 6));
-        Engin voiture = s.engin("axion:test/casse/tendre", new Vec3(x + 0.5, SOL + 0.05, 0.0), EN_TRAVERS);
-        Engin temoin = s.engin("axion:test/casse/tendre", new Vec3(x + 9.0, SOL + 0.05, 0.0), EN_TRAVERS);
+        Engin voiture = s.engin(berline("tendre"), new Vec3(x + 0.5, SOL + 0.05, 0.0), EN_TRAVERS);
+        Engin temoin = s.engin(berline("tendre"), new Vec3(x + 9.0, SOL + 0.05, 0.0), EN_TRAVERS);
         Engin tank = s.engin("axion:test/casse/char", new Vec3(x + 0.5, SOL + 0.05, 14.0), VERS_NEGATIF_Z);
         s.decor = () -> {
             ServerLevel level = monde(Minecraft.getInstance());
@@ -709,7 +717,7 @@ public final class FilmDeLaCasse {
                 }
             }
         };
-        s.valeurs = () -> "char de 36 t sur une berline de 1,2 t   ·   creux : " + creuxDe(voiture) + "   ·   témoin : "
+        s.valeurs = () -> "char de 36 t sur une berline   ·   creux : " + creuxDe(voiture) + "   ·   témoin : "
                 + creuxDe(temoin);
         Vec3 centre = new Vec3(x + 0.5, SOL + 0.7, 0.0);
         // Le char monte à 2 m/s, s'arrête sur la berline le temps que sa charge s'enfonce, puis repart.
@@ -965,13 +973,13 @@ public final class FilmDeLaCasse {
     private static Scene sceneEpaves() {
         int x = 5 * ZONE;
         Scene s = new Scene(6, "épaves", new Vec3(x, SOL + 30, 10));
-        Engin voiture = s.engin("axion:test/casse/epave_voiture", new Vec3(x - 7.0, SOL + 0.1, 0.0),
+        Engin voiture = s.engin(berline("epave_voiture"), new Vec3(x - 7.0, SOL + 0.1, 0.0),
                 new float[] {0f, 0.3826834f, 0f, 0.9238795f});
         Engin camion = s.engin("axion:test/casse/epave_camion", new Vec3(x + 0.5, SOL + 0.1, -2.0),
                 new float[] {0f, -0.1736482f, 0f, 0.9848078f});
         Engin avion = s.engin("axion:test/casse/epave_avion", new Vec3(x + 9.0, SOL + 0.1, 0.0),
                 new float[] {0f, -0.5f, 0f, 0.8660254f});
-        Engin neuve = s.engin("axion:test/casse/voiture", new Vec3(x - 7.0, SOL + 0.1, 8.0),
+        Engin neuve = s.engin(berline("voiture"), new Vec3(x - 7.0, SOL + 0.1, 8.0),
                 new float[] {0f, 0.3826834f, 0f, 0.9238795f});
         s.decor = () -> {
             ServerLevel level = monde(Minecraft.getInstance());
@@ -1003,8 +1011,8 @@ public final class FilmDeLaCasse {
 
     // ----- 7 : le joueur et la réouverture -----
 
-    /** Le dessus du toit d'une berline intacte, dans son repère. */
-    private static final double TOIT = 1.5;
+    /** Le dessus du toit d'une berline intacte, dans son repère (-PfilmBerlineToit). */
+    private static final double TOIT = Double.parseDouble(System.getProperty("axion.film.berline.toit", "1.5"));
 
     /** L'avance demandée au joueur : la caméra n'est pas lui, ses touches ne le mèneraient pas. */
     private static float avance;
@@ -1026,8 +1034,8 @@ public final class FilmDeLaCasse {
     private static Scene sceneJoueur() {
         int x = 6 * ZONE;
         Scene s = new Scene(7, "joueur", new Vec3(x + 0.5, SOL + 30, 6));
-        Engin epave = s.engin("axion:test/casse/ecrasee", new Vec3(x, SOL + 0.05, 0.0), VERS_NEGATIF_Z);
-        Engin temoin = s.engin("axion:test/casse/voiture", new Vec3(x - 5.0, SOL + 0.05, 0.0), VERS_NEGATIF_Z);
+        Engin epave = s.engin(berline("ecrasee"), new Vec3(x, SOL + 0.05, 0.0), VERS_NEGATIF_Z);
+        Engin temoin = s.engin(berline("voiture"), new Vec3(x - 5.0, SOL + 0.05, 0.0), VERS_NEGATIF_Z);
         s.decor = () -> paver(monde(Minecraft.getInstance()), x - 14, x + 14, -14, 14, Blocks.STONE, Blocks.ANDESITE);
         double[] surLeToit = {Double.MAX_VALUE};
         // Hors du premier plan, le joueur observe d'en haut, invisible : la hauteur de ses pieds ne dit plus rien.

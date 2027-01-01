@@ -86,6 +86,9 @@ exported with "Custom Properties"). No annotation is required.
 | `part`, `material`, `deform_weight_group`, `wear_profile` | annotations of parts, deformation and wear |
 | `deform_region`, `structural_links`, `no_deform` | declared region, declared links, rigid part: see [Making a model deformable](DEFORMATION_COMPILER.en.md) |
 
+Several nodes may carry the same `part`: a grille and a bumper, side by side, make one part. In the definition, the `root_node` of that part is
+whichever of them you like; the whole part takes its material and its health.
+
 Roles `collider`, `socket`, `damage_zone`, `deform_region`, `cloth_anchor`, `hidden` and `camera` are **not drawn**. The
 `extras` text AXION does not interpret is kept, never interpreted. What a node does in game is mostly said in the
 definition (`parts`, `seats`, `sockets`, `wheels`). A glTF animation carrying `extras.axion.loop = true` loops.

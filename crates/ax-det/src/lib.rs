@@ -72,7 +72,7 @@ pub mod kernel;
 pub mod profile;
 pub mod rng;
 
-pub use dent::{Dent, DentLaw, DentMaterial, Lattice, Settled, Step3};
+pub use dent::{cube_root, Dent, DentLaw, DentMaterial, Lattice, Settled, Step3, MAX_SLOPE};
 pub use digest::{digest64, digest_field, mix64};
 pub use divergence::{
     DivergenceResponse, DivergenceTracker, DEFAULT_DIVERGENCE_TOLERANCE, DIVERGENCE_TOLERANCE_PATH,
@@ -98,4 +98,7 @@ pub use rng::DetRng;
 ///
 /// 2 depuis le noyau d'impact ([`dent`], ADR-237) : aucune sortie de la version 1 n'a bougé, mais une extrémité qui ne
 /// sait pas appliquer un impact ne doit pas se croire capable de reconstruire.
-pub const DET_KERNEL_VERSION: u32 = 2;
+///
+/// 3 depuis qu'un creux profond s'élargit et qu'une cellule trop écrasée pousse ses voisines (ADR-253) : le même impact ne laisse
+/// plus la même tôle. Les cas de la version 1 n'ont pas bougé.
+pub const DET_KERNEL_VERSION: u32 = 3;

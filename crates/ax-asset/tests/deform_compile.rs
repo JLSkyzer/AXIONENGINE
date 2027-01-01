@@ -1266,14 +1266,14 @@ fn t1339_une_coque_de_60_metres_est_pavee_sans_trou_et_les_coutures_sont_egales_
         "toutes les tuiles sont de la même part"
     );
 
-    // R-1211 sur chaque tuile, et le plafond est celui de la tuile, pas de la pièce.
-    for region in regions {
+    // R-1211 : le plafond est celui de la pièce, pas de la tuile, sans passer la moitié du plus grand côté de la tuile.
+    for (rank, region) in regions.iter().enumerate() {
         assert!(
             region.res.iter().all(|r| (2..=16).contains(r)),
             "{:?}",
             region.res
         );
-        assert!(region.max_disp > 0.0 && region.max_disp <= region.max_disp_limit());
+        assert!(region.max_disp > 0.0 && region.max_disp <= plafond(regions, rank));
     }
 
     // Pas de trou : les tuiles se suivent le long de x et se touchent exactement (f32 égaux au bit).
@@ -1324,19 +1324,65 @@ fn t1745_les_tuiles_d_une_piece_ont_la_meme_borne_de_deplacement() {
     let piece = [piece("coque", [0.0, 0.0, 0.0], [31.0, 7.0, 7.0]).decoupe(31)];
     let relu = relis(&compile_scene(&piece, maille_d_un_metre()));
     let regions = &relu.deform.regions;
-    let limits: Vec<f32> = regions
-        .iter()
-        .map(DeformRegionDesc::max_disp_limit)
+    let limits: Vec<f32> = (0..regions.len())
+        .map(|rank| regions[rank].obb_half[0])
         .collect();
     let smallest = limits.iter().copied().fold(f32::INFINITY, f32::min);
     assert!(
         limits.iter().any(|limit| *limit > smallest),
         "l'essai ne juge rien : {limits:?}"
     );
-    for region in regions {
+    for (rank, region) in regions.iter().enumerate() {
         assert!(region.has(region_flags::TILED));
-        assert_eq!(region.max_disp, smallest);
+        assert_eq!(region.max_disp, regions[0].max_disp);
+        assert!(region.max_disp <= plafond(regions, rank));
     }
+}
+
+/// Le plafond de R-1211 d'une région, tuile ou non.
+fn plafond(regions: &[DeformRegionDesc], rank: usize) -> f32 {
+    regions[rank].max_disp_limit_in(DeformRegionDesc::piece_half(regions, rank))
+}
+
+/// T-1778 (R-1211, ADR-253 D8) : la même pièce cède autant, découpée en tuiles ou non. Une tuile d'un mètre bornait à cinquante
+/// centimètres l'avant d'une voiture de trois mètres.
+#[test]
+fn t1778_une_piece_en_tuiles_cede_autant_que_la_piece_entiere() {
+    let cede = |cellule: f32| {
+        let mut authored = AssetOptions::DEFAULT;
+        authored.deformation.target_cell_size = Some(cellule);
+        let source = [piece("caisse", [0.0, 0.0, 0.0], [1.5, 0.9, 2.0]).decoupe(24)];
+        let relu = relis(&compile_scene(&source, authored));
+        let tuiles = relu.deform.regions.len();
+        let moitie = relu
+            .deform
+            .regions
+            .iter()
+            .map(|r| r.smallest_half_extent())
+            .fold(f32::INFINITY, f32::min);
+        (
+            tuiles,
+            relu.deform.regions[0].max_disp,
+            moitie,
+            relu.deform.regions[0].obb_half,
+        )
+    };
+    let (une, entiere, ..) = cede(0.3);
+    assert!(
+        une == 1 && (entiere - 0.9).abs() < 0.05,
+        "{une} région, {entiere} m"
+    );
+    let (tuiles, max_disp, moitie, tuile) = cede(0.1);
+    assert!(tuiles > 4, "{tuiles} tuiles");
+    let large = tuile.into_iter().fold(0.0, f32::max);
+    assert!(
+        (max_disp - entiere.min(large)).abs() < 0.05,
+        "{max_disp} m, tuile de demi-côtés {tuile:?}"
+    );
+    assert!(
+        max_disp > 1.05 * moitie,
+        "{max_disp} m, et non la moitié d'une tuile, {moitie} m"
+    );
 }
 
 /// Chaque couture désigne un nœud de propriétaire à la même position, au bit près.
