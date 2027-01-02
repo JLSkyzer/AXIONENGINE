@@ -705,7 +705,7 @@ minecraft {
         filmCasse {
             // Le film des scenes de casse de M6 (FilmDeLaCasse, vision V7 d'ADR-231) : camion, char, pelle et presse, avion,
             // coque, epaves, joueur sur la tole et reouverture. -PfilmScene=<n> ne tourne qu'une scene. -PfilmBerline=<prefixe> prend
-            // une autre berline, aux memes quatre roles, et -PfilmBerlineToit la hauteur de son toit ; par defaut, celle de
+            // une autre berline, aux memes cinq roles, et -PfilmBerlineToit la hauteur de son toit ; par defaut, celle de
             // local/contenu quand elle y est.
             def berline = rootProject.file('local/contenu/axion/definitions/local/berline_voiture.json').exists()
             property 'axion.film.berline', (findProperty('filmBerline') ?: (berline ? 'axion:local/berline_' : 'axion:test/casse/')).toString()

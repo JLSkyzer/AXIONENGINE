@@ -140,10 +140,10 @@ public final class FilmDeLaCasse {
 
     private static final List<Scene> SCENES = new ArrayList<>();
 
-    /** Le dossier et le préfixe des quatre fiches de la berline : celle du dépôt, ou une autre (-PfilmBerline). */
+    /** Le dossier et le préfixe des cinq fiches de la berline : celle du dépôt, ou une autre (-PfilmBerline). */
     private static final String BERLINE = System.getProperty("axion.film.berline", "axion:test/casse/");
 
-    /** {@return la fiche de la berline dans ce rôle : {@code voiture}, {@code tendre}, {@code epave_voiture} ou {@code ecrasee}} */
+    /** {@return la fiche de la berline dans ce rôle : {@code voiture}, {@code tendre}, {@code carcasse}, {@code epave_voiture} ou {@code ecrasee}} */
     private static String berline(String role) {
         return BERLINE + role;
     }
@@ -700,15 +700,18 @@ public final class FilmDeLaCasse {
 
     // ----- 2 : le char -----
 
+    /** L'allure du char devant la rampe, en m/s : il en saute, retombe sur le toit, et son élan l'emporte au-delà de la voiture. */
+    private static final float ALLURE_DU_CHAR = 9f;
+
     private static Scene sceneChar() {
         int x = ZONE;
         Scene s = new Scene(2, "char", new Vec3(x, SOL + 30, 6));
         Engin voiture = s.engin(berline("tendre"), new Vec3(x + 0.5, SOL + 0.05, 0.0), EN_TRAVERS);
         Engin temoin = s.engin(berline("tendre"), new Vec3(x + 9.0, SOL + 0.05, 0.0), EN_TRAVERS);
-        Engin tank = s.engin("axion:test/casse/char", new Vec3(x + 0.5, SOL + 0.05, 14.0), VERS_NEGATIF_Z);
+        Engin tank = s.engin("axion:test/casse/char", new Vec3(x + 0.5, SOL + 0.05, 24.0), VERS_NEGATIF_Z);
         s.decor = () -> {
             ServerLevel level = monde(Minecraft.getInstance());
-            paver(level, x - 14, x + 18, -20, 24, Blocks.STONE, Blocks.ANDESITE);
+            paver(level, x - 14, x + 18, -34, 32, Blocks.STONE, Blocks.ANDESITE);
             // La rampe de neige tassée : des couches qui montent jusqu'à un demi-bloc avant la voiture.
             for (int dx = -2; dx <= 2; dx++) {
                 for (int rang = 0; rang < 4; rang++) {
@@ -720,39 +723,39 @@ public final class FilmDeLaCasse {
         s.valeurs = () -> "char de 36 t sur une berline   ·   creux : " + creuxDe(voiture) + "   ·   témoin : "
                 + creuxDe(temoin);
         Vec3 centre = new Vec3(x + 0.5, SOL + 0.7, 0.0);
-        // Le char monte à 2 m/s, s'arrête sur la berline le temps que sa charge s'enfonce, puis repart.
-        int[] pose = {-1};
-        s.plan("Un char de 36 t monte sur une voiture et s'y arrête", 10.0,
-                glisse(new Vec3(x - 9.0, SOL + 3.6, 9.0), new Vec3(x - 8.0, SOL + 2.8, 1.0), centre.add(0, 0.3, 0.3), 10.0),
-                (level, tick) -> {
-                    if (pose[0] < 0 && tank.serveur.getZ() < 0.6) {
-                        pose[0] = tick;
+        // Lancé jusqu'au pied de la rampe ; ensuite, ses chenilles seules, puis les freins loin derrière la voiture.
+        Jeu passage = (level, tick) -> {
+            double z = tank.serveur.getZ();
+            if (z > 9.0) {
+                tank.serveur.imposeVelocity(new float[] {0f, 0f, -ALLURE_DU_CHAR}, new float[] {0f, 0f, 0f});
+            }
+            var commande = ForgeAxionApi.view(tank.serveur).vehicle().orElseThrow();
+            double vitesse = commande.state().speed();
+            // Arrêté, le frein à main seul : la pédale tenue engagerait la marche arrière (ADR-159 D6).
+            commande.drive(z < -9.0 ? new DriverInput(0, vitesse > 0.5 ? 1 : 0, 0, 0, 1, 1)
+                    : new DriverInput(1.0, 0, 0, 0, 0, 1));
+        };
+        s.plan("Un char de 36 t saute d'une rampe sur une voiture", 4.5,
+                glisse(new Vec3(x - 9.0, SOL + 3.2, 9.0), new Vec3(x - 7.5, SOL + 2.2, -1.0), centre.add(0, 0.5, 1.0), 4.5),
+                passage, null);
+        s.plan("Son élan l'emporte au-delà", 3.0, fixe(new Vec3(x - 8.0, SOL + 3.0, -4.0), centre.add(0, 0.2, -1.5)),
+                passage, () -> {
+                    if (tank.serveur.getZ() > -4.5) {
+                        faute(String.format(Locale.ROOT, "char : resté sur la voiture, à z = %.2f", tank.serveur.getZ()));
                     }
-                    var commande = ForgeAxionApi.view(tank.serveur).vehicle().orElseThrow();
-                    double vitesse = commande.state().speed();
-                    // Arrêté, le frein à main seul : la pédale tenue engagerait la marche arrière (ADR-159 D6).
-                    commande.drive(pose[0] >= 0 ? new DriverInput(0, vitesse > 0.5 ? 1 : 0, 0, 0, 1, 1)
-                            : new DriverInput(vitesse > 2.0 ? 0.0 : 0.6, 0, 0, 0, 0, 1));
-                }, null);
-        s.plan("Puis il repart", 5.0,
-                fixe(new Vec3(x - 8.0, SOL + 3.4, -5.0), centre),
-                (level, tick) -> ForgeAxionApi.view(tank.serveur).vehicle().orElseThrow()
-                        .drive(new DriverInput(1.0, 0, 0, 0, 0, 1)),
-                null);
-        Jeu arret = (level, tick) -> ForgeAxionApi.view(tank.serveur).vehicle().orElseThrow()
-                .drive(new DriverInput(0, 1, 0, 0, 1, 1));
-        s.plan("La berline écrasée, de près", 5.0,
+                });
+        s.plan("La berline enfoncée, de près", 5.0,
                 (t, partiel) -> {
-                    Vec3 milieu = point(voiture, partiel, 0.0, 0.8, 0.0);
-                    double angle = -0.8 + 1.6 * lisse(t / 5.0);
-                    // Du côté opposé à la rampe, qui cacherait la voiture.
-                    return new Vec3[] {milieu.add(5.0 * Math.sin(angle), 2.3, -5.0 * Math.cos(angle)), milieu};
-                }, arret, null);
+                    Vec3 milieu = point(voiture, partiel, 0.0, 1.0, 0.0);
+                    double angle = -0.9 + 1.8 * lisse(t / 5.0);
+                    // Du côté opposé à la rampe, qui cacherait la voiture ; d'assez haut pour voir le toit, qui porte le creux.
+                    return new Vec3[] {milieu.add(3.6 * Math.sin(angle), 2.9, -3.6 * Math.cos(angle)), milieu};
+                }, passage, null);
         s.plan("À côté de la même, intacte", 3.5,
                 (t, partiel) -> {
                     Vec3 milieu = point(voiture, partiel, 0.0, 0.7, 0.0).lerp(point(temoin, partiel, 0.0, 0.7, 0.0), 0.5);
-                    return new Vec3[] {milieu.add(0.0, 4.0, -9.0), milieu};
-                }, arret, () -> {
+                    return new Vec3[] {milieu.add(0.0, 4.6, -7.0), milieu};
+                }, passage, () -> {
                     plie(voiture, CREUX_ECRASE, "berline sous le char");
                     intact(temoin, "berline témoin");
                 });
@@ -770,12 +773,12 @@ public final class FilmDeLaCasse {
         Scene s = new Scene(3, "pelle et presse", new Vec3(x + 8, SOL + 30, 8));
         Engin pelle = s.engin("axion:test/casse/pelle", new Vec3(x + 0.5, SOL + 0.05, 0.5), VERS_NEGATIF_Z);
         Engin presse = s.engin("axion:test/casse/presse", new Vec3(x + 20.0, SOL, 0.0), VERS_NEGATIF_Z);
-        Engin carcasse = s.engin("axion:test/casse/carcasse", new Vec3(x + 20.0, SOL + 0.05, 0.0), VERS_NEGATIF_Z);
+        Engin carcasse = s.engin(berline("carcasse"), new Vec3(x + 20.0, SOL + 0.05, 0.0), VERS_NEGATIF_Z);
         s.decor = () -> {
             ServerLevel level = monde(Minecraft.getInstance());
             paver(level, x - 10, x + 30, -12, 14, Blocks.GRAVEL, Blocks.COBBLESTONE);
         };
-        s.valeurs = () -> "godet : " + creuxDe(pelle) + "   ·   carcasse sous la presse : " + creuxDe(carcasse);
+        s.valeurs = () -> "godet : " + creuxDe(pelle) + "   ·   voiture sous la presse : " + creuxDe(carcasse);
         Vec3 godet = new Vec3(x + 0.5, SOL + 1.0, -3.0);
         Cadrage devant = fixe(new Vec3(x - 6.0, SOL + 3.0, -2.0), new Vec3(x + 0.5, SOL + 1.6, -2.0));
         boolean[] juge = {false};
@@ -808,16 +811,16 @@ public final class FilmDeLaCasse {
                     variable(pelle, "godet", 0.7);
                 }, () -> plie(pelle, CREUX_VISIBLE, "godet sur le rocher"));
         Vec3 centre = new Vec3(x + 20.0, SOL + 1.0, 0.0);
-        s.plan("Une presse appuie lentement sur une carcasse : la tôle cède sous le plateau", 11.0,
+        s.plan("Une presse appuie lentement sur une voiture : la tôle cède sous le plateau", 11.0,
                 glisse(new Vec3(x + 14.0, SOL + 2.6, -6.0), new Vec3(x + 15.0, SOL + 1.7, -4.5), centre, 11.0),
                 (level, tick) -> variable(presse, "vitesse", -0.4), null);
         s.plan("Le plateau remonte", 4.5,
                 fixe(new Vec3(x + 14.0, SOL + 2.8, -6.0), centre),
                 (level, tick) -> variable(presse, "vitesse", 1.0), null);
-        s.plan("Le toit de la carcasse, enfoncé", 3.5,
+        s.plan("Le toit, enfoncé", 3.5,
                 orbite(new Vec3(x + 20.0, SOL + 0.8, 0.0), 5.0, 1.8, -2.4, -1.4, 3.5),
                 (level, tick) -> variable(presse, "vitesse", 1.0),
-                () -> plie(carcasse, CREUX_ECRASE, "carcasse sous la presse"));
+                () -> plie(carcasse, CREUX_ECRASE, "voiture sous la presse"));
         return s;
     }
 
