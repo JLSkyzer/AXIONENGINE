@@ -9,7 +9,7 @@
 use core::f32::consts::PI;
 
 /// Plus petite pression d'écoulement admise, en pascals (13.3bis).
-pub(crate) const MIN_HARDNESS: f32 = 1.0e5;
+pub(crate) const MIN_HARDNESS: f32 = 1.0e4;
 /// Plus grande pression d'écoulement admise, en pascals.
 pub(crate) const MAX_HARDNESS: f32 = 1.0e11;
 /// Plus petite épaisseur admise, en mètres : elle donne `R_min` et `A_min`, qui ne s'annulent donc jamais (R-1158).
@@ -379,6 +379,11 @@ mod tests {
         assert!((profondeur - 0.06 / PI).abs() < 1e-6);
         assert_eq!(equilibrium_depth(3.0e4, 3.0e5, 0.1, 0.5, 0.25), 0.0);
         assert_eq!(equilibrium_depth(3.0e4, 7.5e8, 0.04, 0.5, 0.25), 0.0);
+        // T-1786 : la dureté d'un toit de voiture n'est pas relevée, et la même charge s'y enfonce plus.
+        assert_eq!(bounded_hardness(4.5e4), 4.5e4);
+        let [toit, caisse] =
+            [4.5e4, 1.0e5].map(|h| equilibrium_depth(4.0e4, bounded_hardness(h), 0.05, 0.35, 0.7));
+        assert!(toit > 2.0 * caisse, "{toit} m contre {caisse}");
         // La borne est celle qu'on lui donne, et la formule continue jusqu'à elle (R-2287).
         assert_eq!(equilibrium_depth(1.0e9, 3.0e5, 0.0, 0.5, 0.25), 0.25);
         assert_eq!(equilibrium_depth(1.0e9, 3.0e5, 0.0, 0.5, 0.9), 0.9);

@@ -109,8 +109,8 @@ class PhysicsMaterialsTest {
         assertTrue(materials.notes().get(0).startsWith("mymod:mou : hardness_pressure non déclaré"),
                 materials.notes()::toString);
 
-        // Bornée à la plage du champ : [1e5, 1e11] Pa.
-        assertEquals(1e5, PhysicsMaterials.load(new FakeSource().material("mymod:mousse",
+        // Bornée à la plage du champ : [1e4, 1e11] Pa.
+        assertEquals(1e4, PhysicsMaterials.load(new FakeSource().material("mymod:mousse",
                 "{\"yield_strength\": 10}")).resolve("mymod:mousse").number(Field.HARDNESS_PRESSURE));
     }
 
@@ -130,6 +130,7 @@ class PhysicsMaterialsTest {
             {"\"deformation_resistance\": 0.001", "$.deformation_resistance"},
             {"\"spread_factor\": 9", "$.spread_factor"},
             {"\"hardness_pressure\": 1e12", "$.hardness_pressure"},
+            {"\"hardness_pressure\": 9e3", "$.hardness_pressure"},
             {"\"elasticity\": 1.5", "$.elasticity"},
             {"\"density\": \"lourd\"", "$.density"},
         }) {
@@ -145,6 +146,11 @@ class PhysicsMaterialsTest {
                 "{\"friction\": 2, \"restitution\": 0, \"deformation_resistance\": 0.01,"
                         + " \"hardness_pressure\": 1e11}"));
         assertTrue(bornes.refusals().isEmpty(), bornes.refusals()::toString);
+        // T-1786 : la tôle d'un toit de voiture, 45 kPa, se déclare.
+        PhysicsMaterials toit = PhysicsMaterials.load(new FakeSource().material("mymod:toit",
+                "{\"hardness_pressure\": 4.5e4}"));
+        assertTrue(toit.refusals().isEmpty(), toit.refusals()::toString);
+        assertEquals(4.5e4, toit.resolve("mymod:toit").number(Field.HARDNESS_PRESSURE));
     }
 
     @Test

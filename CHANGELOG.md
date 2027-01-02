@@ -17,6 +17,8 @@ Definition of Done (PARTIE 37.3).
   les portait, puis en étaient expulsés. Ils restent en place, et se réveillent ensemble. Un engin serré entre deux appuis ne se cabosse plus d'une énergie qu'il ne perd pas, et un engin posé dont la tôle change repose aussitôt sur sa forme nouvelle. Ni ABI, ni protocole, ni sauvegarde ne changent.
 - Un engin posé sur une épave ne part plus tout seul avec elle (recette de M6, amendement A447, ADR-248, R-1054, T-1784, T-1785) : les deux avançaient de 9 cm par seconde en tremblant, et la tôle se marquait sans fin. Un engin
   qui force contre ce qui le porte ne le déplace plus. Ni ABI, ni protocole, ni sauvegarde ne changent.
+- Une tôle peut être aussi tendre qu'un toit de voiture (recette de M6, amendement A448, ADR-253, T-1786) : `hardness_pressure` descend jusqu'à 1e4 Pa, au lieu de 1e5. En dessous de 1e5, le matériau était refusé et la pièce
+  devenait de l'acier massif. Aucun matériau livré ne change ; un matériau de mod sans dureté déclarée et dont `yield_strength` est sous 33 kPa devient plus tendre. Ni ABI, ni protocole, ni sauvegarde.
 - Un serveur dédié garde les dégâts reçus juste avant son arrêt (recette de M6, amendement A439, ADR-251, R-2286, T-1760, T-1764) : ils revenaient à la dernière sauvegarde automatique, jusqu'à cinq minutes plus tôt.
 - Rouvrir un monde solo sans quitter le jeu ne projette plus les engins garés (recette de M6, amendement A439, ADR-251, T-1758, T-1759) : ils naissaient sur leur propre fantôme de la partie d'avant. ABI 92 ; ni protocole,
   ni sauvegarde ne changent.

@@ -30,7 +30,7 @@ declares (R-1032). Without `hardness_pressure` in the chain, the value is `3 × 
 | Wet | `wet`: friction factor in the rain (0.75 by default; [rain and grip](addons/meteo.md)) | [0.05, 1] |
 | | `friction_combine`, `restitution_combine` | `average`, `min`, `max`, `multiply` |
 | Mass | `density` | kg/m³, > 0 |
-| Stiffness | `stiffness`, `hardness_pressure`, `deformation_resistance` | Pa > 0; Pa [1e5, 1e11]; [0.01, 100] |
+| Stiffness | `stiffness`, `hardness_pressure`, `deformation_resistance` | Pa > 0; Pa [1e4, 1e11]; [0.01, 100] |
 | Thresholds | `yield_strength`, `fracture_strength`, `max_strain`, `fracture_energy` | Pa > 0; Pa > 0; [0, 1]; J/m² > 0 |
 | Geometry | `indenter_radius_ref`, `spread_factor`, `thickness_spread` | m > 0; [0.5, 8]; [0, 20] |
 | Behaviour | `elasticity`, `plasticity`, `damping` | [0, 1], [0, 1], ≥ 0 |

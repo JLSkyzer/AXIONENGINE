@@ -410,6 +410,8 @@ Each track names its nodes — sprocket, idler, road wheels — and the engine d
   and brakes the inner side: the vehicle turns around the stopped track, without pivoting. With no engine running,
   nothing turns.
 - Eight tracks at most, sixteen road wheels each; wheels and tracks together, thirty-two at most.
+- **What it runs over may be far lighter than the vehicle**, up to a thousand times: a fallen hood or door stays put. An even lighter
+  piece, above all a narrow one, may be thrown ([ADR-248](../../decisions/ADR-248.md), D4): give it a realistic mass.
 
 **What the engine says about tracks, and what turns with nothing written.** Each track has the sources
 `track.<name>.speed` (m/s of the band, positive forwards), `.travel` (the path covered, in blocks), `.on_ground` (0 or

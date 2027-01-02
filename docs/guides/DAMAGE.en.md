@@ -34,6 +34,9 @@ mark, and a road crash leaves no dent. A car body is hollow: declare its parts a
 hardness **and** yield strength (`yield_strength`) are much lower, around 0.15 and 1 MPa. With the hardness alone, the dent springs back
 (see [Materials](MATERIALS.en.md)).
 
+**A roof is softer than a front end.** It holds around 40 kPa: give it 4.5e4 Pa so that a heavy machine driving over it dents it deeply. The hardness goes down to 1e4 Pa. It dents, it does
+not collapse: a cabin that flattens belongs to M7.
+
 **The harder the crash, the more the metal folds.** A small hit leaves a cap the size of what strikes. A road crash goes beyond it: the dent keeps the
 volume its energy crushes, widens, and what a cell can no longer take pushes the next one. The metal it squeezes folds like an accordion: a hood rises behind a
 bumper that moves back. The depth stops at the region's `max_disp`, half of the smallest dimension of the part ([ADR-253](../decisions/ADR-253.md)).

@@ -127,7 +127,7 @@ public final class PhysicsMaterials {
         MAX_STRAIN("max_strain", "sans dimension", 0, false, 1),
         DAMPING("damping", "sans dimension", 0, false, Double.POSITIVE_INFINITY),
         FRACTURE_ENERGY("fracture_energy", "J/m²", 0, true, Double.POSITIVE_INFINITY),
-        HARDNESS_PRESSURE("hardness_pressure", "Pa", 1e5, false, 1e11),
+        HARDNESS_PRESSURE("hardness_pressure", "Pa", 1e4, false, 1e11),
         INDENTER_RADIUS_REF("indenter_radius_ref", "m", 0, true, Double.POSITIVE_INFINITY),
         SPREAD_FACTOR("spread_factor", "sans dimension", 0.5, false, 8),
         THICKNESS_SPREAD("thickness_spread", "sans dimension", 0, false, 20),
@@ -379,7 +379,7 @@ public final class PhysicsMaterials {
         values.putIfAbsent(Field.FLAGS, EnumSet.noneOf(Flag.class));
         if (!pressureDeclared) {
             double yield = (Double) values.get(Field.YIELD_STRENGTH);
-            double tabor = Math.min(Math.max(TABOR * yield, 1e5), 1e11);
+            double tabor = Math.min(Math.max(TABOR * yield, Field.HARDNESS_PRESSURE.min), Field.HARDNESS_PRESSURE.max);
             values.put(Field.HARDNESS_PRESSURE, tabor);
             notes.add((id == null ? "acier générique" : id) + " : hardness_pressure non déclaré, "
                     + "3 × yield_strength = " + Field.plain(tabor) + " Pa (R-1038, relation de Tabor)");

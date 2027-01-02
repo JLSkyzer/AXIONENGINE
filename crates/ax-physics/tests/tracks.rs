@@ -1631,6 +1631,149 @@ fn t1785_un_engin_qui_force_contre_ce_qui_le_porte_ne_le_deplace_pas() {
     );
 }
 
+/// La vitesse que l'engin prend en une seconde, pied au plancher, sur un sol fixe ou sur une tôle de `plaque` kilogrammes qu'un
+/// mur cale derrière lui. `couple` multiplie celui du moteur : à 1 la bande accroche, à 8 elle patine.
+fn elan_pris(plaque: Option<f32>, sol: f32, couple: f32) -> f32 {
+    let mut world = monde();
+    dalle(&mut world, Vec3::ZERO, [40.0, 40.0], Quat::IDENTITY, sol);
+    let mince = [1.6, 0.02, 12.0];
+    if let Some(masse) = plaque {
+        let mur = Vec3::new(0.0, 0.0, mince[2] + 0.5);
+        world
+            .add_assembly(
+                BodyKind::Static,
+                mur,
+                Quat::IDENTITY,
+                &[collider([3.0, 0.5, 0.5], 1000.0, 0.5)],
+            )
+            .expect("mur");
+        let volume = 8.0 * mince[0] * mince[1] * mince[2];
+        world
+            .add_assembly(
+                BodyKind::Dynamic,
+                Vec3::new(0.0, mince[1], 0.0),
+                Quat::IDENTITY,
+                &[collider(mince, masse / volume, 0.8)],
+            )
+            .expect("tôle");
+    }
+    let mut desc = engin();
+    for point in &mut desc.torque_curve {
+        point[1] *= couple;
+    }
+    let engin = poser(
+        &mut world,
+        Vec3::new(0.0, HAUTEUR + plaque.map_or(0.0, |_| 2.0 * mince[1]), 4.0),
+        Quat::IDENTITY,
+        desc,
+        TrackSteeringMode::Differential,
+        true,
+    );
+    conduire(&mut world, 0.0, 0.0);
+    avancer(&mut world, 1.0);
+    let avant = world.velocity(engin).expect("vitesse").z;
+    conduire(&mut world, 1.0, 0.0);
+    avancer(&mut world, 1.0);
+    avant - world.velocity(engin).expect("vitesse").z
+}
+
+/// R-1054 (T-1788) : sur une tôle que quelque chose cale, un engin avance comme sur le sol, que ses bandes accrochent ou patinent.
+#[test]
+fn t1788_sur_une_tole_calee_un_engin_avance_comme_sur_le_sol() {
+    for couple in [1.0, 8.0] {
+        let nue = elan_pris(None, 0.8, couple);
+        for (sol, masse) in [(0.8, 20.0), (0.0, 20.0), (0.8, 60.0), (0.0, 60.0)] {
+            let part = elan_pris(Some(masse), sol, couple) / nue;
+            println!("couple x{couple}, sol {sol}, {masse} kg : {part:.3} de l'élan");
+            assert!(
+                (part - 1.0).abs() < 0.01,
+                "couple x{couple}, sol {sol}, {masse} kg : {part} de l'élan pris sur le sol"
+            );
+        }
+    }
+}
+
+/// Ce que l'engin et les pièces sur lesquelles il roule ont fait de pire.
+struct Passage {
+    /// Le plus haut qu'il monte au-dessus de sa hauteur sur le sol, en mètres.
+    monte: f32,
+    /// Le plus qu'il penche, en degrés.
+    penche: f32,
+    /// La plus grande vitesse d'une pièce, en m/s.
+    piece: f32,
+}
+
+/// Roule à 2,5 m/s sur trois pièces de `masse` kilogrammes couchées l'une après l'autre sous chaque chenille.
+fn rouler_sur_des_pieces(demi: [f32; 3], masse: f32) -> Passage {
+    let (mut world, v) = sur_le_plat(engin(), TrackSteeringMode::Differential, 0.8);
+    let volume = 8.0 * demi[0] * demi[1] * demi[2];
+    let depart = world.pose(v).expect("pose").translation;
+    let mut pieces = Vec::new();
+    for rang in 0..3u8 {
+        for cote in [-1.0, 1.0] {
+            let z = depart.z - 3.5 - demi[2] - 2.6 * f32::from(rang);
+            pieces.push(
+                world
+                    .add_assembly(
+                        BodyKind::Dynamic,
+                        Vec3::new(cote, demi[1] + 0.001, z),
+                        Quat::IDENTITY,
+                        &[collider(demi, masse / volume, 0.5)],
+                    )
+                    .expect("pièce"),
+            );
+        }
+    }
+    let mut pire = Passage {
+        monte: 0.0,
+        penche: 0.0,
+        piece: 0.0,
+    };
+    for _ in 0..480 {
+        let allure = world.velocity(v).expect("vitesse").length();
+        conduire(&mut world, if allure > 2.5 { 0.0 } else { 0.5 }, 0.0);
+        world.advance(TICK);
+        let pose = world.pose(v).expect("pose");
+        let haut = (pose.rotation * Vec3::Y).y.clamp(-1.0, 1.0);
+        pire.monte = pire.monte.max(pose.translation.y - depart.y);
+        pire.penche = pire.penche.max(haut.acos().to_degrees());
+        for piece in &pieces {
+            let vite = world.velocity(*piece).map_or(0.0, Vec3::length);
+            pire.piece = pire.piece.max(vite);
+        }
+    }
+    let chemin = depart.z - world.pose(v).expect("pose").translation.z;
+    assert!(chemin > 12.0, "il n'a pas passé les pièces : {chemin} m");
+    pire
+}
+
+/// R-1054 (T-1787) : rouler sur une pièce détachée, jusqu'à mille fois plus légère que lui, ne soulève un engin que de son
+/// épaisseur, et ne la lance pas.
+#[test]
+fn t1787_une_piece_detachee_sous_une_chenille_ne_lance_ni_l_engin_ni_elle() {
+    for (nom, demi) in [
+        ("capot", [0.6, 0.02, 0.7]),
+        ("portière", [0.55, 0.04, 0.6]),
+        ("panneau", [0.3, 0.01, 0.3]),
+        ("aile", [0.15, 0.02, 1.0]),
+    ] {
+        for masse in [60.0, 20.0, 6.6, 4.0] {
+            let pire = rouler_sur_des_pieces(demi, masse);
+            println!(
+                "{nom} de {masse} kg : monte {:.3} m, penche {:.1}°, pièce {:.2} m/s",
+                pire.monte, pire.penche, pire.piece
+            );
+            assert!(
+                pire.monte < 2.0 * demi[1] && pire.penche < 3.0 && pire.piece < 0.5,
+                "{nom} de {masse} kg : il monte de {} m, penche de {}°, et la pièce part à {} m/s",
+                pire.monte,
+                pire.penche,
+                pire.piece
+            );
+        }
+    }
+}
+
 /// Ce que l'engin à l'équilibre donne de vitesse, en un sous-pas et au-delà de la pesanteur, à la plateforme libre qu'il a
 /// sous lui, une plaque de `plaque` kilogrammes entre eux.
 fn charge_transmise(plaque: Option<f32>) -> f32 {

@@ -34,6 +34,9 @@ de voiture ne marque rien, et un choc de route ne laisse aucune bosse. Une carro
 `axion:sheet_metal`, ou un matériau à toi dont la dureté **et** la limite d'élasticité (`yield_strength`) sont bien plus basses, de
 l'ordre de 0,15 et 1 MPa. Avec la dureté seule, la bosse revient en place (voir [Matériaux](MATERIALS.md)).
 
+**Un toit est plus tendre qu'un avant.** Il tient de l'ordre de 40 kPa : donnez-lui 4,5e4 Pa pour qu'un engin lourd qui passe dessus l'enfonce franchement. La dureté descend jusqu'à 1e4 Pa.
+Il s'enfonce, il ne s'effondre pas : une cabine qui s'aplatit appartient à M7.
+
 **Plus le choc est fort, plus la tôle plie.** Un petit choc laisse une calotte de la taille de ce qui frappe. Un choc de route la dépasse : le creux garde le
 volume que son énergie écrase, s'élargit, et ce qu'une cellule ne peut plus prendre pousse la suivante. La tôle qu'il serre se plie en accordéon : un capot se
 lève derrière un pare-chocs qui recule. La profondeur s'arrête à `max_disp` de la région, la moitié de la plus petite dimension de la pièce ([ADR-253](../decisions/ADR-253.md)).

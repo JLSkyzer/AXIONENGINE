@@ -17,8 +17,9 @@ use crate::kernel::{clamp, dequantize_i8, falloff, inv_sqrt, quantize_i8, QUANT_
 /// Un déplacement plastique, en pas de quantification.
 pub type Step3 = [i8; 3];
 
-/// Plus petite pression d'indentation admise, en pascals (13.3bis).
-pub const MIN_HARDNESS: f32 = 1.0e5;
+/// Plus petite pression d'indentation admise, en pascals (13.3bis) : sous celle d'un toit de voiture, au-dessus de celle d'un
+/// marcheur sur ses deux pieds.
+pub const MIN_HARDNESS: f32 = 1.0e4;
 
 /// Plus grande pression d'indentation admise, en pascals (13.3bis).
 pub const MAX_HARDNESS: f32 = 1.0e11;

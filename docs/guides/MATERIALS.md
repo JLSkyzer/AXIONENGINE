@@ -30,7 +30,7 @@ ne déclare (R-1032). Sans `hardness_pressure` dans la chaîne, la valeur est `3
 | Mouillé | `wet` : facteur du frottement sous la pluie (0,75 par défaut ; [la pluie et l'adhérence](addons/meteo.md)) | [0,05, 1] |
 | | `friction_combine`, `restitution_combine` | `average`, `min`, `max`, `multiply` |
 | Masse | `density` | kg/m³, > 0 |
-| Rigidité | `stiffness`, `hardness_pressure`, `deformation_resistance` | Pa > 0 ; Pa [1e5, 1e11] ; [0,01, 100] |
+| Rigidité | `stiffness`, `hardness_pressure`, `deformation_resistance` | Pa > 0 ; Pa [1e4, 1e11] ; [0,01, 100] |
 | Seuils | `yield_strength`, `fracture_strength`, `max_strain`, `fracture_energy` | Pa > 0 ; Pa > 0 ; [0, 1] ; J/m² > 0 |
 | Géométrie | `indenter_radius_ref`, `spread_factor`, `thickness_spread` | m > 0 ; [0,5, 8] ; [0, 20] |
 | Comportement | `elasticity`, `plasticity`, `damping` | [0, 1], [0, 1], ≥ 0 |

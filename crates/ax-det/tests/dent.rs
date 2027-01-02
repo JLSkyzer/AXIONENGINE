@@ -199,6 +199,30 @@ fn t1770_un_choc_plus_fort_creuse_toujours_plus() {
     assert!(before.0 > 0.25, "un choc de 150 kJ enfonce {} m", before.0);
 }
 
+// T-1786 : un toit de voiture tient quelques dizaines de kilopascals. Une tôle si tendre se déclare, et cède plus qu'une plus dure.
+#[test]
+fn t1786_une_tole_de_toit_se_declare_et_cede_plus() {
+    let (grid, _) = front();
+    let mut before = 0.0;
+    for hardness in [1.5e5f32, 1.0e5, 4.5e4, 1.0e4] {
+        let material = DentMaterial {
+            hardness_pressure: hardness,
+            ..SHEET
+        };
+        let law =
+            DentLaw::new(&material, 0.002, 0.511, &grid).expect("une tôle de toit est admise");
+        let mut field = vec![[0i8; 3]; grid.node_count()];
+        cases::strike_all(&grid, &law, &Dent::new(&wall(5_000.0), &law), &mut field);
+        let (_, volume) = crushed(&grid, &law, &field);
+        assert!(
+            volume > before,
+            "{hardness} Pa : {volume} m³ après {before}"
+        );
+        assert_eq!(inverted(&grid, law.step(), &field), 0, "{hardness} Pa");
+        before = volume;
+    }
+}
+
 // T-1771, une empreinte plus large que celle de la sphère : le creux grandit toujours avec l'énergie, sans palier.
 #[test]
 fn t1771_une_empreinte_plus_large_ne_fait_pas_de_palier() {
@@ -731,7 +755,7 @@ fn t1387_une_region_ou_un_materiau_malsain_est_refuse() {
     assert!(law(STEEL, 0.0, 0.5));
     for bad in [
         DentMaterial {
-            hardness_pressure: 9.0e4,
+            hardness_pressure: 9.0e3,
             ..STEEL
         },
         DentMaterial {

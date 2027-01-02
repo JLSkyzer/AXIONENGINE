@@ -413,6 +413,8 @@ elles. Chacune nomme ses nodes — barbotin, tendeur, galets — et le moteur fa
   débraye et freine le côté intérieur : l'engin tourne autour de la chenille arrêtée, sans pivoter. Sans moteur qui
   tourne, rien ne tourne.
 - Huit chenilles au plus, seize galets chacune ; roues et chenilles ensemble, trente-deux au plus.
+- **Ce qu'elle écrase peut être bien plus léger que l'engin**, jusqu'à mille fois : un capot ou une portière tombés restent en place. Une
+  pièce encore plus légère, surtout si elle est étroite, peut être lancée ([ADR-248](../../decisions/ADR-248.md), D4) : donne-lui une masse réaliste.
 
 **Ce que le moteur dit des chenilles, et ce qui tourne sans rien écrire.** Chaque chenille a ses sources
 `track.<nom>.speed` (m/s de la bande, positive vers l'avant), `.travel` (le chemin parcouru, en blocs), `.on_ground`
