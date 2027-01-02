@@ -5251,6 +5251,13 @@ Chantiers :
       - D19 : une force qui dépend de la place, constante sur les sous-pas d'un tick → le champ radial de D11 (M13, CAP-66) s'évaluera dans le natif à chaque sous-pas ; lire `sim.fixed_dt` et `velocity_iterations` par
         l'API : même audit, sans engagement (2026-12-30).
       - D20 : un engin sans pilote arrêté par un chunk pas prêt repart sans sa vitesse → cause non établie (R-648 repart de l'arrêt par construction, R-649 rend la vitesse) ; relevés attendus de la session d'usage (2026-12-30).
+- [ ] **Reprise (arrêt demandé par Killian le 2027-01-02 à 6 h)** — `62d9b5db` sur `master` : A448 (dureté d'une tôle jusqu'à 1e4 Pa), A449 (limite des pièces très légères sous un
+      engin) et le film de la casse. Joué sur la machine avant de pousser : essais natifs, `gradlew build`, lints, 467 GameTests sur 467. CI GitHub lancée au moment de l'arrêt, **pas encore lue**. Films de M6 livrés :
+      chocs (2027-01-01) et casse (2027-01-02), tous deux avec une berline réelle. Reste, dans l'ordre :
+      1. lire la CI de `62d9b5db` et la publication du snapshot, puis prévenir la session d'usage (borne de dureté, limite de 1 pour 1 000) ;
+      2. bancs normatifs B-21, B-18 et B-19 sur le commit final, machine libre, **après avoir prévenu Killian** ; les archiver dans `docs/mesures/`, puis ADR-235, 237, 238 et `benchmarks/README.md` ;
+      3. finir ADR-250 (coût, avis, B-19, recette) et demander à Killian de prononcer M6 ;
+      4. retirer la copie de travail `AXIONENGINE-wt-casse` et faire le ménage de `local/`.
 - [ ] Definition of Done : prononcée par Killian seul.
 
 ---
